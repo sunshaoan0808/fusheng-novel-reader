@@ -1496,5 +1496,7 @@ EVENT_KINDS: EVENT_KINDS, normKind: normKind, kindLabel: kindLabel,
 msgInMemory: msgInMemory, delAskText: delAskText,
 collectPaused: collectPaused, setCollectPaused: setCollectPaused,
 memStatusKey: memStatusKey, getMemStatus: getMemStatus, setMemStatus: setMemStatus,
-memStatusLine: memStatusLine};
+memStatusLine: memStatusLine,
+/* Crossline archive reuses the same AIRP D1 visibility decisions as prompt rendering. */
+knowledgeVisible: knowledgeVisible, memoryVisibility: memoryVisibility};
 })();

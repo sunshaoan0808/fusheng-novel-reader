@@ -15,15 +15,17 @@ var RP_RELARCHIVE = (function () {
 
   /* 供编年史用的全量导出：绕开 collect 的 PROMISE_MAX/EXPERIENCE_MAX/COURSE_MAX 截断，
    * 不做任何 max 切片（分章封顶由调用方按章控制）。只读，不写存储。 */
-  function collectRaw(runId, name) {
+  function collectRaw(runId, name, opts) {
+    opts = opts || {};
     runId = String(runId || "");
     name = String(name || "");
+    var perspective = _perspective(runId, name, opts);
     var promises = [];
     var experiences = [];
     var st = null;
     try { st = (typeof RP_MEM !== "undefined" && RP_MEM && typeof RP_MEM.get === "function") ? RP_MEM.get(runId, name) : null; }
     catch (e) { st = null; }
-    _events(st).forEach(function (e) {
+    _events(st, perspective).forEach(function (e) {
       var ag = e && e.agreements != null ? String(e.agreements).trim() : "";
       if (ag) promises.push({ text: ag.slice(0, 200), topic: String(e.topic || ""), ts: _ts(e) });
       var topic = String((e && e.topic) || "").trim();
@@ -33,7 +35,7 @@ var RP_RELARCHIVE = (function () {
         topic: topic, impact: String((e && e.relationshipImpact) || "").trim(),
         attitude: String((e && e.attitudeToUser) || "").trim(), tAnchor: String((e && e.t_anchor) || ""), ts: _ts(e) });
     });
-    _latest(st, "record3").forEach(function (r) {
+    _latest(st, "record3").filter(function (r) { return _visible(r, perspective); }).forEach(function (r) {
       var g = String((r && r.gist) || "").trim();
       if (g) experiences.push({ text: g.slice(0, 200), kind: "记录", topic: "", impact: "", attitude: "", tAnchor: "", ts: _ts(r) });
     });
@@ -101,8 +103,22 @@ var RP_RELARCHIVE = (function () {
     } catch (e) { /* 好感引擎不可用时整段省略 */ }
     return null;
   }
-  function _events(st) {
-    return _latest(st, "event3");
+  function _perspective(runId, name, opts) {
+    var p = opts && opts.perspective;
+    if (p && typeof p === "object") return p;
+    return { world: runId, worldId: runId, characterIds: name ? [name] : [] };
+  }
+  function _visible(entry, perspective) {
+    try {
+      if (typeof RP_MEM !== "undefined" && RP_MEM && typeof RP_MEM.memoryVisibility === "function")
+        return !!RP_MEM.memoryVisibility(entry, perspective).ok;
+      if (typeof RP_MEM !== "undefined" && RP_MEM && typeof RP_MEM.knowledgeVisible === "function")
+        return RP_MEM.knowledgeVisible(entry, perspective) !== false;
+    } catch (e) { /* 可见性 API 缺失时保持旧条目兼容 */ }
+    return true;
+  }
+  function _events(st, perspective) {
+    return _latest(st, "event3").filter(function (e) { return _visible(e, perspective); });
   }
   function _study(runId, name, full) {
     var out = { courses: [], sessions: [], done: 0, total: 0, due: 0, streak: 0, todayStudied: false,
@@ -193,12 +209,13 @@ var RP_RELARCHIVE = (function () {
     opts = opts || {};
     runId = String(runId || "");
     name = String(name || "");
+    var perspective = _perspective(runId, name, opts);
     var promises = [];
     var experiences = [];
     var st = null;
     try { st = (typeof RP_MEM !== "undefined" && RP_MEM && typeof RP_MEM.get === "function") ? RP_MEM.get(runId, name) : null; }
     catch (e) { st = null; }
-    _events(st).forEach(function (e) {
+    _events(st, perspective).forEach(function (e) {
       var ag = e && e.agreements != null ? String(e.agreements).trim() : "";
       if (ag) promises.push({ text: ag.slice(0, 200), topic: String(e.topic || ""), ts: _ts(e) });
       var topic = String((e && e.topic) || "").trim();
@@ -206,7 +223,7 @@ var RP_RELARCHIVE = (function () {
       var text = topic && state ? (topic + " —— " + state) : (topic || state);
       if (text) experiences.push({ text: text.slice(0, 200), kind: String((e && e.kind) || "事件"), ts: _ts(e) });
     });
-    _latest(st, "record3").forEach(function (r) {
+    _latest(st, "record3").filter(function (r) { return _visible(r, perspective); }).forEach(function (r) {
       var g = String((r && r.gist) || "").trim();
       if (g) experiences.push({ text: g.slice(0, 200), kind: "记录", ts: _ts(r) });
     });
