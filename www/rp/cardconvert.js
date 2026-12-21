@@ -183,11 +183,12 @@ function convertWorldbook(input, prefix){
   var container = Array.isArray(raw) ? "array" : "object";
   var keys = Array.isArray(raw) ? raw.map(function(_, i){ return i; }) : ownKeys(raw);
   var pending = [];
-  /* 未知扩展键按“键”汇总, 不按“条目”重复登记: 同一张卡 44 条条目共用同一批未知键时,
+  /* 未知字段与扩展键按“键”汇总, 不按“条目”重复登记: 同一张卡 44 条条目共用同一批键时,
    * 逐条记录会产出 44 倍噪音(迟归人实测 836 条), 让报告不可读也白白撑大卡片体积。
    * 每条目仍保留自己的 item.unknown 指纹, 需要定位时可按路径下钻。 */
-  var unknownExtSeen = {};
-  var stdExtSeen = {};
+  var unknownFieldMap = {};
+  var unknownExtMap = {};
+  var stdExtSeen = {}, stdExtKeys = [], stdExtHits = 0, stdExtFirstPath = "";
   for(var i = 0; i < keys.length; i++){
     var key = keys[i];
     var entry = raw[key];
@@ -210,7 +211,7 @@ function convertWorldbook(input, prefix){
     var item = {
       /* id 是条目身份: 只由条目在书内的位置决定, 不随整卡/data 包装层漂移 */
       id: trimStr(firstVal(entry.id, entry.uid)) || idPath,
-      name: trimStr(firstVal(entry.name, entry.title)), 
+      name: trimStr(firstVal(entry.name, entry.title)),
       content: content,
       key: splitKeys(firstVal(entry.key, entry.keys, entry.keywords, entry.trigger_keywords)),
       keysecondary: splitKeys(firstVal(entry.keysecondary, entry.secondary_keys, entry.secondaryKeys)),
@@ -233,41 +234,66 @@ function convertWorldbook(input, prefix){
       path: path,
       unknown: {}
     };
-    /* 未知条目字段: 仅保留指纹并报告路径, 不复制原值、不执行。 */
+    /* 未知条目字段: 仅保留指纹并按字段名汇总计数, 不复制原值、不执行。 */
     var ek = ownKeys(entry);
     for(var j = 0; j < ek.length; j++){
-      if(WB_KNOWN[ek[j]]) continue;
-      item.unknown[ek[j]] = describeValue(entry[ek[j]]);
-      addEntry(report, "manual", path + "." + ek[j], "card",
-        "未知世界书字段：仅保留摘要指纹，不执行", "unknown_worldbook_field", undefined,
-        {value: describeValue(entry[ek[j]])});
+      var fk = ek[j];
+      if(WB_KNOWN[fk]) continue;
+      var fdesc = describeValue(entry[fk]);
+      item.unknown[fk] = fdesc;
+      if(unknownFieldMap[fk]){
+        unknownFieldMap[fk].count++;
+        unknownFieldMap[fk].entry.count = unknownFieldMap[fk].count;
+        unknownFieldMap[fk].entry.reason = unknownFieldMap[fk].baseReason + "（共 " + unknownFieldMap[fk].count + " 条）";
+      } else {
+        var fReason = "未知世界书字段：仅保留摘要指纹，不执行";
+        addEntry(report, "manual", path + "." + fk, "card",
+          fReason, "unknown_worldbook_field", undefined, {value: fdesc});
+        unknownFieldMap[fk] = {entry: report.entries[report.entries.length - 1], baseReason: fReason, count: 1};
+      }
     }
-    /* 扩展键区分“已透传的标准键”与“真正未知键”: 标准键只登记一次(excluded),
-     * 未知键按首个出现的条目路径登记一次。 */
+    /* 扩展键区分“已透传的标准键”与“真正未知键”: 标准键整本世界书汇总为一条,
+     * 未知键按首个出现的条目路径登记并累计受影响条目数。 */
     if(ext){
       var xk = ownKeys(ext);
       for(var x = 0; x < xk.length; x++){
         var xkey = xk[x];
         if(WB_KNOWN_EXT[xkey]) continue;
         if(isStdExt(xkey)){
+          stdExtHits++;
           if(!stdExtSeen[xkey]){
             stdExtSeen[xkey] = 1;
-            addEntry(report, "converted", path + ".extensions." + xkey, "card",
-              "ST 标准扩展：运行时原样透传", "st_ext_passthrough", undefined,
-              {category: "extensions", field: xkey});
+            stdExtKeys.push(xkey);
+            if(!stdExtFirstPath) stdExtFirstPath = path + ".extensions." + xkey;
           }
           continue;
         }
-        if(unknownExtSeen[xkey]) continue;
-        unknownExtSeen[xkey] = 1;
+        if(unknownExtMap[xkey]){
+          unknownExtMap[xkey].count++;
+          unknownExtMap[xkey].entry.count = unknownExtMap[xkey].count;
+          unknownExtMap[xkey].entry.reason = unknownExtMap[xkey].baseReason + "（共 " + unknownExtMap[xkey].count + " 条）";
+          continue;
+        }
+        var xReason = "未知世界书扩展：仅保留摘要指纹，不执行";
         addEntry(report, "manual", path + ".extensions." + xkey, "card",
-          "未知世界书扩展：仅保留摘要指纹，不执行", "unknown_worldbook_extension", undefined,
+          xReason, "unknown_worldbook_extension", undefined,
           {value: describeValue(ext[xkey])});
+        unknownExtMap[xkey] = {entry: report.entries[report.entries.length - 1], baseReason: xReason, count: 1};
       }
     }
     addEntry(report, "converted", path, "card",
       "世界书条目已映射", "worldbook_entry_mapped");
     pending.push({item: item, index: items.length, pos: order === null ? Infinity : order});
+  }
+  if(stdExtKeys.length === 1){
+    addEntry(report, "converted", stdExtFirstPath, "card",
+      stdExtHits > 1 ? "ST 标准扩展：运行时原样透传（共 " + stdExtHits + " 处）" : "ST 标准扩展：运行时原样透传",
+      "st_ext_passthrough", undefined,
+      stdExtHits > 1 ? {field: stdExtKeys[0], count: stdExtHits} : {field: stdExtKeys[0]});
+  } else if(stdExtKeys.length > 1){
+    addEntry(report, "converted", prefix + "character_book.entries.extensions", "card",
+      "ST 标准扩展：运行时原样透传（" + stdExtKeys.length + " 个键，共 " + stdExtHits + " 处）",
+      "st_ext_passthrough", undefined, {count: stdExtHits, fields: stdExtKeys});
   }
   pending.sort(function(a, b){
     if(a.pos !== b.pos) return a.pos - b.pos; /* 缺省顺序条目排最后, 保持原序 */
@@ -674,10 +700,21 @@ function convert(card){
       copy.index = macros.length;
       macros.push(copy);
     }
+    /* 同一字段内重复出现的相同宏按 (status, rule, raw) 合并计数，避免一条世界书里
+     * 出现 28 个 {{user}} 生成 28 条成串噪音；单次出现的宏保持原状不增冗余字段。 */
+    var fieldSeen = {};
     for(var r = 0; r < one.report.entries.length; r++){
       var ec = copyObj(one.report.entries[r]);
-      /* 报告路径指向原字段内的第几个宏: macros.<field>[n] */
+      /* 报告路径指向原字段内的首个匹配宏: <field>[n] */
       ec.path = box.prefix + label + String(ec.path).replace(/^macros/, "");
+      var mkey = ec.status + "\u0000" + (ec.rule || "") + "\u0000" + (ec.raw || "");
+      if(fieldSeen[mkey]){
+        fieldSeen[mkey].count++;
+        fieldSeen[mkey].entry.count = fieldSeen[mkey].count;
+        fieldSeen[mkey].entry.reason = fieldSeen[mkey].baseReason + "（共 " + fieldSeen[mkey].count + " 处）";
+        continue;
+      }
+      fieldSeen[mkey] = {entry: ec, baseReason: ec.reason, count: 1};
       macroReport.entries.push(ec);
     }
   }

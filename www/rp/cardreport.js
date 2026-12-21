@@ -41,6 +41,16 @@ function _makeEntry(status, item, opts){
   var e = { status: st, path: path, source: source, reason: reason };
   if(item.rule) e.rule = _str(item.rule);
   if(item.target && item.target !== path && _str(item.target) !== source) e.target = _str(item.target);
+  if(item.raw != null && _str(item.raw)) e.raw = _str(item.raw);
+  if(typeof item.count === "number" && isFinite(item.count) && item.count > 1) e.count = Math.floor(item.count);
+  if(Array.isArray(item.paths) && item.paths.length){
+    var ps = [];
+    for(var i = 0; i < item.paths.length; i++){
+      var p = _str(item.paths[i]).trim();
+      if(p && ps.indexOf(p) < 0) ps.push(p);
+    }
+    if(ps.length) e.paths = ps;
+  }
   return e;
 }
 function _finalize(report){
@@ -79,14 +89,47 @@ function pathVariants(path){
   [q, dot, bracket].forEach(function(v){ if(v && out.indexOf(v) < 0) out.push(v); });
   return out;
 }
+function _canonPath(path){
+  var v = pathVariants(path);
+  return v.length > 1 ? v[1] : (v[0] || _str(path).trim());
+}
+var MACRO_RULES = {
+  macro_mapped: 1, macro_action_mapped: 1, unknown_macro: 1, macro_comment: 1
+};
+function pathPattern(path, rule){
+  var q = _str(path).trim();
+  if(!q) return "";
+  var dot = q.replace(/\[\s*([^\]]+)\s*\]/g, ".$1").replace(/^\./, "");
+  var pat = dot.replace(/(^|\.)([0-9]+)(?=\.|$)/g, "[*]");
+  if(rule === "worldbook_entry_mapped"){
+    pat = pat.replace(/^((?:data\.)?character_book\.entries)\.[^.\[]+$/, "$1[*]");
+  }
+  if(rule && MACRO_RULES[rule]){
+    pat = pat.replace(/\[\*\]$/, "");
+  }
+  return pat;
+}
+function _entryPaths(e){
+  var out = [];
+  if(e && e.path) out.push(e.path);
+  if(e && Array.isArray(e.paths)){
+    for(var i = 0; i < e.paths.length; i++){
+      if(e.paths[i] && out.indexOf(e.paths[i]) < 0) out.push(e.paths[i]);
+    }
+  }
+  return out;
+}
 function _buildPathIndex(report){
   var idx = {};
   for(var i = 0; i < report.entries.length; i++){
     var e = report.entries[i];
-    pathVariants(e.path).forEach(function(p){
-      if(!_has(idx, p)) idx[p] = [];
-      idx[p].push(e);
-    });
+    var plist = _entryPaths(e);
+    for(var k = 0; k < plist.length; k++){
+      pathVariants(plist[k]).forEach(function(p){
+        if(!_has(idx, p)) idx[p] = [];
+        if(idx[p].indexOf(e) < 0) idx[p].push(e);
+      });
+    }
   }
   return idx;
 }
@@ -127,17 +170,95 @@ function fromConversionReport(r){
   return _finalize(out);
 }
 
+function _baseReason(reason){
+  return _str(reason).replace(/（(?:共\s*\d+\s*[项条处]|\d+\s*条路径，共\s*\d+\s*处)）$/, "").trim();
+}
+/* 合并跨层与跨数组下标的同类重复诊断：保持首见顺序、绝不丢 manual/rejected/degraded 项，
+ * 并在 paths 中保留全部原始路径以保证 findByPath/getPathIndex 仍可按任意单条路径下钻。 */
+function _aggregateEntries(entries){
+  var groups = [], byKey = {};
+  for(var i = 0; i < entries.length; i++){
+    var e = entries[i];
+    var base = _baseReason(e.reason);
+    var pat = pathPattern(e.path, e.rule);
+    var key = e.status + "\u0000" + (e.rule || "") + "\u0000" + (e.raw || "") + "\u0000" + base + "\u0000" + pat;
+    if(!_has(byKey, key)){
+      var g = { key: key, base: base, pat: pat, members: [] };
+      byKey[key] = g;
+      groups.push(g);
+    }
+    byKey[key].members.push(e);
+  }
+  var out = [];
+  for(var j = 0; j < groups.length; j++){
+    var grp = groups[j];
+    if(grp.members.length === 1){
+      out.push(grp.members[0]);
+      continue;
+    }
+    var first = grp.members[0];
+    var uniqPaths = [], canonSeen = {};
+    var totalHits = 0;
+    for(var m = 0; m < grp.members.length; m++){
+      var item = grp.members[m];
+      var itemCount = (typeof item.count === "number" && item.count > 1) ? item.count : 1;
+      if(Array.isArray(item.paths) && item.paths.length > 1){
+        var newSub = 0;
+        for(var s = 0; s < item.paths.length; s++){
+          var sp = item.paths[s], sc = _canonPath(sp);
+          if(!_has(canonSeen, sc)){ canonSeen[sc] = 1; uniqPaths.push(sp); newSub++; }
+        }
+        if(newSub > 0) totalHits += itemCount;
+      } else {
+        var cp = _canonPath(item.path);
+        if(!_has(canonSeen, cp)){
+          canonSeen[cp] = itemCount;
+          uniqPaths.push(item.path);
+          totalHits += itemCount;
+        } else if(itemCount > canonSeen[cp]){
+          totalHits += (itemCount - canonSeen[cp]);
+          canonSeen[cp] = itemCount;
+        }
+      }
+    }
+    var mergedSource = (uniqPaths.length > 1 && _canonPath(first.source) === _canonPath(first.path))
+      ? grp.pat : first.source;
+    var merged = {
+      status: first.status,
+      path: uniqPaths.length > 1 ? grp.pat : uniqPaths[0],
+      source: mergedSource,
+      reason: grp.base
+    };
+    if(first.rule) merged.rule = first.rule;
+    if(first.raw) merged.raw = first.raw;
+    if(uniqPaths.length > 1){
+      merged.paths = uniqPaths;
+      merged.count = totalHits;
+      merged.reason = totalHits > uniqPaths.length
+        ? (grp.base + "（" + uniqPaths.length + " 条路径，共 " + totalHits + " 处）")
+        : (grp.base + "（共 " + uniqPaths.length + " 项）");
+    } else if(totalHits > 1){
+      merged.count = totalHits;
+      merged.reason = grp.base + "（共 " + totalHits + " 处）";
+    }
+    out.push(merged);
+  }
+  return out;
+}
+
 function _combine(reports){
   var out = _makeReport();
+  var raw = [];
   for(var i = 0; i < reports.length; i++){
     var r = reports[i];
     if(!r || !Array.isArray(r.entries)) continue;
     for(var j = 0; j < r.entries.length; j++){
       var e = r.entries[j];
       if(!e || typeof e !== "object") continue;
-      out.entries.push(_makeEntry(_validStatus(e.status) ? e.status : "manual", e, { defaultSource: "cardreport" }));
+      raw.push(_makeEntry(_validStatus(e.status) ? e.status : "manual", e, { defaultSource: "cardreport" }));
     }
   }
+  out.entries = _aggregateEntries(raw);
   return _finalize(out);
 }
 
@@ -208,7 +329,12 @@ function findByPath(input, path){
   var variants = pathVariants(path);
   var exact = [], prefix = [];
   for(var i = 0; i < rep.entries.length; i++){
-    var e = rep.entries[i], ep = pathVariants(e.path);
+    var e = rep.entries[i], plist = _entryPaths(e);
+    var ep = [];
+    for(var k = 0; k < plist.length; k++){
+      var pv = pathVariants(plist[k]);
+      for(var v = 0; v < pv.length; v++){ if(ep.indexOf(pv[v]) < 0) ep.push(pv[v]); }
+    }
     var isExact = ep.some(function(p){ return variants.indexOf(p) >= 0; });
     if(isExact){ exact.push(e); continue; }
     var isPrefix = ep.some(function(p){
@@ -238,7 +364,7 @@ function _toText(rep){
     for(var i = 0; i < rep.entries.length; i++){
       var e = rep.entries[i];
       lines.push("- [" + e.status + "] " + e.path + " (" + e.source + "): " + e.reason +
-        (e.rule ? " <" + e.rule + ">" : ""));
+        (e.raw ? " [" + e.raw + "]" : "") + (e.rule ? " <" + e.rule + ">" : ""));
     }
   }
   return lines.join("\n");
@@ -255,7 +381,8 @@ function _toMarkdown(rep){
   for(var i = 0; i < rep.entries.length; i++){
     var e = rep.entries[i];
     lines.push("| " + _mdCell(e.status) + " | " + _mdCell(e.path) + " | " +
-      _mdCell(e.source) + " | " + _mdCell(e.reason) + (e.rule ? " <" + _mdCell(e.rule) + ">" : "") + " |");
+      _mdCell(e.source) + " | " + _mdCell(e.reason) +
+      (e.raw ? " [" + _mdCell(e.raw) + "]" : "") + (e.rule ? " <" + _mdCell(e.rule) + ">" : "") + " |");
   }
   return lines.join("\n");
 }
@@ -275,6 +402,9 @@ function exportReport(input, opts){
       var o = { status: e.status, path: e.path, source: e.source, reason: e.reason };
       if(e.rule) o.rule = e.rule;
       if(e.target) o.target = e.target;
+      if(e.raw) o.raw = e.raw;
+      if(e.count > 1) o.count = e.count;
+      if(Array.isArray(e.paths) && e.paths.length > 1) o.paths = e.paths.slice();
       return o;
     })
   };
@@ -292,6 +422,7 @@ return {
   buildCardReport: buildCardReport,
   summarize: summarize,
   pathVariants: pathVariants,
+  pathPattern: pathPattern,
   findByPath: findByPath,
   getPathIndex: getPathIndex,
   exportReport: exportReport,
