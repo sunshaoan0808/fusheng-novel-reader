@@ -213,7 +213,7 @@ html,body{height:100%;}
    shrink-to-fit + 横向可平移状态：position:fixed 的底栏被排到视觉视口之外，
    而命中测试仍按布局坐标算 —— 长按拖动时整条底栏"滑走"，点按落到页内按钮。
    这里既修具体溢出源（下方 .storow-wrap / .megrid），也在根上禁止文档横滑。 */
-html{overflow-x:hidden;} /* 旧 WebView 无 clip：hidden 兜底 */
+html{overflow-x:hidden; scroll-padding-bottom:calc(var(--nav-h, 64px) + 16px);} /* 旧 WebView 无 clip：hidden 兜底 */
 @supports (overflow-x: clip){ html{overflow-x:clip;} }
 body{
   margin:0; background:var(--bg); color:var(--ink);
