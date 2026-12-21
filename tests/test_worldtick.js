@@ -548,14 +548,14 @@ const LIKUI_RULES = [{
   t("index 加载 rp/worldtick.js 且位于 rp/plotbranch.js 之后（紧邻）",
     scripts.includes("rp/worldtick.js")
     && scripts.indexOf("rp/worldtick.js") === scripts.indexOf("rp/plotbranch.js") + 1);
-  t("index 静态脚本数为 215（基线 203 + rp/worldtick.js）且全部本地",
-    scripts.length === 215 && scripts.every(s => !/^(?:https?:)?\/\//i.test(s)),
+  t("index 静态脚本数为 217（基线 203 + rp/worldtick.js）且全部本地",
+    scripts.length === 217 && scripts.every(s => !/^(?:https?:)?\/\//i.test(s)),
     "当前 " + scripts.length);
   const p1 = fs.readFileSync(path.join(ROOT, "tests", "test_p1_media.js"), "utf8");
   const pf6 = fs.readFileSync(path.join(ROOT, "tests", "test_pf6_lazy_groups.js"), "utf8");
-  t("脚本数门禁断言同步 215 并注明 +rp/worldtick.js",
-    p1.includes("<= 215") && p1.includes("+rp/worldtick.js")
-    && pf6.includes("<= 215") && pf6.includes("+rp/worldtick.js"));
+  t("脚本数门禁断言同步 217 并注明 +rp/worldtick.js",
+    p1.includes("<= 217") && p1.includes("+rp/worldtick.js")
+    && pf6.includes("<= 217") && pf6.includes("+rp/worldtick.js"));
 }
 
 console.log("worldtick: " + pass + " pass, " + fail + " fail");

@@ -116,6 +116,8 @@ const invalidCases = [
   ["spoiler_policy 缺", (() => { const m = mkManifest(); delete m.spoiler_policy; return m; })(), "missing"],
   ["created_at 缺", (() => { const m = mkManifest(); delete m.created_at; return m; })(), "missing"],
   ["created_at 无时区", mkManifest({created_at: "2026-12-13T10:00:00"}), "bad_date"],
+  ["created_at 日期越界被 Date.parse 归一化", mkManifest({created_at: "2026-02-31T10:00:00Z"}), "bad_date"],
+  ["created_at 小时越界被 Date.parse 归一化", mkManifest({created_at: "2026-01-01T24:00:00Z"}), "bad_date"],
   ["created_at 非日期", mkManifest({created_at: "昨天"}), "bad_date"],
   ["files 缺", (() => { const m = mkManifest(); delete m.files; return m; })(), "missing"],
   ["files 为空", mkManifest({files: []}), "empty"],
@@ -214,6 +216,8 @@ invalidCases.forEach(([name, m, code]) => {
   const pack = await M.packSha256([fa, fb]);
   t("verifyPackSha256 命中", await M.verifyPackSha256({files: [fb, fa], pack_sha256: pack}));
   t("verifyPackSha256 篡改后不命中", !(await M.verifyPackSha256({files: [fb, fa], pack_sha256: sha("x")})));
+  t("verifyPackSha256 坏 files 不应抛异常", (await M.verifyPackSha256({files: {}, pack_sha256: sha("x")})) === false);
+  t("verifyPackSha256 坏 files 元素不应抛异常", (await M.verifyPackSha256({files: [null], pack_sha256: sha("x")})) === false);
   eq("sha256Hex 已知向量", await M.sha256Hex("abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
   eq("纯 JS sha256 与 WebCrypto 一致", await M._sha256Js(bytes("剧本包 fspk")), await M.sha256Hex("剧本包 fspk"));
   eq("sha256Hex 支持 Uint8Array", await M.sha256Hex(bytes("abc")), await M.sha256Hex("abc"));

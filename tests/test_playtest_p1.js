@@ -322,9 +322,8 @@ const ISE_TRAV = { id: "t2", mode: "isekai", srcKind: "char", srcId: "honglou_fu
   const b = T.buildMessages(ISE_TRAV, { history: [], memory: "", worldbook: [] }, { maxContext: 8192 });
   const all = ip + "\n" + b.messages.map(m => m.content).join("\n");
   t("IS-3 注入目标世界阶段锚/阶段表", /阶段/.test(all) && (all.indexOf("妖魔出世") >= 0 || all.indexOf("第一幕") >= 0), all.slice(0, 400));
-  t("IS-3 晁盖阶段/身故约束入 prompt", all.indexOf("晁盖") >= 0
-    && (all.indexOf("遗言而殁") >= 0 || all.indexOf("已故") >= 0 || all.indexOf("身故") >= 0)
-    && all.indexOf("梁山泊聚义时期") >= 0);
+  t("IS-3 阶段资料封存且已故约束入 prompt", all.indexOf("目标世界阶段") >= 0
+    && all.indexOf("阶段资料已封存") >= 0 && all.indexOf("已故人物不得复活") >= 0);
   t("IS-3 明令禁止跨阶段拼合/复活", all.indexOf("不得复活") >= 0
     || all.indexOf("不得混用") >= 0 || all.indexOf("不得把不同阶段") >= 0 || all.indexOf("不得并置") >= 0);
 }

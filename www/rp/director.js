@@ -93,8 +93,11 @@ var pacing = pacingOk(o.pacing)? o.pacing: "continue";
 var beat = String(o.beat || "").trim();
 var delayed = null;
 if(o.delayed && o.delayed.beat){
+var delayedBeat = String(o.delayed.beat).trim().slice(0, 160);
+if(sovereignOk(delayedBeat)){
 var after = Math.max(1, Math.min(20, parseInt(o.delayed.after, 10) || 3));
-delayed = {after: after, beat: String(o.delayed.beat).trim().slice(0, 160)};
+delayed = {after: after, beat: delayedBeat};
+}
 }
 var ban = Array.isArray(o.ban)? o.ban.map(String).filter(Boolean).slice(0, 3): [];
 var npc = [];
@@ -120,7 +123,7 @@ beat: dl.beat, fireAt: st.msgCount + dl.after});
 function fireDue(st){
 var fired = [];
 st.delayed = (st.delayed || []).filter(function(e){
-if(st.msgCount >= e.fireAt){ fired.push(e.beat); return false;}
+if(st.msgCount >= e.fireAt){ if(sovereignOk(e.beat)) fired.push(e.beat); return false;}
 return true;
 });
 return fired;
@@ -160,9 +163,6 @@ var dd = wc.directorDefinitions[0];
 var lines = [];
 if(dd.coreConflict) lines.push("核心冲突：" + String(dd.coreConflict).slice(0, 120));
 if(dd.anchors && dd.anchors.length) lines.push("世界锚点：" + dd.anchors.slice(0, 4).join("、"));
-var tps = (dd.nodes || []).filter(function(n){ return n && n.execution === "foreground"; }).slice(0, 6);
-if(tps.length) lines.push("原著转折事件池（只可改编化用，绝不直接复述、绝不剧透）：" +
-tps.map(function(n){ return n.title; }).join("；"));
 if(!lines.length) return "";
 return "【原著因果蓝图】以下来自原著蒸馏，可作编排灵感：\n" + lines.join("\n") + "\n";
 }catch(e){ return ""; }
@@ -201,7 +201,6 @@ return "你是这场角色扮演聊天的幕后导演（Director），不是演�
 worldcardBrief(o.runId) +
 castRosterText(o.castList) +
 "角色：" + (o.cardBrief || "未知") + "\n" +
-(o.cardNarrative? "叙事定位（原著蒸馏）：" + o.cardNarrative + "\n": "") +
 (st.lastBeat? "上次导演指令：" + st.lastBeat + "（" + (PACING_CN[st.lastPacing] || "保持") + "）\n": "") +
 "最近对话：\n" + (recentText(o.history, 8) || "（开场）") + "\n" +
 staleWarn +

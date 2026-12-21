@@ -152,6 +152,7 @@ function extractFn(s, name){
     newMsg: (role, content) => ({role, content, ts: Date.now()}),
     errNotice: t2 => ({role: "assistant", content: t2, ghost: true}), mapHistory: h => h,
     buildChapterInstr: () => "",
+    varScopeFor: () => "",
   };
   vm.createContext(g);
   vm.runInContext(extractFn(chatSrc, "genOneSpeaker"), g);

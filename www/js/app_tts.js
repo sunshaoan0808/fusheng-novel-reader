@@ -41,8 +41,13 @@ function ttsBgmHoldRelease(){
     catch(e){ console.warn('[fusheng]', e && e.message || e); }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
-/* TTS 用途被指派到独立厂家时, 用该厂家的地址/Key 发起朗读请求 */
-function ttsRouteCfg(cfg){ return (cfg.ttsBase||cfg.ttsKey) ? Object.assign({}, cfg, {base: cfg.ttsBase||cfg.base, key: cfg.ttsKey||cfg.key}) : cfg; }
+/* TTS 用途被指派到独立厂家时, 用该厂家的地址/Key 发起朗读请求。
+ * 安全 (2026-12-20): 一旦指定了 TTS 路由, key 只取 ttsKey (允许为空),
+ * 绝不回退到聊天 key——地址不一致时把聊天 Key 发给 TTS 厂家即跨厂家凭证泄漏。 */
+function ttsRouteCfg(cfg){
+  if(!(cfg.ttsBase||cfg.ttsKey)) return cfg;
+  return Object.assign({}, cfg, {base: cfg.ttsBase||cfg.base, key: cfg.ttsKey||""});
+}
 function ttsClean(m){ return String((m&&m.content)||"").replace(/[*#`>\-\[\]()]/g,"").slice(0,800); }
 /* 只念对白：抽引号内文字（「」/“”/『』/""）；全文无引号时按分段器口径
  * （无标记 = 整段对白）回落全文，绝不让一整条无引号回复静默。 */
@@ -125,7 +130,7 @@ const cfg = getCfg();
 const text = ttsClean(m);
 const estDur = window.ttsEstDur(text);
 const rc1 = ttsRouteCfg(cfg);
-if(rc1.key && rc1.base && cfg.ttsModel){
+if(rc1.base && cfg.ttsModel){
 try{
 let url = ttsCache[k];
 if(!url){
@@ -244,7 +249,7 @@ return;
 }
 const cfg = getCfg();
 const rc2 = ttsRouteCfg(cfg);
-if(rc2.key && rc2.base && cfg.ttsModel){
+if(rc2.base && cfg.ttsModel){
 const gen2 = AUTOQ.gen; /* P1: 同 ttsMsg 的代际守卫，旧请求不得覆盖新播放态 */
 RP_NET.tts(rc2, text.slice(0, 800), cfg.ttsModel, cfg.ttsVoice || "alloy").then((url)=>{
 if(AUTOQ.gen !== gen2) return;

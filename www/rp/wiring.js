@@ -515,12 +515,20 @@ var RP_WIRING = (function () {
       if (typeof RP !== "undefined" && RP && typeof RP.findCard === "function") __card = RP.findCard(opts.runId || "", opts.name || "");
     } catch (_ec) {}
     var __varSchema = (__card && __card.tavernStructure && __card.tavernStructure.varSchema) || null;
+    var __varScope = opts.varScope || "";
+    try {
+      if (!__varScope && typeof RP_VARS !== "undefined" && RP_VARS && typeof RP_VARS.scopeFor === "function") {
+        __varScope = RP_VARS.scopeFor(__card, {runId: opts.runId || "", name: opts.name || "",
+          chatMode: opts.chatMode || "", members: opts.members, travId: opts.travId || ""});
+      }
+    } catch (_es) {}
     try {
       if (typeof RP_VARS !== "undefined" && RP_VARS && typeof RP_VARS.applyReply === "function" && typeof rawText === "string") {
-        var __ar = RP_VARS.applyReply(rawText, { runId: opts.runId || "", name: opts.name || "", schema: __varSchema });
+        var __ar = RP_VARS.applyReply(rawText, { runId: opts.runId || "", name: opts.name || "", scope: __varScope, schema: __varSchema });
+        if (__ar && __ar.scope) __varScope = __ar.scope;
         if (__ar && __ar.changed && typeof RP_VARS.routeNotice === "function") {
           var __wb = (__card && __card.worldbook) || null;
-          if (__wb) __varNotice = RP_VARS.routeNotice(__ar.vars, __wb, __ar.scope, opts.runId || "", __varSchema);
+          if (__wb) __varNotice = RP_VARS.routeNotice(__ar.vars, __wb, __varScope, opts.runId || "", __varSchema);
         }
       }
     } catch (e) { console.warn("[fusheng]", e && e.message || e); }
@@ -554,13 +562,13 @@ var RP_WIRING = (function () {
       }
       try {
         if (typeof RP_VARS !== "undefined" && RP_VARS && typeof RP_VARS.mirrorFavor === "function" && ctx.favorChanges && ctx.favorChanges.length) {
-          RP_VARS.mirrorFavor(RP_VARS.scopeKey(opts.runId || "", opts.name || ""), ctx.favorChanges);
+          RP_VARS.mirrorFavor(__varScope || RP_VARS.scopeKey(opts.runId || "", opts.name || ""), ctx.favorChanges);
         }
       } catch (_e) {}
       /* 蒸馏/无 UpdateVariable 的回复也检查一次路线：plotRoute 由当前剧情幕变化触发。 */
       try {
         if (!__varNotice && typeof RP_VARS !== "undefined" && RP_VARS && typeof RP_VARS.routeNotice === "function") {
-          var __scope2 = RP_VARS.scopeKey(opts.runId || "", opts.name || "");
+          var __scope2 = __varScope || RP_VARS.scopeKey(opts.runId || "", opts.name || "");
           var __wb2 = (__card && __card.worldbook) || null;
           if (__wb2) __varNotice = RP_VARS.routeNotice(RP_VARS.load(__scope2), __wb2, __scope2, opts.runId || "", __varSchema);
         }

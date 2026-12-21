@@ -225,7 +225,7 @@ try {
           "settingsFoldMount", "settingsBindDirty", "renderPinSettings", "renderStPresetSel",
           "syncSamplingLock", "renderModelTags", "asrSettingsCardHTML", "asrSettingsInit",
           "quickCfgSetCardHTML", "backupUiCardHTML", "prefSettingsCardHTML", "diagSettingsCardHTML",
-          "worldHomeSwitchHTML", "storageHealthRows", "shelfStatsAll",
+          "storageHealthRows", "shelfStatsAll",
         ].forEach((fn) => wrapFn(window, fn, fn));
         if (window.RP_SOUL_CFG) wrapFn(window.RP_SOUL_CFG, "profilesCardHTML", "RP_SOUL_CFG.profilesCardHTML");
         if (window.LLM_ADV) wrapFn(window.LLM_ADV, "cardHTML", "LLM_ADV.cardHTML");

@@ -212,7 +212,7 @@ RV.save(vScope, {rules: [vRule]});
 const bV = PV.buildMessages(card, {novel: "茶馆", history: []}, {maxContext: 8192});
 t("有 RP_VARS 时 single chat 仍读 rules scopeKey 口径", bV.preview.indexOf("VARS_SCOPE_RULE") >= 0);
 vm.runInContext("CHAT = {mode:'group', members:['乙','甲']};", ctxV);
-const gScope = RV.scopeKey("group", "乙+甲");
+const gScope = RV.scopeKey("group", ["乙","甲"].map(x=>encodeURIComponent(x)).sort().join("|"));
 const gRule = (()=>{ let r = RV.createRule("群聊规则", "style"); r.content = "GROUP_SCOPE_RULE"; return RV.normalizeRule(r); })();
 RV.save(gScope, {rules: [gRule]});
 const bG = PV.buildMessages(card, {novel: "茶馆", history: []}, {maxContext: 8192});

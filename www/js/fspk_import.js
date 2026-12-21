@@ -48,7 +48,7 @@ var INSTRUCTION_RES = [
 ];
 /* 只去控制字符；保留 \t \n \r（正文/大纲是多行的） */
 var CTL_RE = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g;
-var PROTO_KEYS = { "__proto__": 1, "constructor": 1, "prototype": 1 };
+var PROTO_KEYS = Object.freeze({ "__proto__": 1, "constructor": 1, "prototype": 1 });
 var LONG_FIELD_CHARS = 20000;   /* §6.3：单字段超 2 万字提示可能夹带原著 */
 
 function FspkImportError(code, msg, detail){
@@ -113,7 +113,7 @@ function deepClean(v, ctx, depth){
   if(isObj(v)){
     var out = {};
     Object.keys(v).forEach(function(k){
-      if(PROTO_KEYS[k]){ ctx.warn("proto_key", "丢弃可疑键：" + k); return; }
+      if(k === "__proto__" || Object.prototype.hasOwnProperty.call(PROTO_KEYS, k)){ ctx.warn("proto_key", "丢弃可疑键：" + k); return; }
       var ck = ctlFree(k);
       out[ck] = deepClean(v[k], ctx, depth + 1);
     });
@@ -138,9 +138,9 @@ function cleanManifest(raw, ctx){
   if(!isObj(raw)) throw FspkImportError("E_MANIFEST", "manifest 不是对象");
   var m = deepClean(raw, ctx, 0);
   if(!isObj(m)) throw FspkImportError("E_MANIFEST", "manifest 结构异常");
-  m.title = m.title === undefined ? m.title : cut(m.title, LIMITS.TITLE_CHARS);
-  m.novel = m.novel === undefined ? m.novel : cut(m.novel, LIMITS.NOVEL_CHARS);
-  m.summary = m.summary === undefined ? m.summary : cut(m.summary, LIMITS.SUMMARY_CHARS);
+  if(typeof m.title === "string") m.title = cut(m.title, LIMITS.TITLE_CHARS);
+  if(typeof m.novel === "string") m.novel = cut(m.novel, LIMITS.NOVEL_CHARS);
+  if(typeof m.summary === "string") m.summary = cut(m.summary, LIMITS.SUMMARY_CHARS);
   if(isObj(m.author)){
     if(typeof m.author.name === "string") m.author.name = cut(m.author.name, LIMITS.AUTHOR_NAME_CHARS);
     if(typeof m.author.contact === "string") m.author.contact = cut(m.author.contact, LIMITS.AUTHOR_CONTACT_CHARS);
@@ -349,7 +349,8 @@ function parseFile(file, opts){
     return Promise.reject(FspkImportError("E_BAD_INPUT", "没有可读的文件"));
   if(typeof file.size === "number" && file.size > LIMITS.PACK_BYTES)
     return Promise.reject(FspkImportError("E_PACK_TOO_LARGE", "剧本包超过 20MB 上限"));
-  return file.arrayBuffer().then(function(ab){ return parsePack(new Uint8Array(ab), opts); });
+  return Promise.resolve().then(function(){ return file.arrayBuffer(); })
+    .then(function(ab){ return parsePack(new Uint8Array(ab), opts); });
 }
 
 var API = {

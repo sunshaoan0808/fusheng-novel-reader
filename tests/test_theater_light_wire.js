@@ -29,7 +29,7 @@ t("index 加载 rp/theater_light.js（在 rp/theater.js 前）与 js/app_theater
   scriptSrcs.includes("rp/theater_light.js") && scriptSrcs.includes("js/app_theater_light.js")
   && scriptSrcs.indexOf("rp/theater_light.js") < scriptSrcs.indexOf("js/app_theater_light.js")
   && scriptSrcs.indexOf("js/app_theater_light.js") < scriptSrcs.indexOf("app.js"));
-t("index 静态脚本数为 215（基线 200 + 2 个新脚本 + rp/worldtick.js）", scriptSrcs.length === 215, "当前 " + scriptSrcs.length);
+t("index 静态脚本数为 217（基线 200 + 2 个新脚本 + rp/worldtick.js）", scriptSrcs.length === 217, "当前 " + scriptSrcs.length);
 t("index 不引入远程脚本", !/<script[^>]+src=["']\s*https?:/i.test(index));
 t("app_theater_light.js 是 app 分段 35 且 INDEX.md 记录",
   /^\/\* 浮生 · app 分段 35：/.test(uiSrc)

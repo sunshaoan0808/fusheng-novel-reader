@@ -12,7 +12,7 @@ t("index 加载 rp/calendar.js", scripts.includes("rp/calendar.js"));
 t("rp/calendar.js 紧跟 rp/ledger.js",
   scripts.includes("rp/ledger.js")
   && scripts.indexOf("rp/calendar.js") === scripts.indexOf("rp/ledger.js") + 1);
-t("index 静态脚本数 <= 215（同步 +rp/selfcheck.js / +rp/lines.js / +rp/blobstore.js / +rp/imgstore.js / +rp/space.js / +rp/theater.js / +rp/events.js +rp/darklines.js / +rp/imglook.js / +rp/bgm.js +js/app_bgm.js / +rp/bgm_auto.js / +rp/points.js / +rp/theater_light.js +js/app_theater_light.js / +rp/worldtick.js）", scripts.length <= 215);
+t("index 静态脚本数 <= 217（同步 +rp/selfcheck.js / +rp/lines.js / +rp/blobstore.js / +rp/imgstore.js / +rp/space.js / +rp/theater.js / +rp/events.js +rp/darklines.js / +rp/imglook.js / +rp/bgm.js +js/app_bgm.js / +rp/bgm_auto.js / +rp/points.js / +rp/theater_light.js +js/app_theater_light.js / +rp/worldtick.js）", scripts.length <= 217);
 
 function mkCtx(withVars){
   const store = new Map();
@@ -132,7 +132,7 @@ CV.save(vScope, {calendar: cal, anchor, almanacs});
 const bVars = PV.buildMessages(card, {novel: "茶馆", history: []}, {maxContext: 8192});
 t("有 RP_VARS 时仍读 calendar scopeKey 口径", bVars.preview.indexOf(HEAD) >= 0);
 vm.runInContext("CHAT = {mode:'group', members:['乙','甲']};", ctxV);
-const groupScope = CV.scopeKey("group", "乙+甲");
+const groupScope = CV.scopeKey("group", ["乙","甲"].map(x=>encodeURIComponent(x)).sort().join("|"));
 CV.save(groupScope, {calendar: cal, anchor, almanacs});
 const bGroup = PV.buildMessages(card, {novel: "茶馆", history: []}, {maxContext: 8192});
 t("group 模式 scope 与 vars 前缀转换一致", bGroup.preview.indexOf(HEAD) >= 0);

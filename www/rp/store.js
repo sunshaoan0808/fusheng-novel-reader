@@ -174,6 +174,12 @@ function _lsKeys(){
   }catch(e){ return []; }
 }
 
+/* 写一次持久化标记；已有标记则无需重写（P0-2: 写失败必须返回 false，调用方不得删旧副本） */
+function _markOnce(prefix, k){
+  if(_lsGet(prefix + k) === "1") return true;
+  return _lsSet(prefix + k, "1");
+}
+
 /* ---- IndexedDB 底层（Promise 封装） ---- */
 var _dbPromise = null;
 function _openDb(){
@@ -212,13 +218,41 @@ function _openDb(){
 function _tx(mode, fn){
   return _openDb().then(function(db){
     return new Promise(function(resolve, reject){
-      var tx, store, req;
+      var tx, store, req, result, settled = false;
+      function fail(err){
+        if(settled) return;
+        settled = true;
+        reject(err || new Error("idb tx failed"));
+      }
       try{ tx = db.transaction(OS_NAME, mode); }catch(err){ reject(err); return; }
       try{ store = tx.objectStore(OS_NAME); }catch(err){ reject(err); return; }
+      /* 真实 IDBTransaction 原型上有 oncomplete；以此判断是否需要等事务提交。
+       * 请求 onsuccess 只代表语句执行成功，不等于事务 commit 成功（P0-1）。 */
+      var waitCommit = !!(tx && ("oncomplete" in tx));
+      if(waitCommit){
+        tx.oncomplete = function(){
+          if(settled) return;
+          settled = true;
+          resolve(result);
+        };
+        tx.onabort = function(e){
+          fail((e && e.target && e.target.error) || tx.error || new Error("idb tx abort"));
+        };
+        tx.onerror = function(e){
+          fail((e && e.target && e.target.error) || tx.error || new Error("idb tx error"));
+        };
+      }
       try{ req = fn(store); }catch(err){ reject(err); return; }
-      req.onsuccess = function(e){ resolve(e && e.target ? e.target.result : undefined); };
+      req.onsuccess = function(e){
+        result = e && e.target ? e.target.result : undefined;
+        if(!waitCommit){
+          if(settled) return;
+          settled = true;
+          resolve(result);
+        }
+      };
       req.onerror = function(e){
-        reject((e && e.target && e.target.error) || new Error("idb op failed"));
+        fail((e && e.target && e.target.error) || new Error("idb op failed"));
       };
     });
   });
@@ -232,18 +266,19 @@ function fileOK(){
   }catch(e){ return false; }
 }
 function hasFileMark(k){ return _lsGet(FILE_PREFIX + k) === "1"; }
-/* 文件层写入：成功记标记 + 删 localStorage/IDB 副本（只留一份）；失败抛错由调用方回退 */
+/* 文件层写入：文件先落盘，再写标记，标记成功后才删 localStorage/IDB 副本；
+ * 标记写失败时撤掉新文件并抛错，保留旧 LS 副本（P0-2 不留孤儿）。 */
 function fileSetItem(k, v){
-  memSet(k, v);
   return NDFILE.setItem(k, v).then(function(){
-    _lsSet(FILE_PREFIX + k, "1");
+    if(!_markOnce(FILE_PREFIX, k)){
+      try{ NDFILE.removeItem(k); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+      throw new Error("store: file mark failed: " + k);
+    }
+    memSet(k, v);
     _lsDel(k); _lsDel(IDX_PREFIX + k); _lsDel(COPY_PREFIX + k);
     if(SUPPORTED()){
       _tx("readwrite", function(s){ return s.delete(k); }).then(function(){}, function(){});
     }
-  }, function(err){
-    delete MEM[k];
-    throw err;
   });
 }
 
@@ -279,33 +314,70 @@ function getItemAsync(key){
 function idbSetItem(k, v){
   if(SUPPORTED()){
     return _tx("readwrite", function(s){ return s.put({k: k, v: v}); }).then(function(){
-      _lsSet(IDX_PREFIX + k, "1"); /* localStorage 只留索引标记 */
+      /* commit 成功后才写索引标记；标记写失败不得报成功（否则数据不可达） */
+      if(!_markOnce(IDX_PREFIX, k)) throw new Error("store: idb mark failed: " + k);
     }, function(){
       /* IDB 抛错：同步回退 localStorage。
        * P1-9(a): 必须清掉 COPY 标记，否则 warmCache 会用 IDB 里的旧值盖掉本次回退的新值。
        * P1-9(b): LS 回退也失败（配额）则 reject，不能 resolve 假装成功。 */
       if(!_lsSet(k, v)) throw new Error("store: persist failed (idb+ls): " + k);
       _lsDel(COPY_PREFIX + k);
+      _lsDel(IDX_PREFIX + k); /* 新值在 LS，旧 IDX 标记不能继续指向旧 IDB 值 */
     });
   }
   if(!_lsSet(k, v)) throw new Error("store: persist failed (ls): " + k);
   return Promise.resolve();
 }
+/* 同步文件层写入（仅 >256KB 且有原生同步桥接时可用）：
+ * 供 saveHist 等同步接口在大值路径避开 localStorage 5MB 上限；成功返回 true，
+ * 未处理或失败返回 false 由调用方回退。标记/清理顺序与 fileSetItem 一致（P0-2）。 */
+function setItemSync(key, value){
+  var k = String(key), v = (value == null) ? "" : String(value);
+  if(!fileOK() || v.length <= FILE_MIN_BYTES) return false;
+  var br = null;
+  try{
+    if(typeof Android !== "undefined" && Android &&
+       typeof Android.ndFileWrite === "function") br = Android;
+  }catch(e){ br = null; }
+  if(!br) return false;
+  var r;
+  try{ r = br.ndFileWrite(k, v); }catch(e){ return false; }
+  if(r !== "ok") return false;
+  if(!_markOnce(FILE_PREFIX, k)){
+    try{ if(typeof br.ndFileDelete === "function") br.ndFileDelete(k); }catch(e){}
+    return false;
+  }
+  memSet(k, v);
+  _lsDel(k); _lsDel(IDX_PREFIX + k); _lsDel(COPY_PREFIX + k);
+  if(SUPPORTED()){
+    _tx("readwrite", function(s){ return s.delete(k); }).then(function(){}, function(){});
+  }
+  return true;
+}
 function setItemAsync(key, value){
   var k = String(key), v = String(value);
+  function dropOldFile(){
+    if(!hasFileMark(k)) return;
+    _lsDel(FILE_PREFIX + k);
+    if(fileOK()) NDFILE.removeItem(k).then(function(){}, function(){});
+  }
   if(fileOK() && v.length > FILE_MIN_BYTES){
-    /* P1-9(b): 文件层失败再走 IDB；IDB（含 LS 回退）也失败则整体 reject
-     *（此前最终都 resolve，成功提示是假的）。idbSetItem 只在全部落盘失败时 reject，
-     * 成功时 resolve，故此处无需二次校验（直接查 LS/MEM 会误判 IDB 成功为失败）。 */
+    /* P1-9(b): 文件层失败再走 IDB；IDB（含 LS 回退）也失败则整体 reject。
+     * P0-3: 只有新值确认落盘成功后才清旧文件/旧标记；失败时旧层原样保留可读。 */
     return fileSetItem(k, v).then(function(){}, function(){
-      return idbSetItem(k, v).then(function(){ memSet(k, v); });
+      return idbSetItem(k, v).then(function(){
+        memSet(k, v);
+        dropOldFile();
+      });
     });
   }
   if(fileOK() && hasFileMark(k)){
-    /* 值缩小到阈值下：撤下文件层，回 IDB/localStorage。
-     * P2-7: 不再 delete MEM[k]（降级不得比失败前更差，保留同步读命中）。 */
-    _lsDel(FILE_PREFIX + k);
-    NDFILE.removeItem(k).then(function(){}, function(){});
+    /* 值缩小到阈值下：先把新值写到 IDB/LS 并确认成功，再撤下旧文件与标记。
+     * P0-3: 新写失败时旧文件/旧标记原样保留，不得先删旧值。 */
+    return idbSetItem(k, v).then(function(){
+      memSet(k, v);
+      dropOldFile();
+    });
   }
   return idbSetItem(k, v);
 }
@@ -440,8 +512,9 @@ function evictHistToIdb(k, v, spare){
   return idbSetItem(k, v).then(function(){
     return getIdbOnly(k).then(function(back){
       if(back !== v) return false;
+      /* 标记未持久化前绝不删 LS 副本（已有 IDX 标记也算已有可达登记） */
+      if(!_markOnce(COPY_PREFIX, k) && !hasIdbMark(k)) return false;
       memSet(k, v);
-      _lsSet(COPY_PREFIX + k, "1");
       if(!spare && _lsGet(k) === v) _lsDel(k);
       return true;
     }, function(){ return false; });
@@ -458,29 +531,30 @@ function syncBig(key, value){
   var hist = isHistKey(k);
   var mv = isMoveKey(k);
   if(!hist && !mv && v.length <= BIG_MIN_BYTES) return;
-  memSet(k, v);
+  function fallbackIdb(){
+    if(!SUPPORTED()) return;
+    if(hist || mv) evictHistToIdb(k, v, hist && k === lastChatKey());
+    else idbSetItem(k, v).then(function(){
+      _markOnce(COPY_PREFIX, k);
+      memSet(k, v);
+    }, function(){});
+  }
   if(fileOK() && v.length > FILE_MIN_BYTES){
-    NDFILE.setItem(k, v).then(function(){
-      _lsSet(FILE_PREFIX + k, "1");
-      _lsDel(k); _lsDel(IDX_PREFIX + k); _lsDel(COPY_PREFIX + k);
-      if(SUPPORTED()){
-        _tx("readwrite", function(s){ return s.delete(k); }).then(function(){}, function(){});
-      }
-    }, function(){
-      /* 文件层失败（配额/IO）：回退 IDB 路径（历史键/真搬家键仍走搬家，其余复制） */
-      if(SUPPORTED()){
-        if(hist || mv) evictHistToIdb(k, v, hist && k === lastChatKey());
-        else idbSetItem(k, v).then(function(){ _lsSet(COPY_PREFIX + k, "1"); }, function(){});
-      }
-    });
+    fileSetItem(k, v).then(function(){}, fallbackIdb);
     return;
   }
   if(hist || mv){
     if(SUPPORTED()) evictHistToIdb(k, v, hist && k === lastChatKey());
+    else memSet(k, v); /* 无 IDB：LS 是主存，同步镜像可更新 */
     return;
   }
   if(SUPPORTED()){
-    idbSetItem(k, v).then(function(){ _lsSet(COPY_PREFIX + k, "1"); }, function(){});
+    idbSetItem(k, v).then(function(){
+      _markOnce(COPY_PREFIX, k);
+      memSet(k, v);
+    }, function(){});
+  } else {
+    memSet(k, v);
   }
 }
 /* 纯 IDB 读取（不回退 localStorage），供 cleanup 验证落盘用 */
@@ -675,6 +749,7 @@ return {
   hasIdbMark: hasIdbMark,
   getItemAsync: getItemAsync,
   setItemAsync: setItemAsync,
+  setItemSync: setItemSync,
   removeItemAsync: removeItemAsync,
   migrate: migrate,
   idbBytes: idbBytes,

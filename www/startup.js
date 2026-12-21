@@ -1665,6 +1665,8 @@ function normalize(e, index){
     priority: (index || 0) + 1,
     _legacyPriority: (isLegacyShape && typeof e.priority === "number") ? e.priority : null,
     constant: !!e.constant,
+    /* 条件门诊断（EJS 渲染后为空 / 显式条件失败 / minMessages 未达），供 build 逐条诊断 */
+    _conditionFailed: !!(e._conditionFailed || e.conditionFailed || e.condition === false || e.conditionMet === false || e.disabledByCondition),
     inclusionGroup: grp,
     knowers: arrOf(e.knowers).map(trimStr).filter(Boolean),
     groupWeight: (e.groupWeight === undefined || e.groupWeight === "" || e.groupWeight === null)
@@ -1990,6 +1992,24 @@ function evalEntry(e, text){
   return pHits;
 }
 
+/* 带原因码的单条目求值（A1 诊断）: 区分主词未命中 vs 辅词不符 */
+function evalEntryDiag(e, text){
+  if(e.constant) return {ok: true, m: 0, primaryHits: [], secondaryHits: [], reason: "matched"};
+  var pHitsArr = e.key.filter(function(k){ return keyMatches(k, text, e); });
+  if(!pHitsArr.length) return {ok: false, reason: "no-primary-hit", primaryHits: [], secondaryHits: []};
+  var sec = e.keysecondary, sHitsArr = [];
+  if(sec.length){
+    sHitsArr = sec.filter(function(k){ return keyMatches(k, text, e); });
+    var L = e.selectiveLogic;
+    var fail = (L === SELECTIVE.AND_ANY && !sHitsArr.length) ||
+      (L === SELECTIVE.AND_ALL && sHitsArr.length !== sec.length) ||
+      (L === SELECTIVE.NOT_ANY && sHitsArr.length > 0) ||
+      (L === SELECTIVE.NOT_ALL && sHitsArr.length === sec.length);
+    if(fail) return {ok: false, reason: "secondary-failed", primaryHits: pHitsArr, secondaryHits: sHitsArr};
+  }
+  return {ok: true, m: pHitsArr.length, primaryHits: pHitsArr, secondaryHits: sHitsArr, reason: "matched"};
+}
+
 /* 互斥组过滤: 每组只激活一条 (groupWeight 加权随机; prioritizeInclusion 时按 priority 取首)。 */
 function filterGroups(list){
   var groups = {}, nogroup = [];
@@ -2040,49 +2060,68 @@ function postFilter(list){
   return filterGroups(list);
 }
 
+/* 匹配内核（保留逐条诊断）: isMessages=true 时每条目用 depth 扫描最近 N 条消息。 */
+function matchDiag(entries, textOrMessages, msgCount, isMessages){
+  var list = normalizeAll(entries);
+  var msgs = isMessages ? (textOrMessages || []).map(function(m){
+    return typeof m === "string" ? m : str(m && m.content);
+  }) : null;
+  var plainText = isMessages ? "" : str(textOrMessages);
+  var textByDepth = {};
+  var pre = [], diagMap = {};
+  list.forEach(function(e){
+    var d = {
+      id: e.id, name: e.name, title: e.name, enabled: e.enabled,
+      constant: e.constant, priority: e.priority, placement: e.placement,
+      sourcePath: "lorebook#" + e.id,
+      reason: "", reasonDetail: "", primaryHits: [], secondaryHits: [], hits: [],
+      tokens: 0, selected: false
+    };
+    d.tokens = estTokens("- 《" + (e.name || "无标题") + "》：" + e.content);
+    diagMap[e.id] = d;
+    if(!e.enabled){ d.reason = "disabled"; return; }
+    if(e._conditionFailed){ d.reason = "condition-failed"; return; }
+    if(!e.constant && e.minMessages > 0 && msgCount != null && msgCount < e.minMessages){
+      d.reason = "condition-failed"; d.reasonDetail = "min-messages"; return;
+    }
+    var text = plainText;
+    if(isMessages && !e.constant){
+      var dep = e.depth || 4;
+      if(!Object.prototype.hasOwnProperty.call(textByDepth, dep)){
+        textByDepth[dep] = msgs.slice(-dep).join("\n");
+      }
+      text = textByDepth[dep];
+    }
+    var r = evalEntryDiag(e, text);
+    d.primaryHits = r.primaryHits || [];
+    d.secondaryHits = r.secondaryHits || [];
+    if(!r.ok){ d.reason = r.reason; return; }
+    e._m = r.m;
+    pre.push(e);
+  });
+  var finalList = postFilter(pre);
+  var finalSet = {};
+  finalList.forEach(function(e){ finalSet[e.id] = 1; });
+  pre.forEach(function(e){
+    var d = diagMap[e.id];
+    if(finalSet[e.id]){
+      d.reason = "matched"; d.selected = true;
+      d.hits = (d.primaryHits || []).concat(d.secondaryHits || []);
+    } else {
+      d.reason = (e.probability < 100) ? "probability-rejected" : "group-filtered";
+    }
+  });
+  return {list: list, matched: finalList, diags: list.map(function(e){ return diagMap[e.id]; })};
+}
+
 /* 匹配: entries 原始条目数组; text 文本(或消息数组, 见 matchMessages); msgCount 聊天消息数(供 minMessages)。 */
 function match(entries, text, msgCount){
-  var list = normalizeAll(entries);
-  text = str(text);
-  var out = [];
-  list.forEach(function(e){
-    if(!e.enabled) return;
-    if(!e.constant && e.minMessages > 0 && msgCount != null && msgCount < e.minMessages) return;
-    var m = evalEntry(e, text);
-    if(m < 0) return;
-    e._m = m;
-    out.push(e);
-  });
-  return postFilter(out);
+  return matchDiag(entries, text, msgCount, false).matched;
 }
 
 /* 按消息数组匹配: 每条目用 depth (默认 4) 决定扫描最近 N 条消息。 */
 function matchMessages(entries, messages, msgCount){
-  var list = normalizeAll(entries);
-  var msgs = (messages || []).map(function(m){
-    return typeof m === "string" ? m : str(m && m.content);
-  });
-  var out = [];
-  /* v37 性能: 同 depth 的消息拼接只做一次。原先每条目各自 slice+join,
-   * 200 条目 = 200 次全量字符串拼接, 是每次发送的主要延迟来源之一。 */
-  var textByDepth = {};
-  list.forEach(function(e){
-    if(!e.enabled) return;
-    if(!e.constant && e.minMessages > 0 && msgCount != null && msgCount < e.minMessages) return;
-    var text = "";
-    if(!e.constant){
-      var d = e.depth || 4;
-      if(!Object.prototype.hasOwnProperty.call(textByDepth, d)){
-        textByDepth[d] = msgs.slice(-d).join("\n");
-      }
-      text = textByDepth[d];
-    }
-    var m = evalEntry(e, text);
-    if(m < 0) return;
-    e._m = m;
-    out.push(e);
-  });
-  return postFilter(out);
+  return matchDiag(entries, messages, msgCount, true).matched;
 }
 
 /* 组装注入文本: textOrMessages 可为字符串或消息数组。
@@ -2091,9 +2130,12 @@ function matchMessages(entries, messages, msgCount){
 function build(entries, textOrMessages, budgetTokens, msgCount, estFn, opts){
   estFn = estFn || estTokens;
   budgetTokens = Math.max(0, num(budgetTokens, 0));
-  var matched = Array.isArray(textOrMessages)
-    ? matchMessages(entries, textOrMessages, msgCount)
-    : match(entries, textOrMessages, msgCount);
+  var isMessages = Array.isArray(textOrMessages);
+  var res = matchDiag(entries, textOrMessages, msgCount, isMessages);
+  var matched = res.matched;
+  var diagMap = {};
+  res.diags.forEach(function(d){ diagMap[d.id] = d; });
+  var lines = [], lineDiags = [], placed = {}, hits = [], placedHits = [];
   /* 可选有界递归扫描：初始命中条目的 content 里若命中另一条世界书关键词，
    * 再带入下一层；默认 maxDepth=2 / maxExtra=4，防止条目链无限膨胀。
    * 未传 opts.recursive 或关闭时行为与旧版完全一致。 */
@@ -2129,34 +2171,48 @@ function build(entries, textOrMessages, budgetTokens, msgCount, estFn, opts){
       }
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  var lines = [], placed = {}, hits = [];
   matched.forEach(function(e){
-    if(hits.length >= LORE_MAX_HITS) return;
+    var d = diagMap[e.id];
     var line = "- 《" + (e.name || "无标题") + "》：" + e.content;
+    var tok = estFn(line);
+    if(d) d.tokens = tok;
+    if(hits.length + placedHits.length >= LORE_MAX_HITS){
+      if(d && d.selected){ d.selected = false; d.reason = "hit-limit"; }
+      return;
+    }
     var anchor = PLACEMENT_ANCHOR[e.placement];
     if(anchor){
       var cur = placed[anchor] || "";
       placed[anchor] = e.placementPosition === "before"
         ? line + (cur ? "\n" + cur : "")
         : (cur ? cur + "\n" : "") + line;
+      placedHits.push({title: e.name || "无标题", probability: e.probability, priority: e.priority});
     } else {
-      lines.push(line);
+      lines.push(line); lineDiags.push(d);
     }
     hits.push({title: e.name || "无标题", probability: e.probability, priority: e.priority});
   });
   /* 无条目级 budget (Janitor 无此字段): 只按总预算裁剪默认段 */
-  var used = 0, keptLines = [], keptIdx = [];
+  var used = 0, keptLines = [], keptDiags = [], keptIdx = [];
   for(var i = 0; i < lines.length; i++){
     var t = estFn(lines[i]);
-    if(used + t > budgetTokens) continue;
+    if(used + t > budgetTokens){
+      var bd = lineDiags[i];
+      if(bd){ bd.selected = false; bd.reason = "budget-exceeded"; bd.tokens = t; }
+      continue;
+    }
     used += t; keptLines.push(lines[i]); keptIdx.push(i);
+    if(lineDiags[i]) keptDiags.push(lineDiags[i]);
   }
   var keptHits = [];
   var di = 0;
-  hits.forEach(function(h, i){
-    if(keptIdx[di] === i){ keptHits.push(h); di++; }
-  });
-  return {text: keptLines.join("\n"), placed: placed, hits: keptHits};
+  hitIndexLoop:
+  for(var hi = 0; hi < hits.length; hi++){
+    if(keptIdx[di] === hi){ keptHits.push(hits[hi]); di++; }
+  }
+  keptHits = keptHits.concat(placedHits);
+  /* 预算只影响默认段；placed 条目本来直插对应段，不受默认预算裁剪 */
+  return {text: keptLines.join("\n"), placed: placed, hits: keptHits, diagnostics: res.diags};
 }
 
 /* ST 世界书 JSON -> 本机条目 (别名映射见规格 1.5 NLe; 缺字段走 Janitor 默认)。
@@ -2354,6 +2410,7 @@ return {
   match: match,
   matchMessages: matchMessages,
   build: build,
+  matchDiag: matchDiag,
   importST: importST,
   exportST: exportST,
   estTokens: estTokens
@@ -2761,12 +2818,42 @@ function val(f){
   return parts.join("\n").trim();
 }
 
+var lastAssembly = null; /* A1: 最近一次 buildMessages 的结构化装配快照 */
+/* 段来源路径映射（经典/ST 通用） */
+var SEG_SOURCE = {
+  identity: "prompt.js→identity", scene: "ctx.sceneText→scene", persona: "ctx.persona→persona",
+  ooc: "card.oocCorrections→ooc", sysprompt: "card.systemPrompt→sysprompt", tags: "card.tags→tags",
+  flair: "card.flair→flair", narrator: "prompt.js→NARRATOR_INSTR", core: "card.fields→core",
+  memory: "memory→memory", arc: "ctx.arc→arc", stage: "ctx.stage→stage",
+  speech: "card.fields→speech", appearance: "card.fields→appearance", examples: "card.examples→examples",
+  background: "card.fields→background", relations: "ctx.relations→relations", lore: "lorebook→lore",
+  charDesc: "card.fields→charDesc", charPers: "card.fields→charPers", scenario: "card.fields→scenario"
+};
+
 function estTokens(s){
   s = String(s || "");
   var zh = (s.match(/[\u4e00-\u9fff\u3400-\u4dbf]/g) || []).length;
   var en = (s.match(/[A-Za-z]+/g) || []).length;
   var rest = Math.max(0, s.length - zh - en * 4);
   return Math.ceil(zh * 1.6 + en * 1.3 + rest * 0.5);
+}
+function clipTokens(text, maxTokens, suffixes){
+  text = String(text || "");
+  maxTokens = Math.max(0, +maxTokens || 0);
+  if(estTokens(text) <= maxTokens) return text;
+  var suffix = "", body = text;
+  (suffixes || []).forEach(function(s){
+    if(s && body.indexOf(s) >= 0){ suffix += (suffix ? "\n" : "") + s; body = body.split(s).join(""); }
+  });
+  var marker = "\n…（预算裁剪）…";
+  var lo = 0, hi = body.length;
+  while(lo < hi){
+    var mid = Math.ceil((lo + hi) / 2);
+    if(estTokens(body.slice(0, mid) + marker + (suffix ? "\n" + suffix : "")) <= maxTokens) lo = mid;
+    else hi = mid - 1;
+  }
+  var out = body.slice(0, lo) + (lo < body.length ? marker : "") + (suffix ? "\n" + suffix : "");
+  return estTokens(out) <= maxTokens ? out : "";
 }
 
 /* ST 宏替换: {{char}}->角色名, {{user}}->玩家名(无则"你"); 大小写/空格容忍, 全局替换 */
@@ -3066,16 +3153,33 @@ var LORE_MAX_HITS = 8;  /* 单次注入上限: 按 priority 取前 N, 避免触�
 function buildLoreLegacy(worldbook, recentText, budgetTokens){
   var sel = matchLoreLegacy(worldbook, recentText);
   var lines = [], hits = [], used = 0;
-  for(var i = 0; i < sel.length && hits.length < LORE_MAX_HITS; i++){
-    var e = sel[i];
-    var t = "《" + e.title + "》：" + e.text;
-    var need = Math.min(estTokens(t), e.budget);
-    if(used + need > budgetTokens) continue;
-    lines.push("- " + t);
-    hits.push(e.title || "");
-    used += need;
-  }
-  return {text: lines.join("\n"), hits: hits};
+  var diags = [];
+  var raw = (Array.isArray(worldbook) ? worldbook : (worldbook ? [worldbook] : []));
+  raw.forEach(function(e, ix){
+    var ne = normEntry(e || {});
+    var line = "- 《" + ne.title + "》：" + ne.text;
+    var tok = estTokens(line);
+    var d = {id: (e && e.id) || ("legacy#" + ix), name: ne.title, title: ne.title,
+      enabled: !(e && e.enabled === false), constant: ne.constant,
+      sourcePath: "lorebook#" + ((e && e.id) || ("legacy#" + ix)),
+      tokens: tok, selected: false, reason: "", primaryHits: [], secondaryHits: [], hits: []};
+    if(e && e.enabled === false){ d.reason = "disabled"; diags.push(d); return; }
+    if(e && (e._conditionFailed || e.conditionFailed || e.condition === false || e.conditionMet === false)){
+      d.reason = "condition-failed"; diags.push(d); return;
+    }
+    var __hit = sel.some(function(x){ return x.title === ne.title && x.text === ne.text; });
+    if(__hit){
+      if(hits.length >= LORE_MAX_HITS){ d.reason = "hit-limit"; diags.push(d); return; }
+      var need = Math.min(tok, ne.budget);
+      if(used + need > budgetTokens){ d.reason = "budget-exceeded"; diags.push(d); return; }
+      lines.push(line); hits.push(ne.title || ""); used += need;
+      d.selected = true; d.reason = "matched"; d.hits = ne.keys.slice();
+    } else {
+      d.reason = "no-primary-hit";
+    }
+    diags.push(d);
+  });
+  return {text: lines.join("\n"), hits: hits, diagnostics: diags};
 }
 /* 人际知识隔离（2026-12-02 缺口 #6 补件）：条目带 knowers（知情人名单）时，
  * 只注入给名单内角色的聊天——秘密不再因为触发词命中就漏给不知情的角色。
@@ -3194,7 +3298,8 @@ function buildLore(worldbook, textOrMessages, budgetTokens, msgCount){
     }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     var res = RP_LOREBOOK.build(worldbook, textOrMessages, budgetTokens, msgCount, estTokens, __loreRec ? { recursive: __loreRec } : null);
     return {text: res.text, placed: res.placed,
-      hits: res.hits.map(function(h){ return h.title; }), hitDetails: res.hits};
+      hits: res.hits.map(function(h){ return h.title; }), hitDetails: res.hits,
+      diagnostics: res.diagnostics || []};
   }
   var rt = Array.isArray(textOrMessages)
     ? textOrMessages.slice(-4).map(function(m){ return m.content; }).join("\n")
@@ -3342,6 +3447,24 @@ function _stSynMarker(name, id){
  * ctx.concise 为真时 system 追加本指令; max_tokens 由调用方调低。 */
 var CONCISE_INSTR = "简洁回复：回答简短精炼，直奔主题，避免冗长铺垫；除非用户明确要求，否则不要写长段落，保持节奏轻快。";
 
+/* RP_VARS 新 scope 形如 nd_rp_vars_v1::group:<runId>::<members> / trav:<id>::；
+ * 把去掉前缀的 rest 转成对应模块的 scopeKey（保持同一 chat 口径）。 */
+function _varsToScope(rest, MOD){
+  try{
+    if(!rest || typeof MOD === "undefined" || !MOD || typeof MOD.scopeKey !== "function") return "";
+    rest = String(rest);
+    if(rest.indexOf("group:") === 0){
+      var gp = rest.indexOf("::", 6);
+      return gp >= 0 ? MOD.scopeKey("group", rest.slice(gp + 2)) : "";
+    }
+    if(rest.indexOf("trav:") === 0){
+      var tp = rest.indexOf("::", 5);
+      return tp >= 0 ? MOD.scopeKey(rest.slice(5, tp), "") : "";
+    }
+    var sep = rest.indexOf("::");
+    return sep >= 0 ? MOD.scopeKey(rest.slice(0, sep), rest.slice(sep + 2)) : "";
+  }catch(e){ return ""; }
+}
 /* 事件账本（RP_LEDGER）与当前 chat 同 scope；蒸馏 run 没有事件时为空，零变化。 */
 function _ledgerScopeFor(card, ctx){
   try{
@@ -3352,8 +3475,7 @@ function _ledgerScopeFor(card, ctx){
         var vs = String(RP_VARS.scopeFor(card, ctx) || "");
         var vm = vs.match(/^nd_rp_vars_v1::(.*)$/);
         if(vm){
-          var rest = vm[1], sep = rest.indexOf("::");
-          if(sep >= 0) return RP_LEDGER.scopeKey(rest.slice(0, sep), rest.slice(sep + 2));
+          var __sc = _varsToScope(vm[1], RP_LEDGER); if(__sc) return __sc;
         }
       }
     }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -3408,8 +3530,7 @@ function _calendarScopeFor(card, ctx){
         var vs = String(RP_VARS.scopeFor(card, ctx) || "");
         var vm = vs.match(/^nd_rp_vars_v1::(.*)$/);
         if(vm){
-          var rest = vm[1], sep = rest.indexOf("::");
-          if(sep >= 0) return RP_CALENDAR.scopeKey(rest.slice(0, sep), rest.slice(sep + 2));
+          var __sc = _varsToScope(vm[1], RP_CALENDAR); if(__sc) return __sc;
         }
       }
     }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -3443,8 +3564,7 @@ function _rulesScopeFor(card, ctx){
         var vs = String(RP_VARS.scopeFor(card, ctx) || "");
         var vm = vs.match(/^nd_rp_vars_v1::(.*)$/);
         if(vm){
-          var rest = vm[1], sep = rest.indexOf("::");
-          if(sep >= 0) return RP_RULES.scopeKey(rest.slice(0, sep), rest.slice(sep + 2));
+          var __sc = _varsToScope(vm[1], RP_RULES); if(__sc) return __sc;
         }
       }
     }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -3476,8 +3596,7 @@ function _linesScopeFor(card, ctx){
         var vs = String(RP_VARS.scopeFor(card, ctx) || "");
         var vm = vs.match(/^nd_rp_vars_v1::(.*)$/);
         if(vm){
-          var rest = vm[1], sep = rest.indexOf("::");
-          if(sep >= 0) return RP_LINES.scopeKey(rest.slice(0, sep), rest.slice(sep + 2));
+          var __sc = _varsToScope(vm[1], RP_LINES); if(__sc) return __sc;
         }
       }
     }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -3510,8 +3629,7 @@ function _pointsScopeFor(card, ctx){
         var vs = String(RP_VARS.scopeFor(card, ctx) || "");
         var vm = vs.match(/^nd_rp_vars_v1::(.*)$/);
         if(vm){
-          var rest = vm[1], sep = rest.indexOf("::");
-          if(sep >= 0) return RP_POINTS.scopeKey(rest.slice(0, sep), rest.slice(sep + 2));
+          var __sc = _varsToScope(vm[1], RP_POINTS); if(__sc) return __sc;
         }
       }
     }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -3544,8 +3662,7 @@ function _eventsScopeFor(card, ctx){
         var vs = String(RP_VARS.scopeFor(card, ctx) || "");
         var vm = vs.match(/^nd_rp_vars_v1::(.*)$/);
         if(vm){
-          var rest = vm[1], sep = rest.indexOf("::");
-          if(sep >= 0) return RP_EVENTS.scopeKey(rest.slice(0, sep), rest.slice(sep + 2));
+          var __sc = _varsToScope(vm[1], RP_EVENTS); if(__sc) return __sc;
         }
       }
     }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -3575,8 +3692,7 @@ function _darkScopeFor(card, ctx){
         var vs = String(RP_VARS.scopeFor(card, ctx) || "");
         var vm = vs.match(/^nd_rp_vars_v1::(.*)$/);
         if(vm){
-          var rest = vm[1], sep = rest.indexOf("::");
-          if(sep >= 0) return RP_DARKLINES.scopeKey(rest.slice(0, sep), rest.slice(sep + 2));
+          var __sc = _varsToScope(vm[1], RP_DARKLINES); if(__sc) return __sc;
         }
       }
     }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -3616,8 +3732,7 @@ function _quickScopeFor(card, ctx){
         var vs = String(RP_VARS.scopeFor(card, ctx) || "");
         var vm = vs.match(/^nd_rp_vars_v1::(.*)$/);
         if(vm){
-          var rest = vm[1], sep = rest.indexOf("::");
-          if(sep >= 0) return RP_RULES.scopeKey(rest.slice(0, sep), rest.slice(sep + 2));
+          var __sc = _varsToScope(vm[1], RP_RULES); if(__sc) return __sc;
         }
       }
     }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -3874,6 +3989,73 @@ function buildSeparateInjection(items){
 }
 
 /* 主入口: 返回 {messages, stats, preview} */
+/* A1 记忆诊断行: 逐条给 入选/淘汰原因 + token。只读消费 RP_MEM 状态，不改记忆模块。 */
+function memoryRowsFor(memRes, ctx, estFn){
+  var rows = [];
+  var mb = ctx && ctx.memBudgeted;
+  var memText = memRes ? String(memRes.text || "") : "";
+  function probeSel(txt, isDel, isPend){
+    var probe = String(txt || "").slice(0, 8);
+    return !isDel && !isPend && !!probe && memText.indexOf(probe) >= 0;
+  }
+  if(mb && typeof RP_MEM !== "undefined" && RP_MEM && typeof RP_MEM.get === "function"){
+    var st = RP_MEM.get(mb.runId, mb.name) || {};
+    var short = Array.isArray(st.short) ? st.short : [];
+    short.forEach(function(m, ix){
+      m = m || {};
+      var line = "- " + (m.time ? m.time + " " : "") + (m.fact || "");
+      var tok = estFn(line);
+      var isDel = !!(m.deleted || m.void || m.status === "deleted");
+      var isPend = !!(m.pending || m.status === "pending");
+      var sel = probeSel(m.fact, isDel, isPend);
+      rows.push({id: m.id != null ? m.id : ix, pool: m.pin ? "important" : "recent",
+        sourcePath: "memory#short:" + (m.id != null ? m.id : ix), text: line, tokens: tok,
+        selected: sel, reason: isDel ? "deleted" : (isPend ? "pending" : (sel ? "selected" : "budget-exceeded"))});
+    });
+    if(st.long){
+      var lt = "【长远印象】" + st.long;
+      var lsel = probeSel(st.long, false, false);
+      rows.push({id: "long", pool: "similar", sourcePath: "memory#long", text: lt,
+        tokens: estFn(lt), selected: lsel, reason: lsel ? "selected" : "budget-exceeded"});
+    }
+    function addLean(arr, pool, kind){
+      if(!Array.isArray(arr)) return;
+      arr.forEach(function(e, i){
+        if(!e) return;
+        var core = kind === "event3"
+          ? (String(e.topic || "") + (e.state ? "——" + e.state : ""))
+          : (kind === "record3" ? String(e.gist || "") : String(e.text || ""));
+        var line = kind === "event3"
+          ? ("- " + (e.t_anchor ? e.t_anchor + " " : "") + String(e.topic || "") + (e.state ? "——" + e.state : ""))
+          : (kind === "record3" ? ("- " + String(e.gist || "")) : ("- " + String(e.text || "")));
+        var isDel = !!(e.void || e.deleted || e.status === "deleted");
+        var isPend = !!(e.pending || e.status === "pending");
+        var sel = probeSel(core, isDel, isPend);
+        rows.push({id: e.id != null ? e.id : (kind + "#" + i), pool: pool,
+          sourcePath: "memory#" + kind + ":" + (e.id != null ? e.id : i), text: line,
+          tokens: estFn(line), selected: sel,
+          reason: isDel ? "deleted" : (isPend ? "pending" : (sel ? "selected" : "budget-exceeded"))});
+      });
+    }
+    addLean(st.profile3, "important", "profile3");
+    addLean(st.event3, "recent", "event3");
+    addLean(st.record3, "similar", "record3");
+  } else if(memRes && memText){
+    var parts = memText.split("\n").filter(function(x){ return /^-\s/.test(x); });
+    if(!parts.length) parts = [memText];
+    parts.forEach(function(line, ix){
+      rows.push({id: "mem" + ix, pool: "memory", sourcePath: "memory#row" + ix,
+        text: line, tokens: estFn(line), selected: true, reason: "selected"});
+    });
+  } else if(ctx && ctx.memory){
+    var t = String(ctx.memory);
+    rows.push({id: "memory", pool: "legacy", sourcePath: "ctx.memory", text: t,
+      tokens: estFn(t), selected: true, reason: "selected"});
+  }
+  return rows;
+}
+
+/* 主入口: 返回 {messages, stats, preview, lastAssembly} */
 function buildMessages(card, ctx, budget){
   ctx = ctx || {};
   budget = budget || {};
@@ -3926,6 +4108,24 @@ function buildMessages(card, ctx, budget){
     if(typeof RP_VARS !== "undefined" && RP_VARS && typeof RP_VARS.renderWorldbook === "function"){
       var __rvars = RP_VARS.ensureForChat(card, ctx);
       __wbEval = RP_VARS.renderWorldbook(ctx.worldbook || [], __rvars);
+      /* A1 条件未满足诊断: 原条目含 EJS/条件语法但求值后为空 → 标 _conditionFailed */
+      try{
+        if(Array.isArray(ctx.worldbook) && Array.isArray(__wbEval)){
+          __wbEval = __wbEval.map(function(e, ix){
+            var orig = ctx.worldbook[ix];
+            if(!orig || !e || typeof orig !== "object" || typeof e !== "object") return e;
+            var oc = String(orig.content == null ? "" : orig.content);
+            var rc = String(e.content == null ? "" : e.content);
+            if((oc.indexOf("<%") >= 0 || orig.condition === false || orig.conditionMet === false) && !rc.trim()){
+              var c2 = {};
+              Object.keys(e).forEach(function(k){ c2[k] = e[k]; });
+              c2._conditionFailed = true;
+              return c2;
+            }
+            return e;
+          });
+        }
+      }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   /* 面大纲注入（导入卡/自创卡手动维护；蒸馏 run 由模块内拦截）：
@@ -4162,6 +4362,7 @@ function buildMessages(card, ctx, budget){
   var loreRes = buildLore(loreForKnower(__wbEval, name), histForLore, loreBudget, histForLore.length);
   var loreHitTitles = loreRes.hits;
   var loreHitDetails = loreRes.hitDetails || null;
+  var loreDiagnostics = loreRes.diagnostics || [];
 
   add("quick", __quickText);
   add("selfcheck", __selfcheckText);
@@ -4209,6 +4410,7 @@ function buildMessages(card, ctx, budget){
         temporal: ctx.memBudgeted.temporal, query: ctx.memBudgeted.query,
         apex: ctx.memBudgeted.apex});
   }
+  var memRows = memoryRowsFor(memRes, ctx, estTokens);
   var memSeg = memRes ? memRes.text : (ctx.memory || "");
   var memTasks = ctx.memTasks || "";
   if(memSeg && memTasks) memSeg += "\n" + memTasks;
@@ -4240,18 +4442,86 @@ function buildMessages(card, ctx, budget){
   var __bp = blueprint();
   if(Object.keys(__bp).length) perm = perm.filter(function(sg){ return __bp[sg.kind] !== false; });
   perm.sort(function(a, b){ return a.pri - b.pri; });
+  var segments = [];
   var sysParts = [], used = 0, dropped = [], segTokens = {};
+  var __hardReserve = 0;
+  if(memSeg && !blueprint().memory) __hardReserve += estTokens("【长期记忆】\n" + MEM_CONSTRAINT);
+  if(ctx.epistemicText) __hardReserve += estTokens(String(ctx.epistemicText));
+  if(rel && !blueprint().relations) __hardReserve += estTokens("【人物关系】\n" + REL_CONSTRAINT);
   for(var i = 0; i < perm.length; i++){
     var sg = perm[i], t = estTokens(sg.text);
-    if(used + t > avail){ dropped.push(sg.kind); continue; }
-    sysParts.push(sg.text);
+    var srcPath = SEG_SOURCE[sg.kind] || ("prompt.js→" + sg.kind);
+    var chosenText = sg.text;
+    var sgAvail = sg.kind === "core" ? Math.max(0, avail - used - __hardReserve) : Math.max(0, avail - used);
+    if((sg.kind === "core" && t > sgAvail) ||
+       (used + t > avail && (sg.kind === "memory" || sg.kind === "relations"))){
+      var hardSuffix = sg.kind === "memory" ? [MEM_CONSTRAINT, ctx.epistemicText || ""]
+        : (sg.kind === "relations" ? [REL_CONSTRAINT] : []);
+      chosenText = clipTokens(sg.text, sg.kind === "core" ? sgAvail : Math.max(0, avail - used), hardSuffix);
+      t = estTokens(chosenText);
+    }
+    if(!chosenText || used + t > avail){
+      dropped.push(sg.kind);
+      segments.push({role: "system", kind: sg.kind, sourcePath: srcPath, tokens: estTokens(sg.text),
+        text: sg.text, included: false, reason: "over-budget", merged: true});
+      continue;
+    }
+    sysParts.push(chosenText);
     used += t;
     segTokens[sg.kind] = t;  // P0-5: 各段 token 供 Prompt 诊断展示
+    segments.push({role: "system", kind: sg.kind, sourcePath: srcPath, tokens: t,
+      text: chosenText, included: true, merged: true});
   }
 
   var left = avail - used;
-  var hist = [], hUsed = 0, hDropped = 0;
+  var hist = [], hUsed = 0, hDropped = 0, hKeep = [], hDrop = [];
   var src = ctx.history || [];
+  /* A1/F 历史成对裁剪保护: 从新到旧按「user+assistant 问答对」为整体装入；
+   * 预算装不下整对则整对丢弃（标 pair-over-budget），不让历史以半截问答开头。 */
+  function planHistory(srcArr, available){
+    var n = srcArr.length, units = [], j = n - 1;
+    while(j >= 0){
+      var idxs = [j];
+      if(srcArr[j] && srcArr[j].role === "assistant" && j > 0 &&
+         srcArr[j - 1] && srcArr[j - 1].role === "user"){ idxs = [j - 1, j]; j -= 2; }
+      else j -= 1;
+      var cost = 0;
+      for(var ui = 0; ui < idxs.length; ui++) cost += estTokens(srcArr[idxs[ui]].content) + 6;
+      units.push({idxs: idxs, cost: cost});
+    }
+    var keptMap = {}, dropMap = {}, remain = available, exhausted = false;
+    for(var u = 0; u < units.length; u++){
+      var unit = units[u];
+      if(!exhausted && unit.cost <= remain){
+        remain -= unit.cost;
+        for(var ki = 0; ki < unit.idxs.length; ki++)
+          keptMap[unit.idxs[ki]] = {reason: unit.idxs.length > 1 ? "pair-kept" : "kept"};
+      } else if(!exhausted){
+        exhausted = true;
+        for(var di = 0; di < unit.idxs.length; di++){
+          var ix = unit.idxs[di];
+          var single = estTokens(srcArr[ix].content) + 6;
+          dropMap[ix] = {reason: unit.idxs.length > 1 ? "pair-over-budget" : "over-budget",
+            pairProtected: unit.idxs.length > 1 && single <= remain};
+        }
+      } else {
+        for(var dj = 0; dj < unit.idxs.length; dj++) dropMap[unit.idxs[dj]] = {reason: "budget-exhausted"};
+      }
+    }
+    var outHist = [], outKeep = [], outDrop = [], outUsed = 0;
+    for(var x = 0; x < n; x++){
+      var m = srcArr[x], mt = estTokens(m.content) + 6;
+      if(Object.prototype.hasOwnProperty.call(keptMap, x)){
+        outHist.push({role: m.role, content: m.content}); outUsed += mt;
+        outKeep.push({index: x, role: m.role, tokens: mt, reason: keptMap[x].reason});
+      } else {
+        var dm = dropMap[x] || {reason: "over-budget"};
+        outDrop.push({index: x, role: m.role, tokens: mt, reason: dm.reason,
+          pairProtected: !!dm.pairProtected});
+      }
+    }
+    return {hist: outHist, hUsed: outUsed, hDropped: outDrop.length, keep: outKeep, drop: outDrop};
+  }
   var messages, sysText, post;
   var stDropped = [], stName = null;
   if(stP){
@@ -4582,17 +4852,26 @@ function buildMessages(card, ctx, budget){
         if(typeof fixedParts[pk] === "string" && pk !== "charName" && pk !== "userName") fixedParts[pk] = "";
       });
       var fixedCost = RP_PRESET.sysTokens({prompts: pList}, fixedParts);
+      var hardBlocks = [];
+      if(memSeg && !__bpOff("memory")) hardBlocks.push("【长期记忆】\n" + MEM_CONSTRAINT);
+      if(ctx.epistemicText) hardBlocks.push(String(ctx.epistemicText));
+      if(rel && !__bpOff("relations")) hardBlocks.push("【人物关系】\n" + REL_CONSTRAINT);
+      var hardText = hardBlocks.join("\n\n"), hardCost = estTokens(hardText);
       var appAvail = Math.max(0, stAvail - fixedCost - Math.min(512, Math.floor(stAvail * 0.2)));
       var kept = [], keptCost = 0;
       for(var pi = 0; pi < perm.length; pi++){
-        var pt = estTokens(perm[pi].text);
-        if(keptCost + pt <= appAvail){ kept.push(perm[pi].text); keptCost += pt; }
+        var ptxt = perm[pi].text.replace(MEM_CONSTRAINT, "").replace(REL_CONSTRAINT, "");
+        var bodyAvail = Math.max(0, appAvail - hardCost - keptCost);
+        var clipped = clipTokens(ptxt, bodyAvail);
+        var pt = estTokens(clipped);
+        if(clipped && keptCost + pt + hardCost <= appAvail){ kept.push(clipped); keptCost += pt; }
         else stDropped.push(perm[pi].kind);
       }
       Object.keys(parts).forEach(function(pk){
         if(typeof parts[pk] === "string" && pk !== "charName" && pk !== "userName") parts[pk] = "";
       });
-      parts.charDesc = kept.join("\n\n");
+      parts.charDesc = clipTokens(kept.join("\n\n") + (hardText ? "\n\n" + hardText : ""), appAvail,
+        [MEM_CONSTRAINT, REL_CONSTRAINT, ctx.epistemicText || ""]);
       stDropped.push("App 分段按优先级裁剪");
     }
     var pUsed = (typeof RP_PRESET.sysTokens === "function") ? RP_PRESET.sysTokens({prompts: pList}, parts) : 0;
@@ -4603,7 +4882,10 @@ function buildMessages(card, ctx, budget){
         if(!pList[qi].marker && pList[qi].role === "system"){ di = qi; break; }
       if(di < 0){
         if(!parts.charDesc) break;
-        parts.charDesc = parts.charDesc.slice(0, Math.max(0, parts.charDesc.length - 160));
+        var beforeClip = parts.charDesc;
+        parts.charDesc = clipTokens(beforeClip, Math.max(0, estTokens(beforeClip) - 160),
+          [MEM_CONSTRAINT, REL_CONSTRAINT, ctx.epistemicText || ""]);
+        if(parts.charDesc === beforeClip) break;
         stDropped.push("角色段超预算截短");
         pUsed = RP_PRESET.sysTokens({prompts: pList}, parts);
         continue;
@@ -4614,13 +4896,30 @@ function buildMessages(card, ctx, budget){
     }
     used = pUsed;
     left = Math.max(0, stAvail - used);
-    for(var j = src.length - 1; j >= 0; j--){
-      var m = src[j];
-      var mt = estTokens(m.content) + 6;
-      if(hUsed + mt > left){ hDropped = j + 1; break; }
-      hist.unshift({role: m.role, content: m.content});
-      hUsed += mt;
-    }
+    var hpSt = planHistory(src, left);
+    hist = hpSt.hist; hUsed = hpSt.hUsed; hDropped = hpSt.hDropped;
+    hKeep = hpSt.keep; hDrop = hpSt.drop;
+    /* ST 段来源快照 */
+    Object.keys(parts).forEach(function(pk){
+      if(pk === "charName" || pk === "userName" || pk === "history") return;
+      if(typeof parts[pk] === "string" && parts[pk]){
+        segments.push({role: "system", kind: pk,
+          sourcePath: SEG_SOURCE[pk] || ("stPreset→" + pk),
+          tokens: estTokens(parts[pk]), text: parts[pk], included: true, merged: true});
+      }
+    });
+    (pList || []).forEach(function(pe, pxi){
+      if(!pe || pe.enabled === false || pe.marker) return;
+      if(!pe.content) return;
+      segments.push({role: pe.role || "system", kind: "stPreset",
+        sourcePath: "stPreset#" + String(pe.identifier || pe.name || pxi),
+        tokens: estTokens(String(pe.content)), text: String(pe.content), included: true});
+    });
+    hpSt.keep.forEach(function(k){
+      segments.push({role: k.role, kind: "history",
+        sourcePath: "history#" + k.index, tokens: k.tokens,
+        text: (src[k.index] && src[k.index].content) || "", included: true});
+    });
     parts.history = hist;
     messages = RP_PRESET.assemble({prompts: pList}, parts);
     if(ctx.concise){ /* 简洁指令并入首条 system */
@@ -4645,10 +4944,16 @@ function buildMessages(card, ctx, budget){
           if(messages[hx].role === _lh.role && messages[hx].content === _lh.content){ _hEnd = hx + 1; break; }
       }
       var _sdd = Math.max(0, Math.min(hist.length, card.depthPrompt.depth || 0));
+      var _dpt = subMacros(card.depthPrompt.prompt, name, ctx.personaName);
       messages.splice(_hEnd - _sdd, 0, {role: card.depthPrompt.role || "system",
-        content: subMacros(card.depthPrompt.prompt, name, ctx.personaName)});
+        content: _dpt});
+      segments.push({role: card.depthPrompt.role || "system", kind: "depthPrompt",
+        sourcePath: "card.depthPrompt", tokens: estTokens(_dpt), text: _dpt,
+        included: true, messageIndex: _hEnd - _sdd});
     }
     messages.push({role: "system", content: post});
+    segments.push({role: "system", kind: "post", sourcePath: "prompt.js→postInstructions",
+      tokens: estTokens(post), text: post, included: true, messageIndex: messages.length - 1});
     sysText = messages.map(function(mm){ return "[" + mm.role + "]\n" + mm.content; }).join("\n\n");
     /* 2026-12-12 S4: 诊断统计改用 ST 组装的真实数据, 不再沿用经典 perm 循环结果。 */
     dropped = stDropped.slice();
@@ -4658,13 +4963,9 @@ function buildMessages(card, ctx, budget){
       if(typeof parts[pk] === "string" && parts[pk]) segTokens[pk] = estTokens(parts[pk]);
     });
   }else{
-  for(var j2 = src.length - 1; j2 >= 0; j2--){
-    var m2 = src[j2];
-    var mt2 = estTokens(m2.content) + 6;
-    if(hUsed + mt2 > left){ hDropped = j2 + 1; break; }
-    hist.unshift({role: m2.role, content: m2.content});
-    hUsed += mt2;
-  }
+  var hpC = planHistory(src, left);
+  hist = hpC.hist; hUsed = hpC.hUsed; hDropped = hpC.hDropped;
+  hKeep = hpC.keep; hDrop = hpC.drop;
 
   sysText = sysParts.join("\n\n");
   /* ST 宏全局替换(酒馆卡 description/personality 常带 {{char}}/{{user}}, 不替换模型看到字面宏) */
@@ -4672,35 +4973,67 @@ function buildMessages(card, ctx, budget){
   if(ctx.concise) sysText += "\n\n" + CONCISE_INSTR; /* #15 简洁回复指令 */
   messages = [{role: "system", content: sysText}];
   for(var k = 0; k < hist.length; k++) messages.push(hist[k]);
+  hKeep.forEach(function(hk, hki){
+    segments.push({role: hk.role, kind: "history", sourcePath: "history#" + hk.index,
+      tokens: hk.tokens, text: (src[hk.index] && src[hk.index].content) || "",
+      included: true, messageIndex: 1 + hki});
+  });
   post = postInstructions(name, ctx.pov, ctx.person);
   /* P0 卡兼容: 卡片 post_history_instructions 拼到 post-history 位置 (ST 语义: 历史之后、生成之前) */
   if(card.postHistoryInstructions) post += "\n" + String(card.postHistoryInstructions).trim();
   post = subMacros(post, name, ctx.personaName);
   if(preset.lengthFloor) post += "\n" + LENGTH_FLOOR_INSTR;
   messages.push({role: "system", content: post});
+  segments.push({role: "system", kind: "post", sourcePath: "prompt.js→postInstructions",
+    tokens: estTokens(post), text: post, included: true, messageIndex: messages.length - 1});
   /* P0 卡兼容 v3: depth_prompt 按 depth 插到历史中 (ST 语义: 距末尾 depth 条消息处) */
   if(card.depthPrompt && card.depthPrompt.prompt){
     var dd = Math.max(0, Math.min(hist.length, card.depthPrompt.depth || 0));
     var at = 1 + hist.length - dd;
+    var dpTxt = subMacros(card.depthPrompt.prompt, name, ctx.personaName);
     messages.splice(at, 0, {role: card.depthPrompt.role || "system",
-      content: subMacros(card.depthPrompt.prompt, name, ctx.personaName)});
+      content: dpTxt});
+    segments.push({role: card.depthPrompt.role || "system", kind: "depthPrompt",
+      sourcePath: "card.depthPrompt", tokens: estTokens(dpTxt), text: dpTxt,
+      included: true, messageIndex: at});
   }
   }
 
   /* 本轮增补指令(掷骰判定等, 调用方按本轮消息生成): 与玩家行动铁律同位压尾,
    * 经典与 ST 两条组装路径都生效; 穿越路径有自己的同名机制, 不走这里。 */
   var _pvTail = ""; /* S3: ST 分支 sysText 已含铁律, 预览只追加压尾增补 */
+  var _tailLeft = Math.max(0, avail - used - hUsed);
   if(ctx.extraPrompt){
-    messages.push({role: "system", content: String(ctx.extraPrompt)});
-    post += "\n\n" + String(ctx.extraPrompt);
-    _pvTail += "\n\n" + String(ctx.extraPrompt);
+    var _extraText = clipTokens(String(ctx.extraPrompt), _tailLeft);
+    var _extraTokens = estTokens(_extraText);
+    if(_extraText){
+      messages.push({role: "system", content: _extraText});
+      segments.push({role: "system", kind: "extraPrompt", sourcePath: "ctx.extraPrompt",
+        tokens: _extraTokens, text: _extraText, included: true, messageIndex: messages.length - 1});
+      used += _extraTokens; _tailLeft -= _extraTokens;
+      post += "\n\n" + _extraText;
+      _pvTail += "\n\n" + _extraText;
+    }else segments.push({role: "system", kind: "extraPrompt", sourcePath: "ctx.extraPrompt",
+      tokens: estTokens(String(ctx.extraPrompt)), text: String(ctx.extraPrompt), included: false,
+      reason: "over-budget", merged: true});
   }
 
   /* 飞轮纠偏回注（2026-12-02）：诊断台账未闭环问题的纠正指令，与本轮增补同位压尾；
    * 条目被复查判 gone（verified）后自动不再注入。经典与 ST 两条路径都生效。 */
   try{
     var _dirBlk = (typeof RP_AILOG !== "undefined" && RP_AILOG.directiveBlock) ? RP_AILOG.directiveBlock() : "";
-    if(_dirBlk){ messages.push({role: "system", content: _dirBlk}); post += "\n\n" + _dirBlk; _pvTail += "\n\n" + _dirBlk; }
+    if(_dirBlk){
+      var _dirText = clipTokens(_dirBlk, _tailLeft);
+      var _dirTokens = estTokens(_dirText);
+      if(_dirText){
+        messages.push({role: "system", content: _dirText});
+        segments.push({role: "system", kind: "directive", sourcePath: "RP_AILOG.directiveBlock",
+          tokens: _dirTokens, text: _dirText, included: true, messageIndex: messages.length - 1});
+        used += _dirTokens; _tailLeft -= _dirTokens;
+        post += "\n\n" + _dirText; _pvTail += "\n\n" + _dirText;
+      }else segments.push({role: "system", kind: "directive", sourcePath: "RP_AILOG.directiveBlock",
+        tokens: estTokens(_dirBlk), text: _dirBlk, included: false, reason: "over-budget", merged: true});
+    }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 
   /* 2026-12-16 ST 正则兼容: 预设的 promptOnly 脚本 + 当前角色卡局部正则按
@@ -4803,6 +5136,25 @@ function buildMessages(card, ctx, budget){
     try{ segTokens.points = estTokens(__pointsText); }catch(e){}
   }
 
+  var __msgTokens = 0;
+  for(var mti = 0; mti < messages.length; mti++)
+    __msgTokens += estTokens(messages[mti] && messages[mti].content);
+  lastAssembly = {
+    version: 1,
+    preset: preset.name,
+    stPreset: stName,
+    budget: {maxCtx: maxCtx, response: reserve, priming: priming, avail: avail,
+      sysTokens: used, histTokens: hUsed, histAvail: left},
+    segments: segments,
+    historyKeep: hKeep,
+    historyDrop: hDrop,
+    worldbookDiagnostics: loreDiagnostics,
+    memoryRows: memRows,
+    droppedSegs: dropped.slice(),
+    totals: {sysTokens: used, histTokens: hUsed, messagesTokens: __msgTokens,
+      messageCount: messages.length},
+    concise: !!ctx.concise
+  };
   return {
     messages: messages,
     stats: {maxCtx: maxCtx, avail: avail, sysTokens: used, histTokens: hUsed,
@@ -4819,12 +5171,13 @@ function buildMessages(card, ctx, budget){
       (__zonesAppended ? "\n\n" + __zonesText : "") +
       (__adultAppended ? "\n\n" + __adultText : "") +
       (__pointsAppended ? "\n\n" + __pointsText : ""),
+    lastAssembly: lastAssembly,
   };
 }
 
-return {
+var __api = {
   buildMessages: buildMessages, postInstructions: postInstructions, PRESETS: PRESETS, gateByCitations: gateByCitations,
-  estTokens: estTokens, renderFields: renderFields, LAYERS: LAYERS, matchLore: matchLore,
+  estTokens: estTokens, clipTokens: clipTokens, renderFields: renderFields, LAYERS: LAYERS, matchLore: matchLore,
   buildLore: buildLore, loreForKnower: loreForKnower, LABELS: LABELS, buildExamples: buildExamples,
   blueprint: blueprint, setBlueprintSeg: setBlueprintSeg, blueprintHist: blueprintHist,
   restoreBlueprint: restoreBlueprint, bpDiff: bpDiff, blueprintKinds: BP_DISABLEABLE,
@@ -4843,7 +5196,14 @@ return {
   CONCISE_INSTR: CONCISE_INSTR, subMacros: subMacros,
   FLAIR: FLAIR, flairInstr: flairInstr,
   STAGE_ORDER: STAGE_ORDER, STAGE_LABEL: STAGE_LABEL,
+  getLastAssembly: function(){ return lastAssembly; }
 };
+try{
+  Object.defineProperty(__api, "lastAssembly", {
+    get: function(){ return lastAssembly; }, enumerable: true, configurable: true
+  });
+}catch(e){ __api.lastAssembly = lastAssembly; }
+return __api;
 })();
 
 ;
@@ -4866,6 +5226,221 @@ return {
  *   injection_depth 注入历史(0=紧贴末尾); 新增条目增删改排 API
  *   (addEntry/updateEntry/moveEntry/deleteEntry), 自定义条目走同一套组装与宏求值。
  */
+/* ReDoS 静态闸（与 rp/lorebook.js、rp/chat.js 同源；ST 预设/角色卡正则长度上限 4000）。
+ * rxUnsafe(p) === true 表示模式不安全（空/超长/灾难性回溯形态）。 */
+var ND_RX_UNSAFE = (function(){
+"use strict";
+function rxUnsafe(p){
+  p = String(p == null ? "" : p);
+  if(!p || p.length > 4000) return true;
+  var LB = String.fromCharCode(123), RB = String.fromCharCode(125);
+  var PROBE = "09azAZ_ -.!\t\r\n中文「」，。";
+  var mc = {};
+  function mkre(src){
+    if(Object.prototype.hasOwnProperty.call(mc, src)) return mc[src];
+    var r = null;
+    try{ r = new RegExp("^(?:" + src + ")$"); }catch(e){ r = null; }
+    return (mc[src] = r);
+  }
+  function ov(a, b){
+    if(a === "." || b === ".") return true;
+    var A = mkre(a), B = mkre(b);
+    if(!A || !B) return true;
+    for(var k = 0; k < PROBE.length; k++){
+      var ch = PROBE.charAt(k);
+      if(A.test(ch) && B.test(ch)) return true;
+    }
+    return false;
+  }
+  function splitAlts(s){
+    var out = [], st = 0, depth = 0, i = 0, cls = false;
+    for(; i < s.length; i++){
+      var c = s.charAt(i);
+      if(c === "\\"){ i++; continue; }
+      if(cls){ if(c === "]") cls = false; continue; }
+      if(c === "["){ cls = true; continue; }
+      if(c === "("){ depth++; continue; }
+      if(c === ")"){ depth--; continue; }
+      if(c === "|" && depth === 0){ out.push(s.slice(st, i)); st = i + 1; }
+    }
+    out.push(s.slice(st));
+    return out;
+  }
+  function matchParen(s, i){
+    var d = 0, cls = false;
+    for(; i < s.length; i++){
+      var c = s.charAt(i);
+      if(c === "\\"){ i++; continue; }
+      if(cls){ if(c === "]") cls = false; continue; }
+      if(c === "["){ cls = true; continue; }
+      if(c === "(") d++;
+      else if(c === ")"){ d--; if(!d) return i; }
+    }
+    return -1;
+  }
+  function lit(c){
+    return "^$.*+?()[]|\\".indexOf(c) >= 0 ? "\\" + c : c;
+  }
+  function readQ(s, i){
+    var c = s.charAt(i);
+    if(c === "*") return {min: 0, max: Infinity, len: 1, lazy: false};
+    if(c === "+") return {min: 1, max: Infinity, len: 1, lazy: false};
+    if(c === "?") return {min: 0, max: 1, len: 1, lazy: false};
+    if(c === LB){
+      var e = s.indexOf(RB, i);
+      if(e < 0) return null;
+      var m = /^(\d+)(,(\d*))?$/.exec(s.slice(i + 1, e));
+      if(!m) return null;
+      return {min: +m[1], max: m[2] ? (m[3] === "" ? Infinity : +m[3]) : +m[1], len: e - i + 1, lazy: false};
+    }
+    return null;
+  }
+  function wild(a){ return a === "." || a === "[\\s\\S]" || a === "[\\w\\W]" || a === "[\\d\\D]"; }
+  function lax(atom, q){ return !!(q && q.lazy && wild(atom)); }
+  function feed(st, atom, q){
+    if(q && q.max <= 1 && q.min === 0){
+      if(st.optAtom !== null && ov(st.optAtom, atom)) st.opt++;
+      else { st.opt = 1; st.optAtom = atom; }
+      return st.opt < 6;
+    }
+    st.opt = 0; st.optAtom = null;
+    if(q && q.max > 8){
+      if(st.prev !== null && ov(st.prev, atom)){
+        if(st.adj){
+          /* 相邻无界量词：两段都能吃掉同一批字符 => 回溯爆炸。唯一放行的是
+           * ST 极常见的"惰性通配"写法 \s*([\s\S]*?)\s*（至少一侧是惰性通配）。 */
+          if(!(lax(st.prev, st.prevQ) || lax(atom, q))) return false;
+        } else {
+          st.chain++;
+          if(st.chain >= 2) return false;
+        }
+      } else st.chain = 0;
+      st.prev = atom; st.prevQ = q; st.adj = true;
+      return true;
+    }
+    if(st.prev !== null){
+      if(ov(st.prev, atom)) st.adj = false;
+      else { st.prev = null; st.prevQ = null; st.chain = 0; st.adj = false; }
+    }
+    return true;
+  }
+  function parseAlt(s, st){
+    var i = 0, first = null, hasQ = false, maxQ = 0;
+    while(i < s.length){
+      var c = s.charAt(i), atom = null, zero = false, q = null;
+      if(c === "("){
+        var close = matchParen(s, i);
+        if(close < 0) return null;
+        var j = i + 1, look = false;
+        if(s.charAt(j) === "?"){
+          var c2 = s.charAt(j + 1);
+          if(c2 === ":") j += 2;
+          else if(c2 === "=" || c2 === "!"){ look = true; j += 2; }
+          else if(c2 === "<"){
+            var c3 = s.charAt(j + 2);
+            if(c3 === "=" || c3 === "!"){ look = true; j += 3; }
+            else {
+              var gt = s.indexOf(">", j);
+              if(gt < 0 || gt > close) return null;
+              look = true; j = gt + 1;
+            }
+          } else return null;
+        }
+        var inner = s.slice(j, close);
+        var info = parseSeq(inner);
+        if(!info) return null;
+        if(info.hasQ){ hasQ = true; if(info.maxQ > maxQ) maxQ = info.maxQ; }
+        var atomSrc = (info.alt || info.first === null) ? "." : info.first;
+        var gq = readQ(s, close + 1);
+        i = close + 1;
+        if(gq){
+          i += gq.len;
+          if(s.charAt(i) === "?"){ gq.lazy = true; i++; if(readQ(s, i)) return null; }
+          else if(readQ(s, i)) return null;
+        }
+        if(gq && gq.max > 1 && !look){
+          if(info.hasQ && (gq.max > 8 || info.maxQ > 8)) return null;
+          if(info.alt && gq.max > 8) return null;
+        }
+        if(gq){ hasQ = true; if(gq.max > maxQ) maxQ = gq.max; }
+        if(look || info.first === null) continue;
+        if(gq){ if(!feed(st, atomSrc, gq)) return null; }
+        else if(!info.alt){
+          var sub = parseAlt(inner, st);
+          if(!sub) return null;
+        } else {
+          if(!feed(st, atomSrc, null)) return null;
+        }
+        if(first === null) first = atomSrc;
+        continue;
+      }
+      if(c === ")" || c === "|") return null;
+      if(c === "\\"){
+        var d = s.charAt(i + 1);
+        if(!d) return null;
+        if(d === "b" || d === "B"){ zero = true; i += 2; }
+        else if("dDwWsS".indexOf(d) >= 0){ atom = "\\" + d; i += 2; }
+        else if(d >= "1" && d <= "9"){ atom = "."; i += 2; while(/[0-9]/.test(s.charAt(i))) i++; }
+        else if(d === "k"){ atom = "."; var e1 = s.indexOf(">", i); i = e1 < 0 ? i + 2 : e1 + 1; }
+        else if(d === "p" || d === "P"){ atom = "."; var e2 = s.indexOf(RB, i); i = e2 < 0 ? i + 2 : e2 + 1; }
+        else if(d === "u"){ atom = s.slice(i, i + 6); i += 6; }
+        else if(d === "x"){ atom = s.slice(i, i + 4); i += 4; }
+        else if(d === "c"){ atom = s.slice(i, i + 3); i += 3; }
+        else { atom = "\\" + d; i += 2; }
+      } else if(c === "["){
+        var j2 = i + 1;
+        if(s.charAt(j2) === "^") j2++;
+        while(j2 < s.length && s.charAt(j2) !== "]"){
+          j2 += (s.charAt(j2) === "\\") ? 2 : 1;
+        }
+        if(j2 >= s.length) return null;
+        atom = s.slice(i, j2 + 1); i = j2 + 1;
+      } else if(c === "."){ atom = "."; i++; }
+      else if(c === "^" || c === "$"){ zero = true; i++; }
+      else { atom = lit(c); i++; }
+      var q2 = readQ(s, i);
+      if(q2){
+        i += q2.len;
+        if(s.charAt(i) === "?"){ q2.lazy = true; i++; }
+        if(readQ(s, i)) return null;
+        hasQ = true; if(q2.max > maxQ) maxQ = q2.max;
+        if(!zero && !feed(st, atom, q2)) return null;
+      } else if(!zero){
+        if(!feed(st, atom, null)) return null;
+      }
+      if(!zero && first === null) first = atom;
+    }
+    return {first: first, hasQ: hasQ, maxQ: maxQ};
+  }
+  function parseSeq(seq){
+    var alts = splitAlts(seq), alt = alts.length > 1, first = null, hasQ = false, maxQ = 0;
+    for(var k = 0; k < alts.length; k++){
+      var st = {prev: null, prevQ: null, adj: false, chain: 0, opt: 0, optAtom: null};
+      var r = parseAlt(alts[k], st);
+      if(!r) return null;
+      if(first === null && r.first !== null && r.first !== undefined) first = r.first;
+      if(r.hasQ) hasQ = true;
+      if(r.maxQ > maxQ) maxQ = r.maxQ;
+    }
+    return {first: first, alt: alt, hasQ: hasQ, maxQ: maxQ};
+  }
+  if(!parseSeq(p)) return true;
+  return false;
+}
+return rxUnsafe;
+})();
+function ND_PARSE_REGEX(r){
+  var s = String((r && r.findRegex != null) ? r.findRegex : "");
+  var flags = "";
+  var m = s.match(/^\/([\s\S]*)\/([a-z]*)$/);
+  if(m){ s = m[1]; flags = m[2] || ""; }
+  flags = flags.replace(/[^gimsuy]/g, "");
+  if(!s) return null;
+  if(s.length > 4000 || ND_RX_UNSAFE(s)) return null;
+  try{ new RegExp(s, flags); }catch(e){ return null; }
+  return {pattern: s, flags: flags};
+}
+
 (function(){
 "use strict";
 
@@ -5254,7 +5829,7 @@ function parseFile(json, fallbackName){
           maxDepth: (r.maxDepth == null ? null : +r.maxDepth),
           runOnEdit: r.runOnEdit === true
         };
-      });
+      }).filter(function(r){ return !!ND_PARSE_REGEX(r); });
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var preset = {
@@ -5559,13 +6134,11 @@ window.RP_PRESET = {
 "use strict";
 
 function compile(r){
-  var s = String((r && r.findRegex) || "");
-  var flags = "";
-  var m = s.match(/^\/([\s\S]*)\/([a-z]*)$/);
-  if(m){ s = m[1]; flags = m[2] || ""; }
-  flags = flags.replace(/[^gimsuy]/g, "");
+  var p = ND_PARSE_REGEX(r);
+  if(!p) throw new Error("unsafe or empty regex");
+  var flags = p.flags;
   if(flags.indexOf("g") < 0) flags += "g";
-  return new RegExp(s, flags);
+  return new RegExp(p.pattern, flags);
 }
 
 function placementOk(r, role){
@@ -5720,12 +6293,77 @@ function balanceTags(text){
   return out;
 }
 
+function _sanDecodeUrlEntities(s){
+  return String(s == null ? "" : s)
+    .replace(/&#x([0-9a-f]+);?/gi, function(m, h){ var n = parseInt(h, 16); return isFinite(n) ? String.fromCharCode(n) : m; })
+    .replace(/&#(\d+);?/g, function(m, d){ var n = parseInt(d, 10); return isFinite(n) ? String.fromCharCode(n) : m; })
+    .replace(/&colon;?/gi, ":").replace(/&tab;?/gi, "\t").replace(/&newline;?/gi, "\n");
+}
+function _sanSafeUrl(v, isImg){
+  var raw = String(v == null ? "" : v).trim();
+  var dec = _sanDecodeUrlEntities(raw).replace(/[\u0000-\u0020\u007f]+/g, "");
+  if(isImg && /^data:image\/(?:png|jpe?g|gif|webp);base64,[a-z0-9+/=]+$/i.test(dec)) return raw;
+  var m = /^([a-z][a-z0-9+.-]*):/i.exec(dec);
+  if(m){
+    var scheme = m[1].toLowerCase();
+    if(scheme === "http" || scheme === "https" || (!isImg && scheme === "mailto")) return raw;
+    return "";
+  }
+  return raw;
+}
 function sanitize(html){
-  return String(html == null ? "" : html)
-    .replace(/<script[\s\S]*?<\/script>/gi, "")
-    .replace(/\son\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, "")
-    /* 2026-12-16: ST 面板常默认折叠; 浮生兼容层统一展开(缺 open 的 details 自动补) */
-    .replace(/<details\b(?![^>]*\bopen\b)/gi, "<details open");
+  var s = String(html == null ? "" : html);
+  /* 注释与危险容器整体剥离（含未闭合到文末的形态，避免解析器容错复活） */
+  s = s.replace(/<!--[\s\S]*?(?:-->|$)/g, "");
+  s = s.replace(/<(script|style|iframe|frame|frameset|object|embed|applet|svg|math|template|noscript|textarea|title|xmp|noembed|plaintext)\b[\s\S]*?(?:<\/\1\s*>|$)/gi, "");
+  var ALLOW = {p:1,span:1,details:1,summary:1,section:1,div:1,small:1,b:1,i:1,em:1,strong:1,u:1,br:1,hr:1,
+    ul:1,ol:1,li:1,h1:1,h2:1,h3:1,h4:1,h5:1,h6:1,a:1,img:1,code:1,pre:1,blockquote:1,sup:1,sub:1,
+    table:1,thead:1,tbody:1,tr:1,td:1,th:1};
+  var OK_ATTR = {class:1,style:1,open:1,role:1,"aria-hidden":1,title:1,href:1,src:1,alt:1,target:1,rel:1,
+    width:1,height:1,colspan:1,rowspan:1,align:1};
+  function escAttr(v){
+    return String(v == null ? "" : v).replace(/&/g, "&amp;").replace(/"/g, "&quot;")
+      .replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  }
+  s = s.replace(/<\/?([A-Za-z][A-Za-z0-9:-]*)((?:"[^"]*"|'[^']*'|[^>"'])*)(?:>|$)/g, function(all, rawName, rest){
+    var name = String(rawName || "").toLowerCase();
+    if(!ALLOW[name]) return "";
+    if(all.charAt(1) === "/") return (name === "br" || name === "hr" || name === "img") ? "" : "</" + name + ">";
+    var attrs = String(rest || "").replace(/\/\s*$/, "");
+    var keep = [], hasOpen = false, hasBlank = false;
+    attrs.replace(/([^\s"'=<>`\/]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g, function(am, an, dq, sq, bare){
+      var an2 = String(an || "").toLowerCase();
+      var val = dq != null ? dq : (sq != null ? sq : (bare != null ? bare : ""));
+      if(/^on/i.test(an2) || an2 === "srcdoc" || an2 === "srcset" || an2 === "formaction" ||
+         an2 === "action" || an2 === "xlink:href" || an2 === "xmlns" || an2 === "ping" ||
+         an2 === "background" || an2 === "dynsrc" || an2 === "lowsrc") return "";
+      if(!OK_ATTR[an2]) return "";
+      if(an2 === "href"){
+        if(name !== "a") return "";
+        val = _sanSafeUrl(val, false);
+        if(!val) return "";
+      }
+      if(an2 === "src"){
+        if(name !== "img") return "";
+        val = _sanSafeUrl(val, true);
+        if(!val) return "";
+      }
+      if(an2 === "style"){
+        if(/url\s*\(|expression\s*\(|@import|behavior\s*:|-moz-binding|javascript\s*:/i.test(val)) return "";
+      }
+      if(an2 === "target"){
+        if(String(val).toLowerCase() !== "_blank") return "";
+        hasBlank = true;
+      }
+      if(an2 === "open"){ hasOpen = true; keep.push("open"); return ""; }
+      keep.push(an2 + '="' + escAttr(val) + '"');
+      return "";
+    });
+    if(name === "details" && !hasOpen) keep.unshift("open");
+    if(name === "a" && hasBlank && keep.join(" ").indexOf("rel=") < 0) keep.push('rel="noopener noreferrer"');
+    return "<" + name + (keep.length ? " " + keep.join(" ") : "") + ">";
+  });
+  return s;
 }
 
 function runOne(r, text){
@@ -5910,14 +6548,7 @@ function _finiteNum(v){
   return isFinite(n) ? n : null;
 }
 function _validFind(s){
-  try{
-    var pat = s, flags = "";
-    var m = s.match(/^\/([\s\S]*)\/([a-z]*)$/);
-    if(m){ pat = m[1]; flags = m[2] || ""; }
-    flags = flags.replace(/[^gimsuy]/g, "");
-    new RegExp(pat, flags);
-    return true;
-  }catch(e){ return false; }
+  return !!ND_PARSE_REGEX({findRegex: s});
 }
 function sanitizeScripts(raw){
   var out = [];
@@ -12899,9 +13530,11 @@ async function generateImage(cfg, prompt, model){
   throw new Error("生图返回为空");
 }
 async function tts(cfg, text, model, voice){
+  var headers = {"Content-Type": "application/json"};
+  if(cfg.key) headers["Authorization"] = "Bearer " + cfg.key;
   var r = await __fetch(apiBase(cfg) + "/audio/speech", {
     method: "POST",
-    headers: Object.assign({"Content-Type": "application/json", "Authorization": "Bearer " + cfg.key}, __hdr(cfg.base)),
+    headers: Object.assign(headers, __hdr(cfg.base)),
     body: JSON.stringify({model: model, input: text.slice(0, 800), voice: voice || "alloy"}),
   });
   if(!r.ok) throw new Error("TTS 接口 " + r.status);
@@ -13990,6 +14623,15 @@ function memCtxFor(runId, name, card, novel, temporal, query, apex){
   return {runId: runId, name: name, cardId: (card && (card.id || card.cardId)) || null,
     novel: novel || null, temporal: temporal || null, query: query || "", apex: apex || null};
 }
+/* 变量读写统一走 RP_VARS.scopeFor，并由发送期上下文显式给出 scope，避免异步期间 CHAT 漂移 */
+function varScopeFor(card, runId, name, chatMode, members, travId){
+  try{
+    if(typeof RP_VARS !== "undefined" && RP_VARS && typeof RP_VARS.scopeFor === "function")
+      return RP_VARS.scopeFor(card, {runId: runId || "", name: name || "",
+        chatMode: chatMode || "", members: members, travId: travId || ""});
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return "";
+}
 /* APEX-MEM 检索时冲突消解：similar 池 record 候选先按人物收窄，矛盾时便宜小模型裁决一次。
  * 无候选/无矛盾时零额外调用；任何异常返回 null（调用方走旧 record 渲染路径）。 */
 async function apexFor(runId, name, card, query, cfg, callChat){
@@ -14155,6 +14797,7 @@ async function greeting(runId, name, cfg, novel, opts){
     var __gcut = (typeof keyEventsCutOf === "function") ? keyEventsCutOf(__grun, opts) : null;
     var b = RP_PROMPT.buildMessages(card || {name: name, fields: {}},
       {novel: novel, history: [], persona: RP_PERSONA.renderText(RP_PERSONA.resolve(runId)),
+       runId: runId, name: name, chatMode: "single",
        personaName: (RP_PERSONA.resolve(runId) || {}).name || "", sceneText: opts.sceneText || "",
        worldbook: promptWorldbook(synthRunFor(runId, name) || (window.__DATA__.runs || {})[runId] || {}, runId, card, name,
          (typeof effectiveChapterIdxOf === "function" && effectiveChapterIdxOf(__grun, opts) >= 0) ? effectiveChapterIdxOf(__grun, opts) : null),
@@ -14595,7 +15238,8 @@ async function send(runId, name, text, opts){
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var b = RP_PROMPT.buildMessages(stageCardFor(runId, name, card, stageAutoCtx(run, opts)), {
-    novel: run.novel, worldbook: promptWorldbook(run, runId, card, name, ((typeof effectiveChapterIdxOf === "function" ? effectiveChapterIdxOf(run, opts) : -1) >= 0 ? effectiveChapterIdxOf(run, opts) : null)), relations: (typeof AGENT_RELATIONS !== "undefined" ? AGENT_RELATIONS.merged(runId, (typeof relationsAt === "function" ? relationsAt(run, (typeof keyEventsCutOf === "function" ? keyEventsCutOf(run, opts) : 1)) : run.relations), name) : run.relations),
+    novel: run.novel, runId: runId, name: name, chatMode: "single",
+    worldbook: promptWorldbook(run, runId, card, name, ((typeof effectiveChapterIdxOf === "function" ? effectiveChapterIdxOf(run, opts) : -1) >= 0 ? effectiveChapterIdxOf(run, opts) : null)), relations: (typeof AGENT_RELATIONS !== "undefined" ? AGENT_RELATIONS.merged(runId, (typeof relationsAt === "function" ? relationsAt(run, (typeof keyEventsCutOf === "function" ? keyEventsCutOf(run, opts) : 1)) : run.relations), name) : run.relations),
     memory: memPrompt, memTasks: memTasks, emotionText: opts.emotionText || "", epistemicText: opts.epistemicText || "",
     memBudgeted: memCtxFor(runId, name, card, run.novel, temporal, text, apex),
     arc: arcText,
@@ -14809,7 +15453,8 @@ async function send(runId, name, text, opts){
   var wireRes = null;
   try{
     if(typeof RP_WIRING !== "undefined"){
-      wireRes = await RP_WIRING.settleReply(reply, {runId: runId, name: name});
+      wireRes = await RP_WIRING.settleReply(reply, {runId: runId, name: name,
+        varScope: varScopeFor(card, runId, name, "single")});
       if(wireRes && wireRes.cleanText && wireRes.cleanText !== reply) reply = wireRes.cleanText;
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -15053,7 +15698,8 @@ async function regenerate(runId, name, opts){
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var b = RP_PROMPT.buildMessages(stageCardFor(runId, name, card, stageAutoCtx(run, opts)), {
-    novel: run.novel, worldbook: promptWorldbook(run, runId, card, name, ((typeof effectiveChapterIdxOf === "function" ? effectiveChapterIdxOf(run, opts) : -1) >= 0 ? effectiveChapterIdxOf(run, opts) : null)), relations: (typeof AGENT_RELATIONS !== "undefined" ? AGENT_RELATIONS.merged(runId, (typeof relationsAt === "function" ? relationsAt(run, (typeof keyEventsCutOf === "function" ? keyEventsCutOf(run, opts) : 1)) : run.relations), name) : run.relations),
+    novel: run.novel, runId: runId, name: name, chatMode: "single",
+    worldbook: promptWorldbook(run, runId, card, name, ((typeof effectiveChapterIdxOf === "function" ? effectiveChapterIdxOf(run, opts) : -1) >= 0 ? effectiveChapterIdxOf(run, opts) : null)), relations: (typeof AGENT_RELATIONS !== "undefined" ? AGENT_RELATIONS.merged(runId, (typeof relationsAt === "function" ? relationsAt(run, (typeof keyEventsCutOf === "function" ? keyEventsCutOf(run, opts) : 1)) : run.relations), name) : run.relations),
     memory: RP_MEM.renderBudgeted ? "" : RP_MEM.renderPrompt(mem),
     memTasks: RP_TASKS.renderPrompt(runId, name, lastUserText),
     memBudgeted: memCtxFor(runId, name, card, run.novel, temporalRe, lastUserText, apexRe),
@@ -15149,6 +15795,7 @@ async function regenerate(runId, name, opts){
   try{
     if(typeof RP_WIRING !== "undefined"){
       wireRe = await RP_WIRING.settleReply(reply, {runId: runId, name: name,
+        varScope: varScopeFor(card, runId, name, "single"),
         revertFavor: (last.wire && last.wire.favorChanges) || []});
       if(wireRe && wireRe.cleanText && wireRe.cleanText !== reply) reply = wireRe.cleanText;
     }
@@ -15351,6 +15998,10 @@ async function genOneSpeaker(runId, run, members, speaker, text, h, opts, budget
   var regenLast = opts._regenLast || null;
   var regenUpto = (opts._regenUpto != null) ? opts._regenUpto : h.length;
   var activeCard = cardOrEmpty(runId, speaker);
+  /* 群聊记忆/任务独立 scope：世界 + 排序成员集，避免与单聊同名角色共用 RP_MEM/RP_TASKS 键 */
+  var groupMemRunId = "group:" + encodeURIComponent(String(runId || "")) + "|" +
+    (members || []).map(function(m){ return encodeURIComponent(String(m)); }).sort().join("|");
+  var groupVarScope = varScopeFor(activeCard, runId, speaker, "group", members);
   var others = members.filter(function(m){ return m !== speaker; });
   var otherCards = others.map(function(m){ return findCard(runId, m); });
 
@@ -15360,15 +16011,15 @@ async function genOneSpeaker(runId, run, members, speaker, text, h, opts, budget
    * 延后到后续已确认的单人提交管线；取消/过期草稿不能触发这些副作用。
    * 重生同样跳过记忆整理/任务，避免一次重抽又改长期记忆。 */
   if(!opts.hostMode && !regenLast){
-    await RP_MEM.maybeAnalyze(runId, speaker, h, cfg,
+    await RP_MEM.maybeAnalyze(groupMemRunId, speaker, h, cfg,
       function(c, ms, t){ return RP_NET.complete(c, ms, t); }, spHint);
-    await RP_TASKS.maybeRun(runId, speaker, h, cfg,
+    await RP_TASKS.maybeRun(groupMemRunId, speaker, h, cfg,
       function(c, ms, t){ return RP_NET.complete(c, ms, t); }, spHint);
   }
   var wsIdSpk = (typeof groupKey !== "undefined") ? groupKey(runId, members) : (runId + "|" + speaker);
   var regenHist = regenLast ? h.slice(0, regenUpto) : h;
   var temporalSpk = opts.hostMode ? null : await temporalFor(wsIdSpk, activeCard, run.novel, regenHist, (typeof effectiveChapterIdxOf === "function" && effectiveChapterIdxOf(run, opts) >= 0) ? keyEventsCutOf(run, opts) : null);
-  var apexSpk = opts.hostMode ? null : await apexFor(runId, speaker, activeCard, text, cfg,
+  var apexSpk = opts.hostMode ? null : await apexFor(groupMemRunId, speaker, activeCard, text, cfg,
     function(c, ms, t){ return RP_NET.complete(c, ms, t); });
   var arcTextSpk = arcTextFor(runId, speaker, activeCard, (typeof keyEventsCutOf === "function" ? keyEventsCutOf(run, opts) : 1));
   var isVisitGroup = typeof ND_CLASSICS !== "undefined" && members.some(function(n){ return !!ND_CLASSICS.visitorFor(runId, n); });
@@ -15383,10 +16034,11 @@ async function genOneSpeaker(runId, run, members, speaker, text, h, opts, budget
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var b = RP_PROMPT.buildMessages(stageCardFor(runId, speaker, activeCard, stageAutoCtx(run, opts)), {
-    novel: run.novel, worldbook: promptWorldbook(run, runId, activeCard, speaker, ((typeof effectiveChapterIdxOf === "function" ? effectiveChapterIdxOf(run, opts) : -1) >= 0 ? effectiveChapterIdxOf(run, opts) : null)), relations: (typeof AGENT_RELATIONS !== "undefined" ? AGENT_RELATIONS.merged(runId, (typeof relationsAt === "function" ? relationsAt(run, (typeof keyEventsCutOf === "function" ? keyEventsCutOf(run, opts) : 1)) : run.relations), speaker) : run.relations),
-    memory: RP_MEM.renderBudgeted ? "" : RP_MEM.renderPrompt(RP_MEM.get(runId, speaker)),
-    memTasks: RP_TASKS.renderPrompt(runId, speaker, text),
-    memBudgeted: memCtxFor(runId, speaker, activeCard, run.novel, temporalSpk, text, apexSpk),
+    novel: run.novel, runId: runId, name: speaker, chatMode: "group", members: members,
+    worldbook: promptWorldbook(run, runId, activeCard, speaker, ((typeof effectiveChapterIdxOf === "function" ? effectiveChapterIdxOf(run, opts) : -1) >= 0 ? effectiveChapterIdxOf(run, opts) : null)), relations: (typeof AGENT_RELATIONS !== "undefined" ? AGENT_RELATIONS.merged(runId, (typeof relationsAt === "function" ? relationsAt(run, (typeof keyEventsCutOf === "function" ? keyEventsCutOf(run, opts) : 1)) : run.relations), speaker) : run.relations),
+    memory: RP_MEM.renderBudgeted ? "" : RP_MEM.renderPrompt(RP_MEM.get(groupMemRunId, speaker)),
+    memTasks: RP_TASKS.renderPrompt(groupMemRunId, speaker, text),
+    memBudgeted: memCtxFor(groupMemRunId, speaker, activeCard, run.novel, temporalSpk, text, apexSpk),
     arc: arcTextSpk,
     keyEventsStage: (typeof keyEventsStageOf === "function" ? keyEventsStageOf(run, opts) : "early"),
     keyEventsCut: (typeof keyEventsCutOf === "function" ? keyEventsCutOf(run, opts) : 1),
@@ -15541,7 +16193,8 @@ async function genOneSpeaker(runId, run, members, speaker, text, h, opts, budget
   var wireG = null;
   try{
     if(!opts.hostMode && typeof RP_WIRING !== "undefined"){
-      wireG = await RP_WIRING.settleReply(reply, {runId: runId, name: speaker});
+      wireG = await RP_WIRING.settleReply(reply, {runId: runId, name: speaker,
+        varScope: groupVarScope, chatMode: "group", members: members});
       if(wireG && wireG.cleanText && wireG.cleanText !== reply) reply = wireG.cleanText;
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -15572,7 +16225,7 @@ async function genOneSpeaker(runId, run, members, speaker, text, h, opts, budget
         ppa: opts.ppa, userText: text, keyRound: ppaKeyRound(opts._dirText),
         callChat: function(c, ms, t, m){ return RP_NET.complete(c, ms, t, m, {reasoningEffort: opts.reasoningEffort}); },
         cfg: cfg, name: speaker, draft: reply,
-        basis: ppaBasisFor(runId, speaker, activeCard, wsIdSpk, arcTextSpk),
+        basis: ppaBasisFor(groupMemRunId, speaker, activeCard, wsIdSpk, arcTextSpk),
         onAligning: opts.onAligning
       });
       if(ppaSpkR) reply = ppaSpkR.text;
@@ -16086,7 +16739,8 @@ async function sendTraverse(travId, text, opts){
   try{
     if(typeof RP_WIRING !== "undefined"){
       wireT = await RP_WIRING.settleReply(reply, {runId: "trav:" + travId,
-        name: trav.anchorTitle || trav.worldName || "世界", skipFavor: true});
+        name: trav.anchorTitle || trav.worldName || "世界", skipFavor: true,
+        varScope: varScopeFor(null, "trav:" + travId, "", "traverse", null, travId)});
       if(wireT && wireT.cleanText && wireT.cleanText !== reply) reply = wireT.cleanText;
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -23883,6 +24537,650 @@ return {buildTavernCard: buildTavernCard, b64encodeUnicode: b64encodeUnicode,
 
 ;
 
+/* STARTUP: rp/cardformat.js */
+/* 酒馆角色卡输入格式与规范化层 (sapiA)。
+ * 支持 V1/V2/V3 JSON、PNG chara/ccv3 与 CHARX 容器，输出稳定规范化数据与统一转换报告。
+ * 命名空间: RP_CARDFORMAT。 */
+const RP_CARDFORMAT = (function(){
+"use strict";
+
+var REPORT_VERSION = 2;
+var STATUSES = ["converted", "degraded", "stripped", "rejected", "manual"];
+var STATUS_LABEL = {
+  converted: "已转换", degraded: "降级", stripped: "已剥离",
+  rejected: "已拒绝", manual: "待人工"
+};
+var KNOWN_FIELDS = {
+  name: 1, description: 1, personality: 1, scenario: 1, first_mes: 1,
+  mes_example: 1, creatorcomment: 1, creator_notes: 1, system_prompt: 1,
+  post_history_instructions: 1, alternate_greetings: 1, character_book: 1,
+  extensions: 1, character_version: 1, creator: 1, tags: 1, spec: 1,
+  spec_version: 1, avatar: 1, talkativeness: 1, fav: 1, nickname: 1,
+  depth_prompt: 1, group_only_greetings: 1, assets: 1, source: 1, id: 1,
+  creation_date: 1, modification_date: 1, character_uuid: 1, world: 1,
+  chat: 1, example_dialogue: 1
+};
+var PNG_SIG = [137, 80, 78, 71, 13, 10, 26, 10];
+
+function makeReport(){
+  return {
+    version: REPORT_VERSION,
+    status: "converted",
+    entries: [],
+    counts: {converted: 0, degraded: 0, stripped: 0, rejected: 0, manual: 0}
+  };
+}
+function addEntry(report, status, path, source, reason, rule){
+  if(!report || STATUSES.indexOf(status) < 0) return;
+  var e = {
+    status: status,
+    path: String(path == null ? "" : path),
+    source: String(source == null ? "" : source),
+    reason: String(reason == null ? "" : reason)
+  };
+  if(rule) e.rule = String(rule);
+  report.entries.push(e);
+}
+function finalizeReport(report){
+  var counts = {converted: 0, degraded: 0, stripped: 0, rejected: 0, manual: 0};
+  for(var i = 0; i < report.entries.length; i++){
+    var st = report.entries[i].status;
+    if(counts[st] != null) counts[st]++;
+  }
+  report.counts = counts;
+  var order = ["rejected", "manual", "degraded", "stripped", "converted"];
+  report.status = "converted";
+  for(var j = 0; j < order.length; j++){
+    if(counts[order[j]] > 0){ report.status = order[j]; break; }
+  }
+  return report;
+}
+function rejectResult(report, path, source, reason, rule){
+  addEntry(report, "rejected", path, source, reason, rule);
+  finalizeReport(report);
+  return {ok: false, format: "unknown", version: {detected: "unknown"}, data: null, report: report};
+}
+
+/* ---- 基础工具 ---- */
+function isPlainObject(v){
+  return !!v && typeof v === "object" && Object.prototype.toString.call(v) === "[object Object]";
+}
+function isBytes(v){
+  if(!v) return false;
+  if(typeof ArrayBuffer !== "undefined" && ArrayBuffer.isView && ArrayBuffer.isView(v)) return true;
+  var tag = Object.prototype.toString.call(v);
+  return tag === "[object ArrayBuffer]" || tag === "[object SharedArrayBuffer]";
+}
+function toBytes(v){
+  if(isBytes(v)){
+    if(typeof ArrayBuffer !== "undefined" && ArrayBuffer.isView && ArrayBuffer.isView(v)){
+      return new Uint8Array(v.buffer, v.byteOffset, v.byteLength);
+    }
+    return new Uint8Array(v);
+  }
+  return null;
+}
+function cloneValue(v, depth){
+  depth = depth || 0;
+  if(depth > 40) return null;
+  if(v == null || typeof v !== "object") return v;
+  if(Array.isArray(v)){
+    var arr = [];
+    for(var i = 0; i < v.length && i < 2000; i++) arr.push(cloneValue(v[i], depth + 1));
+    return arr;
+  }
+  var out = {};
+  var keys = Object.keys(v);
+  for(var j = 0; j < keys.length && j < 2000; j++){
+    out[keys[j]] = cloneValue(v[keys[j]], depth + 1);
+  }
+  return out;
+}
+function canonical(v){
+  if(v == null || typeof v !== "object") return JSON.stringify(v);
+  if(Array.isArray(v)){
+    return "[" + v.map(canonical).join(",") + "]";
+  }
+  var keys = Object.keys(v).sort();
+  return "{" + keys.map(function(k){
+    return JSON.stringify(k) + ":" + canonical(v[k]);
+  }).join(",") + "}";
+}
+function sameValue(a, b){
+  if(a === b) return true;
+  if(a == null || b == null) return false;
+  if(typeof a === "object" && typeof b === "object"){
+    try { return canonical(a) === canonical(b); } catch(e){ return false; }
+  }
+  return false;
+}
+function decodeUtf8(bytes){
+  if(typeof TextDecoder !== "undefined"){
+    try { return new TextDecoder("utf-8").decode(bytes); } catch(e){}
+  }
+  var s = "";
+  for(var i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]);
+  return s;
+}
+function decodeBase64Utf8(b64){
+  var clean = String(b64 == null ? "" : b64).replace(/\s+/g, "");
+  var bin = atob(clean);
+  var bytes = new Uint8Array(bin.length);
+  for(var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return decodeUtf8(bytes);
+}
+function bytesToAscii(bytes, start, end){
+  var s = "";
+  for(var i = start; i < end; i++) s += String.fromCharCode(bytes[i]);
+  return s;
+}
+function u16le(b, p){ return b[p] | (b[p + 1] << 8); }
+function u32le(b, p){ return (b[p] | (b[p + 1] << 8) | (b[p + 2] << 16) | (b[p + 3] << 24)) >>> 0; }
+
+/* ---- 纯 JS DEFLATE (RFC1951) ---- */
+function inflateRaw(src){
+  var pos = 0, bitbuf = 0, bitcnt = 0;
+  var out = [];
+  function bits(n){
+    while(bitcnt < n){
+      if(pos >= src.length) throw new Error("deflate 数据截断");
+      bitbuf |= src[pos++] << bitcnt;
+      bitcnt += 8;
+    }
+    var v = bitbuf & ((1 << n) - 1);
+    bitbuf >>>= n;
+    bitcnt -= n;
+    return v;
+  }
+  function alignByte(){ bitbuf = 0; bitcnt = 0; }
+  function buildHuffman(lengths){
+    var maxLen = 0, i;
+    for(i = 0; i < lengths.length; i++) if(lengths[i] > maxLen) maxLen = lengths[i];
+    var blCount = new Array(maxLen + 1);
+    for(i = 0; i <= maxLen; i++) blCount[i] = 0;
+    for(i = 0; i < lengths.length; i++) if(lengths[i]) blCount[lengths[i]]++;
+    var nextCode = new Array(maxLen + 1);
+    var code = 0;
+    for(i = 1; i <= maxLen; i++){
+      code = (code + blCount[i - 1]) << 1;
+      nextCode[i] = code;
+    }
+    var tables = new Array(maxLen + 1);
+    for(i = 1; i <= maxLen; i++) tables[i] = {};
+    for(i = 0; i < lengths.length; i++){
+      var len = lengths[i];
+      if(len){
+        tables[len][nextCode[len]++] = i;
+      }
+    }
+    return {maxLen: maxLen, tables: tables};
+  }
+  function decodeSym(huff){
+    var code = 0;
+    for(var len = 1; len <= huff.maxLen; len++){
+      code = (code << 1) | bits(1);
+      var t = huff.tables[len];
+      if(t && t[code] !== undefined) return t[code];
+    }
+    throw new Error("deflate 非法霍夫曼码");
+  }
+  var LEN_BASE = [3,4,5,6,7,8,9,10,11,13,15,17,19,23,27,31,35,43,51,59,67,83,99,115,131,163,195,227,258];
+  var LEN_EXTRA = [0,0,0,0,0,0,0,0,1,1,1,1,2,2,2,2,3,3,3,3,4,4,4,4,5,5,5,5,0];
+  var DIST_BASE = [1,2,3,4,5,7,9,13,17,25,33,49,65,97,129,193,257,385,513,769,1025,1537,2049,3073,4097,6145,8193,12289,16385,24577];
+  var DIST_EXTRA = [0,0,0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,9,9,10,10,11,11,12,12,13,13];
+  var fixedLit = null, fixedDist = null;
+  function getFixed(){
+    if(!fixedLit){
+      var ll = new Array(288), dl = new Array(32), i;
+      for(i = 0; i < 288; i++){
+        ll[i] = i < 144 ? 8 : i < 256 ? 9 : i < 280 ? 7 : 8;
+      }
+      for(i = 0; i < 32; i++) dl[i] = 5;
+      fixedLit = buildHuffman(ll);
+      fixedDist = buildHuffman(dl);
+    }
+  }
+  var finalBlock = false;
+  while(!finalBlock){
+    finalBlock = bits(1) === 1;
+    var btype = bits(2);
+    if(btype === 0){
+      alignByte();
+      if(pos + 4 > src.length) throw new Error("deflate stored 块截断");
+      var len = src[pos] | (src[pos + 1] << 8);
+      var nlen = src[pos + 2] | (src[pos + 3] << 8);
+      pos += 4;
+      if((len ^ 0xffff) !== nlen) throw new Error("deflate stored 块长度校验失败");
+      if(pos + len > src.length) throw new Error("deflate stored 块截断");
+      for(var si = 0; si < len; si++) out.push(src[pos++]);
+    } else if(btype === 1){
+      getFixed();
+      decodeBlock(fixedLit, fixedDist);
+    } else if(btype === 2){
+      var hlit = bits(5) + 257;
+      var hdist = bits(5) + 1;
+      var hclen = bits(4) + 4;
+      var order = [16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15];
+      var clLens = new Array(19);
+      var oi;
+      for(oi = 0; oi < 19; oi++) clLens[oi] = 0;
+      for(oi = 0; oi < hclen; oi++) clLens[order[oi]] = bits(3);
+      var clHuff = buildHuffman(clLens);
+      var allLens = [];
+      while(allLens.length < hlit + hdist){
+        var sym = decodeSym(clHuff);
+        if(sym < 16){ allLens.push(sym); }
+        else if(sym === 16){
+          if(!allLens.length) throw new Error("deflate 重复码无前值");
+          var prev = allLens[allLens.length - 1];
+          var rep = bits(2) + 3;
+          for(var r1 = 0; r1 < rep; r1++) allLens.push(prev);
+        } else if(sym === 17){
+          var rep17 = bits(3) + 3;
+          for(var r2 = 0; r2 < rep17; r2++) allLens.push(0);
+        } else if(sym === 18){
+          var rep18 = bits(7) + 11;
+          for(var r3 = 0; r3 < rep18; r3++) allLens.push(0);
+        } else throw new Error("deflate 非法码长符号");
+      }
+      if(allLens.length !== hlit + hdist) throw new Error("deflate 码长数量不符");
+      var litLens = allLens.slice(0, hlit);
+      var distLens = allLens.slice(hlit);
+      decodeBlock(buildHuffman(litLens), buildHuffman(distLens));
+    } else {
+      throw new Error("deflate 非法块类型");
+    }
+  }
+  function decodeBlock(litHuff, distHuff){
+    while(true){
+      var sym = decodeSym(litHuff);
+      if(sym < 256){ out.push(sym); }
+      else if(sym === 256){ return; }
+      else {
+        var li = sym - 257;
+        if(li < 0 || li >= LEN_BASE.length) throw new Error("deflate 非法长度符号");
+        var length = LEN_BASE[li] + bits(LEN_EXTRA[li]);
+        var ds = decodeSym(distHuff);
+        if(ds < 0 || ds >= DIST_BASE.length) throw new Error("deflate 非法距离符号");
+        var dist = DIST_BASE[ds] + bits(DIST_EXTRA[ds]);
+        if(dist <= 0 || dist > out.length) throw new Error("deflate 距离越界");
+        var start = out.length - dist;
+        for(var k = 0; k < length; k++) out.push(out[start + k]);
+      }
+    }
+  }
+  return new Uint8Array(out);
+}
+
+/* ---- ZIP / CHARX ---- */
+function readZipEntries(bytes){
+  if(bytes.length < 30 || u32le(bytes, 0) !== 0x04034b50) throw new Error("不是有效 ZIP");
+  var entries = [], pos = 0;
+  while(pos + 30 <= bytes.length){
+    var sig = u32le(bytes, pos);
+    if(sig === 0x02014b50 || sig === 0x06054b50) break;
+    if(sig !== 0x04034b50) throw new Error("ZIP 本地头损坏");
+    var flags = u16le(bytes, pos + 6);
+    var method = u16le(bytes, pos + 8);
+    var compSize = u32le(bytes, pos + 18);
+    var uncompSize = u32le(bytes, pos + 22);
+    var nameLen = u16le(bytes, pos + 26);
+    var extraLen = u16le(bytes, pos + 28);
+    var nameStart = pos + 30;
+    var dataStart = nameStart + nameLen + extraLen;
+    if(dataStart > bytes.length) throw new Error("ZIP 文件名越界");
+    var name = decodeUtf8(bytes.subarray(nameStart, nameStart + nameLen));
+    if(flags & 0x08) throw new Error("ZIP data descriptor 暂不支持");
+    if(compSize === 0xffffffff || uncompSize === 0xffffffff) throw new Error("ZIP64 暂不支持");
+    if(dataStart + compSize > bytes.length) throw new Error("ZIP 数据越界");
+    var comp = bytes.subarray(dataStart, dataStart + compSize);
+    var data;
+    if(method === 0) data = comp;
+    else if(method === 8) data = inflateRaw(comp);
+    else throw new Error("不支持的 ZIP 压缩方法 " + method);
+    entries.push({name: name, data: data, size: data.length});
+    pos = dataStart + compSize;
+  }
+  if(!entries.length) throw new Error("ZIP 内没有文件");
+  return entries;
+}
+function unsafeZipPath(name){
+  var s = String(name || "");
+  if(!s || s.indexOf("\0") >= 0) return true;
+  if(s.charAt(0) === "/" || s.charAt(0) === "\\") return true;
+  if(/^[a-zA-Z]:[\\/]/.test(s)) return true;
+  var parts = s.replace(/\\/g, "/").split("/");
+  for(var i = 0; i < parts.length; i++){
+    if(parts[i] === "..") return true;
+  }
+  return false;
+}
+function stripEmbeddedUri(uri){
+  var m = String(uri || "").match(/^embedd?ed:\/\/(.*)$/i);
+  return m ? m[1] : null;
+}
+
+/* ---- JSON 角色卡解析 ---- */
+function hasCardField(o){
+  if(!isPlainObject(o)) return false;
+  var keys = Object.keys(o);
+  for(var i = 0; i < keys.length; i++){
+    if(KNOWN_FIELDS[keys[i]]) return true;
+  }
+  return false;
+}
+function parseJsonCardObject(o, container){
+  var report = makeReport();
+  var source = container || "json";
+  if(!isPlainObject(o)) return rejectResult(report, "input", source, "输入不是 JSON 对象", "invalid_root");
+  var format = "v1", version = {detected: "v1"};
+  var data, wrapped = false, rootSpec = null, rootSpecVer = null;
+
+  if(Object.prototype.hasOwnProperty.call(o, "data") && isPlainObject(o.data)){
+    wrapped = true;
+    data = cloneValue(o.data);
+    rootSpec = typeof o.spec === "string" ? o.spec.trim() : (o.spec == null ? null : String(o.spec));
+    rootSpecVer = typeof o.spec_version === "string" ? o.spec_version.trim() : (o.spec_version == null ? null : String(o.spec_version));
+    var specMajor = null, verMajor = null;
+    if(rootSpec){
+      var sm = rootSpec.match(/chara_card_v(\d+)/i);
+      if(sm) specMajor = parseInt(sm[1], 10);
+    }
+    if(rootSpecVer){
+      var vm = rootSpecVer.match(/^(\d+)/);
+      if(vm) verMajor = parseInt(vm[1], 10);
+    }
+    if(!rootSpec){
+      addEntry(report, "degraded", "spec", "input", "缺少 spec 标记，按 V2 结构降级解析", "missing_spec");
+    } else if(!sm_spec_known(rootSpec)){
+      addEntry(report, "manual", "spec", "input", "未知 spec 标记: " + rootSpec, "unknown_spec");
+    }
+    if(rootSpec && !rootSpecVer){
+      addEntry(report, "degraded", "spec_version", "input", "缺少 spec_version 标记", "missing_spec_version");
+    }
+    if(specMajor && verMajor && specMajor !== verMajor){
+      addEntry(report, "manual", "spec_version", "input",
+        "版本冲突：spec=" + rootSpec + " 与 spec_version=" + rootSpecVer + " 不一致",
+        "spec_version_mismatch");
+    } else if(specMajor && specMajor !== 2 && specMajor !== 3){
+      addEntry(report, "manual", "spec", "input", "不支持的 spec 版本: " + rootSpec, "unsupported_spec");
+    }
+    var major = specMajor || verMajor || 2;
+    format = major === 3 ? "v3" : "v2";
+    version = {detected: format, spec: rootSpec, spec_version: rootSpecVer};
+    if(rootSpec != null) data.spec = rootSpec;
+    if(rootSpecVer != null) data.spec_version = rootSpecVer;
+
+    /* 顶层旧字段与 data 冲突规则：data 权威；身份字段(name)冲突标 manual，其余 degraded */
+    var rootKeys = Object.keys(o);
+    for(var ri = 0; ri < rootKeys.length; ri++){
+      var rk = rootKeys[ri];
+      if(rk === "data" || rk === "spec" || rk === "spec_version") continue;
+      if(!Object.prototype.hasOwnProperty.call(data, rk)) continue;
+      if(!sameValue(o[rk], data[rk])){
+        var isIdentity = rk === "name";
+        addEntry(report, isIdentity ? "manual" : "degraded", "data." + rk, "input",
+          "字段冲突：顶层 " + rk + " 与 data." + rk + " 不一致，采用 data." + rk,
+          "data_over_root");
+      }
+    }
+  } else {
+    if(!hasCardField(o)){
+      return rejectResult(report, "input", source, "无角色卡字段的对象", "empty_card");
+    }
+    data = cloneValue(o);
+    format = "v1";
+    version = {detected: "v1"};
+  }
+
+  /* 未知字段：保留原始值，不静默丢弃；V1 顶层 / 包装卡 data 内 */
+  var keys = Object.keys(data);
+  for(var ki = 0; ki < keys.length; ki++){
+    var key = keys[ki];
+    if(KNOWN_FIELDS[key]) continue;
+    var p = wrapped ? "data." + key : key;
+    addEntry(report, "converted", p, source, "未知字段：保留原始值，不执行", "unknown_field_kept");
+  }
+
+  /* name 缺失降级 */
+  var nameVal = data.name;
+  if(nameVal == null || String(nameVal).trim() === ""){
+    data.name = "未命名";
+    addEntry(report, "degraded", "name", source, "缺少 name，降级为未命名", "missing_name");
+  }
+
+  finalizeReport(report);
+  var result = {
+    ok: true,
+    format: format,
+    version: version,
+    data: data,
+    report: report
+  };
+  if(typeof Object.defineProperty === "function"){
+    try {
+      Object.defineProperty(data, "__cardformatReport", {
+        value: report, enumerable: false, configurable: true, writable: false
+      });
+    } catch(e){}
+  }
+  return result;
+}
+function sm_spec_known(spec){
+  return /^chara_card_v[23]$/i.test(String(spec || "").trim());
+}
+
+function parseJsonText(text, container){
+  var t = String(text == null ? "" : text).trim().replace(/^\uFEFF/, "");
+  var report = makeReport();
+  if(!t) return rejectResult(report, "input", container || "json", "空输入", "empty_input");
+  var o;
+  try { o = JSON.parse(t); }
+  catch(e){
+    return rejectResult(report, "input", container || "json", "JSON 解析失败: " + (e && e.message || e), "invalid_json");
+  }
+  return parseJsonCardObject(o, container);
+}
+
+/* ---- PNG chara / ccv3 ---- */
+function parsePngBytes(bytes){
+  var report = makeReport();
+  var charaText = null, ccv3Text = null, pos = 8;
+  while(pos + 12 <= bytes.length){
+    var len = (bytes[pos] << 24) | (bytes[pos + 1] << 16) | (bytes[pos + 2] << 8) | bytes[pos + 3];
+    if(len < 0 || pos + 12 + len > bytes.length) break;
+    var type = bytesToAscii(bytes, pos + 4, pos + 8);
+    var dataStart = pos + 8, dataEnd = dataStart + len;
+    if(type === "tEXt"){
+      var z = -1;
+      for(var i = dataStart; i < dataEnd; i++){ if(bytes[i] === 0){ z = i; break; } }
+      if(z > dataStart){
+        var kw = bytesToAscii(bytes, dataStart, z);
+        if(kw === "chara" || kw === "ccv3"){
+          var raw = bytesToAscii(bytes, z + 1, dataEnd);
+          var txt;
+          try { txt = decodeBase64Utf8(raw); } catch(e){ txt = raw; }
+          if(kw === "ccv3"){ if(ccv3Text == null) ccv3Text = txt; }
+          else if(charaText == null) charaText = txt;
+        }
+      }
+    } else if(type === "iTXt"){
+      var p = -1;
+      for(var i2 = dataStart; i2 < dataEnd; i2++){ if(bytes[i2] === 0){ p = i2; break; } }
+      if(p > dataStart){
+        var kw2 = bytesToAscii(bytes, dataStart, p);
+        if(kw2 === "chara" || kw2 === "ccv3"){
+          var compFlag = bytes[p + 1], compMethod = bytes[p + 2];
+          if(compFlag === 0 && compMethod === 0){
+            var q = p + 3, lz = -1;
+            for(var i3 = q; i3 < dataEnd; i3++){ if(bytes[i3] === 0){ lz = i3; break; } }
+            if(lz >= 0){
+              var tz = -1;
+              for(var i4 = lz + 1; i4 < dataEnd; i4++){ if(bytes[i4] === 0){ tz = i4; break; } }
+              if(tz >= 0){
+                var txt2 = decodeUtf8(bytes.subarray(tz + 1, dataEnd));
+                try { txt2 = decodeBase64Utf8(txt2); } catch(e){}
+                if(kw2 === "ccv3"){ if(ccv3Text == null) ccv3Text = txt2; }
+                else if(charaText == null) charaText = txt2;
+              }
+            }
+          }
+        }
+      }
+    } else if(type === "IEND"){
+      break;
+    }
+    pos = dataEnd + 4;
+  }
+  if(ccv3Text == null && charaText == null){
+    return rejectResult(report, "png", "png", "PNG 内没有 chara/ccv3 角色卡数据", "missing_png_chunk");
+  }
+  var chosen = ccv3Text != null ? ccv3Text : charaText;
+  var inner = parseJsonText(chosen, ccv3Text != null ? "png:ccv3" : "png:chara");
+  if(!inner.ok) return inner;
+  if(ccv3Text != null && charaText != null && ccv3Text !== charaText){
+    addEntry(inner.report, "degraded", "png.ccv3", "png:ccv3",
+      "PNG 同时包含 ccv3 与 chara chunk，优先采用 ccv3，忽略 chara",
+      "png_chunk_ccv3_over_chara");
+    finalizeReport(inner.report);
+  }
+  inner.version = inner.version || {};
+  inner.version.container = "png";
+  inner.version.chunks = {chara: charaText != null, ccv3: ccv3Text != null};
+  return inner;
+}
+
+/* ---- CHARX (ZIP) ---- */
+function parseCharxBytes(bytes){
+  var report = makeReport();
+  var entries;
+  try { entries = readZipEntries(bytes); }
+  catch(e){
+    return rejectResult(report, "charx", "zip", "CHARX/ZIP 解析失败: " + (e && e.message || e), "invalid_zip");
+  }
+  var safe = [], cardEntry = null;
+  for(var i = 0; i < entries.length; i++){
+    var ent = entries[i];
+    if(unsafeZipPath(ent.name)){
+      addEntry(report, "rejected", ent.name, "charx:zip",
+        "资源路径穿越/非法路径被拒绝: " + ent.name, "path_traversal");
+      continue;
+    }
+    safe.push(ent);
+    if(ent.name === "card.json") cardEntry = ent;
+  }
+  if(!cardEntry){
+    addEntry(report, "rejected", "card.json", "charx", "CHARX 容器缺少 card.json", "missing_card_json");
+    finalizeReport(report);
+    return {ok: false, format: "charx", version: {detected: "unknown", container: "charx"}, data: null, report: report};
+  }
+  var inner;
+  try { inner = parseJsonText(decodeUtf8(cardEntry.data), "charx:card.json"); }
+  catch(e){ inner = rejectResult(makeReport(), "card.json", "charx", "card.json 解析失败: " + (e && e.message || e), "invalid_card_json"); }
+  if(!inner.ok){
+    /* 合并容器内其它拒绝项 */
+    for(var r = 0; r < report.entries.length; r++) inner.report.entries.unshift(report.entries[r]);
+    finalizeReport(inner.report);
+    return inner;
+  }
+  /* 合并容器阶段 entries (如路径穿越) */
+  for(var m = 0; m < report.entries.length; m++) inner.report.entries.push(report.entries[m]);
+
+  var assetMap = {};
+  var assets = [];
+  for(var s = 0; s < safe.length; s++){
+    assetMap[safe[s].name] = safe[s];
+    assets.push({path: safe[s].name, size: safe[s].size});
+  }
+  inner.assets = assets;
+  inner.format = "charx";
+  inner.version = inner.version || {};
+  inner.version.container = "charx";
+  inner.version.inner = inner.version.detected;
+
+  var declared = Array.isArray(inner.data.assets) ? inner.data.assets : [];
+  for(var d = 0; d < declared.length; d++){
+    var a = declared[d];
+    if(!a || typeof a !== "object") continue;
+    var resPath = stripEmbeddedUri(a.uri);
+    if(!resPath) continue;
+    if(!assetMap[resPath]){
+      addEntry(inner.report, "degraded", "assets/" + resPath, "charx:assets",
+        "声明的内嵌资源不存在: " + a.uri, "missing_embedded_asset");
+    }
+  }
+  finalizeReport(inner.report);
+  return inner;
+}
+
+/* ---- 主入口 ---- */
+function parseCardInput(input, opts){
+  opts = opts || {};
+  if(typeof input === "string") return parseJsonText(input, "json");
+  if(isPlainObject(input)) return parseJsonCardObject(input, "json");
+  if(isBytes(input)){
+    var bytes = toBytes(input);
+    if(!bytes || !bytes.length){
+      return rejectResult(makeReport(), "input", "bytes", "空字节输入", "empty_input");
+    }
+    if(bytes.length >= 8){
+      var isPng = true;
+      for(var i = 0; i < 8; i++){ if(bytes[i] !== PNG_SIG[i]){ isPng = false; break; } }
+      if(isPng) return parsePngBytes(bytes);
+    }
+    if(bytes.length >= 4 && bytes[0] === 0x50 && bytes[1] === 0x4b &&
+       ((bytes[2] === 0x03 && bytes[3] === 0x04) || (bytes[2] === 0x05 && bytes[3] === 0x06))){
+      return parseCharxBytes(bytes);
+    }
+    return parseJsonText(decodeUtf8(bytes), "json");
+  }
+  return rejectResult(makeReport(), "input", "unknown", "不支持的输入类型", "unsupported_input");
+}
+function normalizeCardInput(input, opts){
+  return parseCardInput(input, opts);
+}
+function detectFormat(input){
+  try {
+    var r = parseCardInput(input);
+    return r && r.ok ? r.format : "unknown";
+  } catch(e){ return "unknown"; }
+}
+function reportText(result){
+  var r = result && result.report ? result.report : result;
+  if(!r || typeof r !== "object") return "无转换报告";
+  var lines = ["转换报告 v" + (r.version || REPORT_VERSION)];
+  var st = r.status || "unknown";
+  lines.push("状态：" + st + "（" + (STATUS_LABEL[st] || st) + "）");
+  if(result && result.format) lines.push("格式：" + result.format);
+  if(r.counts){
+    lines.push("统计：已转换 " + r.counts.converted + "，降级 " + r.counts.degraded +
+      "，剥离 " + r.counts.stripped + "，拒绝 " + r.counts.rejected +
+      "，待人工 " + r.counts.manual);
+  }
+  if(Array.isArray(r.entries) && r.entries.length){
+    lines.push("明细：");
+    for(var i = 0; i < r.entries.length; i++){
+      var e = r.entries[i];
+      lines.push("- [" + e.status + "] " + e.path + " (" + e.source + "): " + e.reason +
+        (e.rule ? " <" + e.rule + ">" : ""));
+    }
+  }
+  return lines.join("\n");
+}
+
+return {
+  VERSION: 1,
+  parseCardInput: parseCardInput,
+  normalizeCardInput: normalizeCardInput,
+  detectFormat: detectFormat,
+  reportText: reportText,
+  _inflateRaw: inflateRaw
+};
+})();
+if(typeof globalThis !== "undefined") globalThis.RP_CARDFORMAT = RP_CARDFORMAT;
+
+;
+
 /* STARTUP: rp/cardimport.js */
 /* 穿越 P0: 酒馆角色卡导入器
  * 支持 SillyTavern 角色卡 PNG（tEXt/iTXt chunk，keyword='chara'，base64 JSON）
@@ -23893,6 +25191,209 @@ return {buildTavernCard: buildTavernCard, b64encodeUnicode: b64encodeUnicode,
 const RP_CARDIMPORT = (function(){
 "use strict";
 var STORE = "nd_imported_cards";
+/* ReDoS 静态闸（与 rp/lorebook.js、rp/chat.js 同源；角色卡 findRegex 上限 4000）。
+ * rxUnsafe(p) === true 表示模式不安全（空/超长/灾难性回溯形态）。 */
+var RX_UNSAFE = (function(){
+"use strict";
+function rxUnsafe(p){
+  p = String(p == null ? "" : p);
+  if(!p || p.length > 4000) return true;
+  var LB = String.fromCharCode(123), RB = String.fromCharCode(125);
+  var PROBE = "09azAZ_ -.!\t\r\n中文「」，。";
+  var mc = {};
+  function mkre(src){
+    if(Object.prototype.hasOwnProperty.call(mc, src)) return mc[src];
+    var r = null;
+    try{ r = new RegExp("^(?:" + src + ")$"); }catch(e){ r = null; }
+    return (mc[src] = r);
+  }
+  function ov(a, b){
+    if(a === "." || b === ".") return true;
+    var A = mkre(a), B = mkre(b);
+    if(!A || !B) return true;
+    for(var k = 0; k < PROBE.length; k++){
+      var ch = PROBE.charAt(k);
+      if(A.test(ch) && B.test(ch)) return true;
+    }
+    return false;
+  }
+  function splitAlts(s){
+    var out = [], st = 0, depth = 0, i = 0, cls = false;
+    for(; i < s.length; i++){
+      var c = s.charAt(i);
+      if(c === "\\"){ i++; continue; }
+      if(cls){ if(c === "]") cls = false; continue; }
+      if(c === "["){ cls = true; continue; }
+      if(c === "("){ depth++; continue; }
+      if(c === ")"){ depth--; continue; }
+      if(c === "|" && depth === 0){ out.push(s.slice(st, i)); st = i + 1; }
+    }
+    out.push(s.slice(st));
+    return out;
+  }
+  function matchParen(s, i){
+    var d = 0, cls = false;
+    for(; i < s.length; i++){
+      var c = s.charAt(i);
+      if(c === "\\"){ i++; continue; }
+      if(cls){ if(c === "]") cls = false; continue; }
+      if(c === "["){ cls = true; continue; }
+      if(c === "(") d++;
+      else if(c === ")"){ d--; if(!d) return i; }
+    }
+    return -1;
+  }
+  function lit(c){
+    return "^$.*+?()[]|\\".indexOf(c) >= 0 ? "\\" + c : c;
+  }
+  function readQ(s, i){
+    var c = s.charAt(i);
+    if(c === "*") return {min: 0, max: Infinity, len: 1, lazy: false};
+    if(c === "+") return {min: 1, max: Infinity, len: 1, lazy: false};
+    if(c === "?") return {min: 0, max: 1, len: 1, lazy: false};
+    if(c === LB){
+      var e = s.indexOf(RB, i);
+      if(e < 0) return null;
+      var m = /^(\d+)(,(\d*))?$/.exec(s.slice(i + 1, e));
+      if(!m) return null;
+      return {min: +m[1], max: m[2] ? (m[3] === "" ? Infinity : +m[3]) : +m[1], len: e - i + 1, lazy: false};
+    }
+    return null;
+  }
+  function wild(a){ return a === "." || a === "[\\s\\S]" || a === "[\\w\\W]" || a === "[\\d\\D]"; }
+  function lax(atom, q){ return !!(q && q.lazy && wild(atom)); }
+  function feed(st, atom, q){
+    if(q && q.max <= 1 && q.min === 0){
+      if(st.optAtom !== null && ov(st.optAtom, atom)) st.opt++;
+      else { st.opt = 1; st.optAtom = atom; }
+      return st.opt < 6;
+    }
+    st.opt = 0; st.optAtom = null;
+    if(q && q.max > 8){
+      if(st.prev !== null && ov(st.prev, atom)){
+        if(st.adj){
+          /* 相邻无界量词：两段都能吃掉同一批字符 => 回溯爆炸。唯一放行的是
+           * ST 极常见的"惰性通配"写法 \s*([\s\S]*?)\s*（至少一侧是惰性通配）。 */
+          if(!(lax(st.prev, st.prevQ) || lax(atom, q))) return false;
+        } else {
+          st.chain++;
+          if(st.chain >= 2) return false;
+        }
+      } else st.chain = 0;
+      st.prev = atom; st.prevQ = q; st.adj = true;
+      return true;
+    }
+    if(st.prev !== null){
+      if(ov(st.prev, atom)) st.adj = false;
+      else { st.prev = null; st.prevQ = null; st.chain = 0; st.adj = false; }
+    }
+    return true;
+  }
+  function parseAlt(s, st){
+    var i = 0, first = null, hasQ = false, maxQ = 0;
+    while(i < s.length){
+      var c = s.charAt(i), atom = null, zero = false, q = null;
+      if(c === "("){
+        var close = matchParen(s, i);
+        if(close < 0) return null;
+        var j = i + 1, look = false;
+        if(s.charAt(j) === "?"){
+          var c2 = s.charAt(j + 1);
+          if(c2 === ":") j += 2;
+          else if(c2 === "=" || c2 === "!"){ look = true; j += 2; }
+          else if(c2 === "<"){
+            var c3 = s.charAt(j + 2);
+            if(c3 === "=" || c3 === "!"){ look = true; j += 3; }
+            else {
+              var gt = s.indexOf(">", j);
+              if(gt < 0 || gt > close) return null;
+              look = true; j = gt + 1;
+            }
+          } else return null;
+        }
+        var inner = s.slice(j, close);
+        var info = parseSeq(inner);
+        if(!info) return null;
+        if(info.hasQ){ hasQ = true; if(info.maxQ > maxQ) maxQ = info.maxQ; }
+        var atomSrc = (info.alt || info.first === null) ? "." : info.first;
+        var gq = readQ(s, close + 1);
+        i = close + 1;
+        if(gq){
+          i += gq.len;
+          if(s.charAt(i) === "?"){ gq.lazy = true; i++; if(readQ(s, i)) return null; }
+          else if(readQ(s, i)) return null;
+        }
+        if(gq && gq.max > 1 && !look){
+          if(info.hasQ && (gq.max > 8 || info.maxQ > 8)) return null;
+          if(info.alt && gq.max > 8) return null;
+        }
+        if(gq){ hasQ = true; if(gq.max > maxQ) maxQ = gq.max; }
+        if(look || info.first === null) continue;
+        if(gq){ if(!feed(st, atomSrc, gq)) return null; }
+        else if(!info.alt){
+          var sub = parseAlt(inner, st);
+          if(!sub) return null;
+        } else {
+          if(!feed(st, atomSrc, null)) return null;
+        }
+        if(first === null) first = atomSrc;
+        continue;
+      }
+      if(c === ")" || c === "|") return null;
+      if(c === "\\"){
+        var d = s.charAt(i + 1);
+        if(!d) return null;
+        if(d === "b" || d === "B"){ zero = true; i += 2; }
+        else if("dDwWsS".indexOf(d) >= 0){ atom = "\\" + d; i += 2; }
+        else if(d >= "1" && d <= "9"){ atom = "."; i += 2; while(/[0-9]/.test(s.charAt(i))) i++; }
+        else if(d === "k"){ atom = "."; var e1 = s.indexOf(">", i); i = e1 < 0 ? i + 2 : e1 + 1; }
+        else if(d === "p" || d === "P"){ atom = "."; var e2 = s.indexOf(RB, i); i = e2 < 0 ? i + 2 : e2 + 1; }
+        else if(d === "u"){ atom = s.slice(i, i + 6); i += 6; }
+        else if(d === "x"){ atom = s.slice(i, i + 4); i += 4; }
+        else if(d === "c"){ atom = s.slice(i, i + 3); i += 3; }
+        else { atom = "\\" + d; i += 2; }
+      } else if(c === "["){
+        var j2 = i + 1;
+        if(s.charAt(j2) === "^") j2++;
+        while(j2 < s.length && s.charAt(j2) !== "]"){
+          j2 += (s.charAt(j2) === "\\") ? 2 : 1;
+        }
+        if(j2 >= s.length) return null;
+        atom = s.slice(i, j2 + 1); i = j2 + 1;
+      } else if(c === "."){ atom = "."; i++; }
+      else if(c === "^" || c === "$"){ zero = true; i++; }
+      else { atom = lit(c); i++; }
+      var q2 = readQ(s, i);
+      if(q2){
+        i += q2.len;
+        if(s.charAt(i) === "?"){ q2.lazy = true; i++; }
+        if(readQ(s, i)) return null;
+        hasQ = true; if(q2.max > maxQ) maxQ = q2.max;
+        if(!zero && !feed(st, atom, q2)) return null;
+      } else if(!zero){
+        if(!feed(st, atom, null)) return null;
+      }
+      if(!zero && first === null) first = atom;
+    }
+    return {first: first, hasQ: hasQ, maxQ: maxQ};
+  }
+  function parseSeq(seq){
+    var alts = splitAlts(seq), alt = alts.length > 1, first = null, hasQ = false, maxQ = 0;
+    for(var k = 0; k < alts.length; k++){
+      var st = {prev: null, prevQ: null, adj: false, chain: 0, opt: 0, optAtom: null};
+      var r = parseAlt(alts[k], st);
+      if(!r) return null;
+      if(first === null && r.first !== null && r.first !== undefined) first = r.first;
+      if(r.hasQ) hasQ = true;
+      if(r.maxQ > maxQ) maxQ = r.maxQ;
+    }
+    return {first: first, alt: alt, hasQ: hasQ, maxQ: maxQ};
+  }
+  if(!parseSeq(p)) return true;
+  return false;
+}
+return rxUnsafe;
+})();
 
 function ascii(bytes){
   var s = "";
@@ -23967,6 +25468,45 @@ function parseCardJson(text){
   }
   if(o && (o.name || o.description)) return o;  // v1 扁平
   throw new Error("JSON 里没有角色卡字段");
+}
+
+/* sapiA: 输入格式与规范化层接入。优先委托 RP_CARDFORMAT（V1/V2/V3/PNG/CHARX + 统一报告）；
+ * 独立加载（旧测试只加载 cardimport.js）时保留最小 JSON/PNG 兜底，不改变旧 normalizeTavern。 */
+function _cfEmptyReport(){
+  return {version: 2, status: "converted", entries: [],
+    counts: {converted: 0, degraded: 0, stripped: 0, rejected: 0, manual: 0}};
+}
+function parseCardInput(input, opts){
+  if(typeof RP_CARDFORMAT !== "undefined" && RP_CARDFORMAT && typeof RP_CARDFORMAT.parseCardInput === "function"){
+    return RP_CARDFORMAT.parseCardInput(input, opts);
+  }
+  var report = _cfEmptyReport();
+  try{
+    var o;
+    if(typeof input === "string") o = JSON.parse(input.trim().replace(/^\uFEFF/, ""));
+    else if(input && typeof input === "object" && Object.prototype.toString.call(input) === "[object Object]") o = input;
+    else if(input && (ArrayBuffer.isView(input) || Object.prototype.toString.call(input) === "[object ArrayBuffer]")){
+      var bytes = ArrayBuffer.isView(input) ? new Uint8Array(input.buffer, input.byteOffset, input.byteLength) : new Uint8Array(input);
+      o = JSON.parse(extractChara(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)));
+    } else throw new Error("不支持的输入类型");
+    var wrapped = !!(o && o.data && typeof o.data === "object");
+    var data = wrapped ? o.data : o;
+    var spec = wrapped && o.spec ? String(o.spec) : "";
+    var fmt = spec === "chara_card_v3" ? "v3" : (wrapped ? "v2" : "v1");
+    if(wrapped && spec) data.spec = o.spec;
+    return {ok: true, format: fmt, version: {detected: fmt}, data: data, report: report};
+  }catch(e){
+    report.status = "rejected";
+    report.entries.push({status: "rejected", path: "input", source: "json", reason: "解析失败: " + (e && e.message || e)});
+    report.counts.rejected = 1;
+    return {ok: false, format: "unknown", version: {detected: "unknown"}, data: null, report: report};
+  }
+}
+function normalizeCardInput(input, opts){
+  if(typeof RP_CARDFORMAT !== "undefined" && RP_CARDFORMAT && typeof RP_CARDFORMAT.normalizeCardInput === "function"){
+    return RP_CARDFORMAT.normalizeCardInput(input, opts);
+  }
+  return parseCardInput(input, opts);
 }
 
 /* 从 mes_example 提取 {{char}}: 台词行 (短引用, 供【说话方式】用) */
@@ -24049,7 +25589,114 @@ function upgradeBlocks(blocks){
 var CARD_REGEX_MAX = 100;
 var CR_NAME_MAX = 120, CR_FIND_MAX = 4000, CR_REPL_MAX = 4000;
 var CR_TRIM_MAX = 200, CR_TRIM_LIST_MAX = 50, CR_PLACE_MAX = 10;
+var CARD_NATIVE_PLACEMENTS = {1: "user", 2: "assistant"};
+var CARD_TEMPLATE_RE = /<%[\s\S]*?(?:%>|$)|<\?[\s\S]*?(?:\?>|$)|\{\{\s*[#\/][\s\S]*?(?:\}\}|$)/g;
 function _crCap(v, max){ var s = String(v == null ? "" : v); return s.length > max ? s.slice(0, max) : s; }
+function makeCardConversionReport(){
+  return {version: 1, converted: [], discarded: [], warnings: [], templateStrips: [], missing: []};
+}
+function _ccReport(list, item){ if(list && item) list.push(item); }
+function stripCardTemplate(value, path, report){
+  var s = String(value == null ? "" : value), hits = 0;
+  var clean = s.replace(CARD_TEMPLATE_RE, function(m){ hits++; return ""; });
+  if(hits && report){
+    report.templateStrips.push({path: path, count: hits, reason: "移除不支持的 EJS/模板标记，避免进入 prompt"});
+    report.converted.push({source: path, target: path, reason: "剥离模板标记", detail: hits + " 处"});
+  }
+  return clean;
+}
+function sanitizeCardRegexReplacement(value, path, report){
+  var original = String(value == null ? "" : value);
+  var templated = stripCardTemplate(original, path, report);
+  var clean = templated;
+  try{
+    if(typeof RP_ST_REGEX !== "undefined" && RP_ST_REGEX && typeof RP_ST_REGEX._sanitize === "function"){
+      clean = RP_ST_REGEX._sanitize(templated);
+    }else{
+      /* Defensive standalone fallback: discard active containers and all remaining markup. */
+      clean = templated.replace(/<(script|style|iframe|object|embed|svg|math)\b[\s\S]*?(?:<\/\1\s*>|$)/gi, "")
+        .replace(/<[^>]*>/g, "");
+    }
+    var unsafeImage = false;
+    clean = clean.replace(/<img\b[^>]*>/gi, function(tag){
+      var srcMatch = tag.match(/\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i);
+      if(!srcMatch) return tag;
+      var src = srcMatch[1] != null ? srcMatch[1] : (srcMatch[2] != null ? srcMatch[2] : srcMatch[3]);
+      if(/^data:image\/(?:png|jpe?g|gif|webp);base64,[a-z0-9+/=]+$/i.test(String(src || "").trim())) return tag;
+      unsafeImage = true;
+      return "";
+    });
+    if(clean !== templated){
+      _ccReport(report && report.discarded, {source: path, reason: "不安全或不支持的状态栏 HTML 已清洗"});
+    }
+    if(unsafeImage){
+      _ccReport(report && report.discarded, {source: path, reason: "外部或非白名单图片资源 URL 已移除"});
+    }
+  }catch(e){
+    clean = "";
+    _ccReport(report && report.discarded, {source: path, reason: "HTML 清洗失败，替换内容已剥离"});
+  }
+  return clean;
+}
+function _ccScalar(v){
+  var s = String(v == null ? "" : v).trim();
+  if(/^-?\d+(?:\.\d+)?$/.test(s)) return Number(s);
+  if(s === "true") return true;
+  if(s === "false") return false;
+  if((s.charAt(0) === "'" && s.charAt(s.length - 1) === "'") || (s.charAt(0) === '"' && s.charAt(s.length - 1) === '"')) return s.slice(1, -1);
+  return s;
+}
+function _ccParseInitYaml(text){
+  var root = {}, stack = [{indent: -1, obj: root}];
+  String(text == null ? "" : text).split(/\r?\n/).forEach(function(line){
+    if(!line.trim() || /^\s*#/.test(line)) return;
+    var m = line.match(/^(\s*)([^:：\n]+?)\s*[:：]\s*(.*)$/);
+    if(!m) return;
+    var indent = m[1].length, key = m[2].trim(), val = m[3].trim();
+    if(!key) return;
+    while(stack.length > 1 && indent <= stack[stack.length - 1].indent) stack.pop();
+    var parent = stack[stack.length - 1].obj;
+    if(val === ""){ parent[key] = {}; stack.push({indent: indent, obj: parent[key]}); }
+    else parent[key] = _ccScalar(val);
+  });
+  return root;
+}
+function _ccFlattenVars(value, prefix, out){
+  if(value == null) return;
+  if(typeof value !== "object" || Array.isArray(value)){
+    if(prefix) out[prefix] = value;
+    return;
+  }
+  Object.keys(value).forEach(function(key){
+    var path = prefix ? prefix + "." + key : key;
+    _ccFlattenVars(value[key], path, out);
+  });
+}
+function extractCardVars(worldbook, report){
+  var initial = {}, updateRules = [], wb = Array.isArray(worldbook) ? worldbook : [];
+  wb.forEach(function(e){
+    var title = String((e && (e.title || e.name || e.comment)) || ""), content = String((e && e.content) || "");
+    if(/(^|[\[【])InitVar|初始化/i.test(title) || /^\s*角色状态\s*[:：]/.test(content)){
+      var parsed = _ccParseInitYaml(content);
+      if(parsed && Object.keys(parsed).length && !Object.keys(initial).length){
+        _ccFlattenVars(parsed, "", initial);
+        _ccReport(report && report.converted, {source: title || "InitVar", target: "vars.initial", reason: "提取 MVU 初始值"});
+      }
+    }
+    if(/变量(?:更新)?规则|<变量更新规则>/i.test(title + " " + content)){
+      var clean = content.replace(/<\/?变量更新规则>/g, "").trim();
+      updateRules.push({source: title || "变量更新规则", text: clean, parsed: _ccParseInitYaml(clean)});
+      _ccReport(report && report.converted, {source: title || "变量更新规则", target: "vars.updateRules", reason: "提取 MVU 更新规则"});
+    }
+  });
+  var hasVarHint = wb.some(function(e){
+    var title = String((e && (e.title || e.name || e.comment)) || ""), content = String((e && e.content) || "");
+    return /InitVar|初始化|变量(?:更新)?规则|<变量更新规则>/i.test(title + " " + content);
+  });
+  if(hasVarHint && !Object.keys(initial).length) _ccReport(report && report.missing, {field: "vars.initial", reason: "未找到 InitVar/初始化条目"});
+  if(hasVarHint && !updateRules.length) _ccReport(report && report.missing, {field: "vars.updateRules", reason: "未找到变量更新规则"});
+  return {initial: initial, updateRules: updateRules};
+}
 function _crFiniteNum(v){
   if(v == null || v === "") return null;
   var n = Number(v);
@@ -24061,11 +25708,13 @@ function _crValidFind(s){
     var m = s.match(/^\/([\s\S]*)\/([a-z]*)$/);
     if(m){ pat = m[1]; flags = m[2] || ""; }
     flags = flags.replace(/[^gimsuy]/g, "");
+    if(!pat) return false;
+    if(pat.length > 4000 || RX_UNSAFE(pat)) return false;
     new RegExp(pat, flags);
     return true;
   }catch(e){ return false; }
 }
-function sanitizeCardRegexScripts(raw){
+function sanitizeCardRegexScripts(raw, report){
   var out = [];
   try{
     if(!Array.isArray(raw)) return out;
@@ -24085,18 +25734,30 @@ function sanitizeCardRegexScripts(raw){
             if(ts) trimStrings.push(ts);
           }
         }
-        var placement = [];
+        var placement = [], unsupportedPlacement = [];
         var plSrc = (r.placement == null) ? [2] : (Array.isArray(r.placement) ? r.placement : [r.placement]);
         for(var p = 0; p < plSrc.length && p < CR_PLACE_MAX; p++){
           var n = Number(plSrc[p]);
-          if(isFinite(n) && placement.indexOf(n) < 0) placement.push(n);
+          if(!isFinite(n)) continue;
+          if(CARD_NATIVE_PLACEMENTS[n]){
+            if(placement.indexOf(n) < 0) placement.push(n);
+          }else if(unsupportedPlacement.indexOf(n) < 0) unsupportedPlacement.push(n);
         }
-        if(!placement.length) placement = [2];
+        if(unsupportedPlacement.length) _ccReport(report && report.discarded, {source: "regex_scripts[" + i + "]", reason: "不支持的 placement，原生正则只支持 1(user)/2(assistant)", detail: unsupportedPlacement});
+        if(!placement.length){
+          _ccReport(report && report.discarded, {source: "regex_scripts[" + i + "]", reason: "没有可用的原生 placement，脚本未启用", detail: unsupportedPlacement});
+          continue;
+        }
+        if(r.minDepth != null || r.maxDepth != null){
+          var lo = _crFiniteNum(r.minDepth), hi = _crFiniteNum(r.maxDepth);
+          if(lo != null && hi != null && lo > hi) _ccReport(report && report.warnings, {source: "regex_scripts[" + i + "]", reason: "minDepth 大于 maxDepth，保留原值但不会命中"});
+          else _ccReport(report && report.converted, {source: "regex_scripts[" + i + "]", target: "native regex depth", reason: "按 0=最新消息的原生 depth 语义保留范围"});
+        }
         out.push({
           id: _crCap(r.id == null ? "" : r.id, CR_NAME_MAX),
           scriptName: _crCap(r.scriptName == null ? (r.name == null ? "" : r.name) : r.scriptName, CR_NAME_MAX),
           findRegex: findRegex,
-          replaceString: _crCap(r.replaceString == null ? "" : r.replaceString, CR_REPL_MAX),
+          replaceString: sanitizeCardRegexReplacement(_crCap(r.replaceString == null ? "" : r.replaceString, CR_REPL_MAX), "regex_scripts[" + i + "].replaceString", report),
           trimStrings: trimStrings,
           placement: placement,
           disabled: r.disabled === true,
@@ -24106,7 +25767,10 @@ function sanitizeCardRegexScripts(raw){
           maxDepth: _crFiniteNum(r.maxDepth),
           runOnEdit: r.runOnEdit === true
         });
-      }catch(e){ /* 单条坏数据丢弃 */ }
+        _ccReport(report && report.converted, {source: "regex_scripts[" + i + "]", target: "regexScripts", reason: "清洗为原生正则脚本"});
+      }catch(e){
+        _ccReport(report && report.discarded, {source: "regex_scripts[" + i + "]", reason: "坏正则脚本条目已丢弃"});
+      }
     }
   }catch(e){ /* 非数组/异常输入按空处理 */ }
   return out;
@@ -24119,6 +25783,41 @@ function sanitizeCardRegexScripts(raw){
 /* 2026-12-17 MVU Zod schema: tavern_helper 脚本里的 clamp 范围与 enum 校验。
  * 只提取数值 bounds 与 enum 名, 不执行远程脚本; 用来修正"变量规则写 0-200
  * 但 schema 实际 clamp 到 0-100"的作者不一致, 并限制模型写入越界值。 */
+function collectTavernHelperText(tavernHelper){
+  var out = [], seen = [];
+  function walk(v, depth){
+    if(depth > 8 || v == null) return;
+    if(typeof v === "string"){
+      if(v.trim()) out.push(v);
+      return;
+    }
+    if(typeof v !== "object") return;
+    if(seen.indexOf(v) >= 0) return;
+    seen.push(v);
+    if(Array.isArray(v)){
+      v.slice(0, 500).forEach(function(x){ walk(x, depth + 1); });
+    }else{
+      Object.keys(v).slice(0, 500).forEach(function(k){ walk(v[k], depth + 1); });
+    }
+  }
+  walk(tavernHelper, 0);
+  return out;
+}
+function extractMvuRuntime(tavernHelper){
+  var out = {initial: {}, updateRules: []};
+  var content = collectTavernHelperText(tavernHelper).join("\n");
+  var initRe = /\binitvar\s*\(\s*["'`]([^"'`]+)["'`]\s*,\s*([^,)]+)\s*\)/gi, m;
+  while((m = initRe.exec(content))){
+    var raw = String(m[2]).trim();
+    try{ out.initial[m[1].trim()] = JSON.parse(raw); }catch(e){ out.initial[m[1].trim()] = _ccScalar(raw); }
+  }
+  var ruleRe = /(?:^|[\n;])\s*[^\n;]*(?:setvar|incvar|decvar|updateVariable|setVariable|modifyVariable)\s*\([^\n;]*\)/gi;
+  while((m = ruleRe.exec(content))){
+    var line = m[0].replace(/^\s*/, "").trim();
+    if(line && out.updateRules.indexOf(line) < 0) out.updateRules.push(line.slice(0, 500));
+  }
+  return out;
+}
 function extractMvuSchema(tavernHelper){
   var out = {bounds: {}, enums: {}};
   try{
@@ -24129,7 +25828,7 @@ function extractMvuSchema(tavernHelper){
         if(Array.isArray(it) && it[0] === "scripts" && Array.isArray(it[1])) { scripts = it[1]; break; }
       }
     } else if(tavernHelper && Array.isArray(tavernHelper.scripts)) scripts = tavernHelper.scripts;
-    var content = scripts.map(function(s){ return String((s && s.content) || ""); }).join("\n");
+    var content = collectTavernHelperText(tavernHelper).join("\n");
     if(!/registerMvuSchema|z\.object/i.test(content)) return out;
     var path = [], lines = content.split(/\r?\n/);
     for(var li = 0; li < lines.length; li++){
@@ -24153,6 +25852,41 @@ function extractMvuSchema(tavernHelper){
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return out;
+}
+function mergeCardVars(worldVars, runtime, report){
+  var vars = worldVars || {initial: {}, updateRules: []}, rt = runtime || {initial: {}, updateRules: []};
+  if(!Object.keys(vars.initial || {}).length && Object.keys(rt.initial || {}).length){
+    vars.initial = rt.initial;
+    _ccReport(report && report.converted, {source: "extensions.tavern_helper", target: "vars.initial", reason: "提取 initvar 初始值"});
+    (report.missing || []).forEach(function(item){ if(item.field === "vars.initial") item.resolved = true; });
+  }else if(Object.keys(rt.initial || {}).length){
+    vars.initial = Object.assign({}, rt.initial, vars.initial || {});
+    _ccReport(report && report.converted, {source: "extensions.tavern_helper", target: "vars.initial", reason: "合并 initvar 初始值"});
+    (report.missing || []).forEach(function(item){ if(item.field === "vars.initial") item.resolved = true; });
+  }
+  if((vars.updateRules || []).length === 0 && (rt.updateRules || []).length){
+    vars.updateRules = rt.updateRules.map(function(text){ return {source: "extensions.tavern_helper", text: text, parsed: {}}; });
+    _ccReport(report && report.converted, {source: "extensions.tavern_helper", target: "vars.updateRules", reason: "提取变量更新调用"});
+    (report.missing || []).forEach(function(item){ if(item.field === "vars.updateRules") item.resolved = true; });
+  }else if((rt.updateRules || []).length){
+    vars.updateRules = (vars.updateRules || []).concat(rt.updateRules.map(function(text){ return {source: "extensions.tavern_helper", text: text, parsed: {}}; }));
+    _ccReport(report && report.converted, {source: "extensions.tavern_helper", target: "vars.updateRules", reason: "追加变量更新调用"});
+    (report.missing || []).forEach(function(item){ if(item.field === "vars.updateRules") item.resolved = true; });
+  }
+  return vars;
+}
+function conversionReportText(card){
+  var r = card && card.conversionReport;
+  if(!r) return "未生成转换报告（旧卡或非酒馆卡）。";
+  var lines = ["转换报告 v" + r.version, "已转换：" + r.converted.length, "已丢弃：" + r.discarded.length, "警告：" + r.warnings.length, "模板标记剥离：" + r.templateStrips.length, "缺失项：" + r.missing.filter(function(x){ return !x.resolved; }).length];
+  function add(title, list){
+    if(!list.length) return;
+    lines.push(title + "：");
+    list.slice(0, 20).forEach(function(x){ lines.push("- " + (x.source || x.path || x.field || "项") + "：" + (x.reason || "") + (x.detail ? "（" + JSON.stringify(x.detail) + "）" : "")); });
+    if(list.length > 20) lines.push("- …另有 " + (list.length - 20) + " 项");
+  }
+  add("丢弃", r.discarded); add("警告", r.warnings); add("缺失", r.missing.filter(function(x){ return !x.resolved; }));
+  return lines.join("\n");
 }
 
 function extractTavernStructure(worldbook){
@@ -24250,11 +25984,14 @@ function extractTavernStructure(worldbook){
 
 function normalizeTavern(d){
   d = d || {};
+  var inputReport = (d && d.__cardformatReport) || (d && d.inputReport) || null;
   /* v37 安全: 导入卡是不可信 JSON（用户从网上拿的 PNG/JSON），字段必须有上限，
    * 否则超长 description/mes_example 会打爆内存与 localStorage 配额。
    * raw 也做浅层截断，避免原始超大对象整包入库。 */
   var FIELD_MAX = 20000, NAME_MAX = 200, LIST_MAX = 200, WB_MAX = 500;
+  var conversionReport = makeCardConversionReport();
   function capStr(v, max){ var s = String(v == null ? "" : v); return s.length > max ? s.slice(0, max) : s; }
+  function cleanText(v, path){ return capStr(stripCardTemplate(v, path, conversionReport), FIELD_MAX).trim(); }
   function sanitizeRaw(src){
     var out = {};
     try{
@@ -24271,36 +26008,43 @@ function normalizeTavern(d){
   }
   var name = capStr(d.name || "未命名", NAME_MAX).trim() || "未命名";
   var fields = {};
-  if(d.description) fields.core_identity = capStr(d.description, FIELD_MAX).trim();
-  if(d.personality) fields.core_traits = capStr(d.personality, FIELD_MAX).trim();
+  if(d.description) fields.core_identity = cleanText(d.description, "description");
+  if(d.personality) fields.core_traits = cleanText(d.personality, "personality");
   var lines = [];
   /* first_mes 不再塞进 typical_lines: 它是开场场景原文(常数千字), 不是"典型台词",
      进了 typical_lines 会污染【说话方式】并被 buildExamples 配上假 opener 生成误导性 few-shot。
      开场白走独立 greeting 字段。 */
   /* v37: O(n²) indexOf 去重改为哈希表（mes_example 可能很长） */
   var __seenLine = {};
-  exampleLines(capStr(d.mes_example, FIELD_MAX * 5), name).forEach(function(l){
+  exampleLines(stripCardTemplate(capStr(d.mes_example, FIELD_MAX * 5), "mes_example", conversionReport), name).forEach(function(l){
     if(l && !__seenLine[l]){ __seenLine[l] = 1; lines.push(l); }
   });
   if(lines.length) fields.typical_lines = lines.slice(0, 5);
   var sysNote = [];
-  if(d.system_prompt) sysNote.push(capStr(d.system_prompt, FIELD_MAX).trim());
-  if(d.creator_notes) sysNote.push("作者注：" + capStr(d.creator_notes, FIELD_MAX).trim());
+  if(d.system_prompt) sysNote.push(cleanText(d.system_prompt, "system_prompt"));
+  if(d.creator_notes) sysNote.push("作者注：" + cleanText(d.creator_notes, "creator_notes"));
   /* P0 卡兼容: system_prompt / post_history_instructions / creator_notes 升为一等字段,
    * 进 prompt 组装 (以前只进 sysNote, 全仓库无人渲染, 被静默丢弃) */
-  var systemPrompt = capStr(d.system_prompt, FIELD_MAX).trim();
-  var postHistoryInstructions = capStr(d.post_history_instructions, FIELD_MAX).trim();
-  var creatorNotes = capStr(d.creator_notes, FIELD_MAX).trim();
+  var systemPrompt = cleanText(d.system_prompt, "system_prompt");
+  var postHistoryInstructions = cleanText(d.post_history_instructions, "post_history_instructions");
+  var creatorNotes = cleanText(d.creator_notes, "creator_notes");
   /* v3: depth_prompt / group_only_greetings */
   var dp = (d.depth_prompt && typeof d.depth_prompt === "object") ? d.depth_prompt : null;
-  var depthPrompt = dp && capStr(dp.prompt, FIELD_MAX).trim()
-    ? {prompt: capStr(dp.prompt, FIELD_MAX).trim(), role: dp.role === "user" || dp.role === "assistant" ? dp.role : "system",
+  var depthPrompt = dp && cleanText(dp.prompt, "depth_prompt.prompt")
+    ? {prompt: cleanText(dp.prompt, "depth_prompt.prompt"), role: dp.role === "user" || dp.role === "assistant" ? dp.role : "system",
        depth: Math.max(0, parseInt(dp.depth, 10) || 0)} : null;
   var groupOnlyGreetings = Array.isArray(d.group_only_greetings)
-    ? d.group_only_greetings.map(function(g){ return capStr(g, FIELD_MAX).trim(); }).filter(function(g){ return g; }).slice(0, 8) : [];
+    ? d.group_only_greetings.map(function(g, i){ return cleanText(g, "group_only_greetings[" + i + "]"); }).filter(function(g){ return g; }).slice(0, 8) : [];
   var worldbook = [];
   var book = d.character_book || {};
-  var rawEntries = (Array.isArray(book.entries) ? book.entries : []).slice(0, WB_MAX);
+  var rawEntries = (Array.isArray(book.entries) ? book.entries : []).slice(0, WB_MAX).map(function(e, i){
+    if(!e || typeof e !== "object") return e;
+    var copy = {};
+    Object.keys(e).forEach(function(k){ copy[k] = e[k]; });
+    if(typeof copy.content === "string") copy.content = stripCardTemplate(copy.content, "character_book.entries[" + i + "].content", conversionReport);
+    if(typeof copy.name === "string") copy.name = stripCardTemplate(copy.name, "character_book.entries[" + i + "].name", conversionReport);
+    return copy;
+  });
   /* P0 卡兼容: 卡片世界书走 RP_LOREBOOK.importST, secondary_keys/selectiveLogic/
    * constant/position/probability/depth 等 ST 字段完整透传 (以前只留了 4 个字段) */
   var importOk = false;
@@ -24323,8 +26067,10 @@ function normalizeTavern(d){
   }
   /* v37: 世界书条目/正文上限（导入卡不可信） */
   if(worldbook.length > WB_MAX) worldbook = worldbook.slice(0, WB_MAX);
-  worldbook.forEach(function(e){
-    if(e && typeof e.content === "string" && e.content.length > FIELD_MAX) e.content = e.content.slice(0, FIELD_MAX);
+  worldbook.forEach(function(e, i){
+    if(!e) return;
+    if(typeof e.content === "string") e.content = cleanText(e.content, "worldbook[" + i + "].content");
+    if(typeof e.title === "string") e.title = cleanText(e.title, "worldbook[" + i + "].title");
   });
   var bookMeta = {
     name: capStr(book.name, NAME_MAX).trim(),
@@ -24334,14 +26080,35 @@ function normalizeTavern(d){
   };
   var tags = d.tags || [];
   /* 开场白 first_mes 单独保留: 聊天/穿越开场优先用卡片原开场白, 不再只塞进 typical_lines */
-  var greeting = capStr(d.first_mes, FIELD_MAX).trim();
+  var greeting = cleanText(d.first_mes, "first_mes");
   /* P1-2: 保留多开场白与示例对话(之前归一化会丢, 导出也写空) */
   var altGreetings = Array.isArray(d.alternate_greetings) ? d.alternate_greetings
-    .map(function(g){ return String(g == null ? "" : g).trim(); })
+    .map(function(g, i){ return cleanText(g, "alternate_greetings[" + i + "]"); })
     .filter(function(g){ return g; }).slice(0, 8) : [];
   var ext = (d.extensions && typeof d.extensions === "object") ? d.extensions : {};
-  var exampleDialogue = String(ext.example_dialogue == null ? "" : ext.example_dialogue).trim();
-  var regexScripts = sanitizeCardRegexScripts(ext.regex_scripts);
+  var knownExt = {regex_scripts: 1, tavern_helper: 1, example_dialogue: 1};
+  Object.keys(ext).forEach(function(k){
+    if(!knownExt[k]) _ccReport(conversionReport.discarded, {source: "extensions." + k, reason: "未知 extension 未接入原生转换"});
+  });
+  if(ext.tavern_helper){
+    _ccReport(conversionReport.converted, {source: "extensions.tavern_helper", target: "vars/schema", reason: "仅提取静态变量信息，不执行酒馆 JS"});
+    var helperText = collectTavernHelperText(ext.tavern_helper).join("\n");
+    if(/<script\b|\b(?:function|const|let|var|initvar|setvar|incvar|decvar|updateVariable|setVariable|modifyVariable)\s*\b|=>/.test(helperText)) _ccReport(conversionReport.discarded, {source: "extensions.tavern_helper", reason: "tavern_helper JavaScript 不在原生运行时执行"});
+  }
+  var exampleDialogue = cleanText(ext.example_dialogue, "extensions.example_dialogue");
+  var regexScripts = sanitizeCardRegexScripts(ext.regex_scripts, conversionReport);
+  var vars = extractCardVars(worldbook, conversionReport);
+  if(ext.tavern_helper){
+    var runtimeVars = extractMvuRuntime(ext.tavern_helper);
+    vars = mergeCardVars(vars, runtimeVars, conversionReport);
+    if(!Object.keys(vars.initial || {}).length) _ccReport(conversionReport.missing, {field: "vars.initial", reason: "tavern_helper 未找到可静态提取的 initvar 初始值"});
+    if(!(vars.updateRules || []).length) _ccReport(conversionReport.missing, {field: "vars.updateRules", reason: "tavern_helper 未找到可静态提取的变量更新规则"});
+  }
+  var tavernStructure = extractTavernStructure(worldbook);
+  try{
+    var vs = ext && ext.tavern_helper ? extractMvuSchema(ext.tavern_helper) : null;
+    if(vs && ((vs.bounds && Object.keys(vs.bounds).length) || (vs.enums && Object.keys(vs.enums).length))) tavernStructure.varSchema = vs;
+  }catch(_e){}
   return {
     id: "imp" + Date.now().toString(36) + Math.floor(Math.random() * 1e4).toString(36),
     name: name,
@@ -24350,8 +26117,8 @@ function normalizeTavern(d){
     greeting: greeting,
     altGreetings: altGreetings,
     exampleDialogue: exampleDialogue,
-    exampleBlocks: exampleBlocks(capStr(d.mes_example, FIELD_MAX * 5), name).slice(0, LIST_MAX),
-    scenario: capStr(d.scenario, FIELD_MAX).trim(),
+    exampleBlocks: exampleBlocks(stripCardTemplate(capStr(d.mes_example, FIELD_MAX * 5), "mes_example", conversionReport), name).slice(0, LIST_MAX),
+    scenario: cleanText(d.scenario, "scenario"),
     systemPrompt: systemPrompt,
     postHistoryInstructions: postHistoryInstructions,
     creatorNotes: creatorNotes,
@@ -24366,11 +26133,10 @@ function normalizeTavern(d){
     bookMeta: bookMeta,
     sysNote: sysNote.join("\n"),
     worldbook: worldbook,
-    tavernStructure: (function(){
-      var ts = extractTavernStructure(worldbook);
-      try{ var th = ext && ext.tavern_helper; if(th){ var vs = extractMvuSchema(th); if(vs && ((vs.bounds && Object.keys(vs.bounds).length) || (vs.enums && Object.keys(vs.enums).length))) ts.varSchema = vs; } }catch(_e){}
-      return ts;
-    })(),
+    tavernStructure: tavernStructure,
+    vars: vars,
+    conversionReport: conversionReport,
+    inputReport: inputReport,
     regexScripts: regexScripts,
     raw: sanitizeRaw(d),
     createdAt: Date.now(),
@@ -24693,8 +26459,9 @@ function fromVisionChar(ch){
 
 return {
   extractChara: extractChara, parseCardJson: parseCardJson,
-  normalizeTavern: normalizeTavern, extractTavernStructure: extractTavernStructure, extractMvuSchema: extractMvuSchema, exampleLines: exampleLines, exampleBlocks: exampleBlocks,
-  sanitizeRegexScripts: sanitizeCardRegexScripts,
+  parseCardInput: parseCardInput, normalizeCardInput: normalizeCardInput,
+  normalizeTavern: normalizeTavern, extractTavernStructure: extractTavernStructure, extractMvuSchema: extractMvuSchema, extractCardVars: extractCardVars, extractMvuRuntime: extractMvuRuntime, exampleLines: exampleLines, exampleBlocks: exampleBlocks,
+  sanitizeRegexScripts: sanitizeCardRegexScripts, conversionReportText: conversionReportText,
   greetingOf: greetingOf, ensureCompat: ensureCompat,
   GAPFILL_KEYS: GAPFILL_KEYS, missingGapfillKeys: missingGapfillKeys,
   gapfillPrompt: gapfillPrompt, parseGapfillJson: parseGapfillJson,
@@ -24704,6 +26471,595 @@ return {
   fromFile: fromFile,
 };
 })();
+if(typeof globalThis !== "undefined") globalThis.RP_CARDIMPORT = RP_CARDIMPORT;
+
+;
+
+/* STARTUP: rp/scriptapi.js */
+/* RP_SCRIPTAPI — fusheng.* 受控脚本运行时（单E）。
+ * - manifest 校验与能力白名单：card.read / vars.read / vars.write /
+ *   message.compose / ui.toast / replay.mark。
+ * - 默认拒绝授权；按 manifest ∩ grants/authorize 逐能力放行。
+ * - 执行隔离：每次运行在独立 vm 上下文，关闭 eval/Function/WASM，
+ *   仅注入 JSON 消息桥（宿主函数不暴露、返回值经沙箱 JSON.parse 重建）。
+ * - 限额/熔断：脚本大小/超时/调用次数/参数与返回体积/深度/字符串长度；
+ *   越权或配额/异常触发熔断，后续运行直接 CIRCUIT_OPEN。
+ * - 宿主适配：默认接 RP_VARS（当前 runId+cardName 作用域）与当前卡片
+ *   localStorage 的 replay mark 命名空间；不接触真实导入入口（G 单接线）。
+ */
+(function(root, factory){
+  var api = factory(root);
+  if(typeof module !== "undefined" && module.exports) module.exports = api;
+  if(root) root.RP_SCRIPTAPI = api;
+})(typeof globalThis !== "undefined" ? globalThis : this, function(root){
+  "use strict";
+  var CAPABILITIES = ["card.read", "vars.read", "vars.write", "message.compose", "ui.toast", "replay.mark"];
+  var CAP_METHODS = {
+    "card.read": { read: 1 },
+    "vars.read": { read: 1 },
+    "vars.write": { write: 1 },
+    "message.compose": { compose: 1 },
+    "ui.toast": { toast: 1 },
+    "replay.mark": { mark: 1, list: 1 },
+  };
+  var HARD_LIMITS = {
+    timeoutMs: 1000,
+    maxApiCalls: 500,
+    maxScriptBytes: 262144,
+    maxArgsBytes: 32768,
+    maxResultBytes: 32768,
+    maxStringLength: 8000,
+    maxDepth: 20,
+    maxMarkers: 200,
+    maxMarkerBytes: 4096,
+  };
+  var DEFAULT_LIMITS = {
+    timeoutMs: 200,
+    maxApiCalls: 64,
+    maxScriptBytes: 131072,
+    maxArgsBytes: 16384,
+    maxResultBytes: 16384,
+    maxStringLength: 4000,
+    maxDepth: 16,
+    maxMarkers: 100,
+    maxMarkerBytes: 2048,
+  };
+  var LIMIT_KEYS = Object.keys(HARD_LIMITS);
+  var MARK_PREFIX = "nd_rp_replay_marks_v1::";
+
+  var vmMod = null;
+  try { if(typeof require === "function") vmMod = require("vm"); } catch(e) { vmMod = null; }
+  function getVm(){
+    if(vmMod) return vmMod;
+    if(root && root.__RP_SCRIPTAPI_VM__) return root.__RP_SCRIPTAPI_VM__;
+    return null;
+  }
+
+  function isPlainObj(x){
+    return !!x && typeof x === "object" && !Array.isArray(x);
+  }
+  function isUnsafeKey(k){
+    k = String(k == null ? "" : k);
+    return k === "__proto__" || k === "constructor" || k === "prototype";
+  }
+  function hasOwn(o, k){ return Object.prototype.hasOwnProperty.call(o, k); }
+  function isPosInt(n){ return typeof n === "number" && isFinite(n) && n > 0 && Math.floor(n) === n; }
+
+  function validateManifest(raw){
+    var errors = [];
+    if(!isPlainObj(raw)) return { ok: false, errors: ["manifest:not-object"] };
+    var m = {};
+    if(typeof raw.id !== "string" || !raw.id.trim() || raw.id.length > 80) errors.push("manifest.id");
+    else m.id = raw.id.trim();
+    if(typeof raw.name !== "string" || !raw.name.trim() || raw.name.length > 120) errors.push("manifest.name");
+    else m.name = raw.name.trim();
+    if(typeof raw.version !== "string" || !/^[0-9A-Za-z][0-9A-Za-z._+-]{0,39}$/.test(raw.version)) errors.push("manifest.version");
+    else m.version = raw.version;
+    if(raw.apiVersion !== undefined && raw.apiVersion !== 1) errors.push("manifest.apiVersion");
+    m.apiVersion = 1;
+    if(!Array.isArray(raw.capabilities)) errors.push("manifest.capabilities");
+    else {
+      if(raw.capabilities.length > CAPABILITIES.length) errors.push("manifest.capabilities.too-many");
+      var seen = {};
+      m.capabilities = [];
+      raw.capabilities.forEach(function(c){
+        if(typeof c !== "string" || CAPABILITIES.indexOf(c) < 0) errors.push("manifest.capability.unknown:" + String(c));
+        else if(seen[c]) errors.push("manifest.capability.duplicate:" + c);
+        else { seen[c] = 1; m.capabilities.push(c); }
+      });
+    }
+    m.limits = {};
+    if(raw.limits !== undefined){
+      if(!isPlainObj(raw.limits)) errors.push("manifest.limits");
+      else {
+        Object.keys(raw.limits).forEach(function(k){
+          if(LIMIT_KEYS.indexOf(k) < 0) errors.push("manifest.limits.unknown:" + k);
+          else if(!isPosInt(raw.limits[k])) errors.push("manifest.limits." + k);
+          else m.limits[k] = raw.limits[k];
+        });
+      }
+    }
+    m.resources = [];
+    if(raw.resources !== undefined){
+      if(!Array.isArray(raw.resources)) errors.push("manifest.resources");
+      else if(raw.resources.length > 64) errors.push("manifest.resources.too-many");
+      else {
+        raw.resources.forEach(function(r, i){
+          if(typeof r === "string"){
+            if(r.length > 256) errors.push("manifest.resources[" + i + "]");
+            else m.resources.push(r);
+          } else if(isPlainObj(r) && typeof r.path === "string" && r.path.length <= 255){
+            if(r.size !== undefined && !(typeof r.size === "number" && isFinite(r.size) && r.size >= 0 && r.size <= 2 * 1024 * 1024)) errors.push("manifest.resources[" + i + "].size");
+            else m.resources.push({ path: r.path, type: typeof r.type === "string" ? r.type.slice(0, 40) : "", size: r.size });
+          } else errors.push("manifest.resources[" + i + "]");
+        });
+      }
+    }
+    if(errors.length) return { ok: false, errors: errors };
+    return { ok: true, manifest: m, errors: [] };
+  }
+
+  function resolveLimits(manifestLimits){
+    var out = {};
+    LIMIT_KEYS.forEach(function(k){
+      var hard = HARD_LIMITS[k], def = DEFAULT_LIMITS[k];
+      var req = manifestLimits && manifestLimits[k];
+      out[k] = (isPosInt(req) && req < hard) ? req : Math.min(def, hard);
+      if(isPosInt(req) && req >= hard) out[k] = hard;
+    });
+    return out;
+  }
+
+  function setPathSafe(obj, segs, value){
+    var cur = obj;
+    for(var i = 0; i < segs.length - 1; i++){
+      var k = segs[i];
+      if(!hasOwn(cur, k) || !isPlainObj(cur[k])) cur[k] = {};
+      cur = cur[k];
+    }
+    cur[segs[segs.length - 1]] = value;
+  }
+  function getPathSafe(obj, segs){
+    var cur = obj;
+    for(var i = 0; i < segs.length; i++){
+      if(!cur || typeof cur !== "object" || !hasOwn(cur, segs[i])) return undefined;
+      cur = cur[segs[i]];
+    }
+    return cur;
+  }
+  function pickAllowed(rootDoc, allowedPaths){
+    var out = {};
+    (allowedPaths || []).forEach(function(p){
+      var segs = String(p).split(".").filter(Boolean);
+      if(!segs.length) return;
+      var v = getPathSafe(rootDoc, segs);
+      if(v !== undefined) setPathSafe(out, segs, v);
+    });
+    return out;
+  }
+
+  function createRuntime(opts){
+    opts = opts || {};
+    var vr = validateManifest(opts.manifest);
+    if(!vr.ok) {
+      var me = new Error("invalid manifest: " + vr.errors.join(","));
+      me.code = "MANIFEST_INVALID";
+      throw me;
+    }
+    var manifest = vr.manifest;
+    Object.freeze(manifest.capabilities);
+    Object.freeze(manifest.resources);
+    Object.freeze(manifest);
+    var limits = resolveLimits(manifest.limits);
+    Object.freeze(limits);
+    var grants = Array.isArray(opts.grants) ? opts.grants.slice() : null;
+    var authorizeFn = typeof opts.authorize === "function" ? opts.authorize : null;
+    var cardId = String(opts.cardId || (opts.card && opts.card.id) || "");
+    var cardName = String(opts.cardName || (opts.card && opts.card.name) || cardId || "");
+    var runId = String(opts.runId || "imported");
+    var allowedVarPaths = Array.isArray(opts.allowedVarPaths) ? opts.allowedVarPaths.map(String) : null;
+    var card = opts.card || {};
+    var V = root && root.RP_VARS;
+    var scope = V && typeof V.scopeKey === "function" ? V.scopeKey(runId, cardName) : (runId + "::" + cardName);
+    var rt = {
+      manifest: manifest,
+      limits: limits,
+      state: { tripped: false, reason: null, tripCode: null, runs: 0, calls: 0, denials: 0, errors: 0 },
+      audit: [],
+      toasts: [],
+      composed: [],
+      marks: [],
+    };
+    var memVars = null;
+    var memMarks = [];
+
+    function trip(code){
+      rt.state.tripped = true;
+      rt.state.tripCode = code || "TRIPPED";
+      rt.state.reason = code || "TRIPPED";
+    }
+    function errEnv(code, message){
+      return JSON.stringify({ ok: false, error: { code: code, message: String(message || code).slice(0, 240) } });
+    }
+    function okEnv(value){
+      var out;
+      try { out = JSON.stringify({ ok: true, value: value === undefined ? null : value }); }
+      catch(e){ trip("LIMIT_OUTPUT"); return errEnv("LIMIT_OUTPUT", "result not serializable"); }
+      if(out.length > limits.maxResultBytes * 2 + 64){ trip("LIMIT_OUTPUT"); return errEnv("LIMIT_OUTPUT", "result too large"); }
+      return out;
+    }
+    function checkJsonValue(v, depth, rejectUnsafe){
+      if(depth > limits.maxDepth) return "LIMIT_ARGS";
+      if(typeof v === "string"){
+        if(v.length > limits.maxStringLength) return "LIMIT_ARGS";
+        return null;
+      }
+      if(v === null || typeof v === "boolean" || typeof v === "number"){
+        if(typeof v === "number" && !isFinite(v)) return "BAD_ARGS";
+        return null;
+      }
+      if(Array.isArray(v)){
+        if(v.length > limits.maxStringLength) return "LIMIT_ARGS";
+        for(var i = 0; i < v.length; i++){
+          var er = checkJsonValue(v[i], depth + 1, rejectUnsafe);
+          if(er) return er;
+        }
+        return null;
+      }
+      if(typeof v === "object"){
+        var keys = Object.keys(v);
+        if(keys.length > limits.maxStringLength) return "LIMIT_ARGS";
+        for(var j = 0; j < keys.length; j++){
+          if(rejectUnsafe && isUnsafeKey(keys[j])) return "PERMISSION_DENIED";
+          if(keys[j].length > 128) return "LIMIT_ARGS";
+          var e2 = checkJsonValue(v[keys[j]], depth + 1, rejectUnsafe);
+          if(e2) return e2;
+        }
+        return null;
+      }
+      return "BAD_ARGS";
+    }
+    function parseVarPath(path){
+      if(typeof path !== "string" || !path || path.length > 200) return { code: "BAD_ARGS" };
+      var segs = path.split(".");
+      if(!segs.length) return { code: "BAD_ARGS" };
+      for(var i = 0; i < segs.length; i++){
+        if(!segs[i] || segs[i].length > 64 || isUnsafeKey(segs[i])) return { code: (segs[i] && isUnsafeKey(segs[i])) ? "PERMISSION_DENIED" : "BAD_ARGS" };
+      }
+      if(segs.length > limits.maxDepth) return { code: "LIMIT_ARGS" };
+      if(segs[0] === "stat_data") segs = segs.slice(1);
+      if(!segs.length) return { code: "BAD_ARGS" };
+      var norm = segs.join(".");
+      if(allowedVarPaths){
+        var allowed = allowedVarPaths.some(function(p){
+          var q = String(p).replace(/^stat_data\./, "");
+          return norm === q || norm.indexOf(q + ".") === 0;
+        });
+        if(!allowed) return { code: "PERMISSION_DENIED" };
+      }
+      return { ok: true, segs: segs, norm: norm };
+    }
+    function loadVarsDoc(){
+      if(opts.varsAdapter && typeof opts.varsAdapter.read === "function"){
+        try { return opts.varsAdapter.read({ runId: runId, cardId: cardId, cardName: cardName }) || {}; } catch(e) { return {}; }
+      }
+      if(V && typeof V.load === "function"){
+        try { return V.load(scope) || {}; } catch(e) { return {}; }
+      }
+      return memVars || (memVars = {});
+    }
+    function writeVar(normPath, segs, value){
+      if(opts.varsAdapter && typeof opts.varsAdapter.write === "function"){
+        var wr = opts.varsAdapter.write(normPath, value, { runId: runId, cardId: cardId, cardName: cardName });
+        return isPlainObj(wr) ? wr : { applied: 1, errors: [] };
+      }
+      if(V && typeof V.applyPatch === "function" && typeof V.save === "function"){
+        var doc = loadVarsDoc();
+        var r = V.applyPatch(doc, [{ op: "replace", path: "/" + segs.join("/"), value: value }]);
+        if(r.applied > 0) V.save(scope, r.doc);
+        return { applied: r.applied, errors: r.errors || [] };
+      }
+      if(!memVars) memVars = {};
+      setPathSafe(memVars, segs, value);
+      return { applied: 1, errors: [] };
+    }
+    function markKey(){
+      return MARK_PREFIX + encodeURIComponent(runId) + "::" + encodeURIComponent(cardName || cardId);
+    }
+    function loadMarks(){
+      if(opts.marksAdapter && typeof opts.marksAdapter.read === "function"){
+        try { var a = opts.marksAdapter.read({ runId: runId, cardId: cardId, cardName: cardName }); return Array.isArray(a) ? a : []; } catch(e) { return []; }
+      }
+      var ls = null;
+      try { ls = root && root.localStorage; } catch(e) {}
+      if(ls && typeof ls.getItem === "function"){
+        try {
+          var raw = ls.getItem(markKey());
+          var arr = raw ? JSON.parse(raw) : [];
+          return Array.isArray(arr) ? arr : [];
+        } catch(e) { return []; }
+      }
+      return memMarks;
+    }
+    function saveMarks(arr){
+      if(opts.marksAdapter && typeof opts.marksAdapter.write === "function"){
+        try { opts.marksAdapter.write(arr, { runId: runId, cardId: cardId, cardName: cardName }); } catch(e) {}
+        return;
+      }
+      var ls = null;
+      try { ls = root && root.localStorage; } catch(e) {}
+      if(ls && typeof ls.setItem === "function"){
+        try { ls.setItem(markKey(), JSON.stringify(arr)); return; } catch(e) {}
+      }
+      memMarks = arr;
+    }
+    function isGranted(cap){
+      if(CAPABILITIES.indexOf(cap) < 0) return false;
+      if(manifest.capabilities.indexOf(cap) < 0) return false;
+      var allowed = false;
+      if(grants) allowed = grants.indexOf(cap) >= 0;
+      if(authorizeFn){
+        try {
+          var a = authorizeFn(cap, { id: manifest.id, name: manifest.name, version: manifest.version });
+          if(a) allowed = true;
+        } catch(e){ allowed = false; }
+      }
+      return allowed;
+    }
+    function publicCard(){
+      var c = card || {};
+      var f = isPlainObj(c.fields) ? c.fields : {};
+      function s(v, max){ return String(v == null ? "" : v).slice(0, max || limits.maxStringLength); }
+      return {
+        id: s(c.id != null ? c.id : cardId, 128),
+        name: s(c.name != null ? c.name : cardName, 200),
+        scenario: s(c.scenario, limits.maxStringLength),
+        description: s(c.description != null ? c.description : f.core_identity, limits.maxStringLength),
+        personality: s(f.core_traits, limits.maxStringLength),
+        creator: s(c.creator, 200),
+        version: s(c.characterVersion != null ? c.characterVersion : c.version, 80),
+      };
+    }
+
+    function dispatch(payload){
+      if(rt.state.tripped) return errEnv("CIRCUIT_OPEN", "runtime circuit open");
+      if(typeof payload !== "string" || payload.length > limits.maxArgsBytes){
+        trip("LIMIT_ARGS");
+        return errEnv("LIMIT_ARGS", "arguments too large");
+      }
+      rt.state.calls++;
+      if(rt.state.calls > limits.maxApiCalls){
+        trip("QUOTA_CALLS");
+        return errEnv("QUOTA_CALLS", "api call quota exceeded");
+      }
+      var req;
+      try { req = JSON.parse(payload); } catch(e){ trip("BAD_ARGS"); return errEnv("BAD_ARGS", "malformed request"); }
+      if(!isPlainObj(req) || typeof req.cap !== "string" || typeof req.method !== "string" || !Array.isArray(req.args)){
+        trip("BAD_ARGS");
+        return errEnv("BAD_ARGS", "malformed request");
+      }
+      var cap = req.cap, method = req.method, args = req.args;
+      if(!CAP_METHODS[cap] || !CAP_METHODS[cap][method]) return errEnv("BAD_ARGS", "unknown method");
+      if(!isGranted(cap)){
+        rt.state.denials++;
+        rt.audit.push({ at: Date.now(), cap: cap, method: method, denied: true });
+        return errEnv("PERMISSION_DENIED", "capability not granted: " + cap);
+      }
+      var argErr = checkJsonValue(args, 0, false);
+      if(argErr){
+        if(argErr === "LIMIT_ARGS") trip("LIMIT_ARGS");
+        return errEnv(argErr, "bad arguments");
+      }
+      rt.audit.push({ at: Date.now(), cap: cap, method: method });
+      try {
+        if(cap === "card.read"){
+          if(args.length > 1) return errEnv("BAD_ARGS", "too many arguments");
+          if(args.length === 1 && args[0] != null && String(args[0]) !== cardId) return errEnv("CARD_SCOPE", "cross-card read denied");
+          return okEnv(publicCard());
+        }
+        if(cap === "vars.read"){
+          if(args.length > 1) return errEnv("BAD_ARGS", "too many arguments");
+          var doc = loadVarsDoc();
+          if(args.length === 0 || args[0] == null){
+            var full = allowedVarPaths ? pickAllowed(doc, allowedVarPaths) : doc;
+            return okEnv(full);
+          }
+          var pr = parseVarPath(args[0]);
+          if(!pr.ok) return errEnv(pr.code, "invalid or forbidden var path");
+          var val = getPathSafe(doc, pr.segs);
+          return okEnv(val === undefined ? null : val);
+        }
+        if(cap === "vars.write"){
+          if(args.length !== 2) return errEnv("BAD_ARGS", "vars.write(path,value) requires 2 args");
+          var pw = parseVarPath(args[0]);
+          if(!pw.ok) return errEnv(pw.code, "invalid or forbidden var path");
+          var verr = checkJsonValue(args[1], 0, true);
+          if(verr){
+            if(verr === "LIMIT_ARGS") trip("LIMIT_ARGS");
+            return errEnv(verr, "invalid var value");
+          }
+          var wr = writeVar(pw.norm, pw.segs, args[1]);
+          rt.audit[rt.audit.length - 1].path = pw.norm;
+          rt.audit[rt.audit.length - 1].bytes = JSON.stringify(args[1]).length;
+          return okEnv(wr);
+        }
+        if(cap === "message.compose"){
+          if(args.length < 1 || args.length > 2) return errEnv("BAD_ARGS", "message.compose(text)");
+          if(typeof args[0] !== "string" || !args[0].trim()) return errEnv("BAD_ARGS", "empty message");
+          var draft = { role: "assistant", content: args[0], confirmRequired: true };
+          rt.composed.push(draft);
+          var comp = opts.onCompose || (opts.host && opts.host.compose);
+          if(typeof comp === "function") comp(draft);
+          return okEnv(draft);
+        }
+        if(cap === "ui.toast"){
+          if(args.length !== 1 || typeof args[0] !== "string" || !args[0].trim()) return errEnv("BAD_ARGS", "toast text");
+          rt.toasts.push(args[0]);
+          var toastFn = opts.onToast || (opts.host && opts.host.toast);
+          if(typeof toastFn === "function") toastFn(args[0]);
+          return okEnv(true);
+        }
+        if(cap === "replay.mark"){
+          var marks = loadMarks();
+          if(method === "list"){
+            if(args.length !== 0) return errEnv("BAD_ARGS", "list takes no arguments");
+            return okEnv(marks.slice(0, limits.maxMarkers));
+          }
+          if(args.length !== 2) return errEnv("BAD_ARGS", "replay.mark(key,value)");
+          var key = args[0];
+          if(typeof key !== "string" || !key || key.length > 128 || isUnsafeKey(key)) return errEnv("PERMISSION_DENIED", "invalid mark key");
+          var mb = 0;
+          try { mb = JSON.stringify(args[1]).length; } catch(e) { return errEnv("BAD_ARGS", "bad mark value"); }
+          if(mb > limits.maxMarkerBytes){ trip("LIMIT_ARGS"); return errEnv("LIMIT_ARGS", "mark value too large"); }
+          if(marks.length >= limits.maxMarkers){ trip("QUOTA_MARKERS"); return errEnv("QUOTA_MARKERS", "too many replay marks"); }
+          var seq = marks.reduce(function(mx, x){ return Math.max(mx, Number(x && x.seq) || 0); }, 0) + 1;
+          var rec = { seq: seq, key: key, value: args[1], at: Date.now() };
+          marks.push(rec);
+          saveMarks(marks);
+          rt.marks.push(rec);
+          return okEnv({ seq: seq, key: key });
+        }
+        return errEnv("BAD_ARGS", "unknown operation");
+      } catch(e){
+        rt.state.errors++;
+        return errEnv("HOST_ERROR", e && e.message || "host error");
+      }
+    }
+
+    function run(source){
+      if(rt.state.tripped){
+        return { ok: false, error: { code: "CIRCUIT_OPEN", message: "runtime circuit open" }, tripped: true, state: rt.state };
+      }
+      if(typeof source === "function") source = "return (" + String(source) + ")();";
+      if(typeof source !== "string" || !source.length){
+        trip("BAD_SCRIPT");
+        return { ok: false, error: { code: "BAD_SCRIPT", message: "empty script" }, tripped: true, state: rt.state };
+      }
+      if(source.length > limits.maxScriptBytes){
+        trip("LIMIT_SCRIPT");
+        return { ok: false, error: { code: "LIMIT_SCRIPT", message: "script too large" }, tripped: true, state: rt.state };
+      }
+      var vm = getVm();
+      if(!vm || typeof vm.createContext !== "function"){
+        trip("ISOLATION_UNAVAILABLE");
+        return { ok: false, error: { code: "ISOLATION_UNAVAILABLE", message: "vm isolation unavailable" }, tripped: true, state: rt.state };
+      }
+      rt.state.runs++;
+      var started = Date.now();
+      var sandboxGlobal = Object.create(null);
+      var ctx;
+      try {
+        ctx = vm.createContext(sandboxGlobal, { codeGeneration: { strings: false, wasm: false } });
+      } catch(e) {
+        trip("ISOLATION_UNAVAILABLE");
+        return { ok: false, error: { code: "ISOLATION_UNAVAILABLE", message: "context creation failed" }, tripped: true, state: rt.state };
+      }
+      var bootstrap = "(function(dispatch, manifestJson){\n" +
+        "'use strict';\n" +
+        "function call(cap, method, args){\n" +
+        "  var req;\n" +
+        "  try { req = JSON.stringify({ cap: cap, method: method, args: args }); }\n" +
+        "  catch(e) { var be = new Error('bad arguments'); be.code = 'BAD_ARGS'; throw be; }\n" +
+        "  var raw;\n" +
+        "  try { raw = dispatch(req); }\n" +
+        "  catch(e) { var he = new Error('host call failed'); he.code = 'HOST_ERROR'; throw he; }\n" +
+        "  if(typeof raw !== 'string'){ var re = new Error('bad host response'); re.code = 'HOST_ERROR'; throw re; }\n" +
+        "  var res = JSON.parse(raw);\n" +
+        "  if(!res || !res.ok){\n" +
+        "    var err = new Error((res && res.error && res.error.message) || 'denied');\n" +
+        "    err.code = (res && res.error && res.error.code) || 'ERROR';\n" +
+        "    throw err;\n" +
+        "  }\n" +
+        "  return res.value;\n" +
+        "}\n" +
+        "function group(defs){\n" +
+        "  var o = {};\n" +
+        "  Object.keys(defs).forEach(function(name){\n" +
+        "    var d = defs[name];\n" +
+        "    o[name] = function(){ var a = []; for(var i = 0; i < arguments.length; i++) a.push(arguments[i]); return call(d[0], d[1], a); };\n" +
+        "  });\n" +
+        "  return Object.freeze(o);\n" +
+        "}\n" +
+        "var m = JSON.parse(manifestJson);\n" +
+        "var api = Object.freeze({\n" +
+        "  version: 'fusheng-scriptapi/1',\n" +
+        "  manifest: Object.freeze(m),\n" +
+        "  card: group({ read: ['card.read', 'read'] }),\n" +
+        "  vars: group({ read: ['vars.read', 'read'], write: ['vars.write', 'write'] }),\n" +
+        "  message: group({ compose: ['message.compose', 'compose'] }),\n" +
+        "  ui: group({ toast: ['ui.toast', 'toast'] }),\n" +
+        "  replay: group({ mark: ['replay.mark', 'mark'], list: ['replay.mark', 'list'] })\n" +
+        "});\n" +
+        "return api;\n" +
+        "})";
+      var apiObj;
+      try {
+        ctx.__sapi_dispatch = dispatch;
+        var factory = vm.runInContext(bootstrap, ctx, { filename: "fusheng-bootstrap.js" });
+        apiObj = factory(ctx.__sapi_dispatch, JSON.stringify(manifest));
+        try { delete ctx.__sapi_dispatch; } catch(e) { ctx.__sapi_dispatch = undefined; }
+        Object.defineProperty(ctx, "fusheng", { value: apiObj, writable: false, enumerable: true, configurable: false });
+      } catch(e) {
+        trip("ISOLATION_ERROR");
+        return { ok: false, error: { code: "ISOLATION_ERROR", message: "bootstrap failed" }, tripped: true, state: rt.state };
+      }
+      var wrapped = "(function(){\n'use strict';\nvar __fn = function(fusheng){\n'use strict';\n" +
+        source + "\n};\nvar __r = __fn(fusheng);\nif(__r === undefined) __r = null;\nreturn JSON.stringify(__r);\n})()";
+      var raw;
+      try {
+        raw = vm.runInContext(wrapped, ctx, { timeout: limits.timeoutMs, filename: "fusheng-script.js" });
+      } catch(e) {
+        var isTimeout = !!(e && (e.code === "ERR_SCRIPT_EXECUTION_TIMEOUT" || /timed out|timeout/i.test(String(e.message || ""))));
+        var code = isTimeout ? "TIMEOUT" : "EXECUTION_ERROR";
+        if(!isTimeout && rt.state.tripped && rt.state.tripCode) code = rt.state.tripCode;
+        else if(!isTimeout && e && typeof e.code === "string" && /^[A-Z][A-Z0-9_]{1,48}$/.test(e.code)) code = e.code;
+        rt.state.errors++;
+        trip(code);
+        return {
+          ok: false,
+          error: { code: code, message: isTimeout ? "script execution timed out" : String(e && e.message || "execution error").slice(0, 200) },
+          tripped: true, elapsedMs: Date.now() - started, state: rt.state,
+        };
+      }
+      if(rt.state.tripped){
+        var tc = rt.state.tripCode || "TRIPPED";
+        return { ok: false, error: { code: tc, message: "quota/violation tripped runtime" }, tripped: true, elapsedMs: Date.now() - started, state: rt.state };
+      }
+      if(typeof raw !== "string"){
+        trip("EXECUTION_ERROR");
+        return { ok: false, error: { code: "EXECUTION_ERROR", message: "result must be JSON-serializable" }, tripped: true, elapsedMs: Date.now() - started, state: rt.state };
+      }
+      if(raw.length > limits.maxResultBytes){
+        trip("LIMIT_OUTPUT");
+        return { ok: false, error: { code: "LIMIT_OUTPUT", message: "result too large" }, tripped: true, elapsedMs: Date.now() - started, state: rt.state };
+      }
+      var value;
+      try { value = JSON.parse(raw); }
+      catch(e){
+        trip("EXECUTION_ERROR");
+        return { ok: false, error: { code: "EXECUTION_ERROR", message: "result parse failed" }, tripped: true, elapsedMs: Date.now() - started, state: rt.state };
+      }
+      return {
+        ok: true, value: value, elapsedMs: Date.now() - started,
+        calls: rt.state.calls, tripped: false, state: rt.state,
+        toasts: rt.toasts.slice(), composed: rt.composed.slice(), marks: rt.marks.slice(),
+      };
+    }
+
+    rt.run = run;
+    rt.isGranted = isGranted;
+    rt.card = Object.freeze(publicCard());
+    return rt;
+  }
+
+  return {
+    CAPABILITIES: CAPABILITIES.slice(),
+    HARD_LIMITS: HARD_LIMITS,
+    DEFAULT_LIMITS: DEFAULT_LIMITS,
+    validateManifest: validateManifest,
+    createRuntime: createRuntime,
+  };
+});
 
 ;
 
@@ -24841,8 +27197,52 @@ return c? ("《" + c.name + "》的世界"): "未知世界";
 }
 return "未知世界";
 }
+/* 章节封存线：entryChapter 是 section 索引，封存线取该 section 的最后一个 chunk。 */
+function chapterCutoffFor(trav, ctx){
+  if(!trav) return null;
+  var ci = (ctx && typeof ctx.chapterIdx === "number" && ctx.chapterIdx >= 0)
+    ? ctx.chapterIdx : (typeof trav.entryChapter === "number" ? trav.entryChapter : -1);
+  if(ci < 0) return null;
+  try{
+    var run = (window.__DATA__ && window.__DATA__.runs || {})[trav.worldId] || {};
+    var sections = Array.isArray(run.sections) ? run.sections : [];
+    var sec = sections[ci], cr = sec && (sec.chunk_range || sec.chunkRange) || [];
+    var last = cr.length ? String(cr[cr.length - 1]) : "";
+    var m = last.match(/ch(\d+)/i);
+    if(m) return parseInt(m[1], 10);
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return ci + 1;
+}
+function sealCitationText(text, cutoff){
+  var s = String(text == null ? "" : text);
+  if(typeof cutoff !== "number") return s;
+  try{
+    if(typeof RP_PROMPT !== "undefined" && RP_PROMPT.gateByCitations)
+      return RP_PROMPT.gateByCitations(s, cutoff);
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  if(!/ch\d+/i.test(s)) return s;
+  return s.split(/\n/).filter(function(line){
+    var ms = line.match(/ch(\d+)/ig) || [], max = 0;
+    ms.forEach(function(x){ max = Math.max(max, parseInt(x.replace(/[^0-9]/g, ""), 10)); });
+    return !max || max <= cutoff;
+  }).join("\n").trim();
+}
+function sealLoreEntries(list, cutoff){
+  if(typeof cutoff !== "number") return list || [];
+  return (list || []).map(function(e){
+    if(!e) return null;
+    var out = {};
+    Object.keys(e).forEach(function(k){ out[k] = e[k]; });
+    ["title", "content", "rules", "description"].forEach(function(k){
+      if(typeof out[k] === "string") out[k] = sealCitationText(out[k], cutoff);
+    });
+    if((e.content || e.rules || e.description) && !(out.content || out.rules || out.description)) return null;
+    if(e.title && !out.title) return null;
+    return out;
+  }).filter(Boolean);
+}
 /* 世界卡（World Bible v1）：书中世界=小说+常驻世界书；卡片世界=卡片设定+自带世界书 */
-function buildWorldBible(kind, id){
+function buildWorldBible(kind, id, cutoff){
 var name = worldDisplayName(kind, id);
 try{
 if(typeof RP_TAGS!== "undefined" && RP_TAGS && RP_TAGS.cleanName) name = RP_TAGS.cleanName(name);
@@ -24898,6 +27298,7 @@ loreEntries.push({title: "AI 补完 · 剧情锚点", content: a, constant: true
 });
 }
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+loreEntries = sealLoreEntries(loreEntries, cutoff);
 return {key: kind + ":" + id, name: name, bg: bg, loreEntries: loreEntries, greeting: greeting};
 }
 
@@ -28448,7 +30849,7 @@ return null;
 /* 角色卡全字段段 (对标单聊 buildMessages): 魂穿卡片世界时, 卡片不再只取 7 个字段做
  * "人设参考", 而是 system_prompt / 全层人设 / 行为标签 / 文风 / 说话方式 /
  * 对话示例 / 人物背景 全量注入。{{char}}/{{user}} 宏在段内即时替换。 */
-function cardFullSegs(card, trav){
+function cardFullSegs(card, trav, cutoff){
 var segs = [];
 if(!card || typeof RP_PROMPT === "undefined") return segs;
 var P = RP_PROMPT, cn = card.name || "";
@@ -28459,23 +30860,24 @@ function sub(t){ return (t && P.subMacros) ? P.subMacros(t, cn, un) : t; }
 var sysp = "";
 if(card.systemPrompt) sysp += String(card.systemPrompt).trim();
 if(card.creatorNotes) sysp += (sysp ? "\n" : "") + "【作者注】\n" + String(card.creatorNotes).trim();
+sysp = sealCitationText(sysp, cutoff);
 if(sysp) segs.push({text: sub(sysp), pri: 4});
-var core = P.renderFields(card, P.LAYERS.identity.concat(P.LAYERS.core));
+var core = P.renderFields(card, P.LAYERS.identity.concat(P.LAYERS.core), "", cutoff);
 if(core) segs.push({text: sub("【核心人设】\n" + core), pri: 5.5});
 var tagList = (card.tags || []).map(function(x){ return String(x == null ? "" : x).trim(); })
   .filter(Boolean).slice(0, 12);
 if(tagList.length) segs.push({text: "【行为标签】" + tagList.join("、"), pri: 6});
 var fl = P.flairInstr(card.flair);
 if(fl) segs.push({text: fl, pri: 6.5});
-var sp = P.renderFields(card, P.LAYERS.speech);
+var sp = P.renderFields(card, P.LAYERS.speech, "", cutoff);
 if(sp) segs.push({text: sub("【说话方式】\n" + sp), pri: 7});
 /* P1-a: 外在从 background 拆出独立层后, 魂穿全量注入也要单独一份,
  * 否则拆层等于把 traverse 路径的外在字段悄悄丢了。优先级贴说话方式之后。 */
-var ap = P.renderFields(card, P.LAYERS.appearance);
+var ap = P.renderFields(card, P.LAYERS.appearance, "", cutoff);
 if(ap) segs.push({text: sub("【外貌与举止】\n" + ap), pri: 7.5});
-var ex = P.buildExamples(card, cn, 600);
+var ex = sealCitationText(P.buildExamples(card, cn, 600), cutoff);
 if(ex) segs.push({text: sub(ex), pri: 65});
-var bgf = P.renderFields(card, P.LAYERS.background);
+var bgf = P.renderFields(card, P.LAYERS.background, "", cutoff);
 if(bgf) segs.push({text: sub("【人物背景】\n" + bgf), pri: 66});
 return segs;
 }
@@ -28531,6 +30933,13 @@ if(typeof trav.entryChapter === "number" && trav.entryChapter >= 0)
   return trav.entryChapter;
 return plotlineChapterIdx(trav, sections);
 }
+/* 阶段提示只保留当前阶段可用的事实；未来事实的名称和摘要不能进入模型上下文。 */
+function sealStageText(text){
+  return String(text || "").split("\n").map(function(line){
+    if(/尚不知道|尚未发生/.test(line)) return "当前阶段的未来事实已封存：不得提及、暗示或表现出知道。";
+    return line;
+  }).filter(Boolean).join("\n");
+}
 /* 返回 {card, text}: card 为阶段解析后的卡 (无选段时即原卡),
  * text 为【人生阶段】段 (含知识硬过滤), 无选段时为空串。 */
 function travStageFor(trav, ctx){
@@ -28551,7 +30960,7 @@ if(trav.worldKind === "book"){
 var eff = RP_STAGE.effectiveSel(runId, name, raw, autoCtx);
 if(eff && eff.stageId){
   out.card = RP_STAGE.resolveCard(raw, eff.stageId) || raw;
-  out.text = RP_STAGE.renderStagePrompt(raw, eff.stageId) || "";
+  out.text = sealStageText(RP_STAGE.renderStagePrompt(raw, eff.stageId) || "");
 }
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 return out;
@@ -28601,33 +31010,35 @@ var __un = "你";
 try{ if(typeof playerNameOf === "function"){ var __pn = playerNameOf(trav) || ""; if(__pn && __pn !== "我") __un = __pn; } }catch(e){}
 parts.userName = __un;
 var P = (typeof RP_PROMPT !== "undefined") ? RP_PROMPT : null;
+var cutoff = chapterCutoffFor(trav, ctx);
 var card = (stg && stg.card) || soulCard(trav);
 if(trav.mode === "soul" && card && P){
 var cn = card.name || trav.charName;
 parts.charName = cn;
 function sub(t){ return (t && P.subMacros) ? P.subMacros(t, cn, __un) : t; }
-var core = P.renderFields(card, P.LAYERS.identity.concat(P.LAYERS.core));
+var core = P.renderFields(card, P.LAYERS.identity.concat(P.LAYERS.core), "", cutoff);
 var desc = ["「玩家角色」玩家扮演「" + cn + "」；玩家本人，与叙事中的「你」是同一个人，不是另一个出场角色；以下人设均指此一人。",
   bible.bg, core ? "【核心人设】\n" + core : ""]
   .filter(Boolean).join("\n\n");
 /* P1-a: 外在集群折进 charDesc(与 prompt.js 的 ST 路径同一接法) */
-var ap = P.renderFields(card, P.LAYERS.appearance);
+var ap = P.renderFields(card, P.LAYERS.appearance, "", cutoff);
 if(ap) desc += "\n\n【外貌与举止】\n" + ap;
 /* 人生阶段段折进 charDesc(与 prompt.js 的 ST 路径同一接法: 紧跟角色描述段) */
 if(stg && stg.text) desc += "\n\n" + stg.text;
 var sysp = card.systemPrompt ? String(card.systemPrompt).trim() : "";
 if(card.creatorNotes) sysp += (sysp ? "\n" : "") + "【作者注】\n" + String(card.creatorNotes).trim();
+sysp = sealCitationText(sysp, cutoff);
 if(sysp) desc += "\n\n" + sysp;
 parts.charDesc = sub(desc);
 var tagList = (card.tags || []).map(function(x){ return String(x == null ? "" : x).trim(); })
   .filter(Boolean).slice(0, 12);
 var pers = [soulNarratorInstr(trav), P.flairInstr(card.flair),
   tagList.length ? "【行为标签】" + tagList.join("、") : "",
-  P.renderFields(card, P.LAYERS.speech) ? "【说话方式】\n" + P.renderFields(card, P.LAYERS.speech) : ""]
+  P.renderFields(card, P.LAYERS.speech, "", cutoff) ? "【说话方式】\n" + P.renderFields(card, P.LAYERS.speech, "", cutoff) : ""]
   .filter(Boolean).join("\n\n");
 parts.charPers = sub(pers);
 parts.scenario = sub(card.scenario ? "【背景】\n世界设定：" + String(card.scenario).trim() : bible.bg);
-parts.examples = sub(P.buildExamples(card, cn, 600));
+parts.examples = sub(sealCitationText(P.buildExamples(card, cn, 600), cutoff));
 }else{
 parts.charDesc = [bible.bg, identityBlock(trav)].filter(Boolean).join("\n\n");
 parts.scenario = bible.bg;
@@ -28644,7 +31055,8 @@ if(st){
     ((st.items && st.items.length) ? "\n随身物品：" + st.items.join("、") : "");
 }
 parts.travMemory = (ctx && ctx.memory) ? "「长期记忆」\n" + ctx.memory : "";
-var castText = castBriefs(trav);
+var castQuery = (ctx && ctx.history || []).slice(-6).map(function(m){ return m.content || ""; }).join(" ");
+var castText = castBriefs(trav, castQuery);
 parts.travCast = castText ? "「在场人物」\n「本场人物事实包（核心常驻，细节按场景召回）」\n" + castText : "";
 return parts;
 }
@@ -28719,7 +31131,7 @@ function worldcardFor(worldId){
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return null;
 }
-/* 目标世界阶段锚（IS-3）：阶段顺序 + 人物阶段/身故表 + 跨阶段硬约束。
+/* 目标世界阶段锚（IS-3）：只注入当前阶段与跨阶段硬约束，后续阶段资料封存。
  * 未显式选幕时以第一幕为默认时间锚，防止把早期在世人物与后期事件拼合。 */
 function worldPhaseBlock(trav){
   if(!trav) return "";
@@ -28730,51 +31142,13 @@ function worldPhaseBlock(trav){
   var lines = ["「目标世界阶段」"];
   if(stages.length){
     lines.push("时间锚：以第一幕《" + (stages[0].title || stages[0].id || "") + "》为默认阶段（玩家未明确指定时代时，所有人物与事件都停在该阶段）；同一段叙事只能处于一个阶段，不得把不同阶段的人物状态与事件拼合。");
-    lines.push("阶段顺序（由早到晚）：" + stages.slice(0, 40).map(function(s, i){ return (i + 1) + "." + (s.title || s.id || ""); }).join("；"));
     if(stages[0].description) lines.push("第一幕背景：" + String(stages[0].description).slice(0, 180));
   } else {
     lines.push("同一段叙事只能处于一个前后一致的阶段；不得把早期人物状态与后期事件并置，不得把不同阶段的人物状态与事件拼合。");
   }
-  var names = [];
-  if(dd && Array.isArray(dd.characters)) dd.characters.forEach(function(c){ if(c && c.name && names.indexOf(c.name) < 0) names.push(c.name); });
-  var cards = ((window.__DATA__ || {}).rp_cards || {})[wid] || [];
-  var cmap = {}; cards.forEach(function(c){ if(c && c.name) cmap[c.name] = c; });
-  if(!names.length) names = cards.slice(0, 12).map(function(c){ return c && c.name; }).filter(Boolean);
-  var rows = [];
-  names.slice(0, 12).forEach(function(nm){
-    var c = cmap[nm]; if(!c) return;
-    var f = c.fields || {};
-    var stage = fieldText(f.timeline_stage) || fieldText(f.age_stage);
-    if(stage){
-      /* timeline_stage 是人物卡的活跃期注记，不是本幕当前阶段，避免与时间锚冲突 */
-      rows.push("- " + nm + "：人物卡时期注记「" + stage.slice(0, 80) + "」（仅示其活跃期，非本幕当前阶段）");
-    }
-  });
-  if(rows.length){
-    lines.push("人物阶段表（只用于阶段一致性校验，不得据此剧透未发生情节）：");
-    lines = lines.concat(rows);
-  }
-  /* 阶段标题里的「X之死/身故」是最可靠的阶段锚，避免从生平摘句误判他人生死 */
-  var deathAnchors = [];
-  stages.forEach(function(s, i){
-    var title = String((s && s.title) || "");
-    var who = "";
-    for(var j = 0; j < names.length; j++){
-      var nm = names[j];
-      if(nm && (title.indexOf(nm + "之死") >= 0 || title.indexOf(nm + "身故") >= 0)){ who = nm; break; }
-    }
-    if(!who){
-      var m = title.match(/(?:^|[，、：:·\s与和及])([\u4e00-\u9fa5]{2,3})(?:之死|身故)/);
-      if(m) who = m[1];
-    }
-    if(who) deathAnchors.push("- 第" + (i + 1) + "阶段《" + (s.title || s.id || "") + "》：" + who +
-      "在该阶段身故；此后已不在世，不得写成在世/现任头领，不得复活。");
-  });
-  if(deathAnchors.length){
-    lines.push("阶段身故锚点：");
-    lines = lines.concat(deathAnchors);
-  }
-  lines.push("阶段硬约束：已故人物不得复活或继续任职；不得把早期人物身份与后期事件（如排座次、招安等）同时写成当前事实；人物生死/身份随阶段变化，正文必须前后一致。");
+  /* 目标世界人物卡的时间点属于全书资料，不能以“仅供校验”的文字形式送入模型。 */
+  lines.push("目标世界人物的阶段资料已封存；除当前场景明确提供的事实外，不得预知其后续状态。");
+  lines.push("阶段硬约束：已故人物不得复活或继续任职；不得把不同阶段的人物状态与事件拼合。具体后续阶段与身故信息已封存，正文只能依据当前阶段与玩家输入推进。");
   return lines.join("\n");
 }
 /* 确定性「替玩家行动/说话」检测（供开场/回复兜底；与 RP_OOC 同口径） */
@@ -28941,9 +31315,18 @@ if(node){
 if(trav.worldKind === "book" && typeof RP!== "undefined" && RP.findCard &&
 typeof RP_GROUP!== "undefined"){
 var cards = (window.__DATA__ && window.__DATA__.rp_cards || {})[trav.worldId] || [];
+function mentioned(c){
+  if(include) return include.indexOf(c.name) >= 0;
+  if(!sceneQuery) return false;
+  var names = [c.name].concat(c.aliases || []);
+  return names.some(function(nm){
+    nm = String(nm || "");
+    return nm && (sceneQuery.indexOf(nm) >= 0 || (nm.length > 2 && sceneQuery.indexOf(nm.slice(1)) >= 0));
+  });
+}
 cards.forEach(function(c){
 if(trav.mode === "soul" && c.name === trav.charName) return;
-if(include && include.indexOf(c.name) < 0) return;
+if(!mentioned(c)) return;
 out.push(RP_GROUP.factPackage ? RP_GROUP.factPackage(c, sceneQuery, {maxDetails: 5}) : RP_GROUP.memberBrief(c));
 });
 } else if(trav.worldKind === "card" && typeof RP_CARDIMPORT!== "undefined"){
@@ -28997,7 +31380,8 @@ var avail = Math.max(1024, maxCtx - (budget.response || 512) - (budget.priming |
 var stP = (budget && budget.stPreset && Array.isArray(budget.stPreset.prompts) &&
   typeof RP_PRESET!== "undefined") ? budget.stPreset : null;
 
-var bible = buildWorldBible(trav.worldKind, trav.worldId);
+var cutoff = chapterCutoffFor(trav, ctx);
+var bible = buildWorldBible(trav.worldKind, trav.worldId, cutoff);
 var st = getState(trav.id);
 var recentText = (ctx.history || []).slice(-4).map(function(m){ return m.content;}).join("\n");
 
@@ -29006,10 +31390,12 @@ function add(text, pri){ if(text) segs.push({text: text, pri: pri});}
 add("「世界」" + bible.name + "\n" + bible.bg, 5);
 add(identityBlock(trav), 6);
 add(trav.mode === "soul" ? soulNarratorInstr(trav) : TRAV_NARRATOR_INSTR, 6.5);
-var cast = castBriefs(trav, (ctx.history || []).slice(-6).map(function(m){ return m.content || ""; }).join("\n"));
+var castQuery = (ctx.history || []).slice(-6).map(function(m){ return m.content || ""; }).join(" ") +
+  " " + [trav.anchorTitle, trav.entryPlace, trav.entryEvent].filter(Boolean).join(" ");
+var cast = castBriefs(trav, castQuery);
 add(cast? "「在场人物」\n「本场人物事实包（核心常驻，细节按场景召回）」\n" + cast: "", 10);
 add(ctx.memory? "「长期记忆」\n" + ctx.memory: "", 20);
-var wb = (bible.loreEntries || []).concat(ctx.worldbook || []);
+var wb = (bible.loreEntries || []).concat(sealLoreEntries(ctx.worldbook || [], cutoff));
 // 去重: 同一 title+content 只保留一条 (防调用方把 run.worldbook 又传一遍)
 var seen = {}, wb2 = [];
 wb.forEach(function(e){
@@ -29029,7 +31415,7 @@ add(stTxt, 8);
 var stg = travStageFor(trav, ctx);
 var tcard = stg.card;
 if(trav.mode === "soul") add("「玩家角色」以下【核心人设】【外貌与举止】【人物背景】等第三人称描述，全都指玩家本人扮演的「" + (trav.charName || "") + "」，与叙事中的「你」是同一个人；不是另一个出场人物，不得与「你」并存成两个主体。", 3.8);
-cardFullSegs(tcard, trav).forEach(function(sg){ segs.push(sg); });
+cardFullSegs(tcard, trav, cutoff).forEach(function(sg){ segs.push(sg); });
 if(stg.text) add(stg.text, 6.8);
 
 /* 历史截取 (经典与预设两条路径共用) */
@@ -29109,7 +31495,20 @@ if(di < 0) break;
 pList.splice(di, 1);
 pUsed = RP_PRESET.sysTokens({prompts: pList}, parts);
 }
-var hr = takeHistory(ctx.history || [], avail - pUsed);
+/* ST 预设条目删完仍超预算时，继续裁剪 App parts；保留身份/核心段在前，
+ * 先缩世界书、长期记忆和在场人物，避免 ST parts 绕过预算直接整段超发。 */
+if(pUsed > avail && P && typeof P.clipTokens === "function"){
+var trimParts = ["lore", "travMemory", "travCast", "travState", "scenario", "examples", "charPers", "charDesc"];
+for(var tpi = 0; tpi < trimParts.length && pUsed > avail; tpi++){
+var tpk = trimParts[tpi], tpv = parts[tpk];
+if(typeof tpv !== "string" || !tpv) continue;
+var excess = pUsed - avail;
+var target = Math.max(0, est(tpv) - excess - 8);
+parts[tpk] = P.clipTokens(tpv, target);
+pUsed = RP_PRESET.sysTokens({prompts: pList}, parts);
+}
+}
+var hr = takeHistory(ctx.history || [], Math.max(0, avail - pUsed));
 parts.history = hr.hist;
 var pmsgs = RP_PRESET.assemble({prompts: pList}, parts);
 pmsgs.push({role: "system", content: travPost(branchTxt)});
@@ -30536,6 +32935,12 @@ function _lsKeys(){
   }catch(e){ return []; }
 }
 
+/* 写一次持久化标记；已有标记则无需重写（P0-2: 写失败必须返回 false，调用方不得删旧副本） */
+function _markOnce(prefix, k){
+  if(_lsGet(prefix + k) === "1") return true;
+  return _lsSet(prefix + k, "1");
+}
+
 /* ---- IndexedDB 底层（Promise 封装） ---- */
 var _dbPromise = null;
 function _openDb(){
@@ -30574,13 +32979,41 @@ function _openDb(){
 function _tx(mode, fn){
   return _openDb().then(function(db){
     return new Promise(function(resolve, reject){
-      var tx, store, req;
+      var tx, store, req, result, settled = false;
+      function fail(err){
+        if(settled) return;
+        settled = true;
+        reject(err || new Error("idb tx failed"));
+      }
       try{ tx = db.transaction(OS_NAME, mode); }catch(err){ reject(err); return; }
       try{ store = tx.objectStore(OS_NAME); }catch(err){ reject(err); return; }
+      /* 真实 IDBTransaction 原型上有 oncomplete；以此判断是否需要等事务提交。
+       * 请求 onsuccess 只代表语句执行成功，不等于事务 commit 成功（P0-1）。 */
+      var waitCommit = !!(tx && ("oncomplete" in tx));
+      if(waitCommit){
+        tx.oncomplete = function(){
+          if(settled) return;
+          settled = true;
+          resolve(result);
+        };
+        tx.onabort = function(e){
+          fail((e && e.target && e.target.error) || tx.error || new Error("idb tx abort"));
+        };
+        tx.onerror = function(e){
+          fail((e && e.target && e.target.error) || tx.error || new Error("idb tx error"));
+        };
+      }
       try{ req = fn(store); }catch(err){ reject(err); return; }
-      req.onsuccess = function(e){ resolve(e && e.target ? e.target.result : undefined); };
+      req.onsuccess = function(e){
+        result = e && e.target ? e.target.result : undefined;
+        if(!waitCommit){
+          if(settled) return;
+          settled = true;
+          resolve(result);
+        }
+      };
       req.onerror = function(e){
-        reject((e && e.target && e.target.error) || new Error("idb op failed"));
+        fail((e && e.target && e.target.error) || new Error("idb op failed"));
       };
     });
   });
@@ -30594,18 +33027,19 @@ function fileOK(){
   }catch(e){ return false; }
 }
 function hasFileMark(k){ return _lsGet(FILE_PREFIX + k) === "1"; }
-/* 文件层写入：成功记标记 + 删 localStorage/IDB 副本（只留一份）；失败抛错由调用方回退 */
+/* 文件层写入：文件先落盘，再写标记，标记成功后才删 localStorage/IDB 副本；
+ * 标记写失败时撤掉新文件并抛错，保留旧 LS 副本（P0-2 不留孤儿）。 */
 function fileSetItem(k, v){
-  memSet(k, v);
   return NDFILE.setItem(k, v).then(function(){
-    _lsSet(FILE_PREFIX + k, "1");
+    if(!_markOnce(FILE_PREFIX, k)){
+      try{ NDFILE.removeItem(k); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+      throw new Error("store: file mark failed: " + k);
+    }
+    memSet(k, v);
     _lsDel(k); _lsDel(IDX_PREFIX + k); _lsDel(COPY_PREFIX + k);
     if(SUPPORTED()){
       _tx("readwrite", function(s){ return s.delete(k); }).then(function(){}, function(){});
     }
-  }, function(err){
-    delete MEM[k];
-    throw err;
   });
 }
 
@@ -30641,33 +33075,70 @@ function getItemAsync(key){
 function idbSetItem(k, v){
   if(SUPPORTED()){
     return _tx("readwrite", function(s){ return s.put({k: k, v: v}); }).then(function(){
-      _lsSet(IDX_PREFIX + k, "1"); /* localStorage 只留索引标记 */
+      /* commit 成功后才写索引标记；标记写失败不得报成功（否则数据不可达） */
+      if(!_markOnce(IDX_PREFIX, k)) throw new Error("store: idb mark failed: " + k);
     }, function(){
       /* IDB 抛错：同步回退 localStorage。
        * P1-9(a): 必须清掉 COPY 标记，否则 warmCache 会用 IDB 里的旧值盖掉本次回退的新值。
        * P1-9(b): LS 回退也失败（配额）则 reject，不能 resolve 假装成功。 */
       if(!_lsSet(k, v)) throw new Error("store: persist failed (idb+ls): " + k);
       _lsDel(COPY_PREFIX + k);
+      _lsDel(IDX_PREFIX + k); /* 新值在 LS，旧 IDX 标记不能继续指向旧 IDB 值 */
     });
   }
   if(!_lsSet(k, v)) throw new Error("store: persist failed (ls): " + k);
   return Promise.resolve();
 }
+/* 同步文件层写入（仅 >256KB 且有原生同步桥接时可用）：
+ * 供 saveHist 等同步接口在大值路径避开 localStorage 5MB 上限；成功返回 true，
+ * 未处理或失败返回 false 由调用方回退。标记/清理顺序与 fileSetItem 一致（P0-2）。 */
+function setItemSync(key, value){
+  var k = String(key), v = (value == null) ? "" : String(value);
+  if(!fileOK() || v.length <= FILE_MIN_BYTES) return false;
+  var br = null;
+  try{
+    if(typeof Android !== "undefined" && Android &&
+       typeof Android.ndFileWrite === "function") br = Android;
+  }catch(e){ br = null; }
+  if(!br) return false;
+  var r;
+  try{ r = br.ndFileWrite(k, v); }catch(e){ return false; }
+  if(r !== "ok") return false;
+  if(!_markOnce(FILE_PREFIX, k)){
+    try{ if(typeof br.ndFileDelete === "function") br.ndFileDelete(k); }catch(e){}
+    return false;
+  }
+  memSet(k, v);
+  _lsDel(k); _lsDel(IDX_PREFIX + k); _lsDel(COPY_PREFIX + k);
+  if(SUPPORTED()){
+    _tx("readwrite", function(s){ return s.delete(k); }).then(function(){}, function(){});
+  }
+  return true;
+}
 function setItemAsync(key, value){
   var k = String(key), v = String(value);
+  function dropOldFile(){
+    if(!hasFileMark(k)) return;
+    _lsDel(FILE_PREFIX + k);
+    if(fileOK()) NDFILE.removeItem(k).then(function(){}, function(){});
+  }
   if(fileOK() && v.length > FILE_MIN_BYTES){
-    /* P1-9(b): 文件层失败再走 IDB；IDB（含 LS 回退）也失败则整体 reject
-     *（此前最终都 resolve，成功提示是假的）。idbSetItem 只在全部落盘失败时 reject，
-     * 成功时 resolve，故此处无需二次校验（直接查 LS/MEM 会误判 IDB 成功为失败）。 */
+    /* P1-9(b): 文件层失败再走 IDB；IDB（含 LS 回退）也失败则整体 reject。
+     * P0-3: 只有新值确认落盘成功后才清旧文件/旧标记；失败时旧层原样保留可读。 */
     return fileSetItem(k, v).then(function(){}, function(){
-      return idbSetItem(k, v).then(function(){ memSet(k, v); });
+      return idbSetItem(k, v).then(function(){
+        memSet(k, v);
+        dropOldFile();
+      });
     });
   }
   if(fileOK() && hasFileMark(k)){
-    /* 值缩小到阈值下：撤下文件层，回 IDB/localStorage。
-     * P2-7: 不再 delete MEM[k]（降级不得比失败前更差，保留同步读命中）。 */
-    _lsDel(FILE_PREFIX + k);
-    NDFILE.removeItem(k).then(function(){}, function(){});
+    /* 值缩小到阈值下：先把新值写到 IDB/LS 并确认成功，再撤下旧文件与标记。
+     * P0-3: 新写失败时旧文件/旧标记原样保留，不得先删旧值。 */
+    return idbSetItem(k, v).then(function(){
+      memSet(k, v);
+      dropOldFile();
+    });
   }
   return idbSetItem(k, v);
 }
@@ -30802,8 +33273,9 @@ function evictHistToIdb(k, v, spare){
   return idbSetItem(k, v).then(function(){
     return getIdbOnly(k).then(function(back){
       if(back !== v) return false;
+      /* 标记未持久化前绝不删 LS 副本（已有 IDX 标记也算已有可达登记） */
+      if(!_markOnce(COPY_PREFIX, k) && !hasIdbMark(k)) return false;
       memSet(k, v);
-      _lsSet(COPY_PREFIX + k, "1");
       if(!spare && _lsGet(k) === v) _lsDel(k);
       return true;
     }, function(){ return false; });
@@ -30820,29 +33292,30 @@ function syncBig(key, value){
   var hist = isHistKey(k);
   var mv = isMoveKey(k);
   if(!hist && !mv && v.length <= BIG_MIN_BYTES) return;
-  memSet(k, v);
+  function fallbackIdb(){
+    if(!SUPPORTED()) return;
+    if(hist || mv) evictHistToIdb(k, v, hist && k === lastChatKey());
+    else idbSetItem(k, v).then(function(){
+      _markOnce(COPY_PREFIX, k);
+      memSet(k, v);
+    }, function(){});
+  }
   if(fileOK() && v.length > FILE_MIN_BYTES){
-    NDFILE.setItem(k, v).then(function(){
-      _lsSet(FILE_PREFIX + k, "1");
-      _lsDel(k); _lsDel(IDX_PREFIX + k); _lsDel(COPY_PREFIX + k);
-      if(SUPPORTED()){
-        _tx("readwrite", function(s){ return s.delete(k); }).then(function(){}, function(){});
-      }
-    }, function(){
-      /* 文件层失败（配额/IO）：回退 IDB 路径（历史键/真搬家键仍走搬家，其余复制） */
-      if(SUPPORTED()){
-        if(hist || mv) evictHistToIdb(k, v, hist && k === lastChatKey());
-        else idbSetItem(k, v).then(function(){ _lsSet(COPY_PREFIX + k, "1"); }, function(){});
-      }
-    });
+    fileSetItem(k, v).then(function(){}, fallbackIdb);
     return;
   }
   if(hist || mv){
     if(SUPPORTED()) evictHistToIdb(k, v, hist && k === lastChatKey());
+    else memSet(k, v); /* 无 IDB：LS 是主存，同步镜像可更新 */
     return;
   }
   if(SUPPORTED()){
-    idbSetItem(k, v).then(function(){ _lsSet(COPY_PREFIX + k, "1"); }, function(){});
+    idbSetItem(k, v).then(function(){
+      _markOnce(COPY_PREFIX, k);
+      memSet(k, v);
+    }, function(){});
+  } else {
+    memSet(k, v);
   }
 }
 /* 纯 IDB 读取（不回退 localStorage），供 cleanup 验证落盘用 */
@@ -31037,6 +33510,7 @@ return {
   hasIdbMark: hasIdbMark,
   getItemAsync: getItemAsync,
   setItemAsync: setItemAsync,
+  setItemSync: setItemSync,
   removeItemAsync: removeItemAsync,
   migrate: migrate,
   idbBytes: idbBytes,
@@ -32548,13 +35022,23 @@ return {get: get, set: set, clear: clear, injectPrompt: injectPrompt, KEY: KEY};
 var AGENT_RELATIONS = (function(){
 "use strict";
 
-/* 导入卡全部共用 runId="imported", 键必须再挂卡 id, 否则所有导入卡共用一个动态关系池
-   (A 卡的演变会污染 B 卡的关系表)。老池 nd_rel_dyn_imported 兼容读见 RP_SCOPE。
-   cardName 是「当前聊天那张卡」的名字: 蒸馏 run 不需要(后缀恒空), imported 用它定位卡 id。 */
-function keyOf(runId, cardName){ return RP_SCOPE.key("nd_rel_dyn_", runId, cardName); }
+/* 键维度 = 世界(runId) + 当前聊天角色卡身份:
+   - imported 全部共用 runId，继续由 RP_SCOPE 挂卡 id 隔离，并兼容旧共享池 nd_rel_dyn_imported；
+   - 蒸馏/自定义 run 同一本书里不同角色聊天各存一份，键追加角色名段，避免甲的关系锁串进丙；
+   - 读新键时回退旧 run 共享键（存量数据不丢），新键一旦存在即为权威。 */
+function keyOf(runId, cardName){
+  var base = RP_SCOPE.key("nd_rel_dyn_", runId, cardName);
+  if(runId === "imported") return base;
+  if(cardName == null || String(cardName) === "") return base;
+  return base + "__char__" + encodeURIComponent(String(cardName));
+}
+function legacyKeyOf(runId, cardName){
+  if(runId === "imported") return RP_SCOPE.legacyKey("nd_rel_dyn_", runId);
+  return RP_SCOPE.key("nd_rel_dyn_", runId, cardName);
+}
 
 function getDyn(runId, cardName){
-  return RP_SCOPE.read(keyOf(runId, cardName), RP_SCOPE.legacyKey("nd_rel_dyn_", runId));
+  return RP_SCOPE.read(keyOf(runId, cardName), legacyKeyOf(runId, cardName));
 }
 function setDyn(runId, cardName, arr){
   try{ RP_SCOPE.write(keyOf(runId, cardName), arr); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -32592,10 +35076,11 @@ async function detectChanges(runId, name, history, callChat, cfg){
   try{
     if(localStorage.getItem("nd_reldyn_off") === "1") return {updated: 0};
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  var countKey = "nd_reldyn_count_" + keyOf(runId, name);
   var count = 0;
-  try{ count = parseInt(localStorage.getItem("nd_reldyn_count_" + runId) || "0"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{ count = parseInt(localStorage.getItem(countKey) || "0"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   count++;
-  try{ localStorage.setItem("nd_reldyn_count_" + runId, String(count)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{ localStorage.setItem(countKey, String(count)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   if(count % 6 !== 0) return {updated: 0};
 
   var dyn = getDyn(runId, name);
@@ -34572,8 +37057,11 @@ var pacing = pacingOk(o.pacing)? o.pacing: "continue";
 var beat = String(o.beat || "").trim();
 var delayed = null;
 if(o.delayed && o.delayed.beat){
+var delayedBeat = String(o.delayed.beat).trim().slice(0, 160);
+if(sovereignOk(delayedBeat)){
 var after = Math.max(1, Math.min(20, parseInt(o.delayed.after, 10) || 3));
-delayed = {after: after, beat: String(o.delayed.beat).trim().slice(0, 160)};
+delayed = {after: after, beat: delayedBeat};
+}
 }
 var ban = Array.isArray(o.ban)? o.ban.map(String).filter(Boolean).slice(0, 3): [];
 var npc = [];
@@ -34599,7 +37087,7 @@ beat: dl.beat, fireAt: st.msgCount + dl.after});
 function fireDue(st){
 var fired = [];
 st.delayed = (st.delayed || []).filter(function(e){
-if(st.msgCount >= e.fireAt){ fired.push(e.beat); return false;}
+if(st.msgCount >= e.fireAt){ if(sovereignOk(e.beat)) fired.push(e.beat); return false;}
 return true;
 });
 return fired;
@@ -34639,9 +37127,6 @@ var dd = wc.directorDefinitions[0];
 var lines = [];
 if(dd.coreConflict) lines.push("核心冲突：" + String(dd.coreConflict).slice(0, 120));
 if(dd.anchors && dd.anchors.length) lines.push("世界锚点：" + dd.anchors.slice(0, 4).join("、"));
-var tps = (dd.nodes || []).filter(function(n){ return n && n.execution === "foreground"; }).slice(0, 6);
-if(tps.length) lines.push("原著转折事件池（只可改编化用，绝不直接复述、绝不剧透）：" +
-tps.map(function(n){ return n.title; }).join("；"));
 if(!lines.length) return "";
 return "【原著因果蓝图】以下来自原著蒸馏，可作编排灵感：\n" + lines.join("\n") + "\n";
 }catch(e){ return ""; }
@@ -34680,7 +37165,6 @@ return "你是这场角色扮演聊天的幕后导演（Director），不是演�
 worldcardBrief(o.runId) +
 castRosterText(o.castList) +
 "角色：" + (o.cardBrief || "未知") + "\n" +
-(o.cardNarrative? "叙事定位（原著蒸馏）：" + o.cardNarrative + "\n": "") +
 (st.lastBeat? "上次导演指令：" + st.lastBeat + "（" + (PACING_CN[st.lastPacing] || "保持") + "）\n": "") +
 "最近对话：\n" + (recentText(o.history, 8) || "（开场）") + "\n" +
 staleWarn +
@@ -35277,6 +37761,10 @@ function canAdvance(state, nodeId, text, opts){
   }
   return r;
 }
+/* 只有玩家主动选择或文本实际命中节点，才给关系账本发推进奖励。 */
+function hasPlayerChoice(result){
+  return !!result && (result.reason === "option" || result.reason === "match");
+}
 function completeNode(state, nodeId, choice){
   if(!state || !nodeId) return state;
   var cids = state.completedNodeIds || (state.completedNodeIds = []);
@@ -35675,7 +38163,7 @@ var api = {
   start:start, load:load, save:save, reset:reset, syncBranch:syncBranch,
   directorMode:directorMode, setDirectorMode:setDirectorMode,
   nextNode:nextNode, completeNode:completeNode, revertLast:revertLast, progress:progress, isFinished:isFinished,
-  canAdvance:canAdvance, explainAdvance:explainAdvance, nodeMatch:nodeMatch, ADVANCE_MAX_WAIT:ADVANCE_MAX_WAIT,
+  canAdvance:canAdvance, hasPlayerChoice:hasPlayerChoice, explainAdvance:explainAdvance, nodeMatch:nodeMatch, ADVANCE_MAX_WAIT:ADVANCE_MAX_WAIT,
   currentNode:currentNode, stageOf:stageOf,
   directorBlock:directorBlock, choicesFor:choicesFor, bansFor:bansFor,
   decisionNode:decisionNode,
@@ -35908,9 +38396,48 @@ var RP_VERIFY = (function () {
     } catch (e) { return null; }
   }
 
+  function futureCitedTerms(text, cutoff) {
+    var out = [];
+    String(text == null ? "" : text).split(/[；;。\n]+/).forEach(function (part) {
+      var ms = part.match(/ch(\d+)/ig) || [], max = 0;
+      ms.forEach(function (x) { max = Math.max(max, parseInt(x.replace(/[^0-9]/g, ""), 10)); });
+      if (max > cutoff && part.trim().length >= 4) out.push(part.trim().slice(0, 100));
+    });
+    return out;
+  }
+  function nonPlotContext(trav) {
+    try {
+      if (!trav || trav.plotrunId || trav.worldKind !== "book") return null;
+      var data = (typeof window !== "undefined" && window.__DATA__) || {};
+      var runs = data.runs || {};
+      var run = runs[trav.worldId] || {}, sections = Array.isArray(run.sections) ? run.sections : [];
+      var ci = typeof trav.entryChapter === "number" ? trav.entryChapter : -1;
+      if (ci < 0 || !sections.length) return null;
+      var ctx = { spoilerTerms: [], unbornNames: [], absentNames: [], markerFacts: [] };
+      function addTerm(v) { v = String(v == null ? "" : v).trim(); if (v.length >= 4 && ctx.spoilerTerms.indexOf(v) < 0) ctx.spoilerTerms.push(v.slice(0, 100)); }
+      sections.forEach(function (s, i) {
+        if (i <= ci || !s) return;
+        addTerm(s.title);
+        (s.key_events || []).slice(0, 8).forEach(addTerm);
+      });
+      var cards = (data.rp_cards || {})[trav.worldId] || [];
+      var cutoff = (sections[ci] && (sections[ci].chunk_range || sections[ci].chunkRange) || []).slice(-1)[0];
+      var cm = String(cutoff || "").match(/ch(\d+)/i), cut = cm ? parseInt(cm[1], 10) : ci + 1;
+      cards.forEach(function (card) {
+        var f = (card && card.fields) || {};
+        [f.life_timeline, f.timeline_stage, f.arc_end].forEach(function (v) {
+          futureCitedTerms(v, cut).forEach(addTerm);
+        });
+      });
+      return ctx.spoilerTerms.length ? ctx : null;
+    } catch (e) { return null; }
+  }
+
   function plotContext(trav) {
     try {
-      if (!trav || !trav.plotrunId || typeof RP_PLOTRUN === "undefined") return null;
+      if (!trav) return null;
+      if (!trav.plotrunId) return nonPlotContext(trav);
+      if (typeof RP_PLOTRUN === "undefined") return null;
       if (!RP_PLOTRUN.allNodes || !RP_PLOTRUN.allStages) return null;
       var st = RP_PLOTRUN.load(trav.plotrunId);
       if (!st || !st.currentNodeId) return null;
@@ -41299,12 +43826,20 @@ var RP_WIRING = (function () {
       if (typeof RP !== "undefined" && RP && typeof RP.findCard === "function") __card = RP.findCard(opts.runId || "", opts.name || "");
     } catch (_ec) {}
     var __varSchema = (__card && __card.tavernStructure && __card.tavernStructure.varSchema) || null;
+    var __varScope = opts.varScope || "";
+    try {
+      if (!__varScope && typeof RP_VARS !== "undefined" && RP_VARS && typeof RP_VARS.scopeFor === "function") {
+        __varScope = RP_VARS.scopeFor(__card, {runId: opts.runId || "", name: opts.name || "",
+          chatMode: opts.chatMode || "", members: opts.members, travId: opts.travId || ""});
+      }
+    } catch (_es) {}
     try {
       if (typeof RP_VARS !== "undefined" && RP_VARS && typeof RP_VARS.applyReply === "function" && typeof rawText === "string") {
-        var __ar = RP_VARS.applyReply(rawText, { runId: opts.runId || "", name: opts.name || "", schema: __varSchema });
+        var __ar = RP_VARS.applyReply(rawText, { runId: opts.runId || "", name: opts.name || "", scope: __varScope, schema: __varSchema });
+        if (__ar && __ar.scope) __varScope = __ar.scope;
         if (__ar && __ar.changed && typeof RP_VARS.routeNotice === "function") {
           var __wb = (__card && __card.worldbook) || null;
-          if (__wb) __varNotice = RP_VARS.routeNotice(__ar.vars, __wb, __ar.scope, opts.runId || "", __varSchema);
+          if (__wb) __varNotice = RP_VARS.routeNotice(__ar.vars, __wb, __varScope, opts.runId || "", __varSchema);
         }
       }
     } catch (e) { console.warn("[fusheng]", e && e.message || e); }
@@ -41338,13 +43873,13 @@ var RP_WIRING = (function () {
       }
       try {
         if (typeof RP_VARS !== "undefined" && RP_VARS && typeof RP_VARS.mirrorFavor === "function" && ctx.favorChanges && ctx.favorChanges.length) {
-          RP_VARS.mirrorFavor(RP_VARS.scopeKey(opts.runId || "", opts.name || ""), ctx.favorChanges);
+          RP_VARS.mirrorFavor(__varScope || RP_VARS.scopeKey(opts.runId || "", opts.name || ""), ctx.favorChanges);
         }
       } catch (_e) {}
       /* 蒸馏/无 UpdateVariable 的回复也检查一次路线：plotRoute 由当前剧情幕变化触发。 */
       try {
         if (!__varNotice && typeof RP_VARS !== "undefined" && RP_VARS && typeof RP_VARS.routeNotice === "function") {
-          var __scope2 = RP_VARS.scopeKey(opts.runId || "", opts.name || "");
+          var __scope2 = __varScope || RP_VARS.scopeKey(opts.runId || "", opts.name || "");
           var __wb2 = (__card && __card.worldbook) || null;
           if (__wb2) __varNotice = RP_VARS.routeNotice(RP_VARS.load(__scope2), __wb2, __scope2, opts.runId || "", __varSchema);
         }

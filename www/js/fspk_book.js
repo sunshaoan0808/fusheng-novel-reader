@@ -35,6 +35,7 @@ var _covers = {};       /* runId -> blob URL */
 var _urls = {};         /* runId -> [blob URL]（删包时 revoke） */
 var _records = {};      /* runId -> index record */
 var _bootPromise = null;
+var _loadPromise = null;
 var _wrapped = false;
 
 function isObj(v){ return !!v && typeof v === "object" && !Array.isArray(v); }
@@ -110,6 +111,7 @@ function injectImages(pack, run){
 
 /* 把已解析/已读回的包注入运行时（INDEX 只加一次；重复调用幂等） */
 function injectPack(pack){
+  if(!pack || !isObj(pack.manifest) || !pack.files || typeof pack.files.has !== "function") return null;
   var D = dataRoot();
   if(!D || !pack || !pack.record) return null;
   var rec = pack.record;
@@ -185,10 +187,13 @@ function markCorrupt(rec){
 
 /* 载入索引里的所有包（启动/删包后重扫共用）；失败标损坏，不抛 */
 function loadAll(){
-  return S.readIndex().then(function(index){
+  if(_loadPromise) return _loadPromise;
+  var p = S.readIndex().then(function(index){
     return index.reduce(function(p, rec){
       if(!rec || !rec.id) return p;
       return p.then(function(){
+        var expectedRunId = rec.run_id || S.makeRunId(rec.id);
+        if(isPackLoaded(expectedRunId)) return;
         return S.loadPack(rec.id, index).then(function(pack){
           if(!pack){ markCorrupt(rec); return; }
           pack.record = rec;
@@ -198,6 +203,8 @@ function loadAll(){
       });
     }, Promise.resolve());
   });
+  _loadPromise = p.then(function(v){ _loadPromise = null; return v; }, function(e){ _loadPromise = null; throw e; });
+  return _loadPromise;
 }
 
 function boot(){
@@ -315,8 +322,14 @@ async function confirmDelete(packId){
     else ok = true;
   }catch(e){ return false; }
   if(!ok) return false;
-  var res = await S.deletePack(packId);
-  if(!res.ok){ if(typeof toast === "function") toast("删除失败：没有找到这个剧本包"); return false; }
+  var res;
+  try{ res = await S.deletePack(packId); }
+  catch(e){
+    if(typeof toast === "function") toast("删除失败：存储写入失败");
+    else if(typeof rpToast === "function") rpToast("删除失败：存储写入失败");
+    return false;
+  }
+  if(!res || !res.ok){ if(typeof toast === "function") toast("删除失败：没有找到这个剧本包"); return false; }
   var rid = res.record.run_id;
   try{ if(window.FSPK_SEAL && window.FSPK_SEAL.unregister) window.FSPK_SEAL.unregister(rid); }catch(e){ /* ignore */ }
   revokePackUrls(rid);
@@ -351,8 +364,9 @@ async function importParsed(result, meta){
   var opts = { env: { index: index } };
   var r = await S.commitPack(result, opts);
   if(r.action === "already"){
-    notify("这个剧本包已经导入过，直接打开");
-    await activateRecord(r.record || null, r.id);
+    var alreadyActivated = await activateRecord(r.record || null, r.id);
+    if(alreadyActivated){ notify("这个剧本包已经导入过，直接打开"); r.activated = true; }
+    else { notify("剧本包已存在，但加载失败"); r.activated = false; }
     return r;
   }
   if(r.action === "blocked" && r.canDowngrade){
@@ -369,7 +383,13 @@ async function importParsed(result, meta){
     notify(r.warning || "导入未完成");
     return r;
   }
-  await activateRecord(r.record, r.id);
+  var activated = await activateRecord(r.record, r.id);
+  if(!activated){
+    r.activated = false;
+    notify("剧本包已写入，但加载失败，请稍后重试");
+    return r;
+  }
+  r.activated = true;
   try{ if(typeof bookRefreshShelf === "function") bookRefreshShelf(); }
   catch(e){ if(typeof showRuns === "function") showRuns(); }
   var v = r.action === "update" ? "已更新" : (r.action === "copy" ? "已另存副本" : "已导入");
@@ -397,7 +417,7 @@ var API = {
   openBook: openBook, installBookOpenDelegation: installBookOpenDelegation,
   installDeleteDelegation: installDeleteDelegation,
   confirmDelete: confirmDelete, importParsed: importParsed, cancelImport: cancelImport,
-  _reset: function(){ _loaded = {}; _records = {}; _covers = {}; _urls = {}; _bootPromise = null; _wrapped = false; }
+  _reset: function(){ _loaded = {}; _records = {}; _covers = {}; _urls = {}; _bootPromise = null; _loadPromise = null; _wrapped = false; }
 };
 if(typeof window !== "undefined"){
   window.FSPK_BOOK = API;

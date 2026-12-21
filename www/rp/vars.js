@@ -10,6 +10,14 @@
 })(typeof globalThis !== "undefined" ? globalThis : this, function(root){
   "use strict";
   var PREFIX = "nd_rp_vars_v1::";
+  function _unsafeKey(k){
+    k = String(k == null ? "" : k);
+    return k === "__proto__" || k === "constructor" || k === "prototype";
+  }
+  function _hasUnsafeSegs(segs){
+    for(var i = 0; i < segs.length; i++){ if(_unsafeKey(segs[i])) return true; }
+    return false;
+  }
 
   function scopeKey(runId, name){
     return PREFIX + String(runId == null ? "" : runId) + "::" + String(name == null ? "" : name);
@@ -48,6 +56,10 @@
       var indent = m[1].length, key = m[2].trim(), val = m[3].trim();
       if(!key) continue;
       while(stack.length > 1 && indent <= stack[stack.length - 1].indent) stack.pop();
+      if(_unsafeKey(key)){
+        if(val === "") stack.push({indent: indent, obj: {}});
+        continue;
+      }
       var par = stack[stack.length - 1].obj;
       if(val === ""){
         var child = {}; par[key] = child; stack.push({indent: indent, obj: child});
@@ -94,8 +106,10 @@
   }
   function getPath(obj, path){
     var s = String(path == null ? "" : path).split(".").filter(Boolean), cur = obj;
+    if(_hasUnsafeSegs(s)) return undefined;
     for(var i = 0; i < s.length; i++){
       if(cur == null || typeof cur !== "object") return undefined;
+      if(!Object.prototype.hasOwnProperty.call(cur, s[i])) return undefined;
       cur = cur[s[i]];
     }
     return cur;
@@ -110,8 +124,11 @@
   function _parent(obj, segs, create){
     var cur = obj;
     for(var i = 0; i < segs.length - 1; i++){
+      if(!cur || typeof cur !== "object") return null;
       var k = segs[i];
-      if(cur[k] == null || typeof cur[k] !== "object"){
+      if(_unsafeKey(k)) throw new Error("unsafe-path");
+      var own = Object.prototype.hasOwnProperty.call(cur, k);
+      if(!own || cur[k] == null || typeof cur[k] !== "object"){
         if(!create) return null;
         cur[k] = {};
       }
@@ -127,15 +144,27 @@
       try{
         var segs = _normSegs(op.path);
         if(!segs.length) throw new Error("empty-path");
+        if(_hasUnsafeSegs(segs)) throw new Error("unsafe-path");
         var last = segs[segs.length - 1], par = _parent(result, segs, true);
+        if(!par) throw new Error("missing-parent");
         if(kind === "replace" || kind === "add"){
           if(last === "-" && Array.isArray(par)){ par.push(op.value); }
           else { par[last] = op.value; }
           applied++;
+        } else if(kind === "delta"){
+          var dd = Number(op.value != null ? op.value : op.delta);
+          if(!isFinite(dd)) throw new Error("bad-delta");
+          var base = Number(par[last]);
+          if(par[last] == null || par[last] === "" || !isFinite(base)) base = 0;
+          par[last] = base + dd;
+          applied++;
         } else if(kind === "remove"){
-          if(par && last in par){ if(Array.isArray(par)) par.splice(Number(last), 1); else delete par[last]; applied++; }
+          if(par && Object.prototype.hasOwnProperty.call(par, last)){ if(Array.isArray(par)) par.splice(Number(last), 1); else delete par[last]; applied++; }
         } else if(kind === "move" || kind === "copy"){
-          var fromSegs = _normSegs(op.from), fp = _parent(result, fromSegs, false);
+          var fromSegs = _normSegs(op.from);
+          if(!fromSegs.length) throw new Error("missing-from");
+          if(_hasUnsafeSegs(fromSegs)) throw new Error("unsafe-path");
+          var fp = _parent(result, fromSegs, false);
           if(!fp) throw new Error("missing-from");
           var fk = fromSegs[fromSegs.length - 1], val = fp[fk];
           if(kind === "move" && fp){ if(Array.isArray(fp)) fp.splice(Number(fk), 1); else delete fp[fk]; }
@@ -152,16 +181,7 @@
   }
   function parseUpdatePatch(text){
     var s = String(text == null ? "" : text), out = [], errors = [];
-    var blocks = s.match(/<(?:updatevariable|update)\b[^>]*>[\s\S]*?<\/(?:updatevariable|update)>/gi) || [];
-    for(var i = 0; i < blocks.length; i++){
-      var b = blocks[i];
-      var jp = b.match(/<JSONPatch\b[^>]*>([\s\S]*?)<\/JSONPatch>/i);
-      if(!jp){
-        var fence = b.match(/```(?:json)?\s*([\s\S]*?)```/i);
-        if(fence && /^\s*\[/.test(fence[1])) jp = [null, fence[1]];
-      }
-      if(!jp) continue;
-      var raw = jp[1].trim();
+    function parseRaw(raw){
       try{
         var arr = JSON.parse(raw);
         if(Array.isArray(arr)) out = out.concat(arr);
@@ -172,7 +192,159 @@
         catch(e2){ errors.push("json:" + (e2 && e2.message || e2)); }
       }
     }
+    var blocks = s.match(/<(?:updatevariable|update)\b[^>]*>[\s\S]*?<\/(?:updatevariable|update)>/gi) || [];
+    for(var i = 0; i < blocks.length; i++){
+      var b = blocks[i], jpRe = /<JSONPatch\b[^>]*>([\s\S]*?)<\/JSONPatch>/gi, jm, found = false;
+      while((jm = jpRe.exec(b))){
+        found = true;
+        parseRaw(jm[1].trim());
+      }
+      if(!found){
+        var fence = b.match(/```(?:json)?\s*([\s\S]*?)```/i);
+        if(fence && /^\s*\[/.test(fence[1])) parseRaw(fence[1].trim());
+      }
+    }
     return {ops: out, errors: errors};
+  }
+  /* replays state patches from confirmed assistant messages; pure, no storage writes */
+  function replay(runId, name, messages, initVars){
+    function clone(v){
+      if(v == null || typeof v !== "object") return v;
+      try{ return JSON.parse(JSON.stringify(v)); }catch(e){ return v; }
+    }
+    function isDeleted(m){
+      return m.deleted === true || m.removed === true || m.isDeleted === true || m.revoked === true
+        || m.status === "deleted" || m.status === "removed" || m.status === "revoked";
+    }
+    function isConfirmed(m){
+      if(m.ghost === true || m.streaming === true || m.draft === true) return false;
+      if(m.confirmed === false || m.confirmed === 0 || m.isConfirmed === false) return false;
+      if(m.pending === true || m.unconfirmed === true) return false;
+      var st = String(m.status == null ? "" : m.status).toLowerCase();
+      if(st === "pending" || st === "draft" || st === "unconfirmed" || st === "streaming" || st === "generating") return false;
+      return true;
+    }
+    function isPaused(m, text){
+      if(m && (m.writingScope === "pause" || m.writingScope === "paused" || m.scope === "pause" || m.pause === true || m.paused === true || m.statePaused === true)) return true;
+      return /<(?:writingScope|writing_scope)\b[^>]*>\s*pause\s*<\/(?:writingScope|writing_scope)>/i.test(String(text || ""));
+    }
+    function msgText(m){
+      if(typeof m.content === "string") return m.content;
+      if(Array.isArray(m.candidates) && m.candidates.length){
+        var ci = Number(m.ci) || 0;
+        return String(m.candidates[Math.max(0, Math.min(m.candidates.length - 1, ci))] || "");
+      }
+      return "";
+    }
+    function rootOf(op){
+      try{ var segs = _normSegs(op && op.path); return segs.length ? segs[0] : ""; }catch(e){ return ""; }
+    }
+    function isUnknownField(doc, op){
+      if(!doc || typeof doc !== "object" || !Object.keys(doc).length) return false;
+      var root = rootOf(op);
+      if(!root) return false;
+      return !Object.prototype.hasOwnProperty.call(doc, root);
+    }
+
+    var cur = clone(initVars && typeof initVars === "object" && !Array.isArray(initVars) ? initVars : {});
+    var initial = clone(cur);
+    var list = Array.isArray(messages) ? messages : [];
+    var steps = [], ignored = [], skippedOps = [], allErrors = [];
+    var totalApplied = 0, totalSkipped = 0;
+
+    for(var i = 0; i < list.length; i++){
+      var m = list[i];
+      if(!m || typeof m !== "object") continue;
+      var role = String(m.role || "").toLowerCase();
+      if(role !== "assistant"){
+        ignored.push({index: i, mid: m.mid == null ? null : String(m.mid), reason: "not-assistant"});
+        continue;
+      }
+      var text = msgText(m);
+      if(isDeleted(m)){
+        ignored.push({index: i, mid: m.mid == null ? null : String(m.mid), reason: "deleted"});
+        if(/<(?:updatevariable|update)\b/i.test(text) || /<JSONPatch\b/i.test(text)){ totalSkipped++; }
+        continue;
+      }
+      if(!isConfirmed(m)){
+        ignored.push({index: i, mid: m.mid == null ? null : String(m.mid), reason: "unconfirmed"});
+        if(/<(?:updatevariable|update)\b/i.test(text) || /<JSONPatch\b/i.test(text)){ totalSkipped++; }
+        continue;
+      }
+      var p = parseUpdatePatch(text);
+      var ops = p.ops || [];
+      var errs = (p.errors || []).slice();
+      var step = {index: i, mid: m.mid == null ? null : String(m.mid), paused: false,
+        applied: 0, skipped: 0, errors: [], ops: ops.length, skippedOps: []};
+      var paused = isPaused(m, text);
+      if(paused){
+        step.paused = true;
+        step.skipped = ops.length + errs.length;
+        if(!step.skipped) step.skipped = 1;
+        step.errors = errs.slice();
+        step.skippedOps = ops.map(function(op, oi){ return {opIndex: oi, op: op, reason: "pause"}; });
+        errs.forEach(function(er){ step.errors.push(er); });
+        totalSkipped += step.skipped;
+        step.snapshot = clone(cur);
+        step.vars = clone(cur);
+        steps.push(step);
+        continue;
+      }
+      for(var ei = 0; ei < errs.length; ei++){
+        var eItem = {index: i, mid: step.mid, reason: "bad-json", error: errs[ei]};
+        step.errors.push(errs[ei]);
+        step.skippedOps.push(eItem);
+        skippedOps.push(eItem);
+        allErrors.push({index: i, mid: step.mid, error: errs[ei]});
+        step.skipped++;
+        totalSkipped++;
+      }
+      for(var oi = 0; oi < ops.length; oi++){
+        var op = ops[oi] || {};
+        if(isUnknownField(cur, op)){
+          var uReason = "unknown-field:" + String(op.path == null ? "" : op.path);
+          var uItem = {index: i, mid: step.mid, opIndex: oi, reason: "unknown-field", path: op.path};
+          step.skippedOps.push(uItem);
+          skippedOps.push(uItem);
+          step.errors.push(uReason);
+          allErrors.push({index: i, mid: step.mid, error: uReason});
+          step.skipped++;
+          totalSkipped++;
+          continue;
+        }
+        if(String(op.op || "").toLowerCase() === "pause"){
+          var pItem = {index: i, mid: step.mid, opIndex: oi, reason: "pause", path: op.path};
+          step.paused = true;
+          step.skippedOps.push(pItem);
+          skippedOps.push(pItem);
+          step.skipped++;
+          totalSkipped++;
+          continue;
+        }
+        var r = applyPatch(cur, [op]);
+        if(r.applied > 0){
+          step.applied++;
+          totalApplied++;
+        } else {
+          var reason = (r.errors && r.errors[0]) || "not-applied";
+          var sItem = {index: i, mid: step.mid, opIndex: oi, reason: reason, path: op.path};
+          step.skippedOps.push(sItem);
+          skippedOps.push(sItem);
+          step.errors.push(reason);
+          allErrors.push({index: i, mid: step.mid, error: reason});
+          step.skipped++;
+          totalSkipped++;
+        }
+      }
+      step.snapshot = clone(cur);
+      step.vars = clone(cur);
+      steps.push(step);
+    }
+    var finalVars = clone(cur);
+    return {runId: runId, name: name, scope: scopeKey(runId, name),
+      initial: initial, vars: clone(finalVars), final: clone(finalVars),
+      steps: steps, applied: totalApplied, skipped: totalSkipped,
+      skippedOps: skippedOps, errors: allErrors, ignored: ignored};
   }
   function applyReply(text, opts){
     opts = opts || {};
@@ -321,13 +493,15 @@
       if(!b || !doc) return doc;
       Object.keys(b).forEach(function(path){
         var segs = path.split("."), cur = doc;
+        if(_hasUnsafeSegs(segs)) return;
         for(var i = 0; i < segs.length - 1; i++){
           if(!cur || typeof cur !== "object") return;
+          if(!Object.prototype.hasOwnProperty.call(cur, segs[i])) return;
           cur = cur[segs[i]];
         }
         if(!cur || typeof cur !== "object") return;
         var k = segs[segs.length - 1];
-        if(cur[k] == null) return;
+        if(!Object.prototype.hasOwnProperty.call(cur, k) || cur[k] == null) return;
         var n = Number(cur[k]);
         if(isFinite(n)){
           var lo = Number(b[path].min), hi = Number(b[path].max);
@@ -347,13 +521,15 @@
         var allowed = Array.isArray(en[path]) ? en[path] : [];
         if(!allowed.length) return;
         var segs = path.split("."), cur = doc;
+        if(_hasUnsafeSegs(segs)) return;
         for(var i = 0; i < segs.length - 1; i++){
           if(!cur || typeof cur !== "object") return;
+          if(!Object.prototype.hasOwnProperty.call(cur, segs[i])) return;
           cur = cur[segs[i]];
         }
         if(!cur || typeof cur !== "object") return;
         var k = segs[segs.length - 1];
-        if(cur[k] == null) return;
+        if(!Object.prototype.hasOwnProperty.call(cur, k) || cur[k] == null) return;
         var sval = String(cur[k]).trim();
         if(allowed.indexOf(sval) >= 0) return;
         var hit = "";
@@ -509,7 +685,7 @@
       if(nm){
         var f = 0;
         try{ if(typeof RP_WIRING !== "undefined" && RP_WIRING && typeof RP_WIRING.favorOf === "function") f = Number(RP_WIRING.favorOf(runId, nm)) || 0; }catch(e){}
-        out.角色状态[nm] = {好感: f};
+        if(!_unsafeKey(nm)) out.角色状态[nm] = {好感: f};
       }
       try{
         if(typeof RP_PLOTRUN !== "undefined" && RP_PLOTRUN && typeof RP_PLOTRUN.listStages === "function"){
@@ -529,27 +705,44 @@
     var changed = false;
     changes.forEach(function(ch){
       if(!ch || !ch.name) return;
-      if(!v.角色状态[ch.name] || typeof v.角色状态[ch.name] !== "object") v.角色状态[ch.name] = {};
-      if(ch.total != null && Number(ch.total) !== Number(v.角色状态[ch.name].好感)){ v.角色状态[ch.name].好感 = Number(ch.total); changed = true; }
+      var nm = String(ch.name);
+      if(_unsafeKey(nm)) return;
+      if(!Object.prototype.hasOwnProperty.call(v.角色状态, nm) || !v.角色状态[nm] || typeof v.角色状态[nm] !== "object") v.角色状态[nm] = {};
+      if(ch.total != null && Number(ch.total) !== Number(v.角色状态[nm].好感)){ v.角色状态[nm].好感 = Number(ch.total); changed = true; }
     });
     if(changed) save(scope, v);
   }
   function _runIdOf(card, ctx){
+    ctx = ctx || {};
+    if(ctx.runId || (ctx.memBudgeted && ctx.memBudgeted.runId))
+      return ctx.runId || ctx.memBudgeted.runId;
     try{ if(typeof CHAT !== "undefined" && CHAT && CHAT.runId) return CHAT.runId; }catch(e){}
-    return (ctx && (ctx.runId || (ctx.memBudgeted && ctx.memBudgeted.runId))) || "";
+    return "";
   }
 
   function scopeFor(card, ctx){
-    try{
-      if(typeof CHAT !== "undefined" && CHAT){
-        if(CHAT.mode === "group" && Array.isArray(CHAT.members)) return scopeKey("group", CHAT.members.slice().sort().join("+"));
-        if(CHAT.mode === "traverse") return scopeKey(CHAT.travId || "", CHAT.name || "");
-        return scopeKey(CHAT.runId || "imported", CHAT.name || "");
-      }
-    }catch(e){}
-    var r = (ctx && (ctx.runId || (ctx.memBudgeted && ctx.memBudgeted.runId))) || "";
-    var n = (ctx && (ctx.name || (ctx.memBudgeted && ctx.memBudgeted.name))) || (card && card.name) || "";
-    return scopeKey(r, n);
+    ctx = ctx || {};
+    if(ctx.varScope) return String(ctx.varScope);
+    /* 调用方显式传入的维度优先于全局 CHAT：群聊异步生成期间 CHAT 可能已换会话，
+       读(prompt)与写(settleReply)必须用同一份发送期上下文。 */
+    var explicit = !!(ctx.chatMode || ctx.mode || ctx.runId || ctx.name || ctx.charName ||
+      ctx.members || ctx.travId || ctx.memBudgeted);
+    var chat = null;
+    if(!explicit){
+      try{ if(typeof CHAT !== "undefined" && CHAT) chat = CHAT; }catch(e){}
+    }
+    var mode = ctx.chatMode || ctx.mode || (chat && chat.mode) || "";
+    var runId = ctx.runId || (ctx.memBudgeted && ctx.memBudgeted.runId) || (chat && chat.runId) || "";
+    var name = ctx.name || ctx.charName || (ctx.memBudgeted && ctx.memBudgeted.name) ||
+      (card && card.name) || (chat && chat.name) || "";
+    var members = Array.isArray(ctx.members) ? ctx.members
+      : (chat && Array.isArray(chat.members) ? chat.members : null);
+    var travId = ctx.travId || (chat && chat.travId) || "";
+    if(mode === "group" && Array.isArray(members))
+      return scopeKey("group:" + runId, members.map(function(x){ return encodeURIComponent(String(x)); }).sort().join("|"));
+    if(mode === "traverse") return scopeKey("trav:" + travId, "");
+    if(!explicit && chat) return scopeKey(chat.runId || "imported", chat.name || "");
+    return scopeKey(runId, name);
   }
   function ensureForChat(card, ctx){
     var wb = (ctx && ctx.worldbook) || (card && card.worldbook) || [];
@@ -566,7 +759,7 @@
   return {
     scopeKey: scopeKey, load: load, save: save, parseInitYaml: parseInitYaml, initFromWorldbook: initFromWorldbook,
     ensure: ensure, ensureForChat: ensureForChat, scopeFor: scopeFor,
-    applyPatch: applyPatch, parseUpdatePatch: parseUpdatePatch, applyReply: applyReply,
+    applyPatch: applyPatch, parseUpdatePatch: parseUpdatePatch, replay: replay, applyReply: applyReply,
     getVar: getVar, evalExpr: evalExpr, renderEjs: renderEjs, renderWorldbook: renderWorldbook,
     flatVars: flatVars, parseVarRules: parseVarRules, stageOf: stageOf, inferRoute: inferRoute, analyze: analyze,
     routeNotice: routeNotice, bootstrapForRun: bootstrapForRun, mirrorFavor: mirrorFavor, plotRoute: plotRoute,

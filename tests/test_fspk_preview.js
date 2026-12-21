@@ -178,6 +178,312 @@ function mkEvilBook(){
   t("干净包：teen 不用 mature 醒目类", cleanHtml.indexOf("fspk-badge-mature") < 0);
   t("干净包：体积可读", /(\d+(\.\d+)? (MB|KB))|\d+ B/.test(cleanHtml));
 
+  /* ── 9. P1：原型链键名碰撞（toString / constructor / __proto__） ── */
+  const protoResult = {
+    manifest: {
+      title: "原型边界测试", novel: "原型书",
+      author: { name: "作者" },
+      rating: "toString",
+      spoiler_policy: "constructor",
+      version: "1.0.0",
+      characters: ["__proto__", "constructor", "toString"]
+    },
+    data: {
+      cards: [
+        { name: "__proto__", fields: { core_identity: "暗探，潜伏多年" } },
+        { name: "constructor", fields: { core_identity: "工匠" } }
+      ]
+    },
+    warnings: [
+      { code: "toString", detail: "原型同名自定义风险" },
+      { code: "constructor", detail: "构造器同名风险" },
+      { code: "__proto__", detail: "proto同名风险" }
+    ],
+    stats: { packBytes: 512 }
+  };
+  const protoHtml = P.renderPreviewHTML(protoResult, {});
+  t("P1: rating=toString 兜底为成人（17+），不泄漏 native code",
+    protoHtml.indexOf("成人（17+）") > 0 && protoHtml.indexOf("native code") < 0);
+  t("P1: spoiler_policy=constructor 兜底为含封存幕，不泄漏 native code",
+    protoHtml.indexOf("含封存幕") > 0 && protoHtml.indexOf("function Object") < 0);
+  const protoRisks = P.riskLines(protoResult);
+  eq("P1: warnings code 命中原型属性名时不吞也不泄漏函数",
+    protoRisks, ["原型同名自定义风险", "构造器同名风险", "proto同名风险"]);
+  const protoWall = P.characterWall(protoResult);
+  eq("P1: 角色名 __proto__ 能准确匹配对应角色卡 early 标签",
+    protoWall.items, [
+      { name: "__proto__", label: "暗探" },
+      { name: "constructor", label: "工匠" },
+      { name: "toString", label: "" }
+    ]);
+  const protoPolluteWall = P.characterWall({
+    manifest: { characters: ["__proto__", "ghost"] },
+    data: { cards: [{ name: "__proto__", ghost: { fields: { core_identity: "不应串台" } }, fields: { core_identity: "暗探" } }] }
+  });
+  eq("P1: __proto__ 角色卡不会通过原型链污染其他无卡角色",
+    protoPolluteWall.items[1], { name: "ghost", label: "" });
+
+  /* ── 10. P2：坏数据与边界输入（非数组 warnings、非法 coverUrl 协议、兜底 mature 样式、异常体积、空封面字节、控制字符回退） ── */
+  let warnCrash = false;
+  let badWarnOut = null;
+  try{ badWarnOut = P.riskLines({ warnings: "not-an-array" }); }catch(e){ warnCrash = true; }
+  t("P2: warnings 为非数组时不崩溃且返回空数组", !warnCrash && Array.isArray(badWarnOut) && badWarnOut.length === 0);
+
+  let coverCrash = false;
+  let badCover = null;
+  try{ badCover = P.coverOf({ files: { has: () => true } }); }catch(e){ coverCrash = true; }
+  t("P2: files 缺 get 方法时 coverOf 不崩溃且返回 null", !coverCrash && badCover === null);
+
+  const emptyCoverMap = new Map([
+    ["cover.webp", new Uint8Array(0)],
+    ["cover.png", new Uint8Array([0x89, 0x50, 0x4E, 0x47])]
+  ]);
+  const pickedCover = P.coverOf({ files: emptyCoverMap });
+  t("P2: coverOf 跳过 0 字节封面，回退下一个有效候选",
+    !!pickedCover && pickedCover.path === "cover.png" && pickedCover.mime === "image/png");
+  eq("P2: coverOf 全为 null/空字节返回 null",
+    P.coverOf({ files: new Map([["cover.webp", null], ["cover.png", new Uint8Array(0)]]) }), null);
+
+  const jsUrlHtml = P.renderPreviewHTML(cleanResult, { coverUrl: "javascript:alert(1)" });
+  t("P2: coverUrl 拒绝 javascript: 协议，退回无封面占位",
+    jsUrlHtml.indexOf("javascript:") < 0 && jsUrlHtml.indexOf("<img") < 0 && jsUrlHtml.indexOf("无封面") > 0);
+  const httpUrlHtml = P.renderPreviewHTML(cleanResult, { coverUrl: "https://evil.example/a.png" });
+  t("P2: coverUrl 拒绝 https: 外链协议，退回无封面占位",
+    httpUrlHtml.indexOf("evil.example") < 0 && httpUrlHtml.indexOf("<img") < 0);
+  const dataSvgHtml = P.renderPreviewHTML(cleanResult, { coverUrl: "data:image/svg+xml,<svg onload=alert(1)>" });
+  t("P2: coverUrl 拒绝 data: 协议，退回无封面占位",
+    dataSvgHtml.indexOf("data:image") < 0 && dataSvgHtml.indexOf("<img") < 0);
+
+  const badMetaHtml = P.renderPreviewHTML({
+    manifest: {
+      title: "\x00\x01  ",
+      novel: "回退书名",
+      author: { name: "  \x07 " },
+      rating: "unknown_rating",
+      spoiler_policy: "sealed",
+      version: "1.0\x00.2",
+      characters: ["甲\x00乙", null, 123, "   ", "\x00\x01", { bad: 1 }]
+    },
+    data: { cards: [{ name: "甲乙", fields: { core_identity: "剑客" } }] },
+    warnings: [],
+    stats: { packBytes: -42 }
+  }, {});
+  t("P2: 未知 rating 兜底为成人（17+）时同样使用 fspk-badge-mature 醒目类",
+    badMetaHtml.indexOf("fspk-badge-mature") > 0 && badMetaHtml.indexOf("成人（17+）") > 0);
+  t("P2: 负数 packBytes 归零显示 0 B（非 -42 B）",
+    badMetaHtml.indexOf(">0 B<") > 0 && badMetaHtml.indexOf("-42 B") < 0);
+  const infBytesHtml = P.renderPreviewHTML({
+    manifest: { title: "书", rating: "all", spoiler_policy: "open", characters: [] },
+    stats: { packBytes: Infinity }
+  }, {});
+  t("P2: Infinity packBytes 归零显示 0 B（非 Infinity MB）",
+    infBytesHtml.indexOf(">0 B<") > 0 && infBytesHtml.indexOf("Infinity") < 0);
+  t("P2: title 仅含控制字符/空白时回退到 novel",
+    badMetaHtml.indexOf('<div class="fspk-title">回退书名</div>') > 0);
+  t("P2: author.name 仅含控制字符/空白时回退到未署名",
+    badMetaHtml.indexOf("作者：未署名") > 0);
+  t("P2: version 清洗控制字符",
+    badMetaHtml.indexOf("v1.0.2") > 0 && badMetaHtml.indexOf("\x00") < 0);
+  const badWall = P.characterWall({
+    manifest: { characters: ["甲\x00乙", null, 123, "   ", "\x00\x01", { bad: 1 }] },
+    data: { cards: [{ name: "甲乙", fields: { core_identity: "剑客" } }] }
+  });
+  eq("P2: characterWall 过滤非字符串与空白/纯控制字符项并清洗名字",
+    badWall, { items: [{ name: "甲乙", label: "剑客" }], more: 0 });
+  eq("P2: earlyLabel 跳过纯控制字符字段回退到下一 early key",
+    P.earlyLabel({ fields: { core_identity: "\x00\x07", faction_position: "昆仑派弟子，入门三年" } }), "昆仑派弟子");
+
+  /* ── 11. P3：defaultImportHandler 异步/同步失败上报、meta 透传、空输入守卫、双击防重入 ── */
+  {
+    const prevWin = global.window;
+    const prevToast = global.toast;
+    const prevUiMsg = global.uiMessage;
+    const toasts = [];
+    const msgs = [];
+    let unhandled = [];
+    const onUnhandled = (reason) => unhandled.push(reason);
+    process.on("unhandledRejection", onUnhandled);
+    try{
+      global.toast = (m) => toasts.push(String(m));
+      global.uiMessage = (title, body) => msgs.push({ title, body });
+
+      /* 3a: 异步 reject 不吞失败、不触发 unhandledRejection、且不误报"未加载" */
+      let gotMeta = null;
+      global.window = {
+        FSPK_BOOK: {
+          importParsed(r, meta){
+            gotMeta = meta;
+            return Promise.reject(new Error("QuotaExceededError: storage full"));
+          }
+        }
+      };
+      const pReject = P.defaultImportHandler(cleanResult, { fileName: "demo.fusheng.zip" });
+      if(pReject && typeof pReject.then === "function") await pReject;
+      await new Promise(r => setTimeout(r, 20));
+      eq("P3: defaultImportHandler 透传 meta 给 importParsed", gotMeta, { fileName: "demo.fusheng.zip" });
+      t("P3: 异步 importParsed reject 不产生 unhandledRejection", unhandled.length === 0);
+      t("P3: 异步 importParsed reject 向用户上报失败原因且不误报未加载",
+        msgs.some(m => /导入失败/.test(m.title) && /QuotaExceededError/.test(m.body)) &&
+        !msgs.some(m => /未加载/.test(m.body)));
+
+      /* 3b: 同步抛错时上报真实错误，不穿透误报"fspk_book.js 未加载" */
+      msgs.length = 0; toasts.length = 0;
+      global.window = {
+        FSPK_BOOK: {
+          importParsed(){ throw new Error("IDB_SYNC_BOOM"); }
+        }
+      };
+      P.defaultImportHandler(cleanResult, {});
+      t("P3: 同步 importParsed 抛错上报真实失败且不误报未加载",
+        msgs.some(m => /导入失败/.test(m.title) && /IDB_SYNC_BOOM/.test(m.body)) &&
+        !msgs.some(m => /未加载/.test(m.body)));
+
+      /* 3c: 委托点击导入透传 meta 且在异步 pending 期间防双击重入 */
+      msgs.length = 0; toasts.length = 0;
+      let calls = 0, release = null, delegatedMeta = null;
+      global.window = {
+        FSPK_BOOK: {
+          importParsed(r, meta){
+            calls++;
+            delegatedMeta = meta;
+            return new Promise(res => { release = () => res({ action: "blocked" }); });
+          }
+        }
+      };
+      const d3 = fakeDoc();
+      P.installPreviewDelegation(d3, { payload: { result: cleanResult, meta: { fileName: "via-click.zip" } } });
+      const importBtn = { getAttribute: k => (k === "data-fspk-act" ? "import" : null), parentNode: null };
+      d3.listeners.click({ target: importBtn, preventDefault(){}, stopPropagation(){} });
+      d3.listeners.click({ target: importBtn, preventDefault(){}, stopPropagation(){} });
+      eq("P3: 委托点击透传 payload.meta 到 defaultImportHandler", delegatedMeta, { fileName: "via-click.zip" });
+      eq("P3: 异步导入 pending 期间连点只触发一次 importParsed", calls, 1);
+      if(release) release();
+      await new Promise(r => setTimeout(r, 20));
+      /* settle 后允许再次点击 */
+      d3.listeners.click({ target: importBtn, preventDefault(){}, stopPropagation(){} });
+      eq("P3: 异步导入结束后锁释放，允许再次点击导入", calls, 2);
+      if(release) release();
+      await new Promise(r => setTimeout(r, 20));
+
+      /* 3d: 无效 result（null）调用 defaultImportHandler 不误报 fspk_book.js 未加载 */
+      msgs.length = 0; toasts.length = 0;
+      global.window = {};
+      P.defaultImportHandler(null);
+      t("P3: result 为 null 时不误报 fspk_book.js 未加载",
+        !msgs.some(m => /未加载/.test(m.body)) && !toasts.some(s => /未加载/.test(s)));
+    } finally {
+      process.removeListener("unhandledRejection", onUnhandled);
+      if(prevWin === undefined) delete global.window; else global.window = prevWin;
+      if(prevToast === undefined) delete global.toast; else global.toast = prevToast;
+      if(prevUiMsg === undefined) delete global.uiMessage; else global.uiMessage = prevUiMsg;
+    }
+  }
+
+  /* ── 12. P4：showFspkPreview 状态原子性、strict __backAction/scrollTo、退出清理泄漏、委托边界 ── */
+  {
+    const prevWin = global.window;
+    const prevDoc = global.document;
+    const prevURL = global.URL;
+    const prevBlob = global.Blob;
+    const prevSubEl = global.subEl;
+    const prevTitleEl = global.titleEl;
+    const prevShowRuns = global.showRuns;
+    try{
+      let seq = 0;
+      const createdUrls = [];
+      const revokedUrls = [];
+      let scrolled = 0;
+      let runsShown = 0;
+      const viewEl = { innerHTML: "" };
+      const doc4 = fakeDoc();
+      doc4.getElementById = (id) => (id === "view" ? viewEl : null);
+
+      global.Blob = function FakeBlob(parts, opts){ this.parts = parts; this.opts = opts; };
+      global.URL = {
+        createObjectURL(){ const u = "blob:test/" + (++seq); createdUrls.push(u); return u; },
+        revokeObjectURL(u){ revokedUrls.push(u); }
+      };
+      global.window = { scrollTo(x, y){ if(x === 0 && y === 0) scrolled++; } };
+      global.document = doc4;
+      global.titleEl = { textContent: "" };
+      global.subEl = { textContent: "" };
+      global.showRuns = () => { runsShown++; };
+
+      /* 4a: 正常预览在无 __backAction 声明时也不应抛 ReferenceError 打断 scrollTo；且 subEl 清洗控制字符 */
+      const ctlResult = {
+        manifest: { title: "预览书", novel: "原著\x00名", author: { name: "甲" }, rating: "all", spoiler_policy: "open", characters: [] },
+        files: new Map([["cover.png", new Uint8Array([0x89, 0x50, 0x4E, 0x47])]]),
+        warnings: [], stats: { packBytes: 100 }
+      };
+      P.showFspkPreview(ctlResult, { fileName: "ctl.zip" });
+      eq("P4: 无全局 __backAction 时不中断 window.scrollTo(0, 0)", scrolled, 1);
+      eq("P4: subEl.textContent 清洗控制字符", global.subEl.textContent, "原著名");
+      eq("P4: 正常预览建立封面 blob URL", createdUrls.length, 1);
+      eq("P4: 正常预览记录 current()", P.current(), ctlResult);
+
+      /* 4b: 传入非法 result 时抛错，且不破坏已有 _current 与封面 blob URL */
+      let badShowThrew = false;
+      try{ P.showFspkPreview(null); }catch(e){ badShowThrew = true; }
+      t("P4: showFspkPreview(null) 抛出错误", badShowThrew);
+      eq("P4: showFspkPreview(null) 失败后不污染已有 current()", P.current(), ctlResult);
+      eq("P4: showFspkPreview(null) 失败后不误吊销已有封面 URL", revokedUrls.length, 0);
+      eq("P4: showFspkPreview(null) 失败后保留 window.__fspkCoverUrl", global.window.__fspkCoverUrl, "blob:test/1");
+
+      /* 4c: 取消预览时清理封面 blob URL、清空 _current、移除全局 click 监听 */
+      P.defaultCancelHandler();
+      eq("P4: 取消预览触发 showRuns", runsShown, 1);
+      eq("P4: 取消预览吊销封面 blob URL", revokedUrls, ["blob:test/1"]);
+      eq("P4: 取消预览清空 window.__fspkCoverUrl", global.window.__fspkCoverUrl, null);
+      eq("P4: 取消预览清空 current() 释放大包引用", P.current(), null);
+      t("P4: 取消预览解绑 document click 监听", !doc4.listeners.click && !doc4.__fspkPreviewHandler);
+
+      /* 4d: 导入成功完成（action=add）后同样自动清理封面 blob URL、_current 与 click 监听 */
+      P.showFspkPreview(ctlResult, { fileName: "ctl.zip" });
+      global.window.FSPK_BOOK = {
+        importParsed(){ return Promise.resolve({ action: "add", id: "p1" }); }
+      };
+      const doneP = P.defaultImportHandler(ctlResult, {});
+      if(doneP && typeof doneP.then === "function") await doneP;
+      eq("P4: 导入成功后吊销封面 blob URL", revokedUrls, ["blob:test/1", "blob:test/2"]);
+      eq("P4: 导入成功后清空 current()", P.current(), null);
+      t("P4: 导入成功后解绑 document click 监听", !doc4.listeners.click && !doc4.__fspkPreviewHandler);
+
+      /* 4e: installPreviewDelegation 边界：缺 addEventListener 不崩溃、未知 data-fspk-act 不吞事件、未传 payload 时动态读 _current */
+      let badDocThrew = false, badDocOk = true;
+      try{ badDocOk = P.installPreviewDelegation({}); }catch(e){ badDocThrew = true; }
+      t("P4: doc 缺少 addEventListener 时返回 false 不崩溃", !badDocThrew && badDocOk === false);
+
+      const d4 = fakeDoc();
+      let seenDynamic = null;
+      /* 先预览 A，再不传 payload 安装委托，再切到 B；点击应拿到最新 B 而非快照 A */
+      global.document = fakeDoc();
+      const ctlResultB = {
+        manifest: { title: "预览书B", novel: "原著B", author: { name: "乙" }, rating: "all", spoiler_policy: "open", characters: [] },
+        files: new Map(), warnings: [], stats: { packBytes: 50 }
+      };
+      P.showFspkPreview(ctlResult, {});
+      P.installPreviewDelegation(d4, { onCancel(r){ seenDynamic = r; } });
+      P.showFspkPreview(ctlResultB, {});
+      let unknownPrevented = false;
+      const unknownBtn = { getAttribute: k => (k === "data-fspk-act" ? "other_action" : null), parentNode: null };
+      d4.listeners.click({ target: unknownBtn, preventDefault(){ unknownPrevented = true; }, stopPropagation(){ unknownPrevented = true; } });
+      t("P4: 未知 data-fspk-act 不误调 preventDefault/stopPropagation", !unknownPrevented);
+      const cancelBtn = { getAttribute: k => (k === "data-fspk-act" ? "cancel" : null), parentNode: null };
+      d4.listeners.click({ target: cancelBtn, preventDefault(){}, stopPropagation(){} });
+      eq("P4: 未传 payload 时委托动态读取最新 current()（非安装时旧快照）", seenDynamic, ctlResultB);
+      /* 清理本轮残留 */
+      P.defaultCancelHandler();
+    } finally {
+      if(prevWin === undefined) delete global.window; else global.window = prevWin;
+      if(prevDoc === undefined) delete global.document; else global.document = prevDoc;
+      if(prevURL === undefined) delete global.URL; else global.URL = prevURL;
+      if(prevBlob === undefined) delete global.Blob; else global.Blob = prevBlob;
+      if(prevSubEl === undefined) delete global.subEl; else global.subEl = prevSubEl;
+      if(prevTitleEl === undefined) delete global.titleEl; else global.titleEl = prevTitleEl;
+      if(prevShowRuns === undefined) delete global.showRuns; else global.showRuns = prevShowRuns;
+    }
+  }
+
   console.log("\n" + pass + " passed, " + fail + " failed");
   process.exit(fail ? 1 : 0);
 })().catch(e => { console.error("UNCAUGHT", e && e.stack || e); process.exit(1); });

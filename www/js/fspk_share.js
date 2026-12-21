@@ -42,29 +42,60 @@ function sanitizeFileName(name){
   if(!/\.fusheng\.zip$/i.test(s)){
     s = s.replace(/\.fusheng$/i, "").replace(/\.zip$/i, "") + M.PACK_EXT;
   }
+  if(s.indexOf("..") >= 0 || /^\.fusheng\.zip$/i.test(s)) return null;
   if(s.length > 120) return null;
   return s;
 }
 
 /* 包文件名：<id>.fusheng.zip（id 已由 manifest 校验），再走一遍清洗兜底 */
 function packFileNameFor(id){
+  if(typeof id !== "string" || !id) return null;
   return sanitizeFileName(M.packFileName(id));
+}
+
+function isPosInt(n){
+  return typeof n === "number" && isFinite(n) && n > 0 && Math.floor(n) === n;
 }
 
 /* 分块计划：返回 [{offset, size}]，每块明文 ≤ chunkSize */
 function chunkPlan(len, chunkSize){
-  var cs = chunkSize || BRIDGE_CHUNK_BYTES;
-  if(!(len > 0) || !(cs > 0)) return [];
+  var cs = (chunkSize === undefined || chunkSize === null) ? BRIDGE_CHUNK_BYTES : chunkSize;
+  if(!isPosInt(len) || !isPosInt(cs)) return [];
   var out = [];
   for(var off = 0; off < len; off += cs) out.push({offset: off, size: Math.min(cs, len - off)});
   return out;
 }
 
+function toUint8Array(bytes){
+  if(!bytes || typeof bytes !== "object") return null;
+  if(typeof Uint8Array !== "undefined" && bytes instanceof Uint8Array) return bytes;
+  if(typeof ArrayBuffer !== "undefined"){
+    if(bytes instanceof ArrayBuffer || Object.prototype.toString.call(bytes) === "[object ArrayBuffer]")
+      return new Uint8Array(bytes);
+    if(ArrayBuffer.isView(bytes)){
+      if(Object.prototype.toString.call(bytes) === "[object Uint8Array]") return bytes;
+      return new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    }
+  }
+  return null;
+}
+
+function validateBytes(bytes){
+  if(bytes === null || bytes === undefined) return {err: err("E_EMPTY_PACK", "剧本包内容为空")};
+  var u8 = toUint8Array(bytes);
+  if(!u8) return {err: err("E_BAD_BYTES", "剧本包内容须为 Uint8Array / ArrayBuffer")};
+  if(!u8.length) return {err: err("E_EMPTY_PACK", "剧本包内容为空")};
+  if(u8.length > M.LIMITS.PACK_BYTES) return {err: err("E_PACK_TOO_LARGE", "剧本包超过 20MB 上限")};
+  return {u8: u8};
+}
+
 function bytesToBase64(bytes){
-  if(typeof Buffer !== "undefined") return Buffer.from(bytes).toString("base64");
+  var u8 = toUint8Array(bytes);
+  if(!u8) throw new TypeError("bytesToBase64 需传入 Uint8Array / ArrayBuffer / ArrayBufferView");
+  if(typeof Buffer !== "undefined") return Buffer.from(u8.buffer, u8.byteOffset, u8.byteLength).toString("base64");
   var s = "", CH = 0x8000;
-  for(var i = 0; i < bytes.length; i += CH)
-    s += String.fromCharCode.apply(null, bytes.subarray(i, i + CH));
+  for(var i = 0; i < u8.length; i += CH)
+    s += String.fromCharCode.apply(null, u8.subarray(i, i + CH));
   return btoa(s);
 }
 
@@ -73,57 +104,114 @@ function bridgeHasChunked(b){
     && typeof b.fspkPackEnd === "function" && typeof b.fspkPackShare === "function";
 }
 
+function isThenable(v){
+  return !!v && (typeof v === "object" || typeof v === "function") && typeof v.then === "function";
+}
+
 /* 分块上传 → 分享。任何一步失败都 abort 并 reject（调用方退回浏览器下载）。 */
 function chunkedDeliver(bridge, name, bytes, opts){
-  opts = opts || {};
-  var plan = chunkPlan(bytes.length, opts.chunkSize || BRIDGE_CHUNK_BYTES);
-  var token;
-  try{ token = bridge.fspkPackBegin(name, bytes.length); }
-  catch(e){ return Promise.reject(err("E_BRIDGE_BEGIN", "原生桥分块开始失败：" + (e && e.message || e))); }
-  if(!token) return Promise.reject(err("E_BRIDGE_BEGIN", "原生桥拒绝创建剧本包文件（文件名/大小不合规）"));
-  function abort(reason){
-    try{ if(typeof bridge.fspkPackAbort === "function") bridge.fspkPackAbort(token); }catch(e){ /* ignore */ }
-    return err("E_BRIDGE_WRITE", "原生桥写入失败：" + reason);
-  }
-  var i = 0;
-  function step(){
-    if(i >= plan.length) return Promise.resolve();
-    var p = plan[i++];
-    var b64 = bytesToBase64(bytes.subarray(p.offset, p.offset + p.size));
-    var ok;
-    try{ ok = bridge.fspkPackWrite(token, b64); }
-    catch(e){ return Promise.reject(abort((e && e.message) || "write threw")); }
-    if(!ok) return Promise.reject(abort("第 " + i + " 块被拒"));
-    return step();
-  }
-  return step().then(function(){
-    var okEnd;
-    try{ okEnd = bridge.fspkPackEnd(token); }
-    catch(e){ return Promise.reject(abort((e && e.message) || "end threw")); }
-    if(!okEnd) return Promise.reject(abort("落盘长度核对失败"));
-    try{ bridge.fspkPackShare(name); }
-    catch(e){ return Promise.reject(err("E_BRIDGE_SHARE", "调起系统分享失败：" + (e && e.message || e))); }
-    return {via: "bridge", chunks: plan.length, fileName: name, bytes: bytes.length};
-  });
+  opts = (opts && typeof opts === "object") ? opts : {};
+  if(!bridgeHasChunked(bridge)) return Promise.reject(err("E_NO_BRIDGE", "原生桥不支持分块分享"));
+  var safeName = sanitizeFileName(name);
+  if(!safeName) return Promise.reject(err("E_BAD_FILENAME", "文件名非法（只允许 [A-Za-z0-9._-]，不得含路径分隔符/..）"));
+  var vb = validateBytes(bytes);
+  if(vb.err) return Promise.reject(vb.err);
+  var u8 = vb.u8;
+  var cs = (opts.chunkSize === undefined || opts.chunkSize === null) ? BRIDGE_CHUNK_BYTES : opts.chunkSize;
+  if(!isPosInt(cs) || cs > ND_SINGLE_OP_MAX)
+    return Promise.reject(err("E_BAD_CHUNK_SIZE", "分块大小非法（须为 1 ~ 5MB 的正整数）"));
+  var plan = chunkPlan(u8.length, cs);
+  if(!plan.length) return Promise.reject(err("E_EMPTY_PACK", "剧本包内容为空"));
+  var beginRes;
+  try{ beginRes = bridge.fspkPackBegin(safeName, u8.length); }
+  catch(e){ return Promise.reject(err("E_BRIDGE_BEGIN", "原生桥分块开始失败：" + ((e && e.message) || e))); }
+  return Promise.resolve(beginRes).then(
+    function(token){
+      if(!token) return Promise.reject(err("E_BRIDGE_BEGIN", "原生桥拒绝创建剧本包文件（文件名/大小不合规）"));
+      var aborted = false;
+      function abort(reason){
+        if(!aborted){
+          aborted = true;
+          try{
+            if(typeof bridge.fspkPackAbort === "function"){
+              var ar = bridge.fspkPackAbort(token);
+              if(isThenable(ar)) Promise.resolve(ar).then(null, function(){ /* ignore */ });
+            }
+          }catch(e){ /* ignore */ }
+        }
+        return err("E_BRIDGE_WRITE", "原生桥写入失败：" + reason);
+      }
+      var i = 0;
+      function runChunks(){
+        while(i < plan.length){
+          var idx = i + 1;
+          var p = plan[i++];
+          var b64;
+          try{ b64 = bytesToBase64(u8.subarray(p.offset, p.offset + p.size)); }
+          catch(e){ return Promise.reject(abort((e && e.message) || "encode threw")); }
+          var ok;
+          try{ ok = bridge.fspkPackWrite(token, b64); }
+          catch(e){ return Promise.reject(abort((e && e.message) || "write threw")); }
+          if(isThenable(ok)){
+            return Promise.resolve(ok).then(
+              function(val){
+                if(!val) return Promise.reject(abort("第 " + idx + " 块被拒"));
+                return runChunks();
+              },
+              function(e){ return Promise.reject(abort((e && e.message) || "write rejected")); }
+            );
+          }
+          if(!ok) return Promise.reject(abort("第 " + idx + " 块被拒"));
+        }
+        return Promise.resolve();
+      }
+      return runChunks().then(function(){
+        var endRes;
+        try{ endRes = bridge.fspkPackEnd(token); }
+        catch(e){ return Promise.reject(abort((e && e.message) || "end threw")); }
+        return Promise.resolve(endRes).then(
+          function(okEnd){
+            if(!okEnd) return Promise.reject(abort("落盘长度核对失败"));
+            var shareRes;
+            try{ shareRes = bridge.fspkPackShare(safeName); }
+            catch(e){ return Promise.reject(err("E_BRIDGE_SHARE", "调起系统分享失败：" + ((e && e.message) || e))); }
+            return Promise.resolve(shareRes).then(
+              function(){ return {via: "bridge", chunks: plan.length, fileName: safeName, bytes: u8.length}; },
+              function(e){ return Promise.reject(err("E_BRIDGE_SHARE", "调起系统分享失败：" + ((e && e.message) || e))); }
+            );
+          },
+          function(e){ return Promise.reject(abort((e && e.message) || "end rejected")); }
+        );
+      });
+    },
+    function(e){ return Promise.reject(err("E_BRIDGE_BEGIN", "原生桥分块开始失败：" + ((e && e.message) || e))); }
+  );
 }
 
 /* 统一出口：有分块 API 走分块；只有旧 sharePackFile 且包 ≤5MB 才单次发；否则 reject。 */
 function deliver(bridge, fileName, bytes, opts){
-  opts = opts || {};
+  opts = (opts && typeof opts === "object") ? opts : {};
+  var rawName = (opts.fileName !== undefined && opts.fileName !== null && opts.fileName !== "")
+    ? opts.fileName : fileName;
   var name;
-  try{ name = opts.fileName || sanitizeFileName(fileName); }
+  try{ name = sanitizeFileName(rawName); }
   catch(e){ return Promise.reject(err("E_BAD_FILENAME", "文件名非法")); }
   if(!name) return Promise.reject(err("E_BAD_FILENAME", "文件名非法（只允许 [A-Za-z0-9._-]，不得含路径分隔符/..）"));
-  if(!bytes || !bytes.length) return Promise.reject(err("E_EMPTY_PACK", "剧本包内容为空"));
-  if(bytes.length > M.LIMITS.PACK_BYTES) return Promise.reject(err("E_PACK_TOO_LARGE", "剧本包超过 20MB 上限"));
-  if(bridgeHasChunked(bridge)) return chunkedDeliver(bridge, name, bytes, opts);
+  var vb = validateBytes(bytes);
+  if(vb.err) return Promise.reject(vb.err);
+  var u8 = vb.u8;
+  if(bridgeHasChunked(bridge)) return chunkedDeliver(bridge, name, u8, opts);
   if(bridge && typeof bridge.sharePackFile === "function"){
-    if(bytes.length > ND_SINGLE_OP_MAX)
+    if(u8.length > ND_SINGLE_OP_MAX)
       return Promise.reject(err("E_SINGLE_OP_LIMIT",
         "剧本包超过原生桥单次上限（5MB），且当前 App 版本不支持分块分享，请改用浏览器导出"));
-    try{ return Promise.resolve(bridge.sharePackFile(name, bytesToBase64(bytes)))
-      .then(function(){ return {via: "bridge", chunks: 1, fileName: name, bytes: bytes.length}; }); }
-    catch(e){ return Promise.reject(err("E_BRIDGE_SHARE", "调起系统分享失败：" + (e && e.message || e))); }
+    try{
+      return Promise.resolve(bridge.sharePackFile(name, bytesToBase64(u8))).then(
+        function(){ return {via: "bridge", chunks: 1, fileName: name, bytes: u8.length}; },
+        function(e){ return Promise.reject(err("E_BRIDGE_SHARE", "调起系统分享失败：" + ((e && e.message) || e))); }
+      );
+    }
+    catch(e){ return Promise.reject(err("E_BRIDGE_SHARE", "调起系统分享失败：" + ((e && e.message) || e))); }
   }
   return Promise.reject(err("E_NO_BRIDGE", "没有可用的原生分享桥"));
 }

@@ -18,17 +18,17 @@ t("index 加载 rp/lines.js", scripts.includes("rp/lines.js"));
 t("rp/lines.js 紧跟 rp/selfcheck.js",
   scripts.includes("rp/selfcheck.js")
   && scripts.indexOf("rp/lines.js") === scripts.indexOf("rp/selfcheck.js") + 1);
-t("index 静态脚本数 <= 215（+rp/blobstore.js / +rp/imgstore.js / +rp/space.js / +rp/theater.js / +rp/events.js +rp/darklines.js / +rp/imglook.js / +rp/bgm.js +js/app_bgm.js / +rp/bgm_auto.js / +rp/points.js / +rp/theater_light.js +js/app_theater_light.js / +rp/worldtick.js）", scripts.length <= 215);
+t("index 静态脚本数 <= 217（+rp/blobstore.js / +rp/imgstore.js / +rp/space.js / +rp/theater.js / +rp/events.js +rp/darklines.js / +rp/imglook.js / +rp/bgm.js +js/app_bgm.js / +rp/bgm_auto.js / +rp/points.js / +rp/theater_light.js +js/app_theater_light.js / +rp/worldtick.js）", scripts.length <= 217);
 const p1 = fs.readFileSync("tests/test_p1_media.js", "utf8");
 const pf6 = fs.readFileSync("tests/test_pf6_lazy_groups.js", "utf8");
 const cal = fs.readFileSync("tests/test_calendar_wire.js", "utf8");
 const sc = fs.readFileSync("tests/test_selfcheck_wire.js", "utf8");
-t("test_p1_media 脚本上限同步 215 且注明 +rp/blobstore.js / +rp/imgstore.js / +rp/space.js / +rp/theater.js / +rp/events.js +rp/darklines.js / +rp/imglook.js",
-  p1.includes("<= 215") && p1.includes("+rp/lines.js") && p1.includes("+rp/blobstore.js") && p1.includes("+rp/imgstore.js") && p1.includes("+rp/space.js") && p1.includes("+rp/theater.js") && p1.includes("+rp/events.js") && p1.includes("+rp/darklines.js") && p1.includes("+rp/imglook.js"));
-t("test_pf6_lazy_groups 脚本上限同步 215 且注明 +rp/blobstore.js / +rp/imgstore.js / +rp/space.js / +rp/theater.js / +rp/events.js +rp/darklines.js / +rp/imglook.js",
-  pf6.includes("<= 215") && pf6.includes("+rp/lines.js") && pf6.includes("+rp/blobstore.js") && pf6.includes("+rp/imgstore.js") && pf6.includes("+rp/space.js") && pf6.includes("+rp/theater.js") && pf6.includes("+rp/events.js") && pf6.includes("+rp/darklines.js") && pf6.includes("+rp/imglook.js"));
-t("test_calendar_wire / test_selfcheck_wire 脚本上限同步 215",
-  cal.includes("<= 215") && sc.includes("<= 215"));
+t("test_p1_media 脚本上限同步 217 且注明 +rp/blobstore.js / +rp/imgstore.js / +rp/space.js / +rp/theater.js / +rp/events.js +rp/darklines.js / +rp/imglook.js",
+  p1.includes("<= 217") && p1.includes("+rp/lines.js") && p1.includes("+rp/blobstore.js") && p1.includes("+rp/imgstore.js") && p1.includes("+rp/space.js") && p1.includes("+rp/theater.js") && p1.includes("+rp/events.js") && p1.includes("+rp/darklines.js") && p1.includes("+rp/imglook.js"));
+t("test_pf6_lazy_groups 脚本上限同步 217 且注明 +rp/blobstore.js / +rp/imgstore.js / +rp/space.js / +rp/theater.js / +rp/events.js +rp/darklines.js / +rp/imglook.js",
+  pf6.includes("<= 217") && pf6.includes("+rp/lines.js") && pf6.includes("+rp/blobstore.js") && pf6.includes("+rp/imgstore.js") && pf6.includes("+rp/space.js") && pf6.includes("+rp/theater.js") && pf6.includes("+rp/events.js") && pf6.includes("+rp/darklines.js") && pf6.includes("+rp/imglook.js"));
+t("test_calendar_wire / test_selfcheck_wire 脚本上限同步 217",
+  cal.includes("<= 217") && sc.includes("<= 217"));
 
 function mkCtx(withVars){
   const store = new Map();
@@ -151,8 +151,8 @@ t("有 RP_VARS 时仍按 lines scopeKey 读取并注入",
   bVars.preview.indexOf(HEAD) >= 0 && bVars.preview.indexOf("雨夜来信") >= 0);
 vm.runInContext("CHAT = {mode:'group', members:['乙','甲']};", envV.ctx);
 t("group 模式 _linesScopeFor 按 members 排序生成同口径 scope",
-  PV._linesScopeFor(card, {}) === LV.scopeKey("group", "乙+甲"));
-const groupScope = LV.scopeKey("group", "乙+甲");
+  PV._linesScopeFor(card, {}) === LV.scopeKey("group", ["乙","甲"].map(x=>encodeURIComponent(x)).sort().join("|")));
+const groupScope = LV.scopeKey("group", ["乙","甲"].map(x=>encodeURIComponent(x)).sort().join("|"));
 LV.save(groupScope, LV.applyLines(LV.emptyLedger(), parsed.items, {today: "2026-12-18"}));
 const bGroup = PV.buildMessages(card, {novel: "茶馆", history: []}, {maxContext: 8192});
 t("group 模式按 group scope 注入事件线",

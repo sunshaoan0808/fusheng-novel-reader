@@ -451,7 +451,7 @@ function charHeroHTML(runId, nm, card, run){
 /* ---------- 3. 书架：继续上次 / 最近聊过 / 书封结识进度 ---------- */
 /* 游玩统计原样读（RP_STATS 不暴露全量列表；只读不写） */
 function shelfStatsAll(){
-  try{ const d = JSON.parse(localStorage.getItem("nd_playstats_v1")); return (d && typeof d === "object") ? d : {}; }catch(e){ return {}; }
+  try{ const d = JSON.parse(localStorage.getItem("nd_playstats_v1")); return (d && typeof d === "object" && !Array.isArray(d)) ? d : {}; }catch(e){ return {}; }
 }
 function shelfNovelOf(runId){
   if(runId === "custom") return "自创角色";
@@ -662,7 +662,6 @@ function meStatsHTML(){
     + (fav.length ? `<div class="me-fav"><span class="kv">收藏</span><div class="recentrow" data-xfade>` + fav.map(x =>
         `<button class="recent" onclick="charDetail('${jq(x.runId)}','${jq(x.name)}')">${chatAvatarHTML(x.runId, x.name, "lg")}<span class="recent-n">${esc(x.name)}</span></button>`).join("") + `</div></div>` : "")
     + `<div class="kv me-note">统计只存本机，用量为估算值</div>`
-    + (typeof worldHomeSwitchHTML === "function" ? worldHomeSwitchHTML() : "")
     + `</div>`;
 }
 function showMe(opt){

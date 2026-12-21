@@ -87,12 +87,42 @@ function val(f){
   return parts.join("\n").trim();
 }
 
+var lastAssembly = null; /* A1: 最近一次 buildMessages 的结构化装配快照 */
+/* 段来源路径映射（经典/ST 通用） */
+var SEG_SOURCE = {
+  identity: "prompt.js→identity", scene: "ctx.sceneText→scene", persona: "ctx.persona→persona",
+  ooc: "card.oocCorrections→ooc", sysprompt: "card.systemPrompt→sysprompt", tags: "card.tags→tags",
+  flair: "card.flair→flair", narrator: "prompt.js→NARRATOR_INSTR", core: "card.fields→core",
+  memory: "memory→memory", arc: "ctx.arc→arc", stage: "ctx.stage→stage",
+  speech: "card.fields→speech", appearance: "card.fields→appearance", examples: "card.examples→examples",
+  background: "card.fields→background", relations: "ctx.relations→relations", lore: "lorebook→lore",
+  charDesc: "card.fields→charDesc", charPers: "card.fields→charPers", scenario: "card.fields→scenario"
+};
+
 function estTokens(s){
   s = String(s || "");
   var zh = (s.match(/[\u4e00-\u9fff\u3400-\u4dbf]/g) || []).length;
   var en = (s.match(/[A-Za-z]+/g) || []).length;
   var rest = Math.max(0, s.length - zh - en * 4);
   return Math.ceil(zh * 1.6 + en * 1.3 + rest * 0.5);
+}
+function clipTokens(text, maxTokens, suffixes){
+  text = String(text || "");
+  maxTokens = Math.max(0, +maxTokens || 0);
+  if(estTokens(text) <= maxTokens) return text;
+  var suffix = "", body = text;
+  (suffixes || []).forEach(function(s){
+    if(s && body.indexOf(s) >= 0){ suffix += (suffix ? "\n" : "") + s; body = body.split(s).join(""); }
+  });
+  var marker = "\n…（预算裁剪）…";
+  var lo = 0, hi = body.length;
+  while(lo < hi){
+    var mid = Math.ceil((lo + hi) / 2);
+    if(estTokens(body.slice(0, mid) + marker + (suffix ? "\n" + suffix : "")) <= maxTokens) lo = mid;
+    else hi = mid - 1;
+  }
+  var out = body.slice(0, lo) + (lo < body.length ? marker : "") + (suffix ? "\n" + suffix : "");
+  return estTokens(out) <= maxTokens ? out : "";
 }
 
 /* ST 宏替换: {{char}}->角色名, {{user}}->玩家名(无则"你"); 大小写/空格容忍, 全局替换 */
@@ -392,16 +422,33 @@ var LORE_MAX_HITS = 8;  /* 单次注入上限: 按 priority 取前 N, 避免触�
 function buildLoreLegacy(worldbook, recentText, budgetTokens){
   var sel = matchLoreLegacy(worldbook, recentText);
   var lines = [], hits = [], used = 0;
-  for(var i = 0; i < sel.length && hits.length < LORE_MAX_HITS; i++){
-    var e = sel[i];
-    var t = "《" + e.title + "》：" + e.text;
-    var need = Math.min(estTokens(t), e.budget);
-    if(used + need > budgetTokens) continue;
-    lines.push("- " + t);
-    hits.push(e.title || "");
-    used += need;
-  }
-  return {text: lines.join("\n"), hits: hits};
+  var diags = [];
+  var raw = (Array.isArray(worldbook) ? worldbook : (worldbook ? [worldbook] : []));
+  raw.forEach(function(e, ix){
+    var ne = normEntry(e || {});
+    var line = "- 《" + ne.title + "》：" + ne.text;
+    var tok = estTokens(line);
+    var d = {id: (e && e.id) || ("legacy#" + ix), name: ne.title, title: ne.title,
+      enabled: !(e && e.enabled === false), constant: ne.constant,
+      sourcePath: "lorebook#" + ((e && e.id) || ("legacy#" + ix)),
+      tokens: tok, selected: false, reason: "", primaryHits: [], secondaryHits: [], hits: []};
+    if(e && e.enabled === false){ d.reason = "disabled"; diags.push(d); return; }
+    if(e && (e._conditionFailed || e.conditionFailed || e.condition === false || e.conditionMet === false)){
+      d.reason = "condition-failed"; diags.push(d); return;
+    }
+    var __hit = sel.some(function(x){ return x.title === ne.title && x.text === ne.text; });
+    if(__hit){
+      if(hits.length >= LORE_MAX_HITS){ d.reason = "hit-limit"; diags.push(d); return; }
+      var need = Math.min(tok, ne.budget);
+      if(used + need > budgetTokens){ d.reason = "budget-exceeded"; diags.push(d); return; }
+      lines.push(line); hits.push(ne.title || ""); used += need;
+      d.selected = true; d.reason = "matched"; d.hits = ne.keys.slice();
+    } else {
+      d.reason = "no-primary-hit";
+    }
+    diags.push(d);
+  });
+  return {text: lines.join("\n"), hits: hits, diagnostics: diags};
 }
 /* 人际知识隔离（2026-12-02 缺口 #6 补件）：条目带 knowers（知情人名单）时，
  * 只注入给名单内角色的聊天——秘密不再因为触发词命中就漏给不知情的角色。
@@ -520,7 +567,8 @@ function buildLore(worldbook, textOrMessages, budgetTokens, msgCount){
     }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     var res = RP_LOREBOOK.build(worldbook, textOrMessages, budgetTokens, msgCount, estTokens, __loreRec ? { recursive: __loreRec } : null);
     return {text: res.text, placed: res.placed,
-      hits: res.hits.map(function(h){ return h.title; }), hitDetails: res.hits};
+      hits: res.hits.map(function(h){ return h.title; }), hitDetails: res.hits,
+      diagnostics: res.diagnostics || []};
   }
   var rt = Array.isArray(textOrMessages)
     ? textOrMessages.slice(-4).map(function(m){ return m.content; }).join("\n")
@@ -668,6 +716,24 @@ function _stSynMarker(name, id){
  * ctx.concise 为真时 system 追加本指令; max_tokens 由调用方调低。 */
 var CONCISE_INSTR = "简洁回复：回答简短精炼，直奔主题，避免冗长铺垫；除非用户明确要求，否则不要写长段落，保持节奏轻快。";
 
+/* RP_VARS 新 scope 形如 nd_rp_vars_v1::group:<runId>::<members> / trav:<id>::；
+ * 把去掉前缀的 rest 转成对应模块的 scopeKey（保持同一 chat 口径）。 */
+function _varsToScope(rest, MOD){
+  try{
+    if(!rest || typeof MOD === "undefined" || !MOD || typeof MOD.scopeKey !== "function") return "";
+    rest = String(rest);
+    if(rest.indexOf("group:") === 0){
+      var gp = rest.indexOf("::", 6);
+      return gp >= 0 ? MOD.scopeKey("group", rest.slice(gp + 2)) : "";
+    }
+    if(rest.indexOf("trav:") === 0){
+      var tp = rest.indexOf("::", 5);
+      return tp >= 0 ? MOD.scopeKey(rest.slice(5, tp), "") : "";
+    }
+    var sep = rest.indexOf("::");
+    return sep >= 0 ? MOD.scopeKey(rest.slice(0, sep), rest.slice(sep + 2)) : "";
+  }catch(e){ return ""; }
+}
 /* 事件账本（RP_LEDGER）与当前 chat 同 scope；蒸馏 run 没有事件时为空，零变化。 */
 function _ledgerScopeFor(card, ctx){
   try{
@@ -678,8 +744,7 @@ function _ledgerScopeFor(card, ctx){
         var vs = String(RP_VARS.scopeFor(card, ctx) || "");
         var vm = vs.match(/^nd_rp_vars_v1::(.*)$/);
         if(vm){
-          var rest = vm[1], sep = rest.indexOf("::");
-          if(sep >= 0) return RP_LEDGER.scopeKey(rest.slice(0, sep), rest.slice(sep + 2));
+          var __sc = _varsToScope(vm[1], RP_LEDGER); if(__sc) return __sc;
         }
       }
     }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -734,8 +799,7 @@ function _calendarScopeFor(card, ctx){
         var vs = String(RP_VARS.scopeFor(card, ctx) || "");
         var vm = vs.match(/^nd_rp_vars_v1::(.*)$/);
         if(vm){
-          var rest = vm[1], sep = rest.indexOf("::");
-          if(sep >= 0) return RP_CALENDAR.scopeKey(rest.slice(0, sep), rest.slice(sep + 2));
+          var __sc = _varsToScope(vm[1], RP_CALENDAR); if(__sc) return __sc;
         }
       }
     }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -769,8 +833,7 @@ function _rulesScopeFor(card, ctx){
         var vs = String(RP_VARS.scopeFor(card, ctx) || "");
         var vm = vs.match(/^nd_rp_vars_v1::(.*)$/);
         if(vm){
-          var rest = vm[1], sep = rest.indexOf("::");
-          if(sep >= 0) return RP_RULES.scopeKey(rest.slice(0, sep), rest.slice(sep + 2));
+          var __sc = _varsToScope(vm[1], RP_RULES); if(__sc) return __sc;
         }
       }
     }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -802,8 +865,7 @@ function _linesScopeFor(card, ctx){
         var vs = String(RP_VARS.scopeFor(card, ctx) || "");
         var vm = vs.match(/^nd_rp_vars_v1::(.*)$/);
         if(vm){
-          var rest = vm[1], sep = rest.indexOf("::");
-          if(sep >= 0) return RP_LINES.scopeKey(rest.slice(0, sep), rest.slice(sep + 2));
+          var __sc = _varsToScope(vm[1], RP_LINES); if(__sc) return __sc;
         }
       }
     }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -836,8 +898,7 @@ function _pointsScopeFor(card, ctx){
         var vs = String(RP_VARS.scopeFor(card, ctx) || "");
         var vm = vs.match(/^nd_rp_vars_v1::(.*)$/);
         if(vm){
-          var rest = vm[1], sep = rest.indexOf("::");
-          if(sep >= 0) return RP_POINTS.scopeKey(rest.slice(0, sep), rest.slice(sep + 2));
+          var __sc = _varsToScope(vm[1], RP_POINTS); if(__sc) return __sc;
         }
       }
     }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -870,8 +931,7 @@ function _eventsScopeFor(card, ctx){
         var vs = String(RP_VARS.scopeFor(card, ctx) || "");
         var vm = vs.match(/^nd_rp_vars_v1::(.*)$/);
         if(vm){
-          var rest = vm[1], sep = rest.indexOf("::");
-          if(sep >= 0) return RP_EVENTS.scopeKey(rest.slice(0, sep), rest.slice(sep + 2));
+          var __sc = _varsToScope(vm[1], RP_EVENTS); if(__sc) return __sc;
         }
       }
     }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -901,8 +961,7 @@ function _darkScopeFor(card, ctx){
         var vs = String(RP_VARS.scopeFor(card, ctx) || "");
         var vm = vs.match(/^nd_rp_vars_v1::(.*)$/);
         if(vm){
-          var rest = vm[1], sep = rest.indexOf("::");
-          if(sep >= 0) return RP_DARKLINES.scopeKey(rest.slice(0, sep), rest.slice(sep + 2));
+          var __sc = _varsToScope(vm[1], RP_DARKLINES); if(__sc) return __sc;
         }
       }
     }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -942,8 +1001,7 @@ function _quickScopeFor(card, ctx){
         var vs = String(RP_VARS.scopeFor(card, ctx) || "");
         var vm = vs.match(/^nd_rp_vars_v1::(.*)$/);
         if(vm){
-          var rest = vm[1], sep = rest.indexOf("::");
-          if(sep >= 0) return RP_RULES.scopeKey(rest.slice(0, sep), rest.slice(sep + 2));
+          var __sc = _varsToScope(vm[1], RP_RULES); if(__sc) return __sc;
         }
       }
     }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -1200,6 +1258,73 @@ function buildSeparateInjection(items){
 }
 
 /* 主入口: 返回 {messages, stats, preview} */
+/* A1 记忆诊断行: 逐条给 入选/淘汰原因 + token。只读消费 RP_MEM 状态，不改记忆模块。 */
+function memoryRowsFor(memRes, ctx, estFn){
+  var rows = [];
+  var mb = ctx && ctx.memBudgeted;
+  var memText = memRes ? String(memRes.text || "") : "";
+  function probeSel(txt, isDel, isPend){
+    var probe = String(txt || "").slice(0, 8);
+    return !isDel && !isPend && !!probe && memText.indexOf(probe) >= 0;
+  }
+  if(mb && typeof RP_MEM !== "undefined" && RP_MEM && typeof RP_MEM.get === "function"){
+    var st = RP_MEM.get(mb.runId, mb.name) || {};
+    var short = Array.isArray(st.short) ? st.short : [];
+    short.forEach(function(m, ix){
+      m = m || {};
+      var line = "- " + (m.time ? m.time + " " : "") + (m.fact || "");
+      var tok = estFn(line);
+      var isDel = !!(m.deleted || m.void || m.status === "deleted");
+      var isPend = !!(m.pending || m.status === "pending");
+      var sel = probeSel(m.fact, isDel, isPend);
+      rows.push({id: m.id != null ? m.id : ix, pool: m.pin ? "important" : "recent",
+        sourcePath: "memory#short:" + (m.id != null ? m.id : ix), text: line, tokens: tok,
+        selected: sel, reason: isDel ? "deleted" : (isPend ? "pending" : (sel ? "selected" : "budget-exceeded"))});
+    });
+    if(st.long){
+      var lt = "【长远印象】" + st.long;
+      var lsel = probeSel(st.long, false, false);
+      rows.push({id: "long", pool: "similar", sourcePath: "memory#long", text: lt,
+        tokens: estFn(lt), selected: lsel, reason: lsel ? "selected" : "budget-exceeded"});
+    }
+    function addLean(arr, pool, kind){
+      if(!Array.isArray(arr)) return;
+      arr.forEach(function(e, i){
+        if(!e) return;
+        var core = kind === "event3"
+          ? (String(e.topic || "") + (e.state ? "——" + e.state : ""))
+          : (kind === "record3" ? String(e.gist || "") : String(e.text || ""));
+        var line = kind === "event3"
+          ? ("- " + (e.t_anchor ? e.t_anchor + " " : "") + String(e.topic || "") + (e.state ? "——" + e.state : ""))
+          : (kind === "record3" ? ("- " + String(e.gist || "")) : ("- " + String(e.text || "")));
+        var isDel = !!(e.void || e.deleted || e.status === "deleted");
+        var isPend = !!(e.pending || e.status === "pending");
+        var sel = probeSel(core, isDel, isPend);
+        rows.push({id: e.id != null ? e.id : (kind + "#" + i), pool: pool,
+          sourcePath: "memory#" + kind + ":" + (e.id != null ? e.id : i), text: line,
+          tokens: estFn(line), selected: sel,
+          reason: isDel ? "deleted" : (isPend ? "pending" : (sel ? "selected" : "budget-exceeded"))});
+      });
+    }
+    addLean(st.profile3, "important", "profile3");
+    addLean(st.event3, "recent", "event3");
+    addLean(st.record3, "similar", "record3");
+  } else if(memRes && memText){
+    var parts = memText.split("\n").filter(function(x){ return /^-\s/.test(x); });
+    if(!parts.length) parts = [memText];
+    parts.forEach(function(line, ix){
+      rows.push({id: "mem" + ix, pool: "memory", sourcePath: "memory#row" + ix,
+        text: line, tokens: estFn(line), selected: true, reason: "selected"});
+    });
+  } else if(ctx && ctx.memory){
+    var t = String(ctx.memory);
+    rows.push({id: "memory", pool: "legacy", sourcePath: "ctx.memory", text: t,
+      tokens: estFn(t), selected: true, reason: "selected"});
+  }
+  return rows;
+}
+
+/* 主入口: 返回 {messages, stats, preview, lastAssembly} */
 function buildMessages(card, ctx, budget){
   ctx = ctx || {};
   budget = budget || {};
@@ -1252,6 +1377,24 @@ function buildMessages(card, ctx, budget){
     if(typeof RP_VARS !== "undefined" && RP_VARS && typeof RP_VARS.renderWorldbook === "function"){
       var __rvars = RP_VARS.ensureForChat(card, ctx);
       __wbEval = RP_VARS.renderWorldbook(ctx.worldbook || [], __rvars);
+      /* A1 条件未满足诊断: 原条目含 EJS/条件语法但求值后为空 → 标 _conditionFailed */
+      try{
+        if(Array.isArray(ctx.worldbook) && Array.isArray(__wbEval)){
+          __wbEval = __wbEval.map(function(e, ix){
+            var orig = ctx.worldbook[ix];
+            if(!orig || !e || typeof orig !== "object" || typeof e !== "object") return e;
+            var oc = String(orig.content == null ? "" : orig.content);
+            var rc = String(e.content == null ? "" : e.content);
+            if((oc.indexOf("<%") >= 0 || orig.condition === false || orig.conditionMet === false) && !rc.trim()){
+              var c2 = {};
+              Object.keys(e).forEach(function(k){ c2[k] = e[k]; });
+              c2._conditionFailed = true;
+              return c2;
+            }
+            return e;
+          });
+        }
+      }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   /* 面大纲注入（导入卡/自创卡手动维护；蒸馏 run 由模块内拦截）：
@@ -1488,6 +1631,7 @@ function buildMessages(card, ctx, budget){
   var loreRes = buildLore(loreForKnower(__wbEval, name), histForLore, loreBudget, histForLore.length);
   var loreHitTitles = loreRes.hits;
   var loreHitDetails = loreRes.hitDetails || null;
+  var loreDiagnostics = loreRes.diagnostics || [];
 
   add("quick", __quickText);
   add("selfcheck", __selfcheckText);
@@ -1535,6 +1679,7 @@ function buildMessages(card, ctx, budget){
         temporal: ctx.memBudgeted.temporal, query: ctx.memBudgeted.query,
         apex: ctx.memBudgeted.apex});
   }
+  var memRows = memoryRowsFor(memRes, ctx, estTokens);
   var memSeg = memRes ? memRes.text : (ctx.memory || "");
   var memTasks = ctx.memTasks || "";
   if(memSeg && memTasks) memSeg += "\n" + memTasks;
@@ -1566,18 +1711,86 @@ function buildMessages(card, ctx, budget){
   var __bp = blueprint();
   if(Object.keys(__bp).length) perm = perm.filter(function(sg){ return __bp[sg.kind] !== false; });
   perm.sort(function(a, b){ return a.pri - b.pri; });
+  var segments = [];
   var sysParts = [], used = 0, dropped = [], segTokens = {};
+  var __hardReserve = 0;
+  if(memSeg && !blueprint().memory) __hardReserve += estTokens("【长期记忆】\n" + MEM_CONSTRAINT);
+  if(ctx.epistemicText) __hardReserve += estTokens(String(ctx.epistemicText));
+  if(rel && !blueprint().relations) __hardReserve += estTokens("【人物关系】\n" + REL_CONSTRAINT);
   for(var i = 0; i < perm.length; i++){
     var sg = perm[i], t = estTokens(sg.text);
-    if(used + t > avail){ dropped.push(sg.kind); continue; }
-    sysParts.push(sg.text);
+    var srcPath = SEG_SOURCE[sg.kind] || ("prompt.js→" + sg.kind);
+    var chosenText = sg.text;
+    var sgAvail = sg.kind === "core" ? Math.max(0, avail - used - __hardReserve) : Math.max(0, avail - used);
+    if((sg.kind === "core" && t > sgAvail) ||
+       (used + t > avail && (sg.kind === "memory" || sg.kind === "relations"))){
+      var hardSuffix = sg.kind === "memory" ? [MEM_CONSTRAINT, ctx.epistemicText || ""]
+        : (sg.kind === "relations" ? [REL_CONSTRAINT] : []);
+      chosenText = clipTokens(sg.text, sg.kind === "core" ? sgAvail : Math.max(0, avail - used), hardSuffix);
+      t = estTokens(chosenText);
+    }
+    if(!chosenText || used + t > avail){
+      dropped.push(sg.kind);
+      segments.push({role: "system", kind: sg.kind, sourcePath: srcPath, tokens: estTokens(sg.text),
+        text: sg.text, included: false, reason: "over-budget", merged: true});
+      continue;
+    }
+    sysParts.push(chosenText);
     used += t;
     segTokens[sg.kind] = t;  // P0-5: 各段 token 供 Prompt 诊断展示
+    segments.push({role: "system", kind: sg.kind, sourcePath: srcPath, tokens: t,
+      text: chosenText, included: true, merged: true});
   }
 
   var left = avail - used;
-  var hist = [], hUsed = 0, hDropped = 0;
+  var hist = [], hUsed = 0, hDropped = 0, hKeep = [], hDrop = [];
   var src = ctx.history || [];
+  /* A1/F 历史成对裁剪保护: 从新到旧按「user+assistant 问答对」为整体装入；
+   * 预算装不下整对则整对丢弃（标 pair-over-budget），不让历史以半截问答开头。 */
+  function planHistory(srcArr, available){
+    var n = srcArr.length, units = [], j = n - 1;
+    while(j >= 0){
+      var idxs = [j];
+      if(srcArr[j] && srcArr[j].role === "assistant" && j > 0 &&
+         srcArr[j - 1] && srcArr[j - 1].role === "user"){ idxs = [j - 1, j]; j -= 2; }
+      else j -= 1;
+      var cost = 0;
+      for(var ui = 0; ui < idxs.length; ui++) cost += estTokens(srcArr[idxs[ui]].content) + 6;
+      units.push({idxs: idxs, cost: cost});
+    }
+    var keptMap = {}, dropMap = {}, remain = available, exhausted = false;
+    for(var u = 0; u < units.length; u++){
+      var unit = units[u];
+      if(!exhausted && unit.cost <= remain){
+        remain -= unit.cost;
+        for(var ki = 0; ki < unit.idxs.length; ki++)
+          keptMap[unit.idxs[ki]] = {reason: unit.idxs.length > 1 ? "pair-kept" : "kept"};
+      } else if(!exhausted){
+        exhausted = true;
+        for(var di = 0; di < unit.idxs.length; di++){
+          var ix = unit.idxs[di];
+          var single = estTokens(srcArr[ix].content) + 6;
+          dropMap[ix] = {reason: unit.idxs.length > 1 ? "pair-over-budget" : "over-budget",
+            pairProtected: unit.idxs.length > 1 && single <= remain};
+        }
+      } else {
+        for(var dj = 0; dj < unit.idxs.length; dj++) dropMap[unit.idxs[dj]] = {reason: "budget-exhausted"};
+      }
+    }
+    var outHist = [], outKeep = [], outDrop = [], outUsed = 0;
+    for(var x = 0; x < n; x++){
+      var m = srcArr[x], mt = estTokens(m.content) + 6;
+      if(Object.prototype.hasOwnProperty.call(keptMap, x)){
+        outHist.push({role: m.role, content: m.content}); outUsed += mt;
+        outKeep.push({index: x, role: m.role, tokens: mt, reason: keptMap[x].reason});
+      } else {
+        var dm = dropMap[x] || {reason: "over-budget"};
+        outDrop.push({index: x, role: m.role, tokens: mt, reason: dm.reason,
+          pairProtected: !!dm.pairProtected});
+      }
+    }
+    return {hist: outHist, hUsed: outUsed, hDropped: outDrop.length, keep: outKeep, drop: outDrop};
+  }
   var messages, sysText, post;
   var stDropped = [], stName = null;
   if(stP){
@@ -1908,17 +2121,26 @@ function buildMessages(card, ctx, budget){
         if(typeof fixedParts[pk] === "string" && pk !== "charName" && pk !== "userName") fixedParts[pk] = "";
       });
       var fixedCost = RP_PRESET.sysTokens({prompts: pList}, fixedParts);
+      var hardBlocks = [];
+      if(memSeg && !__bpOff("memory")) hardBlocks.push("【长期记忆】\n" + MEM_CONSTRAINT);
+      if(ctx.epistemicText) hardBlocks.push(String(ctx.epistemicText));
+      if(rel && !__bpOff("relations")) hardBlocks.push("【人物关系】\n" + REL_CONSTRAINT);
+      var hardText = hardBlocks.join("\n\n"), hardCost = estTokens(hardText);
       var appAvail = Math.max(0, stAvail - fixedCost - Math.min(512, Math.floor(stAvail * 0.2)));
       var kept = [], keptCost = 0;
       for(var pi = 0; pi < perm.length; pi++){
-        var pt = estTokens(perm[pi].text);
-        if(keptCost + pt <= appAvail){ kept.push(perm[pi].text); keptCost += pt; }
+        var ptxt = perm[pi].text.replace(MEM_CONSTRAINT, "").replace(REL_CONSTRAINT, "");
+        var bodyAvail = Math.max(0, appAvail - hardCost - keptCost);
+        var clipped = clipTokens(ptxt, bodyAvail);
+        var pt = estTokens(clipped);
+        if(clipped && keptCost + pt + hardCost <= appAvail){ kept.push(clipped); keptCost += pt; }
         else stDropped.push(perm[pi].kind);
       }
       Object.keys(parts).forEach(function(pk){
         if(typeof parts[pk] === "string" && pk !== "charName" && pk !== "userName") parts[pk] = "";
       });
-      parts.charDesc = kept.join("\n\n");
+      parts.charDesc = clipTokens(kept.join("\n\n") + (hardText ? "\n\n" + hardText : ""), appAvail,
+        [MEM_CONSTRAINT, REL_CONSTRAINT, ctx.epistemicText || ""]);
       stDropped.push("App 分段按优先级裁剪");
     }
     var pUsed = (typeof RP_PRESET.sysTokens === "function") ? RP_PRESET.sysTokens({prompts: pList}, parts) : 0;
@@ -1929,7 +2151,10 @@ function buildMessages(card, ctx, budget){
         if(!pList[qi].marker && pList[qi].role === "system"){ di = qi; break; }
       if(di < 0){
         if(!parts.charDesc) break;
-        parts.charDesc = parts.charDesc.slice(0, Math.max(0, parts.charDesc.length - 160));
+        var beforeClip = parts.charDesc;
+        parts.charDesc = clipTokens(beforeClip, Math.max(0, estTokens(beforeClip) - 160),
+          [MEM_CONSTRAINT, REL_CONSTRAINT, ctx.epistemicText || ""]);
+        if(parts.charDesc === beforeClip) break;
         stDropped.push("角色段超预算截短");
         pUsed = RP_PRESET.sysTokens({prompts: pList}, parts);
         continue;
@@ -1940,13 +2165,30 @@ function buildMessages(card, ctx, budget){
     }
     used = pUsed;
     left = Math.max(0, stAvail - used);
-    for(var j = src.length - 1; j >= 0; j--){
-      var m = src[j];
-      var mt = estTokens(m.content) + 6;
-      if(hUsed + mt > left){ hDropped = j + 1; break; }
-      hist.unshift({role: m.role, content: m.content});
-      hUsed += mt;
-    }
+    var hpSt = planHistory(src, left);
+    hist = hpSt.hist; hUsed = hpSt.hUsed; hDropped = hpSt.hDropped;
+    hKeep = hpSt.keep; hDrop = hpSt.drop;
+    /* ST 段来源快照 */
+    Object.keys(parts).forEach(function(pk){
+      if(pk === "charName" || pk === "userName" || pk === "history") return;
+      if(typeof parts[pk] === "string" && parts[pk]){
+        segments.push({role: "system", kind: pk,
+          sourcePath: SEG_SOURCE[pk] || ("stPreset→" + pk),
+          tokens: estTokens(parts[pk]), text: parts[pk], included: true, merged: true});
+      }
+    });
+    (pList || []).forEach(function(pe, pxi){
+      if(!pe || pe.enabled === false || pe.marker) return;
+      if(!pe.content) return;
+      segments.push({role: pe.role || "system", kind: "stPreset",
+        sourcePath: "stPreset#" + String(pe.identifier || pe.name || pxi),
+        tokens: estTokens(String(pe.content)), text: String(pe.content), included: true});
+    });
+    hpSt.keep.forEach(function(k){
+      segments.push({role: k.role, kind: "history",
+        sourcePath: "history#" + k.index, tokens: k.tokens,
+        text: (src[k.index] && src[k.index].content) || "", included: true});
+    });
     parts.history = hist;
     messages = RP_PRESET.assemble({prompts: pList}, parts);
     if(ctx.concise){ /* 简洁指令并入首条 system */
@@ -1971,10 +2213,16 @@ function buildMessages(card, ctx, budget){
           if(messages[hx].role === _lh.role && messages[hx].content === _lh.content){ _hEnd = hx + 1; break; }
       }
       var _sdd = Math.max(0, Math.min(hist.length, card.depthPrompt.depth || 0));
+      var _dpt = subMacros(card.depthPrompt.prompt, name, ctx.personaName);
       messages.splice(_hEnd - _sdd, 0, {role: card.depthPrompt.role || "system",
-        content: subMacros(card.depthPrompt.prompt, name, ctx.personaName)});
+        content: _dpt});
+      segments.push({role: card.depthPrompt.role || "system", kind: "depthPrompt",
+        sourcePath: "card.depthPrompt", tokens: estTokens(_dpt), text: _dpt,
+        included: true, messageIndex: _hEnd - _sdd});
     }
     messages.push({role: "system", content: post});
+    segments.push({role: "system", kind: "post", sourcePath: "prompt.js→postInstructions",
+      tokens: estTokens(post), text: post, included: true, messageIndex: messages.length - 1});
     sysText = messages.map(function(mm){ return "[" + mm.role + "]\n" + mm.content; }).join("\n\n");
     /* 2026-12-12 S4: 诊断统计改用 ST 组装的真实数据, 不再沿用经典 perm 循环结果。 */
     dropped = stDropped.slice();
@@ -1984,13 +2232,9 @@ function buildMessages(card, ctx, budget){
       if(typeof parts[pk] === "string" && parts[pk]) segTokens[pk] = estTokens(parts[pk]);
     });
   }else{
-  for(var j2 = src.length - 1; j2 >= 0; j2--){
-    var m2 = src[j2];
-    var mt2 = estTokens(m2.content) + 6;
-    if(hUsed + mt2 > left){ hDropped = j2 + 1; break; }
-    hist.unshift({role: m2.role, content: m2.content});
-    hUsed += mt2;
-  }
+  var hpC = planHistory(src, left);
+  hist = hpC.hist; hUsed = hpC.hUsed; hDropped = hpC.hDropped;
+  hKeep = hpC.keep; hDrop = hpC.drop;
 
   sysText = sysParts.join("\n\n");
   /* ST 宏全局替换(酒馆卡 description/personality 常带 {{char}}/{{user}}, 不替换模型看到字面宏) */
@@ -1998,35 +2242,67 @@ function buildMessages(card, ctx, budget){
   if(ctx.concise) sysText += "\n\n" + CONCISE_INSTR; /* #15 简洁回复指令 */
   messages = [{role: "system", content: sysText}];
   for(var k = 0; k < hist.length; k++) messages.push(hist[k]);
+  hKeep.forEach(function(hk, hki){
+    segments.push({role: hk.role, kind: "history", sourcePath: "history#" + hk.index,
+      tokens: hk.tokens, text: (src[hk.index] && src[hk.index].content) || "",
+      included: true, messageIndex: 1 + hki});
+  });
   post = postInstructions(name, ctx.pov, ctx.person);
   /* P0 卡兼容: 卡片 post_history_instructions 拼到 post-history 位置 (ST 语义: 历史之后、生成之前) */
   if(card.postHistoryInstructions) post += "\n" + String(card.postHistoryInstructions).trim();
   post = subMacros(post, name, ctx.personaName);
   if(preset.lengthFloor) post += "\n" + LENGTH_FLOOR_INSTR;
   messages.push({role: "system", content: post});
+  segments.push({role: "system", kind: "post", sourcePath: "prompt.js→postInstructions",
+    tokens: estTokens(post), text: post, included: true, messageIndex: messages.length - 1});
   /* P0 卡兼容 v3: depth_prompt 按 depth 插到历史中 (ST 语义: 距末尾 depth 条消息处) */
   if(card.depthPrompt && card.depthPrompt.prompt){
     var dd = Math.max(0, Math.min(hist.length, card.depthPrompt.depth || 0));
     var at = 1 + hist.length - dd;
+    var dpTxt = subMacros(card.depthPrompt.prompt, name, ctx.personaName);
     messages.splice(at, 0, {role: card.depthPrompt.role || "system",
-      content: subMacros(card.depthPrompt.prompt, name, ctx.personaName)});
+      content: dpTxt});
+    segments.push({role: card.depthPrompt.role || "system", kind: "depthPrompt",
+      sourcePath: "card.depthPrompt", tokens: estTokens(dpTxt), text: dpTxt,
+      included: true, messageIndex: at});
   }
   }
 
   /* 本轮增补指令(掷骰判定等, 调用方按本轮消息生成): 与玩家行动铁律同位压尾,
    * 经典与 ST 两条组装路径都生效; 穿越路径有自己的同名机制, 不走这里。 */
   var _pvTail = ""; /* S3: ST 分支 sysText 已含铁律, 预览只追加压尾增补 */
+  var _tailLeft = Math.max(0, avail - used - hUsed);
   if(ctx.extraPrompt){
-    messages.push({role: "system", content: String(ctx.extraPrompt)});
-    post += "\n\n" + String(ctx.extraPrompt);
-    _pvTail += "\n\n" + String(ctx.extraPrompt);
+    var _extraText = clipTokens(String(ctx.extraPrompt), _tailLeft);
+    var _extraTokens = estTokens(_extraText);
+    if(_extraText){
+      messages.push({role: "system", content: _extraText});
+      segments.push({role: "system", kind: "extraPrompt", sourcePath: "ctx.extraPrompt",
+        tokens: _extraTokens, text: _extraText, included: true, messageIndex: messages.length - 1});
+      used += _extraTokens; _tailLeft -= _extraTokens;
+      post += "\n\n" + _extraText;
+      _pvTail += "\n\n" + _extraText;
+    }else segments.push({role: "system", kind: "extraPrompt", sourcePath: "ctx.extraPrompt",
+      tokens: estTokens(String(ctx.extraPrompt)), text: String(ctx.extraPrompt), included: false,
+      reason: "over-budget", merged: true});
   }
 
   /* 飞轮纠偏回注（2026-12-02）：诊断台账未闭环问题的纠正指令，与本轮增补同位压尾；
    * 条目被复查判 gone（verified）后自动不再注入。经典与 ST 两条路径都生效。 */
   try{
     var _dirBlk = (typeof RP_AILOG !== "undefined" && RP_AILOG.directiveBlock) ? RP_AILOG.directiveBlock() : "";
-    if(_dirBlk){ messages.push({role: "system", content: _dirBlk}); post += "\n\n" + _dirBlk; _pvTail += "\n\n" + _dirBlk; }
+    if(_dirBlk){
+      var _dirText = clipTokens(_dirBlk, _tailLeft);
+      var _dirTokens = estTokens(_dirText);
+      if(_dirText){
+        messages.push({role: "system", content: _dirText});
+        segments.push({role: "system", kind: "directive", sourcePath: "RP_AILOG.directiveBlock",
+          tokens: _dirTokens, text: _dirText, included: true, messageIndex: messages.length - 1});
+        used += _dirTokens; _tailLeft -= _dirTokens;
+        post += "\n\n" + _dirText; _pvTail += "\n\n" + _dirText;
+      }else segments.push({role: "system", kind: "directive", sourcePath: "RP_AILOG.directiveBlock",
+        tokens: estTokens(_dirBlk), text: _dirBlk, included: false, reason: "over-budget", merged: true});
+    }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 
   /* 2026-12-16 ST 正则兼容: 预设的 promptOnly 脚本 + 当前角色卡局部正则按
@@ -2129,6 +2405,25 @@ function buildMessages(card, ctx, budget){
     try{ segTokens.points = estTokens(__pointsText); }catch(e){}
   }
 
+  var __msgTokens = 0;
+  for(var mti = 0; mti < messages.length; mti++)
+    __msgTokens += estTokens(messages[mti] && messages[mti].content);
+  lastAssembly = {
+    version: 1,
+    preset: preset.name,
+    stPreset: stName,
+    budget: {maxCtx: maxCtx, response: reserve, priming: priming, avail: avail,
+      sysTokens: used, histTokens: hUsed, histAvail: left},
+    segments: segments,
+    historyKeep: hKeep,
+    historyDrop: hDrop,
+    worldbookDiagnostics: loreDiagnostics,
+    memoryRows: memRows,
+    droppedSegs: dropped.slice(),
+    totals: {sysTokens: used, histTokens: hUsed, messagesTokens: __msgTokens,
+      messageCount: messages.length},
+    concise: !!ctx.concise
+  };
   return {
     messages: messages,
     stats: {maxCtx: maxCtx, avail: avail, sysTokens: used, histTokens: hUsed,
@@ -2145,12 +2440,13 @@ function buildMessages(card, ctx, budget){
       (__zonesAppended ? "\n\n" + __zonesText : "") +
       (__adultAppended ? "\n\n" + __adultText : "") +
       (__pointsAppended ? "\n\n" + __pointsText : ""),
+    lastAssembly: lastAssembly,
   };
 }
 
-return {
+var __api = {
   buildMessages: buildMessages, postInstructions: postInstructions, PRESETS: PRESETS, gateByCitations: gateByCitations,
-  estTokens: estTokens, renderFields: renderFields, LAYERS: LAYERS, matchLore: matchLore,
+  estTokens: estTokens, clipTokens: clipTokens, renderFields: renderFields, LAYERS: LAYERS, matchLore: matchLore,
   buildLore: buildLore, loreForKnower: loreForKnower, LABELS: LABELS, buildExamples: buildExamples,
   blueprint: blueprint, setBlueprintSeg: setBlueprintSeg, blueprintHist: blueprintHist,
   restoreBlueprint: restoreBlueprint, bpDiff: bpDiff, blueprintKinds: BP_DISABLEABLE,
@@ -2169,5 +2465,12 @@ return {
   CONCISE_INSTR: CONCISE_INSTR, subMacros: subMacros,
   FLAIR: FLAIR, flairInstr: flairInstr,
   STAGE_ORDER: STAGE_ORDER, STAGE_LABEL: STAGE_LABEL,
+  getLastAssembly: function(){ return lastAssembly; }
 };
+try{
+  Object.defineProperty(__api, "lastAssembly", {
+    get: function(){ return lastAssembly; }, enumerable: true, configurable: true
+  });
+}catch(e){ __api.lastAssembly = lastAssembly; }
+return __api;
 })();

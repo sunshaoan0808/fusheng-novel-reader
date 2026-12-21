@@ -83,6 +83,24 @@ vm.runInContext("saveRpCfg(Object.assign(getRpCfg(),{ttsAuto:false}))", ctx);
 // ---- ttsKey ----
 vm.runInContext(`CHAT = {mode:"single", runId:"r1", name:"林黛玉", members:[]}`, ctx);
 t("ttsKey格式", vm.runInContext("ttsKey(3)", ctx) === "nd_chat_r1_林黛玉#3");
+// ---- P0 TTS 路由隔离：不得跨厂家回退聊天 Key ----
+const routeCfg = o => vm.runInContext("ttsRouteCfg(" + JSON.stringify(o) + ")", ctx);
+t("TTS路由: 不同地址有base无key不回退聊天Key", (()=>{
+  const r = routeCfg({base:"https://chat.test/v1", key:"sk-chat", ttsBase:"https://tts.test/v1", ttsKey:"", ttsModel:"m"});
+  return r.base === "https://tts.test/v1" && r.key === "";
+})());
+t("TTS路由: 有key无base不回退聊天Key", (()=>{
+  const r = routeCfg({base:"https://chat.test/v1", key:"sk-chat", ttsKey:"sk-tts", ttsModel:"m"});
+  return r.key === "sk-tts";
+})());
+t("TTS路由: 独立厂家使用自己的base/key", (()=>{
+  const r = routeCfg({base:"https://chat.test/v1", key:"sk-chat", ttsBase:"https://tts.test/v1", ttsKey:"sk-tts", ttsModel:"m"});
+  return r.base === "https://tts.test/v1" && r.key === "sk-tts";
+})());
+t("TTS路由: 未指定TTS路由沿用聊天base/key", (()=>{
+  const r = routeCfg({base:"https://chat.test/v1", key:"sk-chat", ttsModel:"m"});
+  return r.base === "https://chat.test/v1" && r.key === "sk-chat";
+})());
 // ---- 语音气泡 HTML ----
 const bub = vm.runInContext(`voiceBubbleHTML(1, {role:"assistant", content:"你好世界"})`, ctx);
 t("气泡有voicebub类", bub.indexOf("voicebub") >= 0);
@@ -375,6 +393,38 @@ vm.runInContext("saveRpCfg(Object.assign(getRpCfg(),{ttsAuto:true}))", ctx);
   t("P7 自动远端播完后revoke blob URL", ctx.__revoked.indexOf("blob:auto-end") >= 0);
   vm.runInContext("ttsStop()", ctx);
   vm.runInContext("saveRpCfg(Object.assign(getRpCfg(),{ttsAuto:false}))", ctx);
+}
+
+/* P8 TTS 请求头隔离：空 key 不发 Authorization；跨厂家绝不携带聊天 Key */
+{
+  const calls = [];
+  const chatCtx = {console, URL:{createObjectURL:()=> "blob:tts"}};
+  chatCtx.window = chatCtx;
+  chatCtx.fetch = (url, opts)=>{ calls.push({url, opts}); return Promise.resolve({ok:true, blob:()=>Promise.resolve({})}); };
+  vm.createContext(chatCtx);
+  vm.runInContext(fs.readFileSync(WWW + "/rp/chat.js", "utf8"), chatCtx);
+  // chat 请求用独立上下文验证 chat.js 本身
+  await vm.runInContext(`RP_NET.tts({base:"https://tts.test/v1", key:"", ttsModel:"m"}, "hi", "m", "alloy")`, chatCtx);
+  t("P8 跨厂家无key不发Authorization", calls.length === 1
+    && calls[0].url === "https://tts.test/v1/audio/speech"
+    && !calls[0].opts.headers.Authorization);
+  await vm.runInContext(`RP_NET.tts({base:"https://tts.test/v1", key:"sk-tts", ttsModel:"m"}, "hi", "m", "alloy")`, chatCtx);
+  t("P8 跨厂家只用TTS自己的Key", calls.length === 2
+    && calls[1].opts.headers.Authorization === "Bearer sk-tts");
+  await vm.runInContext(`RP_NET.tts({base:"https://chat.test/v1", key:"sk-chat", ttsModel:"m"}, "hi", "m", "alloy")`, chatCtx);
+  t("P8 未指定TTS路由沿用聊天Key", calls.length === 3
+    && calls[2].opts.headers.Authorization === "Bearer sk-chat");
+}
+
+/* P9 无鉴权 TTS 端点（有 base/model、无 key）仍可发起远端请求，且不带聊天 Key */
+seedCacheEmpty();
+{
+  vm.runInContext("RP_NET.tts = (cfg,text,model,voice)=>{ globalThis.__capCfg = cfg; return Promise.resolve('blob:noauth'); }", ctx);
+  store["nd_api_cfg_v1"] = JSON.stringify({base:"https://chat.test/v1", key:"sk-chat", ttsBase:"https://tts.test/v1", ttsKey:"", ttsModel:"m"});
+  const p = vm.runInContext("ttsMsg(1)", ctx); await flush(); await p;
+  t("P9 无key的TTS端点仍走远端且不带聊天Key", vm.runInContext("__capCfg && __capCfg.base==='https://tts.test/v1' && __capCfg.key===''", ctx) === true);
+  vm.runInContext("ttsStop()", ctx);
+  store["nd_api_cfg_v1"] = JSON.stringify(CFG_REMOTE);
 }
 
 console.log(`tts: ${pass} pass, ${fail} fail`);

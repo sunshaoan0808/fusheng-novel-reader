@@ -362,12 +362,32 @@ function asstCtx(){
         if(t){
           ctx.travId = t.id; ctx.travMode = t.mode; ctx.worldName = t.worldName || "";
           ctx.plotrunId = t.plotrunId || null;
+          if(t.worldKind) ctx.worldKind = t.worldKind;
+          if(t.worldId) ctx.worldId = t.worldId;
           if(t.charName) ctx.charName = t.charName;
           if(t.worldKind === "book" && t.worldId) ctx.runId = t.worldId;
         }
       }
+      if(CHAT.mode !== "traverse" && CHAT.runId && !ctx.worldKind){
+        if(CHAT.runId === "imported"){
+          ctx.worldKind = "card";
+          var wid = "";
+          if(CHAT.name && typeof RP_CARDIMPORT !== "undefined" && RP_CARDIMPORT.find){
+            var ic = RP_CARDIMPORT.find(CHAT.name);
+            if(ic && ic.id != null) wid = String(ic.id);
+          }
+          if(!wid && Array.isArray(CHAT.members)) wid = CHAT.members.slice().sort().join("|");
+          ctx.worldId = wid || CHAT.name || "imported";
+          if(typeof chatKey === "function" && CHAT.name)
+            ctx.chatId = chatKey(CHAT.runId, CHAT.name);
+        }else{
+          ctx.worldKind = "book";
+          ctx.worldId = String(CHAT.runId);
+        }
+      }
       if(ctx.runId && CHAT.mode !== "traverse" && typeof chatKey === "function")
-        ctx.chatId = chatKey(ctx.runId, CHAT.name);
+        ctx.chatId = (CHAT.mode === "group" && typeof soulChatId === "function")
+          ? soulChatId() : chatKey(ctx.runId, CHAT.name);
       if(ctx.runId && typeof RP_PLOTRUN !== "undefined"){
         var st = ctx.plotrunId ? RP_PLOTRUN.load(ctx.plotrunId) : null;
         var stages = [];
@@ -407,7 +427,10 @@ function asstInjectNote(text){
   if(!k) throw new Error("当前不在聊天里");
   var h = getHist(k) || [];
   h.push({role: "assistant", content: "【导演】" + text, ts: Date.now()});
-  saveHist(k, h);
+  var saved = saveHist(k, h);
+  if(saved && (saved.ok === false || saved.durableSaved === false)){
+    throw new Error("聊天记录保存失败" + (saved.error ? "：" + saved.error : ""));
+  }
   if(typeof renderChat === "function") renderChat();
 }
 function asstUndoInject(text){
@@ -417,7 +440,11 @@ function asstUndoInject(text){
   for(var i = h.length - 1; i >= 0; i--){
     var c = String(h[i].content || "");
     if(c.indexOf("【导演】") === 0 && (!text || c.slice(4) === text)){
-      h.splice(i, 1); saveHist(k, h);
+      h.splice(i, 1);
+      var saved = saveHist(k, h);
+      if(saved && (saved.ok === false || saved.durableSaved === false)){
+        throw new Error("聊天记录保存失败" + (saved.error ? "：" + saved.error : ""));
+      }
       if(typeof renderChat === "function") renderChat();
       return;
     }
@@ -989,7 +1016,11 @@ window.sendAssistant = async ()=>{
  * 单聊天的所有主要配置一处搞定：Agent 开关、生成参数、世界状态 */
 window.showChatSettings = ()=>{
   var runId = CHAT.runId, name = CHAT.name;
-  var chatId = (typeof chatKey !== "undefined") ? chatKey(runId, name) : (runId + "|" + name);
+  /* 群聊用 chatKey(runId, members.join(","))，与 saveChatParams/saveChatSoulProfile/
+   * stPresetChatId/SOUL 门禁同口径；旧实现用 chatKey(runId, CHAT.name)（群聊 name=null），
+   * 导致面板看不到刚保存的温度/Soul 覆盖。 */
+  var chatId = soulChatId();
+  var wsChatId = (typeof simChatKey === "function") ? simChatKey() : chatId;
   var v = document.getElementById("view");
 
   // Agent 开关状态
@@ -1035,7 +1066,7 @@ window.showChatSettings = ()=>{
   var wsHtml = "";
   try{
     if(typeof RP_WORLDSIM !== "undefined" && RP_WORLDSIM.enabled()){
-      var st = RP_WORLDSIM.ensure(chatId, {novel: (((window.__DATA__||{}).runs||{})[runId]||{}).novel});
+      var st = RP_WORLDSIM.ensure(wsChatId, {novel: (((window.__DATA__||{}).runs||{})[runId]||{}).novel});
       var p = RP_WORLDSIM.curPlace(st);
       wsHtml = `<div class="card" style="margin-bottom:8px"><div style="font-weight:600;font-size:calc(13px * var(--fs));margin-bottom:8px">🌍 世界状态</div>
         <div style="font-size:calc(13px * var(--fs));margin-bottom:4px">时间：${esc(RP_WORLDSIM.fmtTime(st))}</div>
@@ -1083,6 +1114,32 @@ window.showChatSettings = ()=>{
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 
+  // Soul 模型覆盖：已存覆盖但对应 profile 已不存在时也要回显，不能让面板假装"不覆盖"
+  var soulOptsHtml = "";
+  if(typeof RP_SOUL_CFG !== "undefined"){
+    try{
+      var soulOv = RP_SOUL_CFG.getChatOverride(chatId) || "";
+      var soulList = RP_SOUL_CFG.list() || [];
+      soulOptsHtml = soulList.map(function(p){
+        return `<option value="${esc(p.name)}" ${soulOv===p.name?"selected":""}>${esc(p.name)} · ${esc(p.model||"")}</option>`;
+      }).join("");
+      if(soulOv && !soulList.some(function(p){ return p.name === soulOv; })){
+        soulOptsHtml += `<option value="${esc(soulOv)}" selected>${esc(soulOv)} · （配置已不存在）</option>`;
+      }
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  }
+
+  /* Soul 调试/性能卡片各自容错，任何一个抛错都不能拖垮整个设置面板 */
+  var soulDebugHtml = "", soulPerfHtml = "", soulFallbackHtml = "";
+  if(typeof RP_SOUL_CFG !== "undefined"){
+    try{ soulDebugHtml = `<div id="soul_debug_wrap" style="margin-bottom:8px">${RP_SOUL_CFG.debugHTML()}</div>`; }
+    catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    try{ soulPerfHtml = `<div id="soul_perf_wrap" style="margin-bottom:8px">${RP_SOUL_CFG.perfHTML()}${RP_SOUL_CFG.costHTML()}</div>`; }
+    catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    try{ soulFallbackHtml = `<div style="margin-bottom:8px">${RP_SOUL_CFG.fallbackHTML()}${RP_SOUL_CFG.promptPreviewHTML()}</div>`; }
+    catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  }
+
   var html = `<h2 class="sec">🎛️ 聊天设置</h2>
     <div style="font-size:calc(12px * var(--fs));color:var(--ink-faint);margin-bottom:12px">本次聊天的专属配置，不影响其他聊天</div>
 
@@ -1121,7 +1178,7 @@ window.showChatSettings = ()=>{
       <div style="display:flex;gap:8px;align-items:center">
         <select id="cs_soul_profile" class="soulctl" style="flex:1;padding:6px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:inherit">
           <option value="">不覆盖（用角色绑定）</option>
-          ${RP_SOUL_CFG.list().map(p=>`<option value="${esc(p.name)}" ${RP_SOUL_CFG.getChatOverride(chatId)===p.name?"selected":""}>${esc(p.name)} · ${esc(p.model||"")}</option>`).join("")}
+          ${soulOptsHtml}
         </select>
         <button class="btn soulctl" onclick="saveChatSoulProfile()">保存</button>
       </div></div>` : ""}
@@ -1130,9 +1187,9 @@ window.showChatSettings = ()=>{
 
     ${stageHtml}
 
-    ${typeof RP_SOUL_CFG!=="undefined" ? `<div id="soul_debug_wrap" style="margin-bottom:8px">${RP_SOUL_CFG.debugHTML()}</div>` : ""}
-    ${typeof RP_SOUL_CFG!=="undefined" ? `<div id="soul_perf_wrap" style="margin-bottom:8px">${RP_SOUL_CFG.perfHTML()}${RP_SOUL_CFG.costHTML()}</div>` : ""}
-    ${typeof RP_SOUL_CFG!=="undefined" ? `<div style="margin-bottom:8px">${RP_SOUL_CFG.fallbackHTML()}${RP_SOUL_CFG.promptPreviewHTML()}</div>` : ""}
+    ${soulDebugHtml}
+    ${soulPerfHtml}
+    ${soulFallbackHtml}
 
     <div class="card" style="margin-bottom:8px"><div style="font-weight:600;font-size:calc(13px * var(--fs));margin-bottom:8px">🔗 快捷入口</div>
       <div class="btnrow">
@@ -1185,11 +1242,23 @@ window.toggleSoulMode = ()=>{
 };
 window.saveChatParams = ()=>{
   var chatId = soulChatId();
-  var tp = document.getElementById("cs_temp").value, mt = document.getElementById("cs_maxtok").value;
+  var tpEl = document.getElementById("cs_temp"), mtEl = document.getElementById("cs_maxtok");
+  if(!tpEl && !mtEl) return;
+  var ok = true, err = null;
   try{
-    if(tp) localStorage.setItem("nd_temp_" + chatId, tp); else localStorage.removeItem("nd_temp_" + chatId);
-    if(mt) localStorage.setItem("nd_maxtok_" + chatId, mt); else localStorage.removeItem("nd_maxtok_" + chatId);
-  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    if(tpEl){
+      var tp = tpEl.value;
+      if(tp) localStorage.setItem("nd_temp_" + chatId, tp); else localStorage.removeItem("nd_temp_" + chatId);
+    }
+    if(mtEl){
+      var mt = mtEl.value;
+      if(mt) localStorage.setItem("nd_maxtok_" + chatId, mt); else localStorage.removeItem("nd_maxtok_" + chatId);
+    }
+  }catch(e){ ok = false; err = e; console.warn('[fusheng]', e && e.message || e); }
+  if(!ok){
+    rpToast((typeof isQuotaErr === "function" && isQuotaErr(err)) ? "存储空间已满，聊天参数未保存" : "聊天参数保存失败");
+    return;
+  }
   rpToast("已保存");
 };
 /* 2026-12-06 第一步: 本聊天 ST 预设绑定。空值 = 删除覆盖、跟随全局。 */
@@ -1199,10 +1268,15 @@ window.saveChatStPreset = ()=>{
   var id = sel.value || "";
   var cid = (typeof stPresetChatId === "function") ? stPresetChatId() : null;
   if(!cid){ rpToast("当前不在可绑定的聊天中，无法保存本聊天预设。"); return; }
+  var ok = true, err = null;
   try{
     if(id) localStorage.setItem("nd_stpreset_" + cid, id);
     else localStorage.removeItem("nd_stpreset_" + cid);
-  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  }catch(e){ ok = false; err = e; console.warn('[fusheng]', e && e.message || e); }
+  if(!ok){
+    rpToast((typeof isQuotaErr === "function" && isQuotaErr(err)) ? "存储空间已满，本聊天预设未保存" : "本聊天预设保存失败");
+    return;
+  }
   var nm = "";
   try{ var p = (typeof RP_PRESET !== "undefined" && id) ? RP_PRESET.get(id) : null; nm = p ? p.name : ""; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   rpToast(id ? "本聊天预设已设为「" + (nm || id) + "」" : "已恢复跟随全局预设");
@@ -1210,23 +1284,34 @@ window.saveChatStPreset = ()=>{
 };
 window.saveChatSoulProfile = ()=>{
   var chatId = soulChatId();
-  var v = document.getElementById("cs_soul_profile").value;
+  var sel = document.getElementById("cs_soul_profile");
+  if(!sel) return;
+  var v = sel.value;
+  var ok = true, err = null;
   try{
     if(typeof RP_SOUL_CFG !== "undefined") RP_SOUL_CFG.setChatOverride(chatId, v);
-  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    var now = "";
+    try{ now = localStorage.getItem("nd_soul_profile_" + chatId) || ""; }
+    catch(e){ ok = false; err = e; }
+    if(ok && now !== v){ ok = false; err = new Error("write verify failed"); }
+  }catch(e){ ok = false; err = e; console.warn('[fusheng]', e && e.message || e); }
+  if(!ok){
+    rpToast((typeof isQuotaErr === "function" && isQuotaErr(err)) ? "存储空间已满，Soul 模型覆盖未保存" : "Soul 模型覆盖保存失败");
+    return;
+  }
   rpToast(v ? "已覆盖为「" + v + "」" : "已清除覆盖");
 };
 window.wsAdjustTimePrompt = async ()=>{
   var m = await uiPrompt("推进时间", "推进多少分钟？（如 30）", "30");
   if(!m) return;
-  var chatId = (typeof chatKey !== "undefined") ? chatKey(CHAT.runId, CHAT.name) : (CHAT.runId + "|" + CHAT.name);
+  var chatId = (typeof simChatKey === "function") ? simChatKey() : ((typeof chatKey !== "undefined") ? chatKey(CHAT.runId, CHAT.name) : (CHAT.runId + "|" + CHAT.name));
   try{ RP_WORLDSIM.adjustTime(chatId, parseInt(m) || 0, {}); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   showChatSettings();
 };
 window.wsSetPlacePrompt = async ()=>{
   var p = await uiPrompt("移动地点", "去哪里？", "");
   if(!p) return;
-  var chatId = (typeof chatKey !== "undefined") ? chatKey(CHAT.runId, CHAT.name) : (CHAT.runId + "|" + CHAT.name);
+  var chatId = (typeof simChatKey === "function") ? simChatKey() : ((typeof chatKey !== "undefined") ? chatKey(CHAT.runId, CHAT.name) : (CHAT.runId + "|" + CHAT.name));
   try{ RP_WORLDSIM.moveTo(chatId, p, {}); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   showChatSettings();
 };
@@ -1240,10 +1325,22 @@ window.scrollTo(0,0);
 };
 
 /* ============ P0-5 Prompt 诊断 (简洁版: 分段条 + 列表, 非极客面板) ============ */
+function promptDiagAssembly(){
+try{
+const lp = window.__LAST_PROMPT__;
+if(lp && lp.assembly && typeof lp.assembly === "object") return lp.assembly;
+if(typeof RP_PROMPT !== "undefined" && RP_PROMPT){
+if(typeof RP_PROMPT.getLastAssembly === "function") return RP_PROMPT.getLastAssembly();
+if(RP_PROMPT.lastAssembly) return RP_PROMPT.lastAssembly;
+}
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
+return null;
+}
 function recordLastPrompt(stats){
 window.__LAST_PROMPT__ = {stats: stats || null,
 hasWorldsim: !!(stats && stats.hasWorldsim), hasDirector: !!(stats && stats.hasDirector),
-memPools: (stats && stats.memPools) || null};
+memPools: (stats && stats.memPools) || null,
+assembly: promptDiagAssembly()};
 }
 const DIAG_SEG_LABELS = {identity:"身份", persona:"玩家人设", narrator:"叙事者模式", core:"核心人设",
 memory:"长期记忆", speech:"说话方式", appearance:"外貌与举止", examples:"对话示例", background:"背景", relations:"人物关系", lore:"世界书",
@@ -1274,10 +1371,148 @@ promptDiag();
 window.promptBpRestore = (i)=>{
 if(RP_PROMPT.restoreBlueprint(i)){ rpToast("已恢复该版本蓝图"); promptDiag(); }
 };
-window.promptDiag = ()=>{
+/* AIRP A2: 本轮请求装配下钻面板（A1 lastAssembly 只读消费） */
+const DIAG_WB_REASONS = {matched:"命中",disabled:"已停用","condition-failed":"条件未满足",
+"no-primary-hit":"主词未命中","secondary-failed":"辅词不符","budget-exceeded":"超预算",
+"hit-limit":"命中上限","probability-rejected":"概率未中","group-filtered":"分组过滤"};
+const DIAG_MEM_REASONS = {selected:"入选","budget-exceeded":"超预算",deleted:"已删除",pending:"待确认"};
+const DIAG_HIST_REASONS = {"pair-kept":"成对保留",kept:"保留","pair-over-budget":"成对超预算",
+"over-budget":"超预算","budget-exhausted":"预算耗尽"};
+const DIAG_SEG_REASONS = {"over-budget":"超预算"};
+function promptDiagReason(map, code){
+const c = String(code == null ? "" : code);
+return (map && map[c] ? map[c] + " " : "") + "<code>" + esc(c || "—") + "</code>";
+}
+function promptDiagEmpty(msg){
+return `<div class="card"><div class="empty">${esc(msg)}</div></div>`;
+}
+function promptDiagOverview(asm, s, lp){
+const segs = (asm && Array.isArray(asm.segments)) ? asm.segments : [];
+const wbRows = (asm && Array.isArray(asm.worldbookDiagnostics)) ? asm.worldbookDiagnostics : [];
+const memRows = (asm && Array.isArray(asm.memoryRows)) ? asm.memoryRows : [];
+const b = (asm && asm.budget) || {};
+const t = (asm && asm.totals) || {};
+const maxCtx = b.maxCtx != null ? b.maxCtx : (s.maxCtx != null ? s.maxCtx : "—");
+const response = b.response != null ? b.response : "—";
+const priming = b.priming != null ? b.priming : "—";
+const avail = b.avail != null ? b.avail : (s.avail != null ? s.avail : "—");
+const sysTok = b.sysTokens != null ? b.sysTokens : s.sysTokens;
+const histTok = b.histTokens != null ? b.histTokens : s.histTokens;
+const hKeep = (asm && Array.isArray(asm.historyKeep)) ? asm.historyKeep : [];
+const hDrop = (asm && Array.isArray(asm.historyDrop)) ? asm.historyDrop : [];
+const segRows = asm ? segs.map(sg=>{
+const inc = sg && sg.included !== false;
+const reason = (sg && sg.reason) ? ` · ${promptDiagReason(DIAG_SEG_REASONS, sg.reason)}` : "";
+return `<div class="storow"><span>${esc(DIAG_SEG_LABELS[sg.kind] || sg.kind || "?")} <span class="meta">${esc(sg.sourcePath || "")}</span></span>`
++ `<span>${Number(sg.tokens) || 0} tok · ${inc ? "已注入" : "已裁剪"}${reason}</span></div>`;
+}).join("") : "";
+const dropRows = hDrop.map(h=>
+`<div class="storow"><span>history#${esc(h.index)} · ${esc(h.role || "")}</span>`
++ `<span>${Number(h.tokens) || 0} tok · ${promptDiagReason(DIAG_HIST_REASONS, h.reason)}${h.pairProtected ? " · 成对保护" : ""}</span></div>`
+).join("");
+const nav = `<div class="btnrow">`
++ `<button class="btn ghost" onclick="promptDiag('segments')">逐条正文（${segs.length}）</button>`
++ `<button class="btn ghost" onclick="promptDiag('worldbook')">世界书诊断（${wbRows.length}）</button>`
++ `<button class="btn ghost" onclick="promptDiag('memory')">记忆诊断（${memRows.length}）</button>`
++ `<button class="btn ghost" onclick="promptDiag('history')">历史裁剪（${hDrop.length}）</button></div>`;
+if(!asm){
+return `<div class="card"><div class="name" style="font-size:calc(14px * var(--fs))">本轮请求装配 · 总览</div>`
++ `<div class="meta">输入上限 ${esc(maxCtx)} · 可用预算 ${esc(avail)} tokens</div>`
++ `<div class="empty">本轮暂无请求装配快照（发送一条消息后重试）</div>${nav}</div>`;
+}
+return `<div class="card"><div class="name" style="font-size:calc(14px * var(--fs))">本轮请求装配 · 总览</div>`
++ `<div class="meta">输入上限 ${esc(maxCtx)} · 输出预留 ${esc(response)} · 引导预留 ${esc(priming)} · 可用预算 ${esc(avail)} tokens</div>`
++ `<div class="storow"><span>系统段合计</span><span>${esc(sysTok)} tok</span></div>`
++ `<div class="storow"><span>聊天历史</span><span>${esc(histTok)} tok · 保留 ${hKeep.length} 条 · 裁剪 ${hDrop.length} 条</span></div>`
++ `<div class="storow"><span>出站消息</span><span>${esc(t.messageCount != null ? t.messageCount : "—")} 条 · ${esc(t.messagesTokens != null ? t.messagesTokens : "—")} tok</span></div>`
++ `<div class="storow"><span>预设 / ST 预设</span><span>${esc((asm.preset || s.preset || "—"))}${asm.stPreset ? " / " + esc(asm.stPreset) : ""}</span></div>`
++ nav
++ `<div class="name" style="font-size:calc(12px * var(--fs));margin-top:8px">各段 token / 裁剪</div>`
++ (segRows || `<div class="empty">本轮无分段装配数据</div>`)
++ `<div class="name" style="font-size:calc(12px * var(--fs));margin-top:8px">历史裁剪</div>`
++ (hDrop.length ? dropRows : `<div class="empty">本轮无历史裁剪</div>`)
++ `</div>`;
+}
+function promptDiagSegments(asm){
+if(!asm) return promptDiagEmpty("本轮暂无请求装配快照（发送一条消息后重试）");
+const segs = Array.isArray(asm.segments) ? asm.segments : [];
+if(!segs.length) return promptDiagEmpty("本轮无分段装配数据");
+const rows = segs.map(sg=>{
+const inc = sg && sg.included !== false;
+const reason = (sg && sg.reason) ? ` · 原因码 ${promptDiagReason(DIAG_SEG_REASONS, sg.reason)}` : "";
+return `<div class="card"><div class="storow"><span>${esc(DIAG_SEG_LABELS[sg.kind] || sg.kind || "?")} · 来源 <span class="meta">${esc(sg.sourcePath || "（无来源路径）")}</span></span>`
++ `<span>${Number(sg.tokens) || 0} tok · ${inc ? "已注入" : "已裁剪"}${reason}</span></div>`
++ `<pre style="white-space:pre-wrap;font-size:calc(12px * var(--fs));background:var(--card2);color:var(--ink-dim);border:1px solid var(--line);border-radius:8px;padding:8px;margin:6px 0 0">${esc(sg.text == null ? "" : sg.text)}</pre></div>`;
+}).join("");
+return `<div class="card"><div class="name" style="font-size:calc(14px * var(--fs))">逐条原始正文与来源路径</div>`
++ `<div class="meta">共 ${segs.length} 段 · 已注入 ${segs.filter(x=>x.included !== false).length} 段 · 已裁剪 ${segs.filter(x=>x.included === false).length} 段</div></div>`
++ rows;
+}
+function promptDiagWorldbook(asm){
+if(!asm) return promptDiagEmpty("本轮暂无请求装配快照（发送一条消息后重试）");
+const rows = Array.isArray(asm.worldbookDiagnostics) ? asm.worldbookDiagnostics : [];
+if(!rows.length) return promptDiagEmpty("本轮无世界书诊断数据（未配置世界书或没有条目）");
+const items = rows.map(d=>{
+const hits = Array.isArray(d.hits) && d.hits.length ? d.hits : []
+.concat(Array.isArray(d.primaryHits) ? d.primaryHits : []);
+const detail = d.reasonDetail ? `（${esc(d.reasonDetail)}）` : "";
+const label = d.name || d.title || d.id || "条目";
+return `<div class="storow"><span>${esc(label)} <span class="meta">来源 ${esc(d.sourcePath || ("lorebook#" + (d.id != null ? d.id : "?")))}</span></span>`
++ `<span>${promptDiagReason(DIAG_WB_REASONS, d.reason)}${detail} · ${d.selected ? "入选" : "未入选"} · ${Number(d.tokens) || 0} tok</span></div>`
++ (hits.length ? `<div class="kv">命中词：${esc([...new Set(hits)].join("、"))}</div>` : "");
+}).join("");
+return `<div class="card"><div class="name" style="font-size:calc(14px * var(--fs))">世界书诊断表</div>`
++ `<div class="meta">共 ${rows.length} 条 · 入选 ${rows.filter(x=>x.selected).length} 条</div>`
++ items + `</div>`;
+}
+function promptDiagMemory(asm){
+if(!asm) return promptDiagEmpty("本轮暂无请求装配快照（发送一条消息后重试）");
+const rows = Array.isArray(asm.memoryRows) ? asm.memoryRows : [];
+if(!rows.length) return promptDiagEmpty("本轮无记忆诊断数据（本轮未注入记忆）");
+const items = rows.map(r=>{
+const pool = DIAG_POOL_LABELS[r.pool] || r.pool || "记忆";
+return `<div class="card"><div class="storow"><span>${esc(pool)} <span class="meta">来源 ${esc(r.sourcePath || "（无来源路径）")}</span></span>`
++ `<span>${promptDiagReason(DIAG_MEM_REASONS, r.reason)} · ${r.selected ? "入选" : "淘汰"} · ${Number(r.tokens) || 0} tok</span></div>`
++ `<div class="kv" style="white-space:pre-wrap">${esc(r.text == null ? "" : r.text)}</div></div>`;
+}).join("");
+return `<div class="card"><div class="name" style="font-size:calc(14px * var(--fs))">记忆诊断表</div>`
++ `<div class="meta">共 ${rows.length} 条 · 入选 ${rows.filter(x=>x.selected).length} 条 · 淘汰 ${rows.filter(x=>!x.selected).length} 条</div></div>`
++ items;
+}
+function promptDiagHistory(asm){
+if(!asm) return promptDiagEmpty("本轮暂无请求装配快照（发送一条消息后重试）");
+const keep = Array.isArray(asm.historyKeep) ? asm.historyKeep : [];
+const drop = Array.isArray(asm.historyDrop) ? asm.historyDrop : [];
+if(!keep.length && !drop.length) return promptDiagEmpty("本轮无历史装配数据（没有聊天历史）");
+const row = (h, kept)=>
+`<div class="storow"><span>history#${esc(h.index)} · ${esc(h.role || "")} <span class="meta">${esc(kept ? "已保留" : "已裁剪")}</span></span>`
++ `<span>${Number(h.tokens) || 0} tok · ${promptDiagReason(DIAG_HIST_REASONS, h.reason)}${h.pairProtected ? " · 成对保护" : ""}</span></div>`;
+return `<div class="card"><div class="name" style="font-size:calc(14px * var(--fs))">历史裁剪</div>`
++ `<div class="meta">保留 ${keep.length} 条 · 裁剪 ${drop.length} 条</div>`
++ keep.map(h=>row(h, true)).join("")
++ drop.map(h=>row(h, false)).join("")
++ `</div>`;
+}
+window.promptDiag = (sub)=>{
 const lp = window.__LAST_PROMPT__;
 if(!lp || !lp.stats){ rpToast("先发一句话，引擎组装好 prompt 后这里才能诊断。"); return; }
 const s = lp.stats;
+const asm = promptDiagAssembly();
+const mode = (typeof sub === "string" && sub) ? sub : "overview";
+if(mode === "segments" || mode === "worldbook" || mode === "memory" || mode === "history"){
+const titles = {segments:"逐条正文", worldbook:"世界书诊断", memory:"记忆诊断", history:"历史裁剪"};
+__backAction = ()=>promptDiag();
+titleEl.innerHTML = icon("chart") + " Prompt 诊断 · " + (titles[mode] || mode);
+subEl.textContent = CHAT.name || "";
+let body = "";
+if(mode === "segments") body = promptDiagSegments(asm);
+else if(mode === "worldbook") body = promptDiagWorldbook(asm);
+else if(mode === "memory") body = promptDiagMemory(asm);
+else body = promptDiagHistory(asm);
+view.innerHTML = `<button class="back" onclick="promptDiag()">${icon("back")} 返回总览</button>` + body + `<div style="height:40px"></div>`;
+window.scrollTo(0,0);
+return;
+}
 const sysPct = Math.min(100, (s.sysTokens || 0) / Math.max(1, s.avail || 1) * 100);
 const histPct = Math.min(100, (s.histTokens || 0) / Math.max(1, s.avail || 1) * 100);
 const segRows = Object.keys(s.segTokens || {}).map(k=>
@@ -1318,6 +1553,7 @@ const fidelityRows =
 __backAction = ()=>showChat();
 titleEl.innerHTML = icon("chart") + " Prompt 诊断"; subEl.textContent = CHAT.name || "";
 view.innerHTML = `<button class="back" onclick="showChat()">${icon("back")} 返回聊天</button>
+` + promptDiagOverview(asm, s, lp) + `
 <div class="card"><div class="name" style="font-size:calc(14px * var(--fs))">预设：${esc(s.preset || "")}</div>
 <div class="meta">上下文 ${s.maxCtx ?? "—"} · 可用预算 ${s.avail ?? "—"} tokens</div>
 <div class="storbar"><div class="storbar-fg" style="transform:scaleX(${(sysPct.toFixed(1))/100})"></div></div>
@@ -1340,12 +1576,21 @@ window.scrollTo(0,0);
  * __onAppResumed，或冷启动）且距上次聊天超过 X 小时，发一条本地通知。
  * 真发动作走原生 JsBridge.notifyLocal；浏览器预览时无桥接，不真发。 */
 const NOTIFY_KEY = "nd_notify_cfg";
-const getNotifyCfg = ()=> Object.assign(
-{on:false, hours:6, template:"{{npc_name}}：你回来了，{{username}}！", lastFired:0},
-JSON.parse(localStorage.getItem(NOTIFY_KEY)||"{}"));
+const getNotifyCfg = ()=>{
+const base = {on:false, hours:6, template:"{{npc_name}}：你回来了，{{username}}！", lastFired:0};
+let raw = null;
+try{ raw = JSON.parse(localStorage.getItem(NOTIFY_KEY)||"null"); }catch(e){ raw = null; }
+if(!raw || typeof raw !== "object" || Array.isArray(raw)) return base;
+const c = Object.assign(base, raw);
+if(typeof c.on !== "boolean") c.on = !!c.on;
+if(!(typeof c.hours === "number" && isFinite(c.hours) && c.hours >= 1)) c.hours = 6;
+if(typeof c.template !== "string") c.template = base.template;
+if(!(typeof c.lastFired === "number" && isFinite(c.lastFired))) c.lastFired = 0;
+return c;
+};
 /* P2-14: 写入失败不能让"保存设置"流程抛异常跑到一半（配额满很常见） */
-const saveNotifyCfg = (c)=>{ try{ localStorage.setItem(NOTIFY_KEY, JSON.stringify(c)); }
-catch(e){ rpToastOnce(isQuotaErr(e) ? "存储空间已满，通知设置未保存" : "通知设置保存失败"); } };
+const saveNotifyCfg = (c)=>{ try{ localStorage.setItem(NOTIFY_KEY, JSON.stringify(c)); return true; }
+catch(e){ rpToastOnce(isQuotaErr(e) ? "存储空间已满，通知设置未保存" : "通知设置保存失败"); return false; } };
 /* 模板渲染：{{npc_name}} / {{username}}（参考 Talkie：{{npc_name}}: You're back, {{username}}!） */
 function renderNotifyText(tpl, npcName, username){
 return String(tpl||"")
@@ -1441,12 +1686,13 @@ return true;
 window.__onAppResumed = ()=>{ maybeRecallNotify(); };
 window.saveNotifyUI = ()=>{
 const c = getNotifyCfg();
-c.on = !!document.getElementById("r_notify_on").checked;
+const onEl = document.getElementById("r_notify_on");
+if(onEl) c.on = !!onEl.checked;
 const hh = parseInt(((document.getElementById("r_notify_hours")||{}).value||""), 10);
 c.hours = (hh>=1 && hh<=168) ? hh : 6;
 const t = ((document.getElementById("r_notify_tpl")||{}).value||"").trim();
 if(t) c.template = t;
-saveNotifyCfg(c);
+if(saveNotifyCfg(c) === false) return;
 /* UI-⑦: 保存成功统一清脏标记 + 轻提示（不再用 alert 打断） */
 if(typeof settingsClearDirty === "function") settingsClearDirty("btn_save_notify");
 if(typeof settingsToast === "function") settingsToast("已保存"); else rpToast("已保存");
@@ -1556,7 +1802,8 @@ box.innerHTML = (rows ? `<div class="kv" style="margin:8px 0 4px">最近心跳�
 window.saveHbUI = ()=>{
 if(typeof RP_HB==="undefined"){ rpToast("心跳模块未加载"); return; }
 const c = RP_HB.getCfg();
-c.enabled = !!document.getElementById("r_hb_on").checked;
+const onEl = document.getElementById("r_hb_on");
+if(onEl) c.enabled = !!onEl.checked;
 c.freq = ((document.getElementById("r_hb_freq")||{}).value)||"mid";
 if(!RP_HB.FREQS[c.freq]) c.freq = "mid";
 c.model = (((document.getElementById("r_hb_model")||{}).value)||"").trim();

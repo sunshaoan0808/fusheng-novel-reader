@@ -1383,10 +1383,10 @@ try{
         const _wasFin = RP_PLOTRUN.isFinished(_st2);
         const _doneNodeId = _st2.currentNodeId;
         const _fateRec = (_st2.fate && _st2.fate[_doneNodeId]) || null;
+        const _playerDriven = typeof RP_PLOTRUN.hasPlayerChoice === "function" && RP_PLOTRUN.hasPlayerChoice(_adv);
         RP_PLOTRUN.completeNode(_st2, _st2.currentNodeId, text);
-        /* 一期裁定：好感只认系统事件——节点完成给在场演员落账
-           （背景 +4 / 前台决策 +6 / 命运节点 +8 且可越一阶），走事件通道裁定 */
-        try{
+        /* 关系奖励只在玩家参与推进时入账；后台自动织入与死锁强制推进只推进节点。 */
+        if(_playerDriven) try{
           const _dn = RP_PLOTRUN.nodeById(_st2.runId, _doneNodeId);
           const _isFate = typeof RP_FATE !== "undefined" && !!(_dn && RP_FATE.isFateNode(_dn));
           const _amt = _isFate ? 8 : (_dn && _dn.execution === "foreground" ? 6 : 4);
@@ -1419,7 +1419,7 @@ try{
             const _dn2 = RP_PLOTRUN.nodeById(_st2.runId, _doneNodeId);
             const _kind2 = RP_BONDS.kindForTitle(_dn2 && _dn2.title)
               || ((typeof RP_FATE !== "undefined" && _dn2 && RP_FATE.isFateNode(_dn2)) ? "羁绊" : null);
-            if(_kind2) RP_BONDS.add(_st2.runId, _actors2[0], _actors2[1], _kind2, _dn2.title || "");
+            if(_playerDriven && _kind2) RP_BONDS.add(_st2.runId, _actors2[0], _actors2[1], _kind2, _dn2.title || "");
           }
           /* 故事时间衰减：世界时钟跨天时，缺席者好感缓降（阶段下限由裁定层守） */
           if(typeof RP_BONDS !== "undefined" && typeof RP_WORLDSIM !== "undefined"){

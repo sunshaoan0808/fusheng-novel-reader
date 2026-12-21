@@ -102,7 +102,10 @@ function browserBackend(){
     },
     set: function(k, v){
       k = String(k); v = String(v);
-      if(k === INDEX_KEY || k === STAGING_IDS_KEY) return Promise.resolve(lsSet(k, v));
+      if(k === INDEX_KEY || k === STAGING_IDS_KEY){
+        if(!lsSet(k, v)) return Promise.reject(err("E_PERSIST", "存储空间不足或写入失败"));
+        return Promise.resolve();
+      }
       var s = rpStore();
       if(s && typeof s.setItemAsync === "function")
         return s.setItemAsync(k, v).then(function(){}, function(){ if(!lsSet(k, v)) throw err("E_PERSIST", "存储空间不足或写入失败"); });
@@ -299,11 +302,16 @@ function recordOf(parsed, id, runId, opts){
 function parseBlob(raw){
   if(!raw) return null;
   var o;
-  try{ o = JSON.parse(raw); }catch(e){ return null; }
-  if(!isObj(o) || o.format !== STORE_FORMAT || !isObj(o.manifest)) return null;
-  var files = new Map();
-  Object.keys(o.files || {}).forEach(function(p){ files.set(p, b64ToBytes(o.files[p])); });
-  return {manifest: o.manifest, files: files, id: o.id, runId: o.run_id, saved_at: o.saved_at};
+  try{
+    o = JSON.parse(raw);
+    if(!isObj(o) || o.format !== STORE_FORMAT || !isObj(o.manifest) || !isObj(o.files)) return null;
+    var files = new Map();
+    Object.keys(o.files).forEach(function(p){
+      if(typeof o.files[p] !== "string" || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(o.files[p])) throw new Error("bad file encoding");
+      files.set(p, b64ToBytes(o.files[p]));
+    });
+    return {manifest: o.manifest, files: files, id: o.id, runId: o.run_id, saved_at: o.saved_at};
+  }catch(e){ return null; }
 }
 function loadPack(id, idx){
   var rec = null;
@@ -336,7 +344,7 @@ function snapshotState(extraIds){
   }).then(function(ids){
     ids.forEach(function(id){ known[stagingKey(id)] = 1; known[packKey(id)] = 1; });
     var rel = Object.keys(known);
-    var snap = { pack: {}, index: null, stagingIds: null };
+    var snap = { pack: {}, index: null, stagingIds: null, keys: rel.slice() };
     return rel.reduce(function(p, k){
       return p.then(function(){ return b.get(k); }).then(function(v){ if(v != null) snap.pack[k] = v; });
     }, Promise.resolve()).then(function(){
@@ -349,6 +357,7 @@ function restoreState(snap){
   var b = backend();
   return b.keys().then(function(keys){
     var rel = keys.filter(function(k){ return k.indexOf(PACK_ROOT) === 0; });
+    (snap.keys || []).forEach(function(k){ if(rel.indexOf(k) < 0) rel.push(k); });
     return rel.reduce(function(p, k){
       return p.then(function(){
         if(!Object.prototype.hasOwnProperty.call(snap.pack, k)) return b.remove(k);

@@ -100,7 +100,7 @@ async function autoExtract(pkgId, charName, opts){
     var facts = (JSON.parse(m[0]).facts || []);
     facts.forEach(function(f){ addFact(pkgId, charName, "auto_" + f.category, f.fact, "inference"); });
     return facts;
-  }catch(e){ return []; }
+  }catch(e){ if(e && e.fatalConfig) throw e; return []; }
 }
 
 // 从资料库重新编译角色卡

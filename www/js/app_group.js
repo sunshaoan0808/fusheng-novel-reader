@@ -148,6 +148,7 @@ const run = ((window.__DATA__||{}).runs||{})[CHAT.runId] || {};
 const _grcfg = getRpCfg();
 RP.greeting(CHAT.runId, sp, cfg, run.novel, {budget:{maxContext:_grcfg.maxContext, response:_grcfg.respTokens, preset:_grcfg.preset, stPreset:resolveStPreset()}}).then(g=>{
 let _gh2 = null;
+if(__navGone()) return;
 try{ _gh2 = getHist(k); }catch(e){ return; }
 if(_gh2.length) return;
 saveHist(k, [{mid:(typeof nextMsgId==="function"?nextMsgId():"m"+Date.now().toString(36)), role:"assistant", speaker:sp, content:g, ts:Date.now()}]); renderChat();
@@ -205,7 +206,7 @@ window.resumeGroupHost = ()=>{
 };
 window.setTalkVal = (n, v)=>{
 RP_GROUP.setTalk(CHAT.runId, n, v);
-const b = event && event.target ? event.target.parentElement.querySelector("b") : null;
+const b = (typeof event !== "undefined" && event && event.target) ? event.target.parentElement.querySelector("b") : null;
 if(b) b.textContent = v;
 };
 /* ============ Tier3-22: 群聊抽屉里的角色关系编辑器 ============ */

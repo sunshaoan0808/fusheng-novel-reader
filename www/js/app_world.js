@@ -7,14 +7,12 @@
  *
  * 数据（全部本机 localStorage）：
  *   nd_world_v1        当前世界 {runId,name,char,at}
- *   nd_home_v11        首页形态：默认新首页；"0" = 回旧书架首页
  *   nd_onboarded_v2    首启仪式结果："1" 完成 / "skip" 跳过
  *   老键 nd_onboarded  视为已完成引导，不重弹（同样不弹 v2 仪式）
  */
 "use strict";
 
 var WORLD_KEY_V11 = "nd_world_v1";
-var WORLD_HOME_KEY = "nd_home_v11";
 var WORLD_OB_KEY = "nd_onboarded_v2";
 var __worldTab = "now";
 var __worldOb = null;
@@ -101,26 +99,6 @@ function worldVibe(w){
   }catch(e){ console.warn("[fusheng]", e && e.message || e); }
   if(!vibe) vibe = "和书中人住进同一页，把今天的真事做成。";
   return vibe;
-}
-
-/* ---------- 首页开关 ---------- */
-function worldHomeEnabled(){
-  return worldRead(WORLD_HOME_KEY, "1") !== "0";
-}
-function worldToggleHome(){
-  var on = !worldHomeEnabled();
-  worldWrite(WORLD_HOME_KEY, on ? "1" : "0");
-  try{ if(typeof rpToast === "function") rpToast(on ? "已切回三分区新首页" : "已切回旧书架首页"); }catch(e){ console.warn("[fusheng]", e && e.message || e); }
-  if(typeof NAV !== "undefined" && NAV === "product") showHomeRoute();
-  return on;
-}
-/* 设置页（「我的」顶部）的开关卡；app_ui.meStatsHTML 运行时拼入。 */
-function worldHomeSwitchHTML(){
-  var on = worldHomeEnabled();
-  return `<div class="setcard wh-sethome">`
-    + `<div class="row"><div style="flex:1"><h3 style="margin:0">${worldIcon("books", 15)} 首页</h3>`
-    + `<div class="kv" style="margin-top:4px">${on ? "正在用三分区新首页：现在 / 世界 / 书架。关掉可回旧书架首页。" : "正在用旧书架首页。打开后默认落到三分区新首页。"}</div></div>`
-    + `<button type="button" class="pswitch${on ? " on" : ""}" role="switch" aria-checked="${on ? "true" : "false"}" aria-label="使用三分区新首页" onclick="worldToggleHome()"></button></div></div>`;
 }
 
 /* ---------- 现在 / 世界 / 书架：数据 ---------- */
@@ -368,14 +346,8 @@ function showWorldHome(){
   if(__worldTab === "world") worldWarmWorld(w.runId);
   worldMaybeOnboard();
 }
-/* 旧书架首页/当前书页的兼容入口：关掉开关时完全走老逻辑。 */
+/* 唯一首页入口；旧 nd_home_v11 配置不再参与路由。书架仍由首页的书架分区复用。 */
 function showHomeRoute(){
-  if(!worldHomeEnabled()){
-    try{ tabs.classList.toggle("hidden", !(typeof RUN !== "undefined" && RUN)); }catch(e){ console.warn("[fusheng]", e && e.message || e); }
-    if(typeof RUN !== "undefined" && RUN){ if(typeof setTab === "function") setTab(typeof TAB !== "undefined" ? TAB : "chars", true); }
-    else if(typeof showRuns === "function") showRuns();
-    return;
-  }
   showWorldHome();
 }
 function worldHomeTab(tab){
@@ -769,8 +741,6 @@ function worldObImportBook(){
 }
 
 /* 运行时挂到 window：inline onclick 与拆分后的模块共用同一入口 */
-window.worldToggleHome = worldToggleHome;
-window.worldHomeSwitchHTML = worldHomeSwitchHTML;
 window.worldHomeTab = worldHomeTab;
 window.showWorldHome = showWorldHome;
 window.showHomeRoute = showHomeRoute;

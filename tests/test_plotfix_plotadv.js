@@ -66,6 +66,9 @@ const t = (n, c) => { c ? pass++ : (fail++, console.log("FAIL:", n)); };
 
   const r3 = P.canAdvance(st, "e1", "（点了选项卡）", {fromOption: true});
   t("选项点击直接可推进", r3.ok === true && r3.reason === "option");
+  t("玩家选项具备关系奖励资格", typeof P.hasPlayerChoice === "function" && P.hasPlayerChoice(r3));
+  t("文本命中具备关系奖励资格", typeof P.hasPlayerChoice === "function" && P.hasPlayerChoice(r2));
+  t("后台自动推进不具备关系奖励资格", typeof P.hasPlayerChoice === "function" && !P.hasPlayerChoice(P.canAdvance(st, "e0", "闲聊", {})));
 
   const r4 = P.canAdvance(st, "e1", "我拒绝，转身就走", {});
   t("玩家明确拒绝且无关键词时仍停留", r4.ok === false);
@@ -79,6 +82,7 @@ const t = (n, c) => { c ? pass++ : (fail++, console.log("FAIL:", n)); };
   let last = null;
   for(let i = 1; i <= 3; i++) last = P.canAdvance(st, "e1", "无关闲聊第" + i + "轮", {});
   t("连续停留 3 轮后强制放行（不死锁）", last && last.ok === true && last.reason === "forced");
+  t("强制放行不具备玩家参与关系奖励资格", typeof P.hasPlayerChoice === "function" && !P.hasPlayerChoice(last));
   t("强制放行后停留计数清零", !st.waitRounds || !st.waitRounds.e1);
 })();
 
@@ -100,6 +104,7 @@ const t = (n, c) => { c ? pass++ : (fail++, console.log("FAIL:", n)); };
   t("app_plotline 调用 canAdvance", i >= 0);
   t("canAdvance 在 completeNode 之前", i >= 0 && j > i);
   t("接线传递选项点击信号", src.indexOf("fromOption") >= 0 && src.indexOf("__plotPick") >= 0);
+  t("关系奖励按玩家参与判定门控", src.indexOf("hasPlayerChoice(_adv)") >= 0);
 })();
 
 console.log(`plotfix_plotadv: ${pass} pass, ${fail} fail`);

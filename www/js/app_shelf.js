@@ -802,3 +802,17 @@ window.travWorldCompleteGen = async (kind, id)=>{
   }catch(e){ rpToast("补完失败："+e.message); }
   finally{ window.__wbGenBusy = false; }
 };
+
+
+/* 导入卡转换报告（原在 app.js，为守 3000 行闸移入分段文件） */
+function importedCardReportHTML(card){
+  const r = card && card.conversionReport;
+  if(!r || typeof RP_CARDIMPORT === "undefined" || typeof RP_CARDIMPORT.conversionReportText !== "function") return "";
+  const converted = Array.isArray(r.converted) ? r.converted.length : 0;
+  const discarded = Array.isArray(r.discarded) ? r.discarded.length : 0;
+  const warnings = Array.isArray(r.warnings) ? r.warnings.length : 0;
+  const stripped = Array.isArray(r.templateStrips) ? r.templateStrips.length : 0;
+  const missing = Array.isArray(r.missing) ? r.missing.filter(x=>!x.resolved).length : 0;
+  const summary = `转换报告 · 已转 ${converted} · 已丢弃 ${discarded} · 警告 ${warnings} · 模板 ${stripped}${missing ? ` · 缺失 ${missing}` : ""}`;
+  return `<details style="margin-top:8px"><summary class="meta">${esc(summary)}</summary><pre class="meta" style="white-space:pre-wrap;margin:8px 0 0">${esc(RP_CARDIMPORT.conversionReportText(card))}</pre></details>`;
+}
