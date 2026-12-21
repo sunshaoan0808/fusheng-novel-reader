@@ -25,6 +25,10 @@ const scripts = [...index.matchAll(/<script\b[^>]*\bsrc="([^"]+)"/g)].map(m => m
 t("index 加载 rp/bgm_auto.js", scripts.includes("rp/bgm_auto.js"));
 t("rp/bgm_auto.js 紧跟在 rp/bgm.js 之后", scripts.indexOf("rp/bgm_auto.js") === scripts.indexOf("rp/bgm.js") + 1);
 t("index 静态脚本数为 221", scripts.length === 221, "当前 " + scripts.length);
+/* 合并 main 的 217 基线后，远端线合法接入以下 4 个本地脚本；逐个验证文件存在且由 index 引用。 */
+const mergeAddedScripts = ["rp/cardconvert.js", "rp/cardreport.js", "rp/varsadapter.js", "rp/importflow.js"];
+t("合并新增 4 个本地脚本均存在且被 index 引用",
+  mergeAddedScripts.every(s => scripts.includes(s) && fs.existsSync(path.join(__dirname, "..", "www", s))));
 t("index 无远程脚本", scripts.every(s => !/^(?:https?:)?\/\//i.test(s)));
 t("rp/bgm_auto.js 显式导出 globalThis.RP_BGM_AUTO", /globalThis\.RP_BGM_AUTO\s*=\s*api/.test(mod));
 t("rp/bgm_auto.js 兼容 CommonJS", /module\.exports\s*=\s*api/.test(mod));
@@ -34,7 +38,7 @@ t("rp/bgm_auto.js 含存储键 auto/manual/choice", mod.includes("nd_rp_bgm_auto
 t("rp/bgm_auto.js 导出全部接口", ["buildPrompt", "promptFor", "parseBlock", "stripBlock", "normalizeKey", "matchSelection", "loadAutoCfg", "saveAutoCfg", "setEnabled", "isLocked", "lock", "unlock", "shouldSwitch", "resolveSelection"].every(k => new RegExp("\\b" + k + "\\s*:").test(mod)));
 t("www/app.js 仍 <=3000 行且不含自适应配乐代码", appJs.split("\n").length <= 3000 && !/RP_BGM_AUTO|fs:bgm-choice|BGM/.test(appJs));
 
-/* ================= 2. 脚本数门禁同步到 221（合并新增 +rp/plotbranch.js / +rp/worldtick.js / +rp/worldrules.js / +rp/divergence.js） ================= */
+/* ================= 2. 脚本数门禁同步到 221（217 + 合并新增 cardconvert/cardreport/varsadapter/importflow 四脚本） ================= */
 const gateExpect = [
   ["tests/test_p1_media.js", ["<= 221", "+rp/bgm_auto.js", "+rp/points.js", "+rp/theater_light.js"]],
   ["tests/test_pf6_lazy_groups.js", ["<= 221", "+rp/bgm_auto.js", "+rp/points.js", "+rp/theater_light.js"]],
