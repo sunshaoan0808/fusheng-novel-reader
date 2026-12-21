@@ -61,22 +61,44 @@ if (!hasReal) {
 
   realCard = CI.normalizeTavern(Object.assign({}, parsedReal.data, { __cardformatReport: parsedReal.report }));
 
-  /* H2: 内容报告体量必须可控（当前 224KB / 964 条 = 卡体 48%） */
+  /* H2: 内容报告体量与去重必须可控（旧版 224KB / 964 条 = 卡体 48%） */
   const cardBytes = JSON.stringify(realCard).length;
   const contentBytes = JSON.stringify(realCard.contentReport).length;
+  const allReportBytes = contentBytes + JSON.stringify(realCard.conversionReport).length +
+    JSON.stringify(realCard.inputReport || {}).length;
   t("H2 内容报告不超卡体 15%", contentBytes / cardBytes < 0.15,
     contentBytes + "B / " + cardBytes + "B = " + (100 * contentBytes / cardBytes).toFixed(1) + "%");
-  t("H2 内容报告条目数有界(<=200)", realCard.contentReport.entries.length <= 200,
+  t("H2 全部内嵌报告不超卡体 10%", allReportBytes / cardBytes < 0.10,
+    allReportBytes + "B / " + cardBytes + "B = " + (100 * allReportBytes / cardBytes).toFixed(1) + "%");
+  t("H2 内容报告条目数有界(<=100)", realCard.contentReport.entries.length <= 100,
     realCard.contentReport.entries.length + " 条");
+  t("H2 ST标准扩展已汇总为单条",
+    realCard.contentReport.entries.filter(e => e.rule === "st_ext_passthrough").length === 1,
+    realCard.contentReport.entries.filter(e => e.rule === "st_ext_passthrough").length + " 条");
 
-  /* H3: 统一报告要能看到内容报告里的待人工项 */
+  /* H3: 统一报告要能看到内容报告里的待人工项，且同类诊断已合并无成串噪音 */
   const unified = CR.buildCardReport(realCard);
   t("H3 统一报告覆盖内容报告的待人工项", unified.counts.manual > 0,
     "unified.manual=" + unified.counts.manual + " content.manual=" + realCard.contentReport.counts.manual);
+  t("H3 统一报告聚合后条数有界(<=50)", unified.entries.length <= 50,
+    unified.entries.length + " 条");
+  const manualRaws = unified.entries.filter(e => e.status === "manual" && e.rule === "unknown_macro").map(e => e.raw);
+  t("H3 统一报告不丢任何未知宏 manual 项",
+    manualRaws.indexOf("{{char 1}}") >= 0 &&
+    manualRaws.indexOf("{{format_message_variable::stat_data}}") >= 0 &&
+    manualRaws.indexOf("{{平行叙事内容}}") >= 0,
+    JSON.stringify(manualRaws));
+  const char1Entry = unified.entries.find(e => e.status === "manual" && e.raw === "{{char 1}}");
+  t("H3 重复未知宏 {{char 1}} 合并计数且保留路径列表",
+    !!char1Entry && char1Entry.count === 27 && Array.isArray(char1Entry.paths) && char1Entry.paths.length === 14,
+    JSON.stringify(char1Entry));
 
-  /* H4: 同一路径不同方言可互相检索 */
+  /* H4: 同一路径不同方言可互相检索（含聚合后的单条路径下钻） */
   const gotDot = CR.findByPath(unified, "character_book.entries.13");
   t("H4 点号路径可检索", gotDot.length > 0, "entries.13 -> " + gotDot.length);
+  const gotAggMember = CR.findByPath(unified, "character_book.entries[16].content");
+  t("H4 聚合后仍可按单个下标路径反查", gotAggMember.some(e => e.raw === "{{char 1}}"),
+    JSON.stringify(gotAggMember.map(e => e.path)));
 
   /* H5: 模板剥离后为空的条目会被丢弃（运行时本就无法表达纯 EJS 条目），
    * 但必须“不静默”：报告里要能定位到具体条目。 */
@@ -88,6 +110,10 @@ if (!hasReal) {
   t("H5 丢弃记录能定位到具体条目", lostCount === 0 ||
     dropReports.every(x => /entries\[\d+\]/.test(String(x.source || ""))),
     JSON.stringify(dropReports.map(x => x.source)));
+  const unifiedDrop = CR.findByPath(unified, "character_book.entries.13.content");
+  t("H5 统一报告同样可见纯EJS不入库记录",
+    unifiedDrop.some(e => e.status === "stripped" && /不入库/.test(e.reason)),
+    JSON.stringify(unifiedDrop.map(e => ({ status: e.status, reason: e.reason }))));
 
   /* H6: 缺失项不得重复 */
   const missKeys = realCard.conversionReport.missing.map(m => (m.field || "") + "|" + (m.reason || ""));
@@ -157,16 +183,61 @@ if (!hasReal) {
 })();
 
 (function(){
-  /* H5 合成：纯 EJS 条目剥离后为空 → 必须有记录 */
+  /* H5 合成：纯 EJS / Handlebars / entry 别名字段剥离后为空 → 必须记录进 conversionReport 与统一报告 */
   const card = { name: "空剥离卡", first_mes: "hi", character_book: { entries: [
     { name: "控制器", keys: [], content: "<%_ if (x) { _%>\n<%_ } _%>", comment: "控制器" },
+    { name: "模板块", keys: [], content: "{{#if flag}}\n{{/if}}", comment: "模板块" },
+    { name: "旧版字段", keys: [], entry: "<%_ setvar('a', 1) _%>", comment: "旧版字段" },
     { name: "实际内容", keys: [], content: "有正文的条目", comment: "实际内容" }
   ]}};
   const parsed = CF.parseCardInput(JSON.stringify(card));
   const norm = CI.normalizeTavern(Object.assign({}, parsed.data, { __cardformatReport: parsed.report }));
-  const rec = norm.conversionReport.discarded.concat(norm.conversionReport.warnings, norm.conversionReport.templateStrips);
-  t("H5 剥离后为空的条目留痕", rec.some(x => /不入库/.test(String(x.reason || ""))),
-    JSON.stringify(rec.map(x => x.reason)));
+  const drops = norm.conversionReport.discarded.filter(x => /不入库/.test(String(x.reason || "")));
+  t("H5 剥离后为空的条目留痕(3种形态全记)", norm.worldbook.length === 1 && drops.length === 3,
+    "wb=" + norm.worldbook.length + " drops=" + JSON.stringify(drops.map(x => x.source)));
+  const urep = CR.buildCardReport(norm);
+  const uDrops = urep.entries.filter(e => e.status === "stripped" && /不入库/.test(e.reason));
+  const uDropPaths = uDrops.reduce((n, e) => n + (Array.isArray(e.paths) ? e.paths.length : 1), 0);
+  t("H5 统一报告保留纯EJS不入库记录且可按路径反查",
+    uDropPaths === 3 &&
+    CR.findByPath(urep, "character_book.entries.0.content").some(e => e.status === "stripped" && /不入库/.test(e.reason)) &&
+    CR.findByPath(urep, "character_book.entries.2.entry").some(e => e.status === "stripped" && /不入库/.test(e.reason)),
+    "uDropPaths=" + uDropPaths);
+})();
+
+(function(){
+  /* sapirecheck 合成：大量重复宏与标准扩展在内容报告与统一报告中均不产生噪音爆炸 */
+  const entries = [];
+  const prose = "江南暮雨绵延不绝，青石巷口灯笼微晃，旧事重提之时人物神色各异。".repeat(120);
+  for (let i = 0; i < 10; i++) {
+    entries.push({
+      id: i, keys: ["k" + i], comment: "条目" + i,
+      content: "{{char 1}} {{char 1}} " + "{{user}} ".repeat(15) + prose + i,
+      extensions: { group_override: false, scan_depth: null, sticky: 0, cooldown: 0, custom_x: i }
+    });
+  }
+  const card = { spec: "chara_card_v3", spec_version: "3.0",
+    data: { name: "重复宏卡", first_mes: "hi", character_book: { entries } } };
+  const parsed = CF.parseCardInput(JSON.stringify(card));
+  const norm = CI.normalizeTavern(Object.assign({}, parsed.data, { __cardformatReport: parsed.report }));
+  const cBytes = JSON.stringify(norm).length;
+  const rBytes = JSON.stringify(norm.contentReport).length;
+  t("sapirecheck 合成重复宏报告占比<15%且条数有界",
+    rBytes / cBytes < 0.15 && norm.contentReport.entries.length <= 40,
+    rBytes + "/" + cBytes + "=" + (100 * rBytes / cBytes).toFixed(1) + "%, " + norm.contentReport.entries.length + " 条");
+  t("sapirecheck 同字段重复宏已聚合",
+    norm.contentReport.entries.filter(e => e.rule === "macro_mapped").length === 10 &&
+    norm.contentReport.entries.find(e => e.rule === "macro_mapped").count === 15);
+  const urep = CR.buildCardReport(norm);
+  const uUser = urep.entries.find(e => e.rule === "macro_mapped" && e.raw === "{{user}}");
+  const uChar1 = urep.entries.find(e => e.rule === "unknown_macro" && e.raw === "{{char 1}}");
+  const uCustom = urep.entries.find(e => e.rule === "unknown_worldbook_extension");
+  t("sapirecheck 统一报告跨条目合并宏并保留全部 manual",
+    urep.entries.length <= 15 &&
+    !!uUser && uUser.count === 150 &&
+    !!uChar1 && uChar1.status === "manual" && uChar1.count === 20 &&
+    !!uCustom && uCustom.status === "manual" && uCustom.count === 10,
+    JSON.stringify({ len: urep.entries.length, uUser, uChar1, uCustom }));
 })();
 
 (function(){

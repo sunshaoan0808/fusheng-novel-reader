@@ -23017,11 +23017,12 @@ function convertWorldbook(input, prefix){
   var container = Array.isArray(raw) ? "array" : "object";
   var keys = Array.isArray(raw) ? raw.map(function(_, i){ return i; }) : ownKeys(raw);
   var pending = [];
-  /* 未知扩展键按“键”汇总, 不按“条目”重复登记: 同一张卡 44 条条目共用同一批未知键时,
+  /* 未知字段与扩展键按“键”汇总, 不按“条目”重复登记: 同一张卡 44 条条目共用同一批键时,
    * 逐条记录会产出 44 倍噪音(迟归人实测 836 条), 让报告不可读也白白撑大卡片体积。
    * 每条目仍保留自己的 item.unknown 指纹, 需要定位时可按路径下钻。 */
-  var unknownExtSeen = {};
-  var stdExtSeen = {};
+  var unknownFieldMap = {};
+  var unknownExtMap = {};
+  var stdExtSeen = {}, stdExtKeys = [], stdExtHits = 0, stdExtFirstPath = "";
   for(var i = 0; i < keys.length; i++){
     var key = keys[i];
     var entry = raw[key];
@@ -23044,7 +23045,7 @@ function convertWorldbook(input, prefix){
     var item = {
       /* id 是条目身份: 只由条目在书内的位置决定, 不随整卡/data 包装层漂移 */
       id: trimStr(firstVal(entry.id, entry.uid)) || idPath,
-      name: trimStr(firstVal(entry.name, entry.title)), 
+      name: trimStr(firstVal(entry.name, entry.title)),
       content: content,
       key: splitKeys(firstVal(entry.key, entry.keys, entry.keywords, entry.trigger_keywords)),
       keysecondary: splitKeys(firstVal(entry.keysecondary, entry.secondary_keys, entry.secondaryKeys)),
@@ -23067,41 +23068,66 @@ function convertWorldbook(input, prefix){
       path: path,
       unknown: {}
     };
-    /* 未知条目字段: 仅保留指纹并报告路径, 不复制原值、不执行。 */
+    /* 未知条目字段: 仅保留指纹并按字段名汇总计数, 不复制原值、不执行。 */
     var ek = ownKeys(entry);
     for(var j = 0; j < ek.length; j++){
-      if(WB_KNOWN[ek[j]]) continue;
-      item.unknown[ek[j]] = describeValue(entry[ek[j]]);
-      addEntry(report, "manual", path + "." + ek[j], "card",
-        "未知世界书字段：仅保留摘要指纹，不执行", "unknown_worldbook_field", undefined,
-        {value: describeValue(entry[ek[j]])});
+      var fk = ek[j];
+      if(WB_KNOWN[fk]) continue;
+      var fdesc = describeValue(entry[fk]);
+      item.unknown[fk] = fdesc;
+      if(unknownFieldMap[fk]){
+        unknownFieldMap[fk].count++;
+        unknownFieldMap[fk].entry.count = unknownFieldMap[fk].count;
+        unknownFieldMap[fk].entry.reason = unknownFieldMap[fk].baseReason + "（共 " + unknownFieldMap[fk].count + " 条）";
+      } else {
+        var fReason = "未知世界书字段：仅保留摘要指纹，不执行";
+        addEntry(report, "manual", path + "." + fk, "card",
+          fReason, "unknown_worldbook_field", undefined, {value: fdesc});
+        unknownFieldMap[fk] = {entry: report.entries[report.entries.length - 1], baseReason: fReason, count: 1};
+      }
     }
-    /* 扩展键区分“已透传的标准键”与“真正未知键”: 标准键只登记一次(excluded),
-     * 未知键按首个出现的条目路径登记一次。 */
+    /* 扩展键区分“已透传的标准键”与“真正未知键”: 标准键整本世界书汇总为一条,
+     * 未知键按首个出现的条目路径登记并累计受影响条目数。 */
     if(ext){
       var xk = ownKeys(ext);
       for(var x = 0; x < xk.length; x++){
         var xkey = xk[x];
         if(WB_KNOWN_EXT[xkey]) continue;
         if(isStdExt(xkey)){
+          stdExtHits++;
           if(!stdExtSeen[xkey]){
             stdExtSeen[xkey] = 1;
-            addEntry(report, "converted", path + ".extensions." + xkey, "card",
-              "ST 标准扩展：运行时原样透传", "st_ext_passthrough", undefined,
-              {category: "extensions", field: xkey});
+            stdExtKeys.push(xkey);
+            if(!stdExtFirstPath) stdExtFirstPath = path + ".extensions." + xkey;
           }
           continue;
         }
-        if(unknownExtSeen[xkey]) continue;
-        unknownExtSeen[xkey] = 1;
+        if(unknownExtMap[xkey]){
+          unknownExtMap[xkey].count++;
+          unknownExtMap[xkey].entry.count = unknownExtMap[xkey].count;
+          unknownExtMap[xkey].entry.reason = unknownExtMap[xkey].baseReason + "（共 " + unknownExtMap[xkey].count + " 条）";
+          continue;
+        }
+        var xReason = "未知世界书扩展：仅保留摘要指纹，不执行";
         addEntry(report, "manual", path + ".extensions." + xkey, "card",
-          "未知世界书扩展：仅保留摘要指纹，不执行", "unknown_worldbook_extension", undefined,
+          xReason, "unknown_worldbook_extension", undefined,
           {value: describeValue(ext[xkey])});
+        unknownExtMap[xkey] = {entry: report.entries[report.entries.length - 1], baseReason: xReason, count: 1};
       }
     }
     addEntry(report, "converted", path, "card",
       "世界书条目已映射", "worldbook_entry_mapped");
     pending.push({item: item, index: items.length, pos: order === null ? Infinity : order});
+  }
+  if(stdExtKeys.length === 1){
+    addEntry(report, "converted", stdExtFirstPath, "card",
+      stdExtHits > 1 ? "ST 标准扩展：运行时原样透传（共 " + stdExtHits + " 处）" : "ST 标准扩展：运行时原样透传",
+      "st_ext_passthrough", undefined,
+      stdExtHits > 1 ? {field: stdExtKeys[0], count: stdExtHits} : {field: stdExtKeys[0]});
+  } else if(stdExtKeys.length > 1){
+    addEntry(report, "converted", prefix + "character_book.entries.extensions", "card",
+      "ST 标准扩展：运行时原样透传（" + stdExtKeys.length + " 个键，共 " + stdExtHits + " 处）",
+      "st_ext_passthrough", undefined, {count: stdExtHits, fields: stdExtKeys});
   }
   pending.sort(function(a, b){
     if(a.pos !== b.pos) return a.pos - b.pos; /* 缺省顺序条目排最后, 保持原序 */
@@ -23508,10 +23534,21 @@ function convert(card){
       copy.index = macros.length;
       macros.push(copy);
     }
+    /* 同一字段内重复出现的相同宏按 (status, rule, raw) 合并计数，避免一条世界书里
+     * 出现 28 个 {{user}} 生成 28 条成串噪音；单次出现的宏保持原状不增冗余字段。 */
+    var fieldSeen = {};
     for(var r = 0; r < one.report.entries.length; r++){
       var ec = copyObj(one.report.entries[r]);
-      /* 报告路径指向原字段内的第几个宏: macros.<field>[n] */
+      /* 报告路径指向原字段内的首个匹配宏: <field>[n] */
       ec.path = box.prefix + label + String(ec.path).replace(/^macros/, "");
+      var mkey = ec.status + "\u0000" + (ec.rule || "") + "\u0000" + (ec.raw || "");
+      if(fieldSeen[mkey]){
+        fieldSeen[mkey].count++;
+        fieldSeen[mkey].entry.count = fieldSeen[mkey].count;
+        fieldSeen[mkey].entry.reason = fieldSeen[mkey].baseReason + "（共 " + fieldSeen[mkey].count + " 处）";
+        continue;
+      }
+      fieldSeen[mkey] = {entry: ec, baseReason: ec.reason, count: 1};
       macroReport.entries.push(ec);
     }
   }
@@ -24309,7 +24346,8 @@ function contentReportText(cardOrResult){
   if(!entries.length) return lines.join("\n");
   lines.push("明细：");
   entries.slice(0, 40).forEach(function(e){
-    lines.push("- [" + e.status + "] " + e.path + "：" + e.reason + (e.rule ? " <" + e.rule + ">" : ""));
+    lines.push("- [" + e.status + "] " + e.path + "：" + e.reason +
+      (e.raw ? " [" + e.raw + "]" : "") + (e.rule ? " <" + e.rule + ">" : ""));
   });
   if(entries.length > 40) lines.push("- …另有 " + (entries.length - 40) + " 项");
   return lines.join("\n");
@@ -24477,16 +24515,20 @@ function normalizeTavern(d){
     if(!e || typeof e !== "object") return e;
     var copy = {};
     Object.keys(e).forEach(function(k){ copy[k] = e[k]; });
-    var before = typeof copy.content === "string" ? copy.content : "";
-    if(typeof copy.content === "string") copy.content = stripCardTemplate(copy.content, "character_book.entries[" + i + "].content", conversionReport);
+    var contentKey = (typeof copy.content === "string" && copy.content) ? "content"
+      : (typeof copy.entry === "string" && copy.entry) ? "entry"
+      : (typeof copy.text === "string" && copy.text) ? "text"
+      : (typeof copy.content === "string" ? "content" : null);
+    var before = contentKey ? copy[contentKey] : "";
+    if(contentKey) copy[contentKey] = stripCardTemplate(copy[contentKey], "character_book.entries[" + i + "]." + contentKey, conversionReport);
     if(typeof copy.name === "string") copy.name = stripCardTemplate(copy.name, "character_book.entries[" + i + "].name", conversionReport);
     /* sapiH: 剥离模板后变成空正文的条目会被 RP_LOREBOOK.importST 静默丢弃
      * （它 `if(!content) return;`）。以前真实卡（迟归人 第 13 条多阶段控制器）
      * 44 条进、43 条入库，报告里只有“移除模板标记（32 处）”，没有任何“条目未入库”的记录。
      * 这里先把“将因剥离而丢失”的事实记进报告，让用户能定位。 */
-    if(before.trim() && !String(copy.content || "").trim()){
+    if(contentKey && before.trim() && !String(copy[contentKey] || "").trim()){
       _ccReport(conversionReport.discarded, {
-        source: "character_book.entries[" + i + "].content",
+        source: "character_book.entries[" + i + "]." + contentKey,
         reason: "模板/EJS 剥离后条目正文为空，该世界书条目不入库（原卡依赖酒馆模板运行语义）",
         detail: String(copy.name || copy.comment || "条目 " + i).slice(0, 60)
       });
@@ -24928,6 +24970,16 @@ function _makeEntry(status, item, opts){
   var e = { status: st, path: path, source: source, reason: reason };
   if(item.rule) e.rule = _str(item.rule);
   if(item.target && item.target !== path && _str(item.target) !== source) e.target = _str(item.target);
+  if(item.raw != null && _str(item.raw)) e.raw = _str(item.raw);
+  if(typeof item.count === "number" && isFinite(item.count) && item.count > 1) e.count = Math.floor(item.count);
+  if(Array.isArray(item.paths) && item.paths.length){
+    var ps = [];
+    for(var i = 0; i < item.paths.length; i++){
+      var p = _str(item.paths[i]).trim();
+      if(p && ps.indexOf(p) < 0) ps.push(p);
+    }
+    if(ps.length) e.paths = ps;
+  }
   return e;
 }
 function _finalize(report){
@@ -24966,14 +25018,47 @@ function pathVariants(path){
   [q, dot, bracket].forEach(function(v){ if(v && out.indexOf(v) < 0) out.push(v); });
   return out;
 }
+function _canonPath(path){
+  var v = pathVariants(path);
+  return v.length > 1 ? v[1] : (v[0] || _str(path).trim());
+}
+var MACRO_RULES = {
+  macro_mapped: 1, macro_action_mapped: 1, unknown_macro: 1, macro_comment: 1
+};
+function pathPattern(path, rule){
+  var q = _str(path).trim();
+  if(!q) return "";
+  var dot = q.replace(/\[\s*([^\]]+)\s*\]/g, ".$1").replace(/^\./, "");
+  var pat = dot.replace(/(^|\.)([0-9]+)(?=\.|$)/g, "[*]");
+  if(rule === "worldbook_entry_mapped"){
+    pat = pat.replace(/^((?:data\.)?character_book\.entries)\.[^.\[]+$/, "$1[*]");
+  }
+  if(rule && MACRO_RULES[rule]){
+    pat = pat.replace(/\[\*\]$/, "");
+  }
+  return pat;
+}
+function _entryPaths(e){
+  var out = [];
+  if(e && e.path) out.push(e.path);
+  if(e && Array.isArray(e.paths)){
+    for(var i = 0; i < e.paths.length; i++){
+      if(e.paths[i] && out.indexOf(e.paths[i]) < 0) out.push(e.paths[i]);
+    }
+  }
+  return out;
+}
 function _buildPathIndex(report){
   var idx = {};
   for(var i = 0; i < report.entries.length; i++){
     var e = report.entries[i];
-    pathVariants(e.path).forEach(function(p){
-      if(!_has(idx, p)) idx[p] = [];
-      idx[p].push(e);
-    });
+    var plist = _entryPaths(e);
+    for(var k = 0; k < plist.length; k++){
+      pathVariants(plist[k]).forEach(function(p){
+        if(!_has(idx, p)) idx[p] = [];
+        if(idx[p].indexOf(e) < 0) idx[p].push(e);
+      });
+    }
   }
   return idx;
 }
@@ -25014,17 +25099,95 @@ function fromConversionReport(r){
   return _finalize(out);
 }
 
+function _baseReason(reason){
+  return _str(reason).replace(/（(?:共\s*\d+\s*[项条处]|\d+\s*条路径，共\s*\d+\s*处)）$/, "").trim();
+}
+/* 合并跨层与跨数组下标的同类重复诊断：保持首见顺序、绝不丢 manual/rejected/degraded 项，
+ * 并在 paths 中保留全部原始路径以保证 findByPath/getPathIndex 仍可按任意单条路径下钻。 */
+function _aggregateEntries(entries){
+  var groups = [], byKey = {};
+  for(var i = 0; i < entries.length; i++){
+    var e = entries[i];
+    var base = _baseReason(e.reason);
+    var pat = pathPattern(e.path, e.rule);
+    var key = e.status + "\u0000" + (e.rule || "") + "\u0000" + (e.raw || "") + "\u0000" + base + "\u0000" + pat;
+    if(!_has(byKey, key)){
+      var g = { key: key, base: base, pat: pat, members: [] };
+      byKey[key] = g;
+      groups.push(g);
+    }
+    byKey[key].members.push(e);
+  }
+  var out = [];
+  for(var j = 0; j < groups.length; j++){
+    var grp = groups[j];
+    if(grp.members.length === 1){
+      out.push(grp.members[0]);
+      continue;
+    }
+    var first = grp.members[0];
+    var uniqPaths = [], canonSeen = {};
+    var totalHits = 0;
+    for(var m = 0; m < grp.members.length; m++){
+      var item = grp.members[m];
+      var itemCount = (typeof item.count === "number" && item.count > 1) ? item.count : 1;
+      if(Array.isArray(item.paths) && item.paths.length > 1){
+        var newSub = 0;
+        for(var s = 0; s < item.paths.length; s++){
+          var sp = item.paths[s], sc = _canonPath(sp);
+          if(!_has(canonSeen, sc)){ canonSeen[sc] = 1; uniqPaths.push(sp); newSub++; }
+        }
+        if(newSub > 0) totalHits += itemCount;
+      } else {
+        var cp = _canonPath(item.path);
+        if(!_has(canonSeen, cp)){
+          canonSeen[cp] = itemCount;
+          uniqPaths.push(item.path);
+          totalHits += itemCount;
+        } else if(itemCount > canonSeen[cp]){
+          totalHits += (itemCount - canonSeen[cp]);
+          canonSeen[cp] = itemCount;
+        }
+      }
+    }
+    var mergedSource = (uniqPaths.length > 1 && _canonPath(first.source) === _canonPath(first.path))
+      ? grp.pat : first.source;
+    var merged = {
+      status: first.status,
+      path: uniqPaths.length > 1 ? grp.pat : uniqPaths[0],
+      source: mergedSource,
+      reason: grp.base
+    };
+    if(first.rule) merged.rule = first.rule;
+    if(first.raw) merged.raw = first.raw;
+    if(uniqPaths.length > 1){
+      merged.paths = uniqPaths;
+      merged.count = totalHits;
+      merged.reason = totalHits > uniqPaths.length
+        ? (grp.base + "（" + uniqPaths.length + " 条路径，共 " + totalHits + " 处）")
+        : (grp.base + "（共 " + uniqPaths.length + " 项）");
+    } else if(totalHits > 1){
+      merged.count = totalHits;
+      merged.reason = grp.base + "（共 " + totalHits + " 处）";
+    }
+    out.push(merged);
+  }
+  return out;
+}
+
 function _combine(reports){
   var out = _makeReport();
+  var raw = [];
   for(var i = 0; i < reports.length; i++){
     var r = reports[i];
     if(!r || !Array.isArray(r.entries)) continue;
     for(var j = 0; j < r.entries.length; j++){
       var e = r.entries[j];
       if(!e || typeof e !== "object") continue;
-      out.entries.push(_makeEntry(_validStatus(e.status) ? e.status : "manual", e, { defaultSource: "cardreport" }));
+      raw.push(_makeEntry(_validStatus(e.status) ? e.status : "manual", e, { defaultSource: "cardreport" }));
     }
   }
+  out.entries = _aggregateEntries(raw);
   return _finalize(out);
 }
 
@@ -25095,7 +25258,12 @@ function findByPath(input, path){
   var variants = pathVariants(path);
   var exact = [], prefix = [];
   for(var i = 0; i < rep.entries.length; i++){
-    var e = rep.entries[i], ep = pathVariants(e.path);
+    var e = rep.entries[i], plist = _entryPaths(e);
+    var ep = [];
+    for(var k = 0; k < plist.length; k++){
+      var pv = pathVariants(plist[k]);
+      for(var v = 0; v < pv.length; v++){ if(ep.indexOf(pv[v]) < 0) ep.push(pv[v]); }
+    }
     var isExact = ep.some(function(p){ return variants.indexOf(p) >= 0; });
     if(isExact){ exact.push(e); continue; }
     var isPrefix = ep.some(function(p){
@@ -25125,7 +25293,7 @@ function _toText(rep){
     for(var i = 0; i < rep.entries.length; i++){
       var e = rep.entries[i];
       lines.push("- [" + e.status + "] " + e.path + " (" + e.source + "): " + e.reason +
-        (e.rule ? " <" + e.rule + ">" : ""));
+        (e.raw ? " [" + e.raw + "]" : "") + (e.rule ? " <" + e.rule + ">" : ""));
     }
   }
   return lines.join("\n");
@@ -25142,7 +25310,8 @@ function _toMarkdown(rep){
   for(var i = 0; i < rep.entries.length; i++){
     var e = rep.entries[i];
     lines.push("| " + _mdCell(e.status) + " | " + _mdCell(e.path) + " | " +
-      _mdCell(e.source) + " | " + _mdCell(e.reason) + (e.rule ? " <" + _mdCell(e.rule) + ">" : "") + " |");
+      _mdCell(e.source) + " | " + _mdCell(e.reason) +
+      (e.raw ? " [" + _mdCell(e.raw) + "]" : "") + (e.rule ? " <" + _mdCell(e.rule) + ">" : "") + " |");
   }
   return lines.join("\n");
 }
@@ -25162,6 +25331,9 @@ function exportReport(input, opts){
       var o = { status: e.status, path: e.path, source: e.source, reason: e.reason };
       if(e.rule) o.rule = e.rule;
       if(e.target) o.target = e.target;
+      if(e.raw) o.raw = e.raw;
+      if(e.count > 1) o.count = e.count;
+      if(Array.isArray(e.paths) && e.paths.length > 1) o.paths = e.paths.slice();
       return o;
     })
   };
@@ -25179,6 +25351,7 @@ return {
   buildCardReport: buildCardReport,
   summarize: summarize,
   pathVariants: pathVariants,
+  pathPattern: pathPattern,
   findByPath: findByPath,
   getPathIndex: getPathIndex,
   exportReport: exportReport,
