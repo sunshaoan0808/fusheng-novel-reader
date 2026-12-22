@@ -487,7 +487,8 @@ reg({id: "memory_get", cat: "memory", perm: "read",
         (m.view ? "（看法：" + cut(m.view, 40) + "）" : "") + (m.pin ? " 📌" : ""));
     });
     try{
-      var gf = RP_MEM.getFacts(st), auto = gf.auto || [], man = gf.manual || [];
+      var history = RP_MEM.sourceHistory ? RP_MEM.sourceHistory(p.runId, p.name) : undefined;
+      var gf = RP_MEM.getFacts(st, history), auto = gf.auto || [], man = gf.manual || [];
       L.push("事实：自动 " + auto.length + " 条 · 手动 " + man.length + " 条（共 " + (RP_MEM.factsChars ? RP_MEM.factsChars(st) : "?") + "/" + (RP_MEM.FACTS_MAX_CHARS || "?") + " 字）");
       man.concat(auto).slice(0, 10).forEach(function(f){
         L.push("  · id=" + f.id + " [" + (f.cat || "未分类") + "] " + cut(f.text || "", 80) + (f.pin ? " 📌" : ""));

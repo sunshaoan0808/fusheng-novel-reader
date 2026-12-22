@@ -31,8 +31,12 @@ function setDyn(runId, cardName, arr){
 }
 
 /* 合并：动态层覆盖静态层 */
-function merged(runId, staticRels, cardName){
+function merged(runId, staticRels, cardName, history){
   var dyn = getDyn(runId, cardName);
+  if(typeof RP_MEM !== "undefined" && RP_MEM.sourceStatus){
+    var evidence = RP_MEM.sourceHistory(runId, cardName, history);
+    dyn = dyn.filter(function(d){ return RP_MEM.sourceStatus(d, evidence) !== "invalid"; });
+  }
   if(!dyn.length) return staticRels || [];
   var map = {};
   (staticRels || []).forEach(function(r){

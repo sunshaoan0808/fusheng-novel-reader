@@ -76,6 +76,7 @@ const short = (st && st.short) || [];
 const pinned = short.filter(m=>m.pin);
 const rest = short.filter(m=>!m.pin);
 const h = getHistSafe(`nd_chat_${runId}_${nm}`);
+const sourceBadge = (e)=>RP_MEM.sourceBadge ? RP_MEM.sourceBadge(e, h) : "";
 let up = 0, dn = 0;
 h.forEach(m=>{ if(m.role==="assistant"){ if(m.rating===1) up++; else if(m.rating===-1) dn++; } });
 titleEl.innerHTML = icon("books")+" 记忆事件簿"; subEl.textContent = nm + " · 记忆日记";
@@ -129,7 +130,7 @@ return parts.length ? `<div class="alb-sub">${esc(parts.join("；"))}</div>` : "
 const factsHtml = (()=>{
 if(!(st && st.migrated3)) return "";
 const gf = RP_MEM.getFacts(st), fz = RP_MEM.factsChars(st), fmax = RP_MEM.FACTS_MAX_CHARS;
-const factRow = (f)=>`<div class="alb-fact">· ${f.pin?`<span class="badge warn">${icon("pin",12)} 置顶</span> `:""}<span class="badge">${esc(f.cat||"其他")}</span> ${esc(f.text||"")}`
+const factRow = (f)=>`<div class="alb-fact">· ${f.pin?`<span class="badge warn">${icon("pin",12)} 置顶</span> `:""}<span class="badge">${esc(f.cat||"其他")}</span> ${esc(f.text||"")}${sourceBadge(f)}`
 + `<div class="btnrow" style="margin-top:6px"><button class="btn ghost" onclick="toggleFactPin(${jq(f.id)})">${f.pin?"取消置顶":"置顶"}</button><button class="btn ghost" onclick="factForm(${jq(f.id)})">编辑</button><button class="btn danger" onclick="factDel(${jq(f.id)})">删除</button></div></div>`;
 const edu = `<div class="facts-edu">角色会留意聊天中的细节——外貌、怪癖、关系等，自动记成事实并随时间更新；你也可以随时编辑或补充。`
 + `<details><summary>原文说明 (C.AI)</summary>`
@@ -165,7 +166,7 @@ const E3shown = ALBUM_KIND ? E3alb.filter(e=>RP_MEM.kindLabel(e)===ALBUM_KIND) :
 const ev3Card = (e)=>{
 const kind = RP_MEM.kindLabel(e);
 return `<div class="alb-fact">· ${esc((e.t_anchor?e.t_anchor+" ":"")+(e.topic||""))}${e.state?" —— "+esc(e.state):""}${evStruct(e)}`
-+ ` <span class="badge">${kind}</span>`
++ ` <span class="badge">${kind}</span>${sourceBadge(e)}`
 + (e.perm?` <span class="badge warn">${icon("pin",12)} 永久</span>`:"")
 + `${(e.merged||0)>1?` <span class="badge">合并×${e.merged}</span>`:""}${(e.v||1)>1?` <span class="badge">v${e.v}</span>`:""}`
 + `<div class="btnrow" style="margin-top:6px"><button class="btn ghost" onclick="toggleEventPerm(${jq(e.id)})">${e.perm?"取消永久":"设为永久"}</button><button class="btn ghost" onclick="storeForm('event3',${jq(e.id)})">编辑</button><button class="btn danger" onclick="storeDel('event3',${jq(e.id)})">删除</button></div></div>`
@@ -185,12 +186,12 @@ ${memStatusHtmlFull}
 + ((st && st.migrated3)
 ? `<h2 class="sec">三库记忆（LeanMem 分流）</h2>`
 + `<div class="card"><div class="alb-time">画像库 · 稳定事实 ${P3stable.length} 条${apexAlb ? "（版本链）" : ""}</div>`
-+ (P3stable.map(p=>`<div class="alb-fact">· ${esc(p.text||"")}${relSeg(p)}${(p.v||1)>1?` <span class="badge">v${p.v}</span>`:""}<div class="btnrow" style="margin-top:6px"><button class="btn ghost" onclick="storeForm('profile3',${jq(p.id)})">编辑</button><button class="btn danger" onclick="storeDel('profile3',${jq(p.id)})">删除</button></div></div>`+apexHist(st.profile3,p.id,x=>x.text||"")).join("")||'<div class="empty">暂无</div>') + `</div>`
++ (P3stable.map(p=>`<div class="alb-fact">· ${esc(p.text||"")}${sourceBadge(p)}${relSeg(p)}${(p.v||1)>1?` <span class="badge">v${p.v}</span>`:""}<div class="btnrow" style="margin-top:6px"><button class="btn ghost" onclick="storeForm('profile3',${jq(p.id)})">编辑</button><button class="btn danger" onclick="storeDel('profile3',${jq(p.id)})">删除</button></div></div>`+apexHist(st.profile3,p.id,x=>x.text||"")).join("")||'<div class="empty">暂无</div>') + `</div>`
 + `<div class="card"><div class="alb-time">事件库 · 带时间锚 ${E3alb.length} 条（可演化合并）${apexAlb ? "（版本链）" : ""}</div>`
 + kindChips
 + (E3shown.slice().reverse().map(e=>ev3Card(e)).join("")||'<div class="empty">暂无</div>') + `</div>`
 + `<div class="card"><div class="alb-time">记录库 · 原文索引 ${R3alb.filter(r=>!r.legacy).length} 条（只追加不改写）${apexAlb ? "（版本链）" : ""}</div>`
-+ (R3alb.filter(r=>!r.legacy).slice().reverse().map(r=>`<div class="alb-fact">· ${esc(r.gist||"")}${(r.msg_from||r.msg_to)?` <span style="opacity:.6">（原文 ${esc(r.msg_from||"?")}→${esc(r.msg_to||"")}）</span>`:""}${(r.v||1)>1?` <span class="badge">v${r.v}</span>`:""}<div class="btnrow" style="margin-top:6px"><button class="btn ghost" onclick="storeForm('record3',${jq(r.id)})">编辑</button><button class="btn danger" onclick="storeDel('record3',${jq(r.id)})">作废</button></div></div>`+apexHist(st.record3,r.id,x=>x.gist||"")).join("")||'<div class="empty">暂无</div>') + `</div>`
++ (R3alb.filter(r=>!r.legacy).slice().reverse().map(r=>`<div class="alb-fact">· ${esc(r.gist||"")}${sourceBadge(r)}${(r.msg_from||r.msg_to)?` <span style="opacity:.6">（原文 ${esc(r.msg_from||"?")}→${esc(r.msg_to||"")}）</span>`:""}${(r.v||1)>1?` <span class="badge">v${r.v}</span>`:""}<div class="btnrow" style="margin-top:6px"><button class="btn ghost" onclick="storeForm('record3',${jq(r.id)})">编辑</button><button class="btn danger" onclick="storeDel('record3',${jq(r.id)})">作废</button></div></div>`+apexHist(st.record3,r.id,x=>x.gist||"")).join("")||'<div class="empty">暂无</div>') + `</div>`
 + factsHtml
 : "")
 + `<div class="hint">记忆日记：聊天中自动抽取的点滴按时间倒序排列；置顶的是永久记忆，AI 永远优先记住。</div>`

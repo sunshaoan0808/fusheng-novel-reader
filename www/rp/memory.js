@@ -262,21 +262,22 @@ function mergeStructFields(dst, src, fields){
 }
 /* profile3 条目是否为 Facts (自动/手动事实), 区别于稳定事实 */
 function isFactEntry(p){ return !!(p && p.fact); }
-function factsOf(st){
+function factsOf(st, history){
   var p3 = (st && st.profile3) || [];
   /* APEX 开时必须先收最新版再筛（2026-11-24 实测缺陷：editFact 追加 v2 后，
    * getFacts 把新旧两版都当事实返回、factsChars 翻倍，相册事实区新旧并列）；
    * 作废（void）条目不算事实。 */
   if(_apexW()) p3 = RP_APEX.latestOf(p3);
-  return p3.filter(function(p){ return isFactEntry(p) && !(p && p.void); });
+  return p3.filter(function(p){ return isFactEntry(p) && !(p && p.void) &&
+    (!Array.isArray(history) || sourceStatus(p, history) !== "invalid"); });
 }
 function factsChars(st){
   var n = 0;
   factsOf(st).forEach(function(p){ n += String(p.text || "").length; });
   return n;
 }
-function getFacts(st){
-  var fs = factsOf(st);
+function getFacts(st, history){
+  var fs = factsOf(st, history);
   return {auto: fs.filter(function(f){ return f.auto; }),
           manual: fs.filter(function(f){ return !f.auto; })};
 }
@@ -365,9 +366,10 @@ for(var i = 0; i < pa.length; i++) if(pa[i] !== pb[i]) return false;
 return true;
 }
 /* LeanMem Controlled Writing: 分流输出 profile/event/record; 低信息量周期直接 drop。 */
-function buildAnalysisPrompt3(name, cardHint, st, newMsgs){
+function buildAnalysisPrompt3(name, cardHint, st, newMsgs, history){
 st = st || {};
-var prev = {profile: st.profile3 || [], event: st.event3 || [], record: st.record3 || []};
+function valid(arr){ return (arr || []).filter(function(e){ return sourceStatus(e, history) !== "invalid"; }); }
+var prev = {profile: valid(st.profile3), event: valid(st.event3), record: valid(st.record3)};
 return "你是" + name + "的记忆整理者(LeanMem 分流整理)。" + (cardHint ? "人物速写: " + cardHint + "\n" : "") +
 "上次整理后的三库状态(JSON, 已截断):\n" + JSON.stringify(prev).slice(0, 4000) + "\n\n" +
 "自上次整理以来的新对话:\n" + newMsgs + "\n\n" +
@@ -852,6 +854,18 @@ similar: {tokens: 0, items: 0, dropped: 0},
 /* ---- 分池段收集 (#12 记忆窗口按 important > recent > similar 优先级裁条数) ---- */
 var secLists = {important: {secs: [], n: 0}, recent: {secs: [], n: 0}, similar: {secs: [], n: 0}};
 var memoryRows = [];
+var evidenceHistory = sourceHistory(runId, name, opts.history);
+function validSourceRows(arr, pool, kind){
+  return arr.filter(function(e, i){
+    if(sourceStatus(e, evidenceHistory) !== "invalid") return true;
+    var row = addMemoryRow(e, pool, kind, String(e.text || e.state || e.gist || e.topic || ""), false, "source-invalid", i);
+    row.sourceStatus = "invalid";
+    return false;
+  });
+}
+P3 = validSourceRows(P3, "important", "profile3");
+E3 = validSourceRows(E3, "recent", "event3");
+R3 = validSourceRows(R3, "similar", "record3");
 function addMemoryRow(entry, pool, kind, text, selected, reason, ix){
 var id = entry && entry.id != null ? entry.id : (kind + "#" + ix);
 var row = {id: id, pool: pool, sourcePath: "memory#" + kind + ":" + id,
@@ -1031,6 +1045,9 @@ else { pools.similar.dropped = 1; addMemoryRow({id: "long"}, "similar", "long", 
  * legacy 种子(由旧 long 迁移)不单独渲染, 仍走上面的"占位"路径。
  * APEX-MEM: chat.js 的 apexFor 已做人物收窄 + 检索时冲突消解, 这里直接渲染干净版本。 */
 var apexBlock = (apex && opts.apex && opts.apex.text) ? opts.apex : null;
+/* Pre-rendered APEX text is opaque. If any current record is stale, use the
+ * validated R3 path instead, never inject an unchecked precomputed block. */
+if(apexBlock && (st.record3 || []).some(function(r){ return sourceStatus(r, evidenceHistory) === "invalid"; })) apexBlock = null;
 if(apexBlock){
 pools.similar.source = (tInfo ? "时序切片+" : "") + "记录库·版本链";
 var abn = estTokens(apexBlock.text);
@@ -1202,6 +1219,35 @@ function makeSourceRef(msg, msgRange){
   return {msgId: id, msgFrom: msgRange && msgRange.from != null ? msgRange.from : id,
     msgTo: msgRange && msgRange.to != null ? msgRange.to : id, stamp: sourceStamp(msg)};
 }
+function sourceHistory(runId, name, history){
+  if(Array.isArray(history)) return history;
+  var key = runId === "trav" ? "nd_travchat_" + name : "nd_chat_" + runId + "_" + name;
+  try {
+    if(typeof getHist === "function") return getHist(key);
+    var raw;
+    if(typeof RP_STORE !== "undefined"){
+      if(typeof RP_STORE.getSyncStrict === "function") raw = RP_STORE.getSyncStrict(key);
+      else if(typeof RP_STORE.getSync === "function") raw = RP_STORE.getSync(key);
+    }
+    if(raw == null) raw = localStorage.getItem(key);
+    var h = raw == null ? [] : JSON.parse(raw);
+    return Array.isArray(h) ? h : [];
+  } catch(e){ return []; } // unavailable evidence is not proof of validity; never write here
+}
+function sourceStatus(entry, history){
+  if(!entry || !entry.src) return "unverified";
+  var ref = entry.src, list = Array.isArray(history) ? history : [];
+  for(var i = 0; i < list.length; i++){
+    if(String(msgIdOf(list[i])) === String(ref.msgId))
+      return ref.stamp && sourceStamp(list[i]) === ref.stamp ? "verified" : "invalid";
+  }
+  return "invalid";
+}
+function sourceBadge(entry, history){
+  var status = sourceStatus(entry, history);
+  return status === "invalid" ? '<span class="badge warn">出处已失效</span>' :
+    (status === "unverified" ? '<span class="badge">出处未验证</span>' : '');
+}
 function sourceRefForEntry(entry, evidence, msgRange){
   var sources = citationSources(evidence), wanted = entry && entry.sourceMsgId != null ? String(entry.sourceMsgId) : null;
   var source = null;
@@ -1286,8 +1332,7 @@ var raw = "";
 setMemStatus(runId, name, "running"); /* #19 记忆快照状态机: 开始生成 */
 try {
 raw = await callChat(sumCfg, [
-{role: "user", content: lean ? buildAnalysisPrompt3(name, cardHint, st, newMsgs)
-: buildAnalysisPrompt(name, cardHint, st, newMsgs)},
+{role: "user", content: lean ? buildAnalysisPrompt3(name, cardHint, st, newMsgs, history) : buildAnalysisPrompt(name, cardHint, st, newMsgs)},
 ], 0.3);
 } catch(e){ setMemStatus(runId, name, "fail"); return {analyzed: false};} // 失败: 不打断, 下次重试
 var citationEvidence = {sources: history.slice(idx, lastIncluded + 1)};
@@ -1514,6 +1559,7 @@ memStats: memStats, SHORT_MAX: SHORT_MAX, PIN_MAX: PIN_MAX,
 leanmemOn: leanmemOn, leanRatio: leanRatio, migrate3: migrate3, seedStores: seedStores,
 verifyCitation: verifyCitation, normalizeCitationText: normalizeCitationText,
 sourceStamp: sourceStamp, makeSourceRef: makeSourceRef, sourceRefForEntry: sourceRefForEntry,
+sourceHistory: sourceHistory, sourceStatus: sourceStatus, sourceBadge: sourceBadge,
 buildAnalysisPrompt3: buildAnalysisPrompt3, parseState3: parseState3, eventSimilar: eventSimilar,
 PROFILE3_MAX: PROFILE3_MAX, EVENT3_MAX: EVENT3_MAX, RECORD3_MAX: RECORD3_MAX,
 FACT_CATS: FACT_CATS, FACTS_MAX_CHARS: FACTS_MAX_CHARS,

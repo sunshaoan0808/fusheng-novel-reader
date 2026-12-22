@@ -48,6 +48,54 @@ t("new profile/fact/event/record entries carry src", () =>
 t("sourceMsgId selects the stamped source", () => next.profile3[0].src.stamp === M.sourceStamp(source[0]) && next.profile3[1].src.stamp === M.sourceStamp(source[1]));
 t("record accepts object form without losing gist", () => next.record3[0].gist === "今晚去桥边");
 
+const edited = [source[0], {...source[1], content: "改口了"}];
+t("sourceStatus distinguishes valid, invalid and legacy", () =>
+  M.sourceStatus(next.profile3[1], source) === "verified" &&
+  M.sourceStatus(next.profile3[1], edited) === "invalid" && M.sourceStatus({}, []) === "unverified");
+t("missing source invalidates without deleting", () => M.sourceStatus(next.event3[0], []) === "invalid" && next.event3.length === 1);
+t("factsOf validates with supplied history", () => M.factsOf(next, edited).length === 0 && M.factsOf(next, source).length === 1);
+M.save("stamp", "甲", next);
+const beforeRead = store.nd_mem2_stamp_甲;
+t("prompt excludes invalid profile/event/record and preserves storage", () => {
+  const r = M.renderBudgeted("stamp", "甲", 5000, {history: []});
+  return !r.text.includes("去桥边") && !r.text.includes("会记得") && store.nd_mem2_stamp_甲 === beforeRead &&
+    r.memoryRows.some(x => x.reason === "source-invalid");
+});
+t("valid source and unstamped legacy remain in prompt", () => {
+  const st = {...next, profile3: [...next.profile3, {id: 99, text: "旧画像"}]};
+  M.save("stamp", "甲", st);
+  const r = M.renderBudgeted("stamp", "甲", 5000, {history: source});
+  return r.text.includes("去桥边") && r.text.includes("旧画像");
+});
+t("analysis prompt excludes stale previous entries", () => !M.buildAnalysisPrompt3("甲", "", next, "", []).includes("桥边约定"));
+t("album source badge displays invalid and unverified", () => M.sourceBadge(next.event3[0], []) .includes("出处已失效") && M.sourceBadge({}, []).includes("出处未验证"));
+
+t("opaque APEX block cannot reintroduce invalid record", () => {
+  vm.runInContext(fs.readFileSync(WWW + "/rp/apex.js", "utf8"), ctx);
+  const r = M.renderBudgeted("stamp", "甲", 5000, {history: [], apex: {text: "过期记录块", items: 1}});
+  return !r.text.includes("过期记录块");
+});
+t("sourceHistory reads actual scoped chat storage", () => {
+  store.nd_chat_stamp_甲 = JSON.stringify(source);
+  store.nd_travchat_旅人 = JSON.stringify(source);
+  return M.sourceStatus(next.event3[0], M.sourceHistory("stamp", "甲")) === "verified" && M.sourceHistory("trav", "旅人").length === 2;
+});
+t("sourceHistory prefers live history reader over storage", () => {
+  ctx.getHist = () => edited;
+  const status = M.sourceStatus(next.profile3[1], M.sourceHistory("stamp", "甲"));
+  delete ctx.getHist;
+  return status === "invalid";
+});
+t("APEX retrieval excludes changed and deleted sources", () => {
+  store.nd_chat_stamp_甲 = "[]";
+  const A = vm.runInContext("RP_APEX", ctx);
+  return A.retrieveApex("stamp", "甲", "桥边", [], 5).cands.length === 0;
+});
+t("album renders source badges for all four store entry types", () => {
+  const ui = fs.readFileSync(WWW + "/js/app_memory.js", "utf8");
+  return ["sourceBadge(f)", "sourceBadge(p)", "sourceBadge(e)", "sourceBadge(r)"].every(x => ui.includes(x));
+});
+
 (async () => {
   vm.runInContext(fs.readFileSync(WWW + "/rp/scope.js", "utf8"), ctx);
   vm.runInContext(fs.readFileSync(WWW + "/rp/agent_relations.js", "utf8"), ctx);
@@ -55,6 +103,24 @@ t("record accepts object form without losing gist", () => next.record3[0].gist =
   const chat = async () => JSON.stringify([{a: "甲", b: "乙", summary: "结盟", sourceMsgId: "m2"}]);
   for (let i = 0; i < 6; i++) await R.detectChanges("stamp", "甲", source, chat, {});
   t("dynamic relation writes selected source stamp", () => R.getDyn("stamp", "甲")[0].src.stamp === M.sourceStamp(source[1]));
+  t("invalid dynamic relation cannot override static prompt relation", () => R.merged("stamp", [], "甲", edited).length === 0 && R.getDyn("stamp", "甲").length === 1);
+  vm.runInContext(fs.readFileSync(WWW + "/rp/relation_archive.js", "utf8"), ctx);
+  const A = vm.runInContext("RP_RELARCHIVE", ctx);
+  t("collect and collectRaw exclude invalid memory sources", () =>
+    A.collect("stamp", "甲", {history: []}).experiences.length === 0 && A.collectRaw("stamp", "甲", {history: []}).experiences.length === 0);
+  const history = Array.from({length: 10}, (_, i) => ({mid: "real" + i, role: i % 2 ? "assistant" : "user", content: "原文" + i, seq: i, thinking: "思考"}));
+  M.save("real", "甲", prev);
+  let analysisInput = "";
+  const result = await M.maybeAnalyze("real", "甲", history, {}, async (cfg, messages) => {
+    analysisInput = messages[0].content;
+    return JSON.stringify({facts: [{text: "真实抽取", sourceMsgId: "real3"}]});
+  }, "", true);
+  const actual = M.get("real", "甲");
+  t("real analyzer stamps complete source fields, not stripped citation proxy", () => result.analyzed && actual.profile3[0].src.stamp === M.sourceStamp(history[3]));
+  t("real analyzer exposes message ids for source selection", () => analysisInput.includes("[msgId=real3]"));
+  t("real analyzed entry stays valid until content changes", () =>
+    M.sourceStatus(actual.profile3[0], history) === "verified" &&
+    M.sourceStatus(actual.profile3[0], history.map(m => m.mid === "real3" ? {...m, content: "编辑后"} : m)) === "invalid");
   console.log(`memstamp: ${pass} pass, ${fail} fail`);
   if (fail) process.exit(1);
 })().catch(e => { console.error(e); process.exit(1); });
