@@ -4446,7 +4446,23 @@ function buildMessages(card, ctx, budget){
     if(__AD && typeof __AD.loadCfg === "function" && typeof __AD.buildPromptForHistory === "function"){
       var __adCfg = __AD.loadCfg();
       if(__adCfg && __adCfg.mode && __adCfg.mode !== "off"){
-        __adultText = String(__AD.buildPromptForHistory(__adCfg.mode, ctx.history || []) || "").trim();
+        var __adGate = null;
+        try{
+          if(typeof __AD.ageGate === "function"){
+            var __adSubj = [];
+            if(ctx && ctx.chatMode === "group" && Array.isArray(ctx.members) && ctx.members.length){
+              ctx.members.forEach(function(__nm){
+                var __c = null;
+                try{ if(typeof findCard === "function") __c = findCard(ctx.runId, __nm); }catch(_e){}
+                __adSubj.push(__c || { name: __nm });
+              });
+            } else if(card){
+              __adSubj.push(card);
+            }
+            if(__adSubj.length) __adGate = __AD.ageGate(__adSubj);
+          }
+        }catch(e){ console.warn('[fusheng]', e && e.message || e); __adGate = null; }
+        __adultText = String(__AD.buildPromptForHistory(__adCfg.mode, ctx.history || [], __adGate) || "").trim();
       }
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -17075,7 +17091,19 @@ async function sendTraverse(travId, text, opts){
     if(__ADT && typeof __ADT.loadCfg === "function" && typeof __ADT.buildPromptForHistory === "function"){
       var __adCfgT = __ADT.loadCfg();
       if(__adCfgT && __adCfgT.mode && __adCfgT.mode !== "off"){
-        var __adTextT = String(__ADT.buildPromptForHistory(__adCfgT.mode, h) || "").trim();
+        var __adGateT = null;
+        try{
+          if(typeof __ADT.ageGate === "function"){
+            var __adSubjT = [];
+            if(trav && trav.identityId && typeof RP_TRAVERSE !== "undefined" && RP_TRAVERSE && typeof RP_TRAVERSE.getIdentity === "function"){
+              var __idtT = RP_TRAVERSE.getIdentity(trav.identityId); if(__idtT) __adSubjT.push(__idtT);
+            }
+            if(trav && trav.age) __adSubjT.push({ name: trav.charName || "旅人", age: trav.age });
+            if(!__adSubjT.length) __adSubjT.push({ name: (trav && (trav.charName || trav.worldName)) || "穿越角色" });
+            if(__adSubjT.length) __adGateT = __ADT.ageGate(__adSubjT);
+          }
+        }catch(e){ console.warn('[fusheng]', e && e.message || e); __adGateT = null; }
+        var __adTextT = String(__ADT.buildPromptForHistory(__adCfgT.mode, h, __adGateT) || "").trim();
         if(__adTextT){
           b.messages.push({role: "system", content: __adTextT});
           if(typeof b.preview === "string") b.preview += "\n\n" + __adTextT;

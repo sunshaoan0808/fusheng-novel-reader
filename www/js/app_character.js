@@ -2296,7 +2296,7 @@ function adultPanelHTML(){
     + `<div class="hint" id="adultPlan"></div>`
     + `<div class="hint" id="adultMsg"></div></div>`;
 }
-function adultPanelRefresh(){
+function adultPanelRefresh(cardArg){
   if(typeof document === "undefined") return null;
   const A = (typeof RP_ADULT !== "undefined" && RP_ADULT) ? RP_ADULT : null;
   const fallback = {mode: "off"};
@@ -2308,22 +2308,38 @@ function adultPanelRefresh(){
   if(sel) sel.value = cfg.mode || "off";
   let summary = null;
   try{ if(A && typeof A.planSummary === "function") summary = A.planSummary(cfg.mode || "off"); }catch(e){ summary = null; }
-  if(meta) meta.textContent = "模式：" + ((A && A.LABELS && A.LABELS[cfg.mode]) || cfg.mode || "关闭");
+  let gate = null;
+  try{
+    if(A && typeof A.ageGate === "function"){
+      const c = (cardArg && typeof cardArg === "object") ? cardArg : null;
+      gate = A.ageGate([c || { name: "当前角色" }]);
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); gate = null; }
+  if(meta){
+    let txt = "模式：" + ((A && A.LABELS && A.LABELS[cfg.mode]) || cfg.mode || "关闭");
+    if(gate) txt += " · 年龄门控：" + (gate.ok ? "通过（已确认 ≥18）" : ((gate.status === "minor" ? "未通过：未成年" : (gate.status === "none" ? "未通过：无角色" : "未通过：年龄未标明"))));
+    meta.textContent = txt;
+  }
   if(planEl) planEl.textContent = summary ? ("成人票 " + summary.adultCount + "/" + summary.count + " · " + summary.text) : "";
+  if(gate && gate.ok === false){
+    const msgEl = document.getElementById("adultMsg");
+    if(msgEl) msgEl.textContent = "年龄门控：" + String(gate.notice || "角色未确认已满 18 岁，成人票不生效；本轮降级为普通票。");
+  }
   return cfg;
 }
-function adultPanelBind(){
+function adultPanelBind(cardArg){
   if(typeof document === "undefined") return;
   const A = (typeof RP_ADULT !== "undefined" && RP_ADULT) ? RP_ADULT : null;
-  adultPanelRefresh();
+  adultPanelRefresh(cardArg);
   const sel = document.getElementById("adultMode");
   const btn = document.getElementById("adultSave");
   const msg = (t)=>{ const el = document.getElementById("adultMsg"); if(el) el.textContent = String(t || ""); };
   const save = ()=>{
     let next = {mode: sel ? sel.value : "off"};
     try{ if(A && typeof A.saveCfg === "function") next = A.saveCfg(next) || next; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-    adultPanelRefresh();
-    msg(next && next.mode !== "off" ? "已保存成人票设置（下一轮生成生效）" : "已保存：成人票关闭");
+    adultPanelRefresh(cardArg);
+    const __gate = (()=>{ try{ return (A && A.ageGate) ? A.ageGate([(cardArg && typeof cardArg === "object") ? cardArg : { name: "当前角色" }]) : null; }catch(e){ return null; } })();
+    msg(next && next.mode !== "off" ? ((__gate && __gate.ok === false) ? ("已保存成人票设置，但年龄门控未通过：" + String(__gate.notice || __gate.reason || "成人票不生效")) : "已保存成人票设置（下一轮生成生效）") : "已保存：成人票关闭");
   };
   if(btn && btn.addEventListener) btn.addEventListener("click", save);
   if(sel && sel.addEventListener) sel.addEventListener("change", save);
@@ -2630,7 +2646,9 @@ async function pointsPanelGenerate(runId, nm, card, scope, btn){
   pointsPanelMsg("正在生成点日程…");
   try{
     const recent = outlineRecentText(runId, nm);
-    const prompt = RP_POINTS.buildGenerationPrompt(card || {}, recent, {mode: adultMode});
+    let adultGate = null;
+    try{ if(typeof RP_ADULT !== "undefined" && RP_ADULT && typeof RP_ADULT.ageGate === "function") adultGate = RP_ADULT.ageGate([card || { name: nm || "当前角色" }]); }catch(e){ adultGate = null; }
+    const prompt = RP_POINTS.buildGenerationPrompt(card || {}, recent, {mode: adultMode, gate: adultGate});
     const resp = await RP_NET.complete({base: cfg.base, key: cfg.key, model: cfg.model},
       [{role: "user", content: prompt}], 0.8, null, {maxTokens: 3000});
     const respText = String(resp == null ? "" : resp).trim();
@@ -2647,11 +2665,12 @@ async function pointsPanelGenerate(runId, nm, card, scope, btn){
     const old = RP_POINTS.load(sc);
     const parsed = RP_POINTS.parseSchedule(respText, old);
     const normalized = RP_POINTS.normalizeState(parsed);
-    const marked = RP_POINTS.markAdultTicket(normalized, adultMode);
+    const marked = RP_POINTS.markAdultTicket(normalized, adultMode, adultGate);
     const saved = RP_POINTS.save(sc, marked);
     pointsPanelRefresh(runId, nm, card, sc);
     const finalSum = RP_POINTS.summary(saved || marked);
-    pointsPanelMsg("已生成并保存点日程：" + String((finalSum && finalSum.text) || "8 天日程"));
+    pointsPanelMsg("已生成并保存点日程：" + String((finalSum && finalSum.text) || "8 天日程") +
+      ((adultGate && adultGate.ok === false) ? ("（年龄门控未通过：" + String(adultGate.notice || adultGate.reason || "成人票不生效") + "）") : ""));
     return true;
   }catch(e){
     pointsPanelMsg("生成失败：" + String((e && e.message) || e || "未知错误"));
@@ -5634,7 +5653,7 @@ window.openCardArchive = (runId, nm)=>{
   rulesPanelBind(runId, nm, card);
   selfcheckPanelBind();
   pcommentsPanelBind();
-  adultPanelBind();
+  adultPanelBind(card);
   pointsPanelBind(runId, nm, card);
   memorySlotsPanelBind(runId, nm);
   imagePackPanelBind(runId, nm);

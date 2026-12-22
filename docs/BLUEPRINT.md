@@ -139,8 +139,8 @@
    - `test_img_presets_provider.js` 11 断言；`npm test` 613/613
 
 ### P0 · 安全收口（最后）
-4. **成人票年龄门控**（`docs/plan-seven-days.md` 待办）：角色卡字段/群聊成员/穿越角色解析；未成年或年龄不明降级普通票并提示；禁止静默改年龄；`test_adult_gate.js`
-5. **点 · 成人票位与 RP_ADULT 闭环**：真实票序映射、仅对 `adult:true` 点生效
+4. ✅ **成人票年龄门控（已完成）**：`RP_ADULT.ageInfo/ageGate/gateForSources/gateTicket` 只读解析角色卡字段（`age/age_stage/年龄段/appearance_age/fields/raw/core_identity 年龄句`）、中文/阿拉伯数字年龄、群聊成员与穿越身份；未成年或年龄不明强制降级普通票并在 prompt/面板提示；绝不静默改年龄；`test_adult_gate.js` 32
+5. ✅ **点 · 成人票位与 RP_ADULT 闭环（已完成）**：`markAdultTicket(state, mode, gate)` 按 `ticketAt` 真票序映射、gate 失败不签发成人票；`promptInjection` 仅对 `adult:true` 点附成人票标记；生成点日程门控失败强制 `adult="false"`；全量 `npm test` 614/614
 
 ### 暂不考虑
 - **ASR 语音输入**：用户 2026-12-19 明确暂不考虑（入口已隐藏，代码保留）

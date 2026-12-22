@@ -1715,7 +1715,23 @@ function buildMessages(card, ctx, budget){
     if(__AD && typeof __AD.loadCfg === "function" && typeof __AD.buildPromptForHistory === "function"){
       var __adCfg = __AD.loadCfg();
       if(__adCfg && __adCfg.mode && __adCfg.mode !== "off"){
-        __adultText = String(__AD.buildPromptForHistory(__adCfg.mode, ctx.history || []) || "").trim();
+        var __adGate = null;
+        try{
+          if(typeof __AD.ageGate === "function"){
+            var __adSubj = [];
+            if(ctx && ctx.chatMode === "group" && Array.isArray(ctx.members) && ctx.members.length){
+              ctx.members.forEach(function(__nm){
+                var __c = null;
+                try{ if(typeof findCard === "function") __c = findCard(ctx.runId, __nm); }catch(_e){}
+                __adSubj.push(__c || { name: __nm });
+              });
+            } else if(card){
+              __adSubj.push(card);
+            }
+            if(__adSubj.length) __adGate = __AD.ageGate(__adSubj);
+          }
+        }catch(e){ console.warn('[fusheng]', e && e.message || e); __adGate = null; }
+        __adultText = String(__AD.buildPromptForHistory(__adCfg.mode, ctx.history || [], __adGate) || "").trim();
       }
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
