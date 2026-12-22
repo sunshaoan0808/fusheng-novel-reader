@@ -21,7 +21,7 @@ var RP_RELARCHIVE = (function () {
     name = String(name || "");
     var perspective = _perspective(runId, name, opts);
     var promises = [];
-    var experiences = [];
+    var experiences = _dynamicRelations(runId, name);
     var st = null;
     try { st = (typeof RP_MEM !== "undefined" && RP_MEM && typeof RP_MEM.get === "function") ? RP_MEM.get(runId, name) : null; }
     catch (e) { st = null; }
@@ -120,6 +120,38 @@ var RP_RELARCHIVE = (function () {
   function _events(st, perspective) {
     return _latest(st, "event3").filter(function (e) { return _visible(e, perspective); });
   }
+  /* 剧情线动态关系的只读投影：关系层按当前角色键隔离，这里只收当前角色
+   * 参与且有摘要的条目。放在已有事件之前，重复文本去重时优先保留来源标记。 */
+  function _dynamicRelations(runId, name) {
+    var out = [];
+    try {
+      if (typeof AGENT_RELATIONS === "undefined" || !AGENT_RELATIONS ||
+          typeof AGENT_RELATIONS.getDyn !== "function") return out;
+      var dyn = AGENT_RELATIONS.getDyn(runId, name);
+      if (!Array.isArray(dyn)) return out;
+      dyn.forEach(function (d) {
+        if (!d || !d.summary) return;
+        var a = String(d.a || "").trim();
+        var b = String(d.b || "").trim();
+        if (!a || !b || (a !== name && b !== name)) return;
+        var other = a === name ? b : a;
+        var summary = String(d.summary).trim();
+        if (!summary) return;
+        out.push({
+          text: ("与" + other + "：" + summary).slice(0, 200),
+          kind: "动态关系",
+          source: "agent-relations",
+          sourceLabel: "剧情线动态关系",
+          topic: "",
+          impact: String(d.type || "").trim(),
+          attitude: "",
+          tAnchor: "",
+          ts: _ts(d)
+        });
+      });
+    } catch (e) { /* 动态关系层不可用时不影响既有档案 */ }
+    return out;
+  }
   function _study(runId, name, full) {
     var out = { courses: [], sessions: [], done: 0, total: 0, due: 0, streak: 0, todayStudied: false,
       lastDay: "", diaryCount: 0 };
@@ -211,7 +243,7 @@ var RP_RELARCHIVE = (function () {
     name = String(name || "");
     var perspective = _perspective(runId, name, opts);
     var promises = [];
-    var experiences = [];
+    var experiences = _dynamicRelations(runId, name);
     var st = null;
     try { st = (typeof RP_MEM !== "undefined" && RP_MEM && typeof RP_MEM.get === "function") ? RP_MEM.get(runId, name) : null; }
     catch (e) { st = null; }

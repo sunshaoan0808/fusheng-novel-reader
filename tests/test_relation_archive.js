@@ -87,6 +87,33 @@ t("聚合：约定来自 event3.agreements，共同经历来自羁绊簿+事件+
   assert(typeof ctx.RP_MEM.get("run1", "林黛玉").event3[0].agreements === "string");
 });
 
+t("动态关系进入档案：带来源标记、当前角色过滤并按文本去重", () => {
+  const { R, M, ctx } = load();
+  M.save("run1", "林黛玉", {
+    migrated3: true, short: [], profile3: [],
+    event3: [
+      { id: 1, topic: "私密边界", state: "乙不该知道", kind: "关系",
+        knowledge: { world: "private", characterIds: ["乙"] }, ts: NOW },
+      { id: 2, topic: "公开事件", state: "一起看灯", kind: "事件", ts: NOW - 1 }
+    ], record3: []
+  });
+  ctx.AGENT_RELATIONS = { getDyn: () => [
+    { a: "林黛玉", b: "玩家", summary: "刚刚和解", type: "positive", updated: NOW },
+    { a: "玩家", b: "林黛玉", summary: "刚刚和解", type: "positive", updated: NOW - 1 },
+    { a: "乙", b: "丙", summary: "无关关系", type: "neutral", updated: NOW }
+  ] };
+  const a = R.collect("run1", "林黛玉");
+  const dyn = a.experiences.filter(x => x.source === "agent-relations");
+  assert.equal(dyn.length, 1, "同一动态关系文本应去重");
+  assert.equal(dyn[0].kind, "动态关系");
+  assert.equal(dyn[0].sourceLabel, "剧情线动态关系");
+  assert(dyn[0].text.includes("刚刚和解"));
+  assert(!a.experiences.some(x => x.text.includes("乙不该知道")), "私密事件仍按 perspective 过滤");
+  assert(a.experiences.some(x => x.text.includes("一起看灯")), "公开事件仍保留");
+  const raw = R.collectRaw("run1", "林黛玉");
+  assert.equal(raw.experiences.filter(x => x.source === "agent-relations").length, 1, "全量档案同样投影动态关系");
+});
+
 t("同修记录：只收导师是本人或同书的课程，并带进度/到期/最近学习日", () => {
   const { R, E } = load();
   const c1 = E.createGoal({ type: "creative", title: "写灯谜", goal: "写一则灯谜", tutor: "p1|林黛玉" });
