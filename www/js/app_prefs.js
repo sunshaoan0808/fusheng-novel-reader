@@ -857,6 +857,11 @@ function __chatRenderEnvSig(k){
   try{ bits.push("sg=" + (typeof segDefaultType === "function" ? segDefaultType() : __chatLsVal("nd_seg_default_v1"))); }catch(e){ bits.push("sg=" + __chatLsVal("nd_seg_default_v1")); }
   try{ bits.push("vb=" + (varBlockFoldOn() ? "1" : "0")); }catch(e){ bits.push("vb="); }
   bits.push("st=" + __chatStRegexEnvSig());
+  try{
+    const __pcCfg = (typeof RP_PCOMMENTS !== "undefined" && RP_PCOMMENTS && typeof RP_PCOMMENTS.loadCfg === "function")
+      ? RP_PCOMMENTS.loadCfg() : __chatLsVal("nd_rp_pcomments_cfg_v1");
+    bits.push("pc=" + __chatHashStr(__chatSafeJson(__pcCfg)));
+  }catch(e){ bits.push("pc="); }
   try{ bits.push("rp=" + ((typeof repickInfo === "function" && repickInfo()) ? "1" : "0")); }catch(e){ bits.push("rp="); }
   try{ bits.push("ob=" + ((typeof __optShuffleBusy !== "undefined" && __optShuffleBusy) ? String(__optShuffleBusy.idx) : "-")); }catch(e){ bits.push("ob=-"); }
   try{ bits.push("mood=" + (typeof chatMoodNow === "function" ? String(chatMoodNow()) : "")); }catch(e){ bits.push("mood="); }
@@ -872,7 +877,7 @@ function __chatMsgBaseSig(m, i){
   parts.push(m.ts || "", m.rating || 0, m.ci || 0, m.mtype || "", m.speaker || "");
   parts.push(m.memHits ? m.memHits.length : 0, m.loreHits ? m.loreHits.length : 0,
     m.candidates ? m.candidates.length : 0,
-    (m.pcomments && m.pcomments.items ? m.pcomments.items.length : 0),
+    m.pcomments ? __chatHashStr(__chatSafeJson(m.pcomments)) : "",
     m.ghost ? 1 : 0, m.proactive ? 1 : 0, m.foldOpen ? 1 : 0,
     m.cgImg ? __chatHashStr(m.cgImg) : "", m.cgId || "",
     m.cgBinding ? __chatSafeJson(m.cgBinding) : "", m.cgImgStatus || "");

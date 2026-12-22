@@ -163,6 +163,7 @@ const baseHist = [
     ["字号", () => { store["nd_font_scale"] = "1.3"; run("applyFontScale()"); }],
     ["主题", () => { store["nd_theme_v1"] = "songyan"; }],
     ["毛玻璃", () => { store["nd_msgstyle_v1"] = "glass"; }],
+    ["段评设置", () => { store["nd_rp_pcomments_cfg_v1"] = JSON.stringify({enabled:true, density:"dense", theme:"jj", markSize:"lg"}); }],
   ];
   for(const [name, mutate] of cases){
     const envBefore = run("__chatRenderEnvSig(chatHistKey())");
@@ -174,6 +175,13 @@ const baseHist = [
     run("renderChat(true, {noAnim:true});");
     t(name + "变更后下次 renderChat 重建而非早退", mdCalls() > before && log.innerHTML.includes("第一条消息"));
   }
+  /* 段评数据等长变化也必须生成不同的消息签名，避免装饰层复用旧消息。 */
+  const pcA = {mid:"pc-same", role:"assistant", content:"同一正文", pcomments:{items:[{quote:"甲乙丙丁", comments:[{text:"旧评论"}]}]}};
+  const pcB = JSON.parse(JSON.stringify(pcA));
+  pcB.pcomments.items[0].comments[0].text = "新评论";
+  ctx.__pcA = pcA; ctx.__pcB = pcB;
+  t("段评等长编辑改变消息签名", run("__chatMsgBaseSig(__pcA, 0) !== __chatMsgBaseSig(__pcB, 0)"));
+
   /* setter 也要主动清缓存/签名，使设置页点击后下次渲染必重建 */
   run("__chatCacheClear(); __chatRenderSig = 'stale';");
   run("setFontScale(1.15);");
