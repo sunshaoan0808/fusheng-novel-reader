@@ -138,6 +138,9 @@
    - 对照发现（两轮）：第一轮浮生自动读卡 `character_book` 进入角色正文；ST 回作者人格 79 字。第二轮清全局世界/补 `张琪_WB` 世界书后重试，ST 仍回 135 字蛾摩拉；浮生剥离世界书后仍输出张琪 501 字——归因为“MoM 预设身份层 vs 角色卡层”优先级差异，模型档也不同；第三轮已清 ST 历史+双方关含“蛾摩拉”条目（各 53 条启用）+统一 fast 模型：ST 不再自称蛾摩拉，回归 RP 正文（9394 字，带天时/兔子镜扩展，用用户 persona 少龙）；浮生 364 字张琪正文+选项；第四轮已抓实际请求：ST 10 条/30349 字符（含 24.7k user 世界书段），浮生主请求 25 条/8012 字符，两边 max_tokens 均 30000、temp 1/top_p .9；长度差来自 ST 角色世界书/扩展注入而非 token 上限（详见 `docs/reports/st-mirror-same-card-compare.md`）；第五轮浮生激活同一 `张琪` 世界书后主请求 23 条/13009 字符（含 5.9k 世界书段），回复 681 字张琪正文——确认差异是世界书注入策略（ST 全量约 24.7k vs 浮生检索 5.9k），非 token/预设解析问题；第六轮新增可选 `budget.loreBudget/loreMaxHits`（默认仍 900/8），设为 6000/40 后主请求 28432 字符（世界书段 21395）、回复 1122 字，已接近 ST 30349 字符，验证完成
    - `test_img_presets_provider.js` 11 断言；`npm test` 613/613
 
+### A/B 召回试验（2026-12-22）
+- 真模型（`deepseek-v4.1-flash-fast`）同卡（林黛玉）同题三变体：classic 8/9；classic+10k 通用作家提示 9/9；MoM 去身份预设 53 条 6/9（Q1 偏题 0/3，重复出现空回复）。结论：**长度本身不必然稀释蒸馏字段**；强任务框架预设会增加偏题/不稳定风险。详见 `docs/reports/distill-recall-ab.md`（n 小，仅风险提示）
+
 ### P0 · 安全收口（最后）
 4. ✅ **成人票年龄门控（已完成）**：`RP_ADULT.ageInfo/ageGate/gateForSources/gateTicket` 只读解析角色卡字段（`age/age_stage/年龄段/appearance_age/fields/raw/core_identity 年龄句`）、中文/阿拉伯数字年龄、群聊成员与穿越身份；未成年或年龄不明强制降级普通票并在 prompt/面板提示；绝不静默改年龄；`test_adult_gate.js` 32
 5. ✅ **点 · 成人票位与 RP_ADULT 闭环（已完成）**：`markAdultTicket(state, mode, gate)` 按 `ticketAt` 真票序映射、gate 失败不签发成人票；`promptInjection` 仅对 `adult:true` 点附成人票标记；生成点日程门控失败强制 `adult="false"`；全量 `npm test` 614/614
