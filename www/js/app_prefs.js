@@ -50,6 +50,7 @@ function refreshAsstFollowPreview(){
 }
 window.setThemeUI = (id)=>{
 try{ if(typeof RP_THEME !== "undefined") RP_THEME.apply(id); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+__chatPerfInvalidate();
 /* 刷新口径统一（aibox P1）: 与文字阴影等局部刷新一致, 只重绘本卡区保住设置页滚动位置,
    不再整页 showSettings 重建; 容器不在（从别处调用）才回落整页。 */
 const box = document.getElementById("themecardsbox");
@@ -199,6 +200,7 @@ if(b) b.innerHTML = tshadowCardsHTML();
 }
 window.setTShadowUI = (id)=>{
 try{ if(typeof RP_TSHADOW !== "undefined") RP_TSHADOW.apply(id, true); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+__chatPerfInvalidate();
 refreshTShadowBox();
 };
 /* ---------- 对话样式（无框/毛玻璃/气泡，RP_MSGSTYLE） ---------- */
@@ -217,6 +219,7 @@ if(b) b.innerHTML = chatstyleCardsHTML();
 }
 window.setChatStyleUI = (id)=>{
 try{ if(typeof RP_MSGSTYLE !== "undefined") RP_MSGSTYLE.apply(id, true); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+__chatPerfInvalidate();
 refreshChatStyleBox();
 };
 /* ---------- 无标记分排默认（I3: nd_seg_default_v1, segDefaultType 在 js/app_ui.js） ---------- */
@@ -236,6 +239,7 @@ if(b) b.innerHTML = segDefaultCardsHTML();
 }
 window.setSegDefaultUI = (id)=>{
 try{ localStorage.setItem("nd_seg_default_v1", id === "dlg" ? "dlg" : "nar"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+__chatPerfInvalidate();
 refreshSegDefaultBox();
 };
 /* 字体组切换（内置开源字体，rp/theme.js RP_FONT；非当前字体预览在进入视口附近再触发 @font-face 加载，避免首屏解码 10MB+ WOFF2） */
@@ -270,6 +274,7 @@ if(typeof IntersectionObserver === "function"){
 window.observeFontPreviews = observeFontPreviews;
 window.setFontUI = (id)=>{
 try{ if(typeof RP_FONT !== "undefined") RP_FONT.apply(id); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+__chatPerfInvalidate();
 const box = document.getElementById("fontcardsbox");
 if(box){ box.innerHTML = fontCardsHTML(); observeFontPreviews(box); } else showSettings();
 };
@@ -317,6 +322,7 @@ window.setFontScale = (v)=>{
   const use = FONT_SCALES.indexOf(n) >= 0 ? n : 1;
   try{ localStorage.setItem("nd_font_scale", String(use)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   applyFontScale();
+  __chatPerfInvalidate();
   const box = document.getElementById("fontscalebox");
   if(box) box.innerHTML = fontScaleCardsHTML(); else showSettings();
 };
@@ -780,21 +786,146 @@ try{ document.addEventListener("visibilitychange",()=>{ if(document.hidden && TW
 let __chatRenderSig = null;
 /* 转场分批上屏代次：新的整页重建自增，旧批次的 idle 回调据此作废。 */
 let __chatBatchGen = 0;
-function chatRenderSig(k, h){
-const parts = [k, CHAT.mode||"", SEARCH.active ? (SEARCH.q||"") : "", (SEARCH.cur|0)];
-for(let i=0;i<h.length;i++){
-const m = h[i] || {};
-/* 内容必须参与签名：只看 length 会让等长编辑/等长重生成被早退吞掉。用双哈希避免拼全文。 */
-const c = String(m.content == null ? "" : m.content);
-let h1 = 5381, h2 = 52711;
-for(let j=0;j<c.length;j++){ const ch = c.charCodeAt(j); h1 = ((h1 * 33) ^ ch) >>> 0; h2 = ((h2 * 31) + ch) >>> 0; }
-parts.push(m.mid||m.id||i, c.length, h1.toString(36) + "." + h2.toString(36), m.rating||0,
-(m.memHits?m.memHits.length:0), (m.loreHits?m.loreHits.length:0),
-(m.candidates?m.candidates.length:0), m.ci||0, m.mtype||"", m.speaker||"",
-(m.pcomments && m.pcomments.items ? m.pcomments.items.length : 0),
-m.ghost?1:0, m.proactive?1:0, m.foldOpen?1:0, m.cgImg ? String(m.cgImg).length : 0);
+/* perfcache: 每条消息格式化结果缓存（按消息签名+渲染环境签名）。
+ * 整页重绘/历史回填时只重跑变更消息的 markdown/正则；编辑/删除/搜索/设置变化(字号/主题/
+ * 毛玻璃/字体/阴影/分排/ST正则)都会改签名，绝不串旧样式。 */
+const __chatMsgCache = new Map();
+const __CHAT_MSG_CACHE_LIMIT = 8000;
+function __chatCacheGet(key){ return __chatMsgCache.get(key); }
+function __chatCacheSet(key, html){
+  if(!key) return;
+  if(__chatMsgCache.has(key)) __chatMsgCache.delete(key);
+  __chatMsgCache.set(key, html);
+  while(__chatMsgCache.size > __CHAT_MSG_CACHE_LIMIT){
+    const first = __chatMsgCache.keys().next().value;
+    __chatMsgCache.delete(first);
+  }
 }
+function __chatCacheClear(){ try{ __chatMsgCache.clear(); }catch(e){} }
+function __chatPerfInvalidate(){ __chatCacheClear(); __chatRenderSig = null; }
+function __chatLsVal(k){ try{ return localStorage.getItem(k) || ""; }catch(e){ return ""; } }
+function __chatSafeJson(x){ try{ return JSON.stringify(x == null ? null : x) || ""; }catch(e){ return String(x); } }
+function __chatHashStr(s){
+  s = String(s == null ? "" : s);
+  let h1 = 5381, h2 = 52711;
+  for(let j=0;j<s.length;j++){ const ch = s.charCodeAt(j); h1 = ((h1 * 33) ^ ch) >>> 0; h2 = ((h2 * 31) + ch) >>> 0; }
+  return s.length + "." + h1.toString(36) + "." + h2.toString(36);
+}
+function __chatStDepthDependent(){
+  try{
+    if(typeof RP_ST_REGEX !== "undefined"){
+      const p = (typeof resolveStPreset === "function") ? resolveStPreset() : null;
+      let ss = (p && p.regexScripts) ? ((typeof RP_PRESET !== "undefined" && RP_PRESET.effectiveRegexScripts) ? RP_PRESET.effectiveRegexScripts(p) : p.regexScripts.slice()) : [];
+      ss = ss.filter(r => r && !r.disabled);
+      if(typeof RP_CARD_REGEX !== "undefined" && RP_CARD_REGEX.currentScripts){
+        const cs = RP_CARD_REGEX.currentScripts();
+        if(cs && cs.length) ss = ss.concat(cs);
+      }
+      for(let i=0;i<ss.length;i++){
+        const r = ss[i];
+        if(r && !r.disabled && r.markdownOnly === true && (r.minDepth != null || r.maxDepth != null)) return true;
+      }
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return false;
+}
+function __chatStRegexEnvSig(){
+  try{
+    if(typeof RP_ST_REGEX !== "undefined"){
+      const p = (typeof resolveStPreset === "function") ? resolveStPreset() : null;
+      let ss = (p && p.regexScripts) ? ((typeof RP_PRESET !== "undefined" && RP_PRESET.effectiveRegexScripts) ? RP_PRESET.effectiveRegexScripts(p) : p.regexScripts.slice()) : [];
+      ss = ss.filter(r => r && !r.disabled);
+      if(typeof RP_CARD_REGEX !== "undefined" && RP_CARD_REGEX.currentScripts){
+        const cs = RP_CARD_REGEX.currentScripts();
+        if(cs && cs.length) ss = ss.concat(cs);
+      }
+      return __chatHashStr(__chatSafeJson(ss));
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return "";
+}
+function __chatRenderEnvSig(k){
+  const bits = [String(k || "")];
+  try{ bits.push("cm=" + [CHAT.mode||"", CHAT.name||"", CHAT.runId||"", CHAT.travId||"", (CHAT.members||[]).join(",")].join("\u0001")); }catch(e){ bits.push("cm="); }
+  try{ bits.push("mac=" + __chatSafeJson(typeof displayMacroNames === "function" ? displayMacroNames() : null)); }catch(e){ bits.push("mac=!"); }
+  bits.push("sr=" + (typeof SEARCH !== "undefined" && SEARCH.active ? "1\u0001" + (SEARCH.q||"") + "\u0001" + (SEARCH.cur|0) : "0"));
+  try{ bits.push("fs=" + getFontScale()); }catch(e){ bits.push("fs=" + __chatLsVal("nd_font_scale")); }
+  try{ bits.push("th=" + ((typeof RP_THEME !== "undefined" && RP_THEME && RP_THEME.get) ? RP_THEME.get() : __chatLsVal("nd_theme_v1"))); }catch(e){ bits.push("th=" + __chatLsVal("nd_theme_v1")); }
+  try{ bits.push("ms=" + ((typeof RP_MSGSTYLE !== "undefined" && RP_MSGSTYLE && RP_MSGSTYLE.get) ? RP_MSGSTYLE.get() : __chatLsVal("nd_msgstyle_v1"))); }catch(e){ bits.push("ms=" + __chatLsVal("nd_msgstyle_v1")); }
+  try{ bits.push("ts=" + ((typeof RP_TSHADOW !== "undefined" && RP_TSHADOW && RP_TSHADOW.get) ? RP_TSHADOW.get() : __chatLsVal("nd_tshadow_v1"))); }catch(e){ bits.push("ts=" + __chatLsVal("nd_tshadow_v1")); }
+  try{ bits.push("ft=" + ((typeof RP_FONT !== "undefined" && RP_FONT && RP_FONT.get) ? RP_FONT.get() : __chatLsVal("nd_fontset_v1"))); }catch(e){ bits.push("ft=" + __chatLsVal("nd_fontset_v1")); }
+  try{ bits.push("sg=" + (typeof segDefaultType === "function" ? segDefaultType() : __chatLsVal("nd_seg_default_v1"))); }catch(e){ bits.push("sg=" + __chatLsVal("nd_seg_default_v1")); }
+  try{ bits.push("vb=" + (varBlockFoldOn() ? "1" : "0")); }catch(e){ bits.push("vb="); }
+  bits.push("st=" + __chatStRegexEnvSig());
+  try{ bits.push("rp=" + ((typeof repickInfo === "function" && repickInfo()) ? "1" : "0")); }catch(e){ bits.push("rp="); }
+  try{ bits.push("ob=" + ((typeof __optShuffleBusy !== "undefined" && __optShuffleBusy) ? String(__optShuffleBusy.idx) : "-")); }catch(e){ bits.push("ob=-"); }
+  try{ bits.push("mood=" + (typeof chatMoodNow === "function" ? String(chatMoodNow()) : "")); }catch(e){ bits.push("mood="); }
+  try{ bits.push("tts=" + ((typeof TTS_PLAY !== "undefined" && TTS_PLAY) ? [TTS_PLAY.key||"", TTS_PLAY.idx, TTS_PLAY.prog||0, TTS_PLAY.startTs||0].join(",") : "-")); }catch(e){ bits.push("tts=-"); }
+  return bits.join("|");
+}
+function __chatMsgBaseSig(m, i){
+  m = m || {};
+  const parts = [m.mid || m.id || i, m.role || ""];
+  /* 内容必须参与签名：只看 length 会让等长编辑/等长重生成被早退吞掉。用双哈希避免拼全文。 */
+  const c = String(m.content == null ? "" : m.content);
+  parts.push(c.length, __chatHashStr(c));
+  parts.push(m.ts || "", m.rating || 0, m.ci || 0, m.mtype || "", m.speaker || "");
+  parts.push(m.memHits ? m.memHits.length : 0, m.loreHits ? m.loreHits.length : 0,
+    m.candidates ? m.candidates.length : 0,
+    (m.pcomments && m.pcomments.items ? m.pcomments.items.length : 0),
+    m.ghost ? 1 : 0, m.proactive ? 1 : 0, m.foldOpen ? 1 : 0,
+    m.cgImg ? __chatHashStr(m.cgImg) : "", m.cgId || "",
+    m.cgBinding ? __chatSafeJson(m.cgBinding) : "", m.cgImgStatus || "");
+  const extras = ["pushNote","stageDiv","ending","stageEnd","fate","digest","scene","studyEntry","wire","_conflicts"];
+  for(let k=0;k<extras.length;k++){
+    const v = m[extras[k]];
+    if(v !== undefined && v !== null) parts.push(extras[k] + "=" + __chatSafeJson(v));
+  }
+  parts.push("cr=" + (m._conflictResolved ? 1 : 0));
+  return parts.join("\u0001");
+}
+function chatRenderSig(k, h, envSig, baseSigs){
+const parts = [envSig || __chatRenderEnvSig(k)];
+for(let i=0;i<h.length;i++) parts.push(baseSigs && baseSigs[i] || __chatMsgBaseSig(h[i], i));
 return parts.join("|");
+}
+/* perfcache: 历史批量插入一次提交（真实 DOM 用 DocumentFragment；测试桩缺 API 时回落 innerHTML/insertAdjacentHTML）。 */
+function __chatDomCommit(log, html, prepend){
+  try{
+    if(!log || typeof html !== "string" || !html) return false;
+    if(typeof document === "undefined" || !document || typeof document.createDocumentFragment !== "function") return false;
+    const tpl = (typeof document.createElement === "function") ? document.createElement("template") : null;
+    if(!tpl) return false;
+    tpl.innerHTML = html;
+    const src = (tpl.content && typeof tpl.content === "object") ? tpl.content : tpl;
+    const frag = src === tpl.content ? src : document.createDocumentFragment();
+    if(!frag || (frag !== src && typeof frag.appendChild !== "function")) return false;
+    let moved = 0;
+    if(frag === src){
+      if(frag.firstChild != null || (frag.childNodes && frag.childNodes.length)) moved = 1;
+    }else if(src && src.firstChild != null){
+      while(src.firstChild != null){ frag.appendChild(src.firstChild); moved++; }
+    }else if(src && src.childNodes && typeof src.childNodes.length === "number"){
+      while(src.childNodes.length){ frag.appendChild(src.childNodes[0]); moved++; }
+    }
+    if(!moved){
+      if(frag && "innerHTML" in frag){ try{ frag.innerHTML = html; moved = 1; }catch(e){ moved = 0; } }
+      if(!moved) return false;
+    }
+    if(prepend){
+      if(typeof log.insertBefore === "function" && log.firstChild != null){ log.insertBefore(frag, log.firstChild); return true; }
+      if(typeof log.appendChild === "function"){ log.appendChild(frag); return true; }
+      return false;
+    }
+    if(typeof log.replaceChildren === "function"){ log.replaceChildren(frag); return true; }
+    if(typeof log.appendChild === "function"){
+      if(typeof log.removeChild === "function" && log.firstChild != null){ while(log.firstChild != null) log.removeChild(log.firstChild); }
+      else if("innerHTML" in log){ log.innerHTML = ""; }
+      log.appendChild(frag);
+      return true;
+    }
+    return false;
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); return false; }
 }
 /* 美化壬: 中式日期分隔文案 —— 农历月日 + 时辰(初/正)。
  * 时辰口径: 每时辰前一小时为初、后一小时为正; 小时为奇数→初、偶数→正(子时 23 初 / 0 正同理)。
@@ -1027,7 +1158,10 @@ const log = $("#chatlog");
 if(!log) return;
 let __prevScrollTop = 0, __prevScrollH = 0;
 try{ __prevScrollTop = log.scrollTop; __prevScrollH = log.scrollHeight; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-const _sig = chatRenderSig(_k, h);
+const __stDepthFlag = __chatStDepthDependent();
+const __envSig = __chatRenderEnvSig(_k);
+const __msgBaseSigs = h.map((m, i)=>__chatMsgBaseSig(m, i));
+const _sig = chatRenderSig(_k, h, __envSig, __msgBaseSigs);
 /* 切角色/重进聊天会重建 #chatlog（DOM 为空但签名仍是旧的），此时必须强制重绘 */
 const _domFresh = !log.firstChild;
 /* P1-r：新进聊天/重建日志时恢复完整输入栏与进场宽限，避免 CG 图迟到/自动吸底把底栏藏成细条 */
@@ -1095,7 +1229,7 @@ __motionSeenMessages.set(_k, motionSeen);
 let __arcBtn = "";
 try{ if(typeof RP_CHATARC !== "undefined" && RP_CHATARC) __arcBtn = RP_CHATARC.buttonHTML(_k) || ""; }
 catch(e){ console.warn('[fusheng]', e && e.message || e); }
-const __renderOne = (m, idx)=>{
+const __renderOneUncached = (m, idx)=>{
 const __midKey = m.mid || m.id || String(idx)+"|"+(m.ts||"");
 const __msgCls = (newMids.has(__midKey) && !(m.mid && m.mid === __twSettledMid)) ? " msg-new" : " msg-noanim";
 const __sep = __sepSet.has(idx) ? `<div class="daysep">${esc(daySepText(m.ts))}</div>` : "";
@@ -1296,6 +1430,31 @@ return __sep + `<div class="msg${__msgCls} ${m.role==="user"?"me":""}${mtype==="
 + `<div class="msgcol">${showWho?whoHTML:""}<div class="bubble${segOn?" segd":""}${needFold?(" foldable"+(foldOpen?"":" collapsed")):""}">${bubbleInner}${conflictBadge}</div>${sceneHTML}${cgHTML}${wireHTML}${extra}</div>`
 + `</div>`;
 };
+const __renderOne = (m, idx)=>{
+m = m || {};
+const __midKey = m.mid || m.id || String(idx)+"|"+(m.ts||"");
+const __msgCls = (newMids.has(__midKey) && !(m.mid && m.mid === __twSettledMid)) ? " msg-new" : " msg-noanim";
+const __isLastNow = idx === lastAI;
+const __sepNow = __sepSet.has(idx);
+const __hitNow = !!__hitSet && __hitSet.has(idx);
+const __curNow = __hitNow && SEARCH.hits[SEARCH.cur]===idx;
+let __unfoldNow = false;
+try{ __unfoldNow = !!(window.__searchUnfold && typeof window.__searchUnfold.has === "function" && window.__searchUnfold.has(String(m.mid || m.id || idx))); }catch(e){ __unfoldNow = false; }
+let __ck = "";
+try{
+  __ck = __msgBaseSigs[idx] + "#" + __envSig + "|i=" + idx + "|c=" + __msgCls
+    + "|l=" + (__isLastNow?1:0) + "|s=" + (__sepNow?1:0) + "|h=" + (__hitNow?1:0)
+    + "|u=" + (__curNow?1:0) + "|f=" + ((m.foldOpen === true || __unfoldNow) ? 1 : 0)
+    + (__stDepthFlag ? "|d=" + (h.length - 1 - idx) : "");
+}catch(e){ __ck = ""; console.warn('[fusheng]', e && e.message || e); }
+if(__ck){
+  const __cached = __chatCacheGet(__ck);
+  if(__cached !== undefined) return __cached;
+}
+const __html = __renderOneUncached(m, idx);
+__chatCacheSet(__ck, __html);
+return __html;
+};
 /* 转场分批上屏（手机档 x6 实测 80 条消息同步构建+布局 ~600ms）：首帧只同步
  * 渲染最近 30 条，其余历史按 30 条一批走空闲帧 prepend；插旧消息时若原本贴底
  * 则保持贴底，若在看历史则按新增高度补偿 scrollTop，避免视口跳动。 */
@@ -1307,8 +1466,9 @@ const __INITIAL_MSGS = 12, __BATCH_MSGS = 30;
  * 异步回填也不会滚动到命中位置。 */
 const __firstFrom = (opts.all || (SEARCH.active && SEARCH.q.trim()) || __anchorBefore) ? 0 : Math.max(0, h.length - __INITIAL_MSGS);
 if(__anchorBefore && log.classList && log.classList.add) log.classList.add("noanchor", "anchor-layout");
-log.innerHTML = __arcBtn + __buildRange(__firstFrom, h.length)
+const __initialHTML = (__arcBtn + __buildRange(__firstFrom, h.length))
 || `<div class="empty"><span class="empty-seal" aria-hidden="true">浮生</span>还没有对话，打个招呼吧<br><span style="font-size:calc(12px * var(--fs))">试试：你是谁？</span></div>`;
+if(!__chatDomCommit(log, __initialHTML, false)) log.innerHTML = __initialHTML;
 if(!stick){
   const __anchorCls = log.classList;
   if(__anchorCls && __anchorCls.add) __anchorCls.add("noanchor");
@@ -1364,7 +1524,11 @@ if(__firstFrom > 0){
     if(!html) return;
     let prevH = 0, prevTop = 0, prevClient = 0, near = false;
     try{ prevH = l.scrollHeight; prevTop = l.scrollTop; prevClient = l.clientHeight; near = (prevH - prevTop - prevClient) < 160; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-    try{ l.insertAdjacentHTML("afterbegin", html); }catch(e){ l.innerHTML = html + l.innerHTML; }
+    let __inserted = false;
+    try{ if(typeof __chatDomCommit === "function") __inserted = __chatDomCommit(l, html, true); }catch(e){ __inserted = false; }
+    if(!__inserted){
+      try{ l.insertAdjacentHTML("afterbegin", html); }catch(e){ l.innerHTML = html + l.innerHTML; }
+    }
     try{ if(typeof __chatAnchorCtl !== "undefined" && __chatAnchorCtl && __chatAnchorCtl.log === l) __chatAnchorCtl.observe(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     try{ renderPcommentsDecorations(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     try{
