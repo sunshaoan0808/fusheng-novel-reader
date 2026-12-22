@@ -387,6 +387,7 @@ return "你是" + name + "的记忆整理者(LeanMem 分流整理)。" + (cardHi
 '"event":[{"topic":"…","t_anchor":"…","state":"…","kind":"事件/心情/关系/初见","location":"…","participants":"…","agreements":"…","type":"…","status":"…","emotionalTone":"…","attitudeToUser":"…","relationshipImpact":"…","knowledge":{"world":"shared|private","characterIds":[]},"quote":"…"}],' +
 '"record":["…gist…"]}。' +
 "\nprofile 里关系类事实可写成对象: {\"text\":\"…\",\"relationship\":{\"stage\":\"关系阶段\",\"boundaries\":\"关系边界\",\"type\":\"关系类型\",\"communicationPreferences\":\"沟通偏好\",\"currentLocation\":\"当前位置\"}}。" +
+"\n每条 profile/facts/event/record 可带 sourceMsgId，必须使用新对话给出的消息 id；record 可为 {gist,sourceMsgId} 对象。" +
 "\nevent 结构化字段、facts、relationship 缺失留空字符串或缺省, 不要编造; 无新增则对应数组为 []。" +
 "\n若本周期全是低信息量内容(寒暄/重复/无实质), 只输出 {\"drop\":true}。";
 }
@@ -437,6 +438,7 @@ copyEvidence(rec, base);
 copyEvidence(rec, it);
 inheritCitation(rec, base);
 applyCitation(rec, it, citationEvidence, citationAudit);
+rec.src = sourceRefForEntry(it, citationEvidence, msgRange) || undefined;
 var oldRel = pickStructFields(base.relationship, REL_FIELDS, 60);
 var nr = oldRel || rel ? {} : null;
 if(nr){ if(oldRel) for(var k in oldRel) nr[k] = oldRel[k];
@@ -473,6 +475,7 @@ var nid = nextStoreId(p3);
 var rec = {id: nid, text: tx, cat: cat, fact: true, auto: true, updatedAt: Date.now()};
 copyEvidence(rec, f);
 applyCitation(rec, f, citationEvidence, citationAudit);
+rec.src = sourceRefForEntry(f, citationEvidence, msgRange) || undefined;
 if(apexW) p3.push(RP_APEX.appendVersion(p3, "p3", nid, p3payload(rec), true));
 else p3.push(rec);
 });
@@ -501,6 +504,7 @@ copyEvidence(mg, m);
 copyEvidence(mg, ev);
 inheritCitation(mg, m);
 applyCitation(mg, ev, citationEvidence, citationAudit);
+mg.src = sourceRefForEntry(ev, citationEvidence, msgRange) || undefined;
 mergeStructFields(mg, pickStructFields(m, EVENT_STRUCT_FIELDS, 80), EVENT_STRUCT_FIELDS);
 mergeStructFields(mg, sf, EVENT_STRUCT_FIELDS);
 if(apexW) e3.push(RP_APEX.appendVersion(e3, "e3", m.id, mg, false));
@@ -510,6 +514,7 @@ var nid = nextStoreId(e3);
 var ne = {topic: topic, t_anchor: ta, state: state, kind: kind, updatedAt: Date.now()};
 copyEvidence(ne, ev);
 applyCitation(ne, ev, citationEvidence, citationAudit);
+ne.src = sourceRefForEntry(ev, citationEvidence, msgRange) || undefined;
 if(sf) for(var k2 in sf) ne[k2] = sf[k2];
 if(apexW) e3.push(RP_APEX.appendVersion(e3, "e3", nid, ne, true));
 else { ne.id = nid; e3.push(ne); }
@@ -518,12 +523,13 @@ else { ne.id = nid; e3.push(ne); }
 e3 = apexW ? RP_APEX.capLogical(pruneEvents(e3, EVENT3_MAX), EVENT3_MAX) /* #10 永久条目不参与剪枝 */
 : pruneEvents(e3, EVENT3_MAX);
 /* record: 只追加不改写 */
-(o.record || []).forEach(function(g){
-g = String(g || "").slice(0, 120);
+(o.record || []).forEach(function(item){
+var g = String(item && typeof item === "object" ? item.gist || "" : item || "").slice(0, 120);
 if(!g) return;
 var view = apexW ? RP_APEX.latestOf(r3) : r3;
 if(view.some(function(r){ return r && String(r.gist || "").trim() === g.trim(); })) return;
 var gr = {gist: g, msg_from: (msgRange && msgRange.from) || null, msg_to: (msgRange && msgRange.to) || null};
+gr.src = sourceRefForEntry(item, citationEvidence, msgRange) || undefined;
 if(apexW) r3.push(RP_APEX.appendVersion(r3, "r3", nextStoreId(r3), gr, true));
 else { gr.id = nextStoreId(r3); r3.push(gr); }
 });
@@ -1196,6 +1202,14 @@ function makeSourceRef(msg, msgRange){
   return {msgId: id, msgFrom: msgRange && msgRange.from != null ? msgRange.from : id,
     msgTo: msgRange && msgRange.to != null ? msgRange.to : id, stamp: sourceStamp(msg)};
 }
+function sourceRefForEntry(entry, evidence, msgRange){
+  var sources = citationSources(evidence), wanted = entry && entry.sourceMsgId != null ? String(entry.sourceMsgId) : null;
+  var source = null;
+  for(var i = 0; i < sources.length; i++){
+    if(wanted == null || String(msgIdOf(sources[i])) === wanted){ source = sources[i]; break; }
+  }
+  return source ? makeSourceRef(source, msgRange) : null;
+}
 function msgIdOf(m){ return m && (m.mid || m.id) ? (m.mid || m.id) : null; }
 function findMsgIdx(history, id){
 if(!id) return -1;
@@ -1221,7 +1235,7 @@ return 0;
 }
 function analysisLine(m, name){
 var content = stripNpcSegments(String(m && m.content == null ? "" : m.content));
-return (m && m.role === "user" ? "我" : ((m && m.speaker) || name)) + ": " + content;
+return (msgIdOf(m) != null ? "[msgId=" + msgIdOf(m) + "] " : "") + (m && m.role === "user" ? "我" : ((m && m.speaker) || name)) + ": " + content;
 }
 /* 逐条完整装入, 直到下一个整条会超上限; 返回实际读完的最后一条下标。 */
 function buildAnalysisInput(history, idx, name){
@@ -1276,9 +1290,7 @@ raw = await callChat(sumCfg, [
 : buildAnalysisPrompt(name, cardHint, st, newMsgs)},
 ], 0.3);
 } catch(e){ setMemStatus(runId, name, "fail"); return {analyzed: false};} // 失败: 不打断, 下次重试
-var citationEvidence = {sources: history.slice(idx, lastIncluded + 1).map(function(m){
-  return {id: msgIdOf(m), content: m && m.content == null ? "" : String(m.content || "")};
-})};
+var citationEvidence = {sources: history.slice(idx, lastIncluded + 1)};
 var next = lean ? parseState3(raw, st, msgRange, citationEvidence) : parseState(raw, st);
 if(!next){ setMemStatus(runId, name, "fail"); return {analyzed: false}; }
 /* 水位只到实际读完的最后一条; 剩余消息下次周期继续, 不会漏读也不会谎报已读。 */
@@ -1501,7 +1513,7 @@ maybeAnalyze: maybeAnalyze, stripNpcSegments: stripNpcSegments, togglePin: toggl
 memStats: memStats, SHORT_MAX: SHORT_MAX, PIN_MAX: PIN_MAX,
 leanmemOn: leanmemOn, leanRatio: leanRatio, migrate3: migrate3, seedStores: seedStores,
 verifyCitation: verifyCitation, normalizeCitationText: normalizeCitationText,
-sourceStamp: sourceStamp, makeSourceRef: makeSourceRef,
+sourceStamp: sourceStamp, makeSourceRef: makeSourceRef, sourceRefForEntry: sourceRefForEntry,
 buildAnalysisPrompt3: buildAnalysisPrompt3, parseState3: parseState3, eventSimilar: eventSimilar,
 PROFILE3_MAX: PROFILE3_MAX, EVENT3_MAX: EVENT3_MAX, RECORD3_MAX: RECORD3_MAX,
 FACT_CATS: FACT_CATS, FACTS_MAX_CHARS: FACTS_MAX_CHARS,
