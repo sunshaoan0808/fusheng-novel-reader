@@ -94,3 +94,34 @@
    - **角色锚点**：ST 在无世界书/空 description 的卡上主要沿用用户 persona `少龙`，并自创角色；浮生始终以卡名 `张琪` 为角色主体。
    - **输出长度**：ST 9394 字 vs 浮生 364 字——需核对两边 max_tokens / 上下文 / response tokens 设置；ST 还叠加了本地扩展（天时条、兔子镜 toto 状态卡），这些不属于浮生产物。
 4. 后续若要继续对照，应固定 `first_mes`/角色主体，并抓两边实际请求 prompt（ST Prompt Itemization vs 浮生 prompt segments），同时把扩展注入排除或单列。
+
+## 第四轮：抓实际请求（max_tokens / prompt 体积 / 扩展注入）
+
+对两边 `fetch` 请求做无侵入抓包（只记录 URL / model / max_tokens / messages 的 role 与长度，不保存请求正文）。
+
+### ST 实际请求
+
+- endpoint：`/api/backends/chat-completions/generate`
+- model：`deepseek/deepseek-v4.1-flash-fast`
+- `max_tokens`：**30000**
+- `maxContext`：2,000,000；`temperature`：1；`top_p`：0.9
+- messages：**10 条**，合计 **30349 字符**
+  - 其中一条 `user` 消息 **24749 字符**
+  - 其余 9 条为 system/assistant prompt 段（424/1085/129/9/70/2452/4/1287/140）
+- 结论：ST 的 24.7k user 段来自当前 ST 仍激活的角色世界书/扩展注入（张琪的世界书与本地扩展），不是预设 prompt 本身。
+
+### 浮生实际请求
+
+- endpoint：`http://10.7.0.6:8788/__dev/llm/v1/chat/completions`
+- model：`deepseek/deepseek-v4.1-flash-fast`
+- `max_tokens`：**30000**（将配置对齐到 ST 预设参数后；正常 UI 选预设 `saveRpCfgUI` 会把预设的 `openai_max_tokens=30000` / `openai_max_context=2000000` 应用到 `respTokens/maxContext`）
+- `temperature`：1；`top_p`：0.9
+- 主请求 messages：**25 条**，合计 **8012 字符**；最大单段 1657 字符
+- 其余后台请求（记忆/摘要）为 1.5k/2.3k 字符，`max_tokens=450`，不是主生成
+
+### 第四轮结论
+
+1. **不是 token 上限导致长度差**：两边主请求 `max_tokens` 都统一到 30000，采样参数也一致（temp 1 / top_p 0.9）。
+2. 差异来自 **prompt 内容体积**：ST 30349 字符 vs 浮生 8012 字符；ST 多出的核心是一条约 24.7k 的 user 段（角色世界书/本地扩展注入），浮生这一轮是无世界书 + 53 条启用预设。
+3. 浮生主请求 25 条 system/assistant 分段、ST 10 条；说明 ST 把很多预设拼进少量 user/system 段，浮生保持分段组装（`RP_PROMPT` 分层），最终语义仍可比。
+4. 下一步若要严格同条件，可在浮生激活同一 `张琪` 世界书（36 条 / 28 启用）后再抓一次请求，预期主 prompt 体积会接近 ST；扩展注入（天时/兔子镜）则属于 ST 本地扩展，不迁入浮生。
