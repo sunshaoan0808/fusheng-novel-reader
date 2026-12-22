@@ -10046,6 +10046,13 @@ return (kind === "portrait")
 function styleList(kind, classic){
 return _styleArr(kind, !!classic).map(function(x){ return {id: x.id, name: x.name}; });
 }
+/* P2：完整预设样例（含实际 prompt 前缀），供 16+14+16+12 样例/测试/对照使用。 */
+function styleCatalog(kind, classic){
+var k = kind === "portrait" ? "portrait" : "scene";
+var cl = !!classic;
+var prefix = (k === "portrait") ? (cl ? "工笔国风插画风格，" : "") : "细腻叙事插画，";
+return _styleArr(k, cl).map(function(x){ return {id:x.id, name:x.name, prefix:prefix, prompt:prefix + x.prompt}; });
+}
 var STYLE_KEY = "nd_img_style_v1";
 function selectedStyle(kind){
 try{
@@ -10181,6 +10188,33 @@ return (eb && ek && cfg.imgModel) ? "api" : null;
 return "pollinations";
 }
 
+/* P2 provider 决策：把「用哪个生图源」从 channelOf 的布尔式判断升级为可解释矩阵。
+ * - 显式 imgSrc=api 且地址/Key/模型齐 → api；缺配置返回 null（保持旧 generate 抛错语义）
+ * - imgSrc=auto：api 齐先用 api，否则 pollinations（allowPollinations=false 时不兜底）
+ * - 默认/未知 → pollinations（兼容旧默认）；可传 fallback:"none" 禁止兜底
+ * 返回 {provider, primary, fallback, configured, model, reason}，不触网。 */
+function providerDecision(cfg, rpCfg, opts){
+cfg = cfg || {}; rpCfg = rpCfg || {}; opts = opts || {};
+var src = String((cfg.imgSrc || rpCfg.imgSrc || "pollinations"));
+var allowPoll = opts.allowPollinations !== false;
+var fallbackOn = opts.fallback !== "none" && opts.fallback !== false;
+var eb = cfg.imgBase || cfg.base || "", ek = cfg.imgKey || cfg.key || "", em = cfg.imgModel || "";
+var apiReady = !!(eb && ek && em);
+var apiReason = apiReady ? "自定义生图端点地址/Key/模型已配齐" : "自定义生图端点缺少地址/Key/模型";
+if(src === "api"){
+  if(apiReady) return {provider:"api", primary:"api", fallback:allowPoll? "pollinations" : null, configured:true, model:em, reason:apiReason};
+  return {provider:null, primary:"api", fallback:(allowPoll && fallbackOn)? "pollinations" : null, configured:false, model:em, reason:"imgSrc=api 但" + apiReason};
+}
+if(src === "auto"){
+  if(apiReady) return {provider:"api", primary:"auto", fallback:allowPoll? "pollinations" : null, configured:true, model:em, reason:"auto：api 已配齐，优先 api"};
+  return {provider:allowPoll? "pollinations" : null, primary:"auto", fallback:null, configured:false, model:em, reason:"auto：api 未配齐，走免费 pollinations"};
+}
+if(src === "pollinations"){
+  return {provider:allowPoll? "pollinations" : null, primary:"pollinations", fallback:null, configured:true, model:"flux", reason:"显式选择 pollinations 免费通道"};
+}
+return {provider:allowPoll? "pollinations" : null, primary:String(src||"unknown"), fallback:null, configured:false, model:"flux", reason:"未知 imgSrc=" + String(src) + "，回落 pollinations"};
+}
+
 function pollinationsUrl(prompt, seed){
 return "https://image.pollinations.ai/prompt/" + encodeURIComponent(String(prompt || ""))
 + "?width=1024&height=640&seed=" + (seed == null ? 42 : seed) + "&model=flux";
@@ -10221,12 +10255,13 @@ return out;
 
 /* 返回图片引用：api 通道是 data URL（b64），pollinations 是 https URL。
  * 界面层落盘前会把 data URL 压成 768 宽 JPEG（见 app_rundata shrinkImgForStore）。 */
-async function generate(cfg, rpCfg, prompt, seed){
-var ch = channelOf(cfg, rpCfg);
+async function generate(cfg, rpCfg, prompt, seed, opts){
+var dec = providerDecision(cfg, rpCfg, opts || {});
+var ch = dec.provider;
 if(!ch) throw new Error("生图未配置：请在设置里选生图来源（自定义端点需填生图模型）");
 if(ch === "api"){
 if(typeof RP_NET === "undefined" || !RP_NET.generateImage) throw new Error("生图通道不可用");
-return await RP_NET.generateImage(cfg, prompt, cfg.imgModel);
+return await RP_NET.generateImage(cfg, prompt, dec.model || cfg.imgModel);
 }
 var en = await translatePrompt(cfg, prompt);
 return pollinationsUrl(en, seed);
@@ -10611,7 +10646,7 @@ return await generate(args.cfg, null, prompt, (now % 100000));
 return {
 buildPrompt: buildPrompt, portraitPromptFor: portraitPromptFor, styleFor: styleFor, styleList: styleList, selectedStyle: selectedStyle, saveSelectedStyle: saveSelectedStyle, ageCueFor: ageCueFor, characterAnchor: characterAnchor, cleanExcerpt: cleanExcerpt,
 parseNewspaperScene: parseNewspaperScene, parseSceneFields: parseSceneFields,
-hashSeed: hashSeed, channelOf: channelOf,
+hashSeed: hashSeed, channelOf: channelOf, providerDecision: providerDecision, styleCatalog: styleCatalog,
 pollinationsUrl: pollinationsUrl, generate: generate, probeImage: _probeImage,
 translatePrompt: translatePrompt,
 cgAutoOn: cgAutoOn, autoCgImage: autoCgImage,

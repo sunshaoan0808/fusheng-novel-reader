@@ -131,7 +131,11 @@
    - dev 真实 `deepseek-v4.1-flash-fast`（水浒 `stage-11` / `event-e707`，知识层已加载）：一轮警告「沂岭有虎、岭下王婆家借宿」→ 模型回复质疑/防备 → 自动判定/行动校验通过 → `branch.active=true`、`invalidated=['event-e707','event-e708']`（上限 2）、`at_risk` 5 个、总事件 2014 不爆
    - 发现并修日志口径：`wt.tick` 在 `_plotRestoreBoundedInvalidation` 之前写入全图传播 changes，导致 `worldTick.log` 记 80 条 invalidated 而实际状态只有 2 条；`runWorldTick/syncWorldTick/advanceWorldTick` 现在把最后一条 tick log 替换为收回后的 changes
    - 配合知识层真模型复验：第4章“你是不是冰蝶”无确认句，第5章进入揭示点；全量 `npm test` 612/612
-6. **P2｜生图下一轮 / ST 镜子对照**：16+14+16+12 预设样例、provider 决策、同卡同预设对照
+6. 🟡 **P2｜生图下一轮 / ST 镜子对照（生图侧完成，ST 同卡同预设对照待跑）**
+   - ✅ `RP_SCENEIMG.styleCatalog` 导出 16+14+16+12 完整预设样例；`docs/reports/img-style-presets.md` 由 `tools/dump_img_styles.js` 生成
+   - ✅ `RP_SCENEIMG.providerDecision` provider 决策矩阵：默认/显式 pollinations、api 齐备→api、api 缺配置→null 并给原因/可兜底、auto 优先 api、`allowPollinations:false` 不兜底；`generate` 改用该决策
+   - `test_img_presets_provider.js` 11 断言；`npm test` 613/613
+   - ⏳ ST 本地镜像（`sillytavern.claw.ssan.me`）同卡同预设一轮对照尚未跑（需镜像里选同一张卡+同一预设并记录输出差异）
 
 ### P0 · 安全收口（最后）
 4. **成人票年龄门控**（`docs/plan-seven-days.md` 待办）：角色卡字段/群聊成员/穿越角色解析；未成年或年龄不明降级普通票并提示；禁止静默改年龄；`test_adult_gate.js`
