@@ -135,7 +135,7 @@
    - ✅ `RP_SCENEIMG.styleCatalog` 导出 16+14+16+12 完整预设样例；`docs/reports/img-style-presets.md` 由 `tools/dump_img_styles.js` 生成
    - ✅ `RP_SCENEIMG.providerDecision` provider 决策矩阵：默认/显式 pollinations、api 齐备→api、api 缺配置→null 并给原因/可兜底、auto 优先 api、`allowPollinations:false` 不兜底；`generate` 改用该决策
    - ✅ ST 本地镜像同卡同预设：`张琪` + `[MoM]蛾摩拉☫2.4-国模特化`（两边均 146 条/66 启用），同句输入各跑一轮；记录见 `docs/reports/st-mirror-same-card-compare.md`
-   - 对照发现（两轮）：第一轮浮生自动读卡 `character_book` 进入角色正文；ST 回作者人格 79 字。第二轮清全局世界/补 `张琪_WB` 世界书后重试，ST 仍回 135 字蛾摩拉；浮生剥离世界书后仍输出张琪 501 字——归因为“MoM 预设身份层 vs 角色卡层”优先级差异，模型档也不同；第三轮已清 ST 历史+双方关含“蛾摩拉”条目（各 53 条启用）+统一 fast 模型：ST 不再自称蛾摩拉，回归 RP 正文（9394 字，带天时/兔子镜扩展，用用户 persona 少龙）；浮生 364 字张琪正文+选项；第四轮已抓实际请求：ST 10 条/30349 字符（含 24.7k user 世界书段），浮生主请求 25 条/8012 字符，两边 max_tokens 均 30000、temp 1/top_p .9；长度差来自 ST 角色世界书/扩展注入而非 token 上限（详见 `docs/reports/st-mirror-same-card-compare.md`）
+   - 对照发现（两轮）：第一轮浮生自动读卡 `character_book` 进入角色正文；ST 回作者人格 79 字。第二轮清全局世界/补 `张琪_WB` 世界书后重试，ST 仍回 135 字蛾摩拉；浮生剥离世界书后仍输出张琪 501 字——归因为“MoM 预设身份层 vs 角色卡层”优先级差异，模型档也不同；第三轮已清 ST 历史+双方关含“蛾摩拉”条目（各 53 条启用）+统一 fast 模型：ST 不再自称蛾摩拉，回归 RP 正文（9394 字，带天时/兔子镜扩展，用用户 persona 少龙）；浮生 364 字张琪正文+选项；第四轮已抓实际请求：ST 10 条/30349 字符（含 24.7k user 世界书段），浮生主请求 25 条/8012 字符，两边 max_tokens 均 30000、temp 1/top_p .9；长度差来自 ST 角色世界书/扩展注入而非 token 上限（详见 `docs/reports/st-mirror-same-card-compare.md`）；第五轮浮生激活同一 `张琪` 世界书后主请求 23 条/13009 字符（含 5.9k 世界书段），回复 681 字张琪正文——确认差异是世界书注入策略（ST 全量约 24.7k vs 浮生检索 5.9k），非 token/预设解析问题
    - `test_img_presets_provider.js` 11 断言；`npm test` 613/613
 
 ### P0 · 安全收口（最后）
