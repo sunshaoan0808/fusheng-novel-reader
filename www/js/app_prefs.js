@@ -1028,6 +1028,11 @@ if(m.proactive && m.role==="assistant"){
 const proTag = `<span class="protag" title="这条是 TA 主动发来的" style="font-size:calc(10px * var(--fs));color:var(--gold-soft);border:1px solid var(--gold-soft);border-radius:8px;padding:0 5px;line-height:1.5;letter-spacing:.08em">主动</span>`;
 whoHTML = whoHTML.replace(/<\/div>\s*$/, proTag + "</div>");
 }
+/* P0 流式中断自动续写：网络断开后保留半截并用非流式补完，名牌挂个克制小标 */
+if(m.autoRetry && m.role==="assistant"){
+const retryTag = `<span class="retrytag" title="网络中断，已自动从断点续写" style="font-size:calc(10px * var(--fs));color:var(--muted,#8a8f98);border:1px solid var(--line,#3a3f47);border-radius:8px;padding:0 5px;line-height:1.5;letter-spacing:.08em">续写</span>`;
+whoHTML = whoHTML.replace(/<\/div>\s*$/, retryTag + "</div>");
+}
 let extra = "";
 const rateBtns = m.role==="assistant"
 ? `<button class="${m.rating===1?"on":""}" onclick="event.stopPropagation();rateMsg(${jq(idx)},1)" aria-label="赞" aria-pressed="${m.rating===1?"true":"false"}">${icon("thumb-up",16)}</button>`

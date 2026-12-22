@@ -13550,54 +13550,94 @@ async function streamInner(cfg, messages, opts, onToken, sink){
   var q = adapterFor().buildRequest(cfg, messages,
     {temperature: opts.temperature, stream: true,
      topP: opts.topP, maxTokens: opts.maxTokens, reasoningEffort: re});
-  var r = await __fetch(q.url, {method: "POST", headers: q.headers,
-    body: JSON.stringify(q.body), signal: opts.signal});
-  if(!r.ok) throw httpErr(r.status);
-  var reader = r.body.getReader();
-  var dec = new TextDecoder();
   var buf = "", full = "", finishReason = null;
-  function handleBlock(block){
-    var line = String(block || "").trim();
-    if(line.indexOf("data:") !== 0) return;
-    var payload = line.slice(5).trim();
-    if(payload === "[DONE]") return;
-    try {
-      var j = JSON.parse(payload);
-      var ch0 = j.choices && j.choices[0];
-      if(ch0 && ch0.finish_reason) finishReason = ch0.finish_reason;
-      var tok = ch0 && ch0.delta && ch0.delta.content || "";
-      if(tok){ full += tok; if(onToken) onToken(tok); if(sink) sink.partial = full; }
-      var rk = (ch0 && ch0.delta && (ch0.delta.reasoning_content || ch0.delta.reasoning)) || "";
-      if(rk && sink) sink.reasoning = (sink.reasoning || "") + rk;
-    } catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  /* 2026-12-21 P0: 网关/网络中途断流时把已输出正文挂到错误对象上，调用方据此
+   * 保留半截并自动非流式续写；同时加空闲超时（默认 120s 无新块 abort），
+   * 避免 reader.read() 永远挂住。用户主动 signal 取消仍按 AbortError 原样上抛。 */
+  var extSignal = opts.signal || null;
+  var ac = (typeof AbortController === "function") ? new AbortController() : null;
+  var idleMs = (opts.streamIdleMs != null && isFinite(opts.streamIdleMs) && opts.streamIdleMs > 0)
+    ? Number(opts.streamIdleMs) : ((cfg && cfg.streamIdleMs != null && isFinite(cfg.streamIdleMs) && cfg.streamIdleMs > 0) ? Number(cfg.streamIdleMs) : 120000);
+  var timer = null, userAborted = false, timedOut = false;
+  function disarm(){ if(timer){ clearTimeout(timer); timer = null; } }
+  function arm(){
+    if(!ac || !idleMs) return;
+    disarm();
+    timer = setTimeout(function(){ timedOut = true; try{ ac.abort(); }catch(e){} }, idleMs);
   }
-  for(;;){
-    var rd = await reader.read();
-    if(rd.done) break;
-    buf += dec.decode(rd.value, {stream: true});
-    /* v37: 兼容 CRLF 服务商（\r\n\r\n 分隔），原先只按 \n\n 切分会解析失败 */
-    var parts = buf.split(/\r?\n\r?\n/);
-    buf = parts.pop();
-    for(var i = 0; i < parts.length; i++) handleBlock(parts[i]);
+  function abortErr(){
+    var ae = new Error("aborted"); ae.name = "AbortError"; return ae;
   }
-  /* v37: flush 解码器残留，并处理最后一个没有空行结尾的 data 块 */
-  try{ var _tail = dec.decode(); if(_tail) buf += _tail; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  if(buf.trim()) handleBlock(buf);
-  /* 流式截断自动续写一次(非流式补完, 续写部分同样走 onToken) */
-  if(looksTruncated(full, finishReason)){
-    try{
-      var more = await continueOnce(cfg, messages, full, opts.temperature,
-        {topP: opts.topP, maxTokens: opts.maxTokens, signal: opts.signal, reasoningEffort: re});
-      if(more){
-        var stitched = stitchOverlap(full, more);
-        var appended = stitched.slice(full.length);
-        full = stitched;
-        if(appended && onToken) onToken(appended);
-      }
-    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  if(extSignal){
+    if(extSignal.aborted) throw abortErr();
+    try{ extSignal.addEventListener("abort", function(){ userAborted = true; try{ if(ac) ac.abort(); }catch(e){} }, {once:true}); }catch(e){}
   }
-  if(sink) sink.finish = finishReason || "";
-  return full.trim() || "(空回复)";
+  var sig = ac ? ac.signal : extSignal;
+  try{
+    arm();
+    var r = await __fetch(q.url, {method: "POST", headers: q.headers,
+      body: JSON.stringify(q.body), signal: sig});
+    if(!r.ok) throw httpErr(r.status);
+    var reader = r.body.getReader();
+    var dec = new TextDecoder();
+    function handleBlock(block){
+      var line = String(block || "").trim();
+      if(line.indexOf("data:") !== 0) return;
+      var payload = line.slice(5).trim();
+      if(payload === "[DONE]") return;
+      try {
+        var j = JSON.parse(payload);
+        var ch0 = j.choices && j.choices[0];
+        if(ch0 && ch0.finish_reason) finishReason = ch0.finish_reason;
+        var tok = ch0 && ch0.delta && ch0.delta.content || "";
+        if(tok){ full += tok; if(onToken) onToken(tok); if(sink) sink.partial = full; }
+        var rk = (ch0 && ch0.delta && (ch0.delta.reasoning_content || ch0.delta.reasoning)) || "";
+        if(rk && sink) sink.reasoning = (sink.reasoning || "") + rk;
+      } catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    }
+    arm();
+    for(;;){
+      var rd = await reader.read();
+      if(rd.done) break;
+      arm();
+      buf += dec.decode(rd.value, {stream: true});
+      /* v37: 兼容 CRLF 服务商（\r\n\r\n 分隔），原先只按 \n\n 切分会解析失败 */
+      var parts = buf.split(/\r?\n\r?\n/);
+      buf = parts.pop();
+      for(var i = 0; i < parts.length; i++) handleBlock(parts[i]);
+    }
+    disarm();
+    /* v37: flush 解码器残留，并处理最后一个没有空行结尾的 data 块 */
+    try{ var _tail = dec.decode(); if(_tail) buf += _tail; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    if(buf.trim()) handleBlock(buf);
+    /* 流式截断自动续写一次(非流式补完, 续写部分同样走 onToken) */
+    if(looksTruncated(full, finishReason)){
+      try{
+        var more = await continueOnce(cfg, messages, full, opts.temperature,
+          {topP: opts.topP, maxTokens: opts.maxTokens, signal: opts.signal, reasoningEffort: re});
+        if(more){
+          var stitched = stitchOverlap(full, more);
+          var appended = stitched.slice(full.length);
+          full = stitched;
+          if(appended && onToken) onToken(appended);
+        }
+      }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    }
+    if(sink) sink.finish = finishReason || "";
+    return full.trim() || "(空回复)";
+  }catch(e){
+    disarm();
+    if(userAborted) throw abortErr();
+    if(timedOut){
+      var te = new Error("流式读取超时（" + Math.round(idleMs / 1000) + "s 无新内容）");
+      te.timedOut = true; te.partial = full || (sink && sink.partial) || "";
+      throw te;
+    }
+    if(e && typeof e === "object" && !e.partial){
+      try{ e.partial = full || (sink && sink.partial) || ""; }catch(_e){}
+    }
+    throw e;
+  } finally { disarm(); }
 }
 
 /* 诊断日志包装层：计时 + 成功/失败都落一条记录，再把结果/异常原样交还调用方 */
@@ -13633,6 +13673,7 @@ async function stream(cfg, messages, opts, onToken){
     return cfg.cleanLeak === false ? out : __cleanOut(out);
   }catch(e){
     /* 流式中断：用户实际看到的半截答复也要落盘（sink.partial 实时更新） */
+    try{ if(e && typeof e === "object" && !e.partial && sink && sink.partial) e.partial = sink.partial; }catch(_e){}
     __aiEmit({ts: t0, ms: Date.now() - t0, model: cfg.model, stream: true,
       tag: (opts && opts.tag) || "", messages: __aiSnap(messages), reply: sink.partial || "",
       partial: !!sink.partial,
@@ -15356,8 +15397,22 @@ async function send(runId, name, text, opts){
    *     已吐出部分内容才失败的不重试(避免 UI 活气泡内容翻倍)。
    * (2) 接口返回空回复: 同样重试一次; 再空就不把占位符当正文存档,
    *     只留一条 ghost 提示(显示给用户, 不进模型上下文)。 */
-  var gotToken = false;
-  var onTokWrap = opts.onToken ? function(t){ gotToken = true; opts.onToken(t); } : undefined;
+  var gotToken = false, streamed = "", autoRetry = false;
+  function __retryableNetErr(err){
+    if(!err) return false;
+    if(err.name === "AbortError") return false;
+    var st = Number(err.status || 0);
+    if(!st){ var mm = /(?:接口返回|HTTP)\s*(\d{3})/.exec(String(err.message || "")); if(mm) st = parseInt(mm[1], 10); }
+    if(st) return st === 408 || st === 429 || st >= 500;
+    return true; /* 网络断开/读取超时/流中断 */
+  }
+  function __stitchNet(a, b){
+    a = String(a || ""); b = String(b || "");
+    var mx = Math.min(24, a.length, b.length);
+    for(var n = mx; n > 0; n--){ if(a.slice(a.length - n) === b.slice(0, n)) return a + b.slice(n); }
+    return a + b;
+  }
+  var onTokWrap = function(t){ gotToken = true; streamed += String(t || ""); if(opts.onToken) opts.onToken(t); };
   async function acquire(){
     if(opts.stream === false){
       return await RP_NET.complete(cfg, b.messages, opts.temperature, null,
@@ -15371,7 +15426,7 @@ async function send(runId, name, text, opts){
   var lastErr = null;
   for(var attempt = 0; attempt < 2; attempt++){
     if(attempt === 1) await new Promise(function(res){ setTimeout(res, 1200); });
-    gotToken = false;
+    gotToken = false; streamed = "";
     try {
       reply = await acquire();
       lastErr = null;
@@ -15379,7 +15434,30 @@ async function send(runId, name, text, opts){
     } catch(e){
       if(e && e.name === "AbortError"){ ctrl.aborted = true; break; }
       lastErr = e;
-      if(gotToken) break; /* 已吐出部分内容: 不重试, 走原报错路径 */
+      if(gotToken){
+        /* 已输出部分正文：先保留它；可重试的中断自动用非流式续写一次，续写失败也不丢半截 */
+        var partial = String((e && e.partial) || streamed || "");
+        if(partial.trim()){
+          if(__retryableNetErr(e)){
+            try{
+              var cont = await RP_NET.complete(cfg, b.messages.concat([
+                {role: "assistant", content: partial},
+                {role: "user", content: "你的上一条回复在网络中断处中断了。请从断点继续写完，不要重复已经写过的内容，不要解释。"}
+              ]), opts.temperature, null,
+                {topP: opts.topP, maxTokens: opts.maxTokens, reasoningEffort: opts.reasoningEffort});
+              if(cont && String(cont).trim()){
+                var stitched = __stitchNet(partial, String(cont).trim());
+                var added = stitched.slice(partial.length);
+                if(added && opts.onToken) opts.onToken(added);
+                reply = stitched; lastErr = null; autoRetry = true; break;
+              }
+            }catch(e2){ /* 续写失败：保留半截正文 */ }
+          }
+          reply = partial; lastErr = null; autoRetry = true; break;
+        }
+        break;
+      }
+      if(!__retryableNetErr(e)) break;
     }
   }
   if(ctrl.aborted) return {history: h, aborted: true, stats: b.stats};
@@ -15524,6 +15602,7 @@ async function send(runId, name, text, opts){
   if(__pcRes && typeof __pcRes.text === "string") reply = __pcRes.text;
   /* S-4 召回指示器: 把本次注入的记忆段标签/世界书命中挂在消息上, 气泡 🧠 角标用 */
   var am = newMsg("assistant", reply);
+  if(autoRetry) am.autoRetry = true;
   am.extraPrompt = opts.extraPrompt || "";
   if(wireRes && ((wireRes.favorChanges && wireRes.favorChanges.length) || (wireRes.notices && wireRes.notices.length)))
     am.wire = {favorChanges: wireRes.favorChanges || [], notices: wireRes.notices || []};
@@ -16613,8 +16692,22 @@ async function sendTraverse(travId, text, opts){
   var ctrl = {aborted: false};
   /* PL-1: 与单聊 send() 同口径——空回复重试一次；再空只留 ghost 提示（不进模型上下文），
    * 不把 (空回复) 当正文入档，并标记 failed 让剧情节点不推进。 */
-  var gotToken = false;
-  var onTokWrap = opts.onToken ? function(t){ gotToken = true; opts.onToken(t); } : undefined;
+  var gotToken = false, streamed = "", autoRetry = false;
+  function __retryableNetErr(err){
+    if(!err) return false;
+    if(err.name === "AbortError") return false;
+    var st = Number(err.status || 0);
+    if(!st){ var mm = /(?:接口返回|HTTP)\s*(\d{3})/.exec(String(err.message || "")); if(mm) st = parseInt(mm[1], 10); }
+    if(st) return st === 408 || st === 429 || st >= 500;
+    return true;
+  }
+  function __stitchNet(a, b){
+    a = String(a || ""); b = String(b || "");
+    var mx = Math.min(24, a.length, b.length);
+    for(var n = mx; n > 0; n--){ if(a.slice(a.length - n) === b.slice(0, n)) return a + b.slice(n); }
+    return a + b;
+  }
+  var onTokWrap = function(t){ gotToken = true; streamed += String(t || ""); if(opts.onToken) opts.onToken(t); };
   async function acquire(){
     if(opts.stream === false){
       return await RP_NET.complete(cfg, b.messages, opts.temperature, null,
@@ -16628,7 +16721,7 @@ async function sendTraverse(travId, text, opts){
   var lastErr = null;
   for(var attempt = 0; attempt < 2; attempt++){
     if(attempt === 1) await new Promise(function(res){ setTimeout(res, 1200); });
-    gotToken = false;
+    gotToken = false; streamed = "";
     try {
       reply = await acquire();
       lastErr = null;
@@ -16636,7 +16729,29 @@ async function sendTraverse(travId, text, opts){
     } catch(e){
       if(e && e.name === "AbortError"){ ctrl.aborted = true; break; }
       lastErr = e;
-      if(gotToken) break;
+      if(gotToken){
+        var partial = String((e && e.partial) || streamed || "");
+        if(partial.trim()){
+          if(__retryableNetErr(e)){
+            try{
+              var cont = await RP_NET.complete(cfg, b.messages.concat([
+                {role: "assistant", content: partial},
+                {role: "user", content: "你的上一条回复在网络中断处中断了。请从断点继续写完，不要重复已经写过的内容，不要解释。"}
+              ]), opts.temperature, null,
+                {topP: opts.topP, maxTokens: opts.maxTokens, reasoningEffort: opts.reasoningEffort});
+              if(cont && String(cont).trim()){
+                var stitched = __stitchNet(partial, String(cont).trim());
+                var added = stitched.slice(partial.length);
+                if(added && opts.onToken) opts.onToken(added);
+                reply = stitched; lastErr = null; autoRetry = true; break;
+              }
+            }catch(e2){ /* 续写失败：保留半截正文 */ }
+          }
+          reply = partial; lastErr = null; autoRetry = true; break;
+        }
+        break;
+      }
+      if(!__retryableNetErr(e)) break;
     }
   }
   if(ctrl.aborted){
@@ -16846,6 +16961,7 @@ async function sendTraverse(travId, text, opts){
     regenLast.candidates.push(reply);
     regenLast.ci = regenLast.candidates.length - 1;
     regenLast.content = reply;
+    if(autoRetry) regenLast.autoRetry = true;
     if(__pcRes && __pcRes.data) regenLast.pcomments = __pcRes.data;
     else if(__pcRes && __pcRes.enabled){ try{ delete regenLast.pcomments; }catch(e){} }
     if(wireT && ((wireT.favorChanges && wireT.favorChanges.length) || (wireT.notices && wireT.notices.length)))
@@ -16857,6 +16973,7 @@ async function sendTraverse(travId, text, opts){
     regenLast.ts = Date.now();
   } else {
     var amT = newMsg("assistant", reply);
+    if(autoRetry) amT.autoRetry = true;
     if(wireT && ((wireT.favorChanges && wireT.favorChanges.length) || (wireT.notices && wireT.notices.length)))
       amT.wire = {favorChanges: wireT.favorChanges || [], notices: wireT.notices || []};
     if(wireT && wireT.sceneCard) amT.scene = wireT.sceneCard;
