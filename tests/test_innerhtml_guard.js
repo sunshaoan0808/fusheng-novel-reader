@@ -16,7 +16,7 @@ const { scanAll } = require(path.join(__dirname, "..", "tools", "scan_innerhtml.
 let pass = 0, fail = 0;
 const t = (name, cond, detail) => { cond ? pass++ : (fail++, console.log("FAIL:", name, detail || "")); };
 
-const C_BASELINE = 109; /* 注释：只许降不许升 */
+const C_BASELINE = 108; /* 注释：只许降不许升（chatHistReadErrorText 登记安全出口，C 110->108） */
 const scan = scanAll();
 
 t("C 类总数 <= 修复后基线 " + C_BASELINE + "（实测 " + scan.counts.C + "）",

@@ -392,8 +392,9 @@ function hasTemplateLiteral(term) {
 
 /* 已审安全出口（函数调用形态） */
 /* 已审安全 HTML 出口；promptDiag*（app_chat_settings.js）内部逐字段 esc（含属性/文本/空态文案），
- * 作为完整 HTML 面板拼进容器，登记后避免预拼 HTML 变量/调用误归 C 类。 */
-const SAFE_CALL = /^(?:esc|escH|escHtml|escA|escQ|escText|escT|jq|jqJ|jqT|icon|md|renderAnnotated|avatarHTML|chatAvatarHTML|modeBadgeHtml|prefBarsHTML|prefCountsHTML|prefRecentHTML|classicBtnLabel|classicCharLabel|assistantBtnLabel|personaBadgeHtml|encodeURIComponent|encodeURI|Number|parseInt|parseFloat|promptDiagOverview|promptDiagSegments|promptDiagWorldbook|promptDiagMemory|promptDiagHistory|promptDiagEmpty)\s*\(/;
+ * 作为完整 HTML 面板拼进容器，登记后避免预拼 HTML 变量/调用误归 C 类。
+ * chatHistReadErrorText（app_group.js）只按固定枚举返回固定中文提示，不含用户输入。 */
+const SAFE_CALL = /^(?:esc|escH|escHtml|escA|escQ|escText|escT|jq|jqJ|jqT|icon|md|renderAnnotated|avatarHTML|chatAvatarHTML|modeBadgeHtml|prefBarsHTML|prefCountsHTML|prefRecentHTML|classicBtnLabel|classicCharLabel|assistantBtnLabel|personaBadgeHtml|encodeURIComponent|encodeURI|Number|parseInt|parseFloat|promptDiagOverview|promptDiagSegments|promptDiagWorldbook|promptDiagMemory|promptDiagHistory|promptDiagEmpty|chatHistReadErrorText)\s*\(/;
 const NUM_EXPR = /^(?:Math\.|[\w$.]*\.length$|[\d\s+\-*/%().]+$|(?:i|j|k|idx|index|n|len|length|count|num|pct|step|ch)(?:\s*[+\-*/%]\s*\d+)?$|(?:i|j|k|idx|index|n|len|length|count|num|pct|step|ch)\s*[+\-*/%]\s*\w+$)/;
 
 function balancedParenEnd(s, openIdx) {
