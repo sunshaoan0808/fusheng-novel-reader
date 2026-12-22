@@ -135,7 +135,7 @@
    - ✅ `RP_SCENEIMG.styleCatalog` 导出 16+14+16+12 完整预设样例；`docs/reports/img-style-presets.md` 由 `tools/dump_img_styles.js` 生成
    - ✅ `RP_SCENEIMG.providerDecision` provider 决策矩阵：默认/显式 pollinations、api 齐备→api、api 缺配置→null 并给原因/可兜底、auto 优先 api、`allowPollinations:false` 不兜底；`generate` 改用该决策
    - ✅ ST 本地镜像同卡同预设：`张琪` + `[MoM]蛾摩拉☫2.4-国模特化`（两边均 146 条/66 启用），同句输入各跑一轮；记录见 `docs/reports/st-mirror-same-card-compare.md`
-   - 对照发现：浮生自动读卡 `character_book` 进入角色正文；ST 当前该卡世界书未激活且挂全局 `__陈若渝重制版`，回作者人格 79 字——下轮需在 ST 激活卡世界书/清全局世界并统一模型档再比
+   - 对照发现（两轮）：第一轮浮生自动读卡 `character_book` 进入角色正文；ST 回作者人格 79 字。第二轮清全局世界/补 `张琪_WB` 世界书后重试，ST 仍回 135 字蛾摩拉；浮生剥离世界书后仍输出张琪 501 字——归因为“MoM 预设身份层 vs 角色卡层”优先级差异，模型档也不同；下一步统一模型档并先抓两边 prompt 身份层位置
    - `test_img_presets_provider.js` 11 断言；`npm test` 613/613
 
 ### P0 · 安全收口（最后）
