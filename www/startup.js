@@ -28270,6 +28270,18 @@ function _plotRestoreBoundedInvalidation(world, snap, changes){
   }
   return changes;
 }
+/* 世界 tick 的原始 log 在 restore 之前写入，会把全图传播的 80 条 invalidated
+ * 记进日志，但实际状态已被 _plotRestoreBoundedInvalidation 收回。只把同一条
+ * 新 log 的 changes 换成收回后的 changes，避免日志/状态互相打脸。 */
+function _plotFixTickLog(state, beforeLen, changes){
+  try{
+    var log = state && state.log;
+    if(!Array.isArray(log) || !log.length) return;
+    if(beforeLen >= 0 && log.length <= beforeLen && log.length < 200) return;
+    var rec = log[log.length - 1];
+    if(rec && Array.isArray(rec.changes)) rec.changes = (Array.isArray(changes) ? changes : []).slice();
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
 /* 为 plotline 会话/plotrun 确保 st.worldTick 并落盘；已有世界状态不覆盖，返回 world state。 */
 function syncWorldTick(trav){
   if(!trav || trav.mode !== "plotline" || !trav.plotrunId) return null;
@@ -28295,9 +28307,11 @@ function syncWorldTick(trav){
           var beforeJ = "";
           try{ beforeJ = JSON.stringify(res.world); }catch(e){ beforeJ = ""; }
           var snapEv = _plotSnapEventStatuses(res.world);
+          var logLenBeforeSync = (res.world.log && Array.isArray(res.world.log)) ? res.world.log.length : 0;
           var rr = wt.tick(res.world, { days: 0, rules: rules });
           if(rr && rr.ok && rr.state){
             rr.changes = _plotRestoreBoundedInvalidation(rr.state, snapEv, rr.changes);
+            _plotFixTickLog(rr.state, logLenBeforeSync, rr.changes);
             res.world = rr.state;
             var afterJ = "";
             try{ afterJ = JSON.stringify(res.world); }catch(e){ afterJ = ""; }
@@ -28511,10 +28525,12 @@ function runWorldTick(travRef, opts){
     }
     var days = (o.days === undefined || o.days === null) ? 0 : o.days;
     var snapEvRun = _plotSnapEventStatuses(world);
+    var logLenBeforeRun = (world.log && Array.isArray(world.log)) ? world.log.length : 0;
     var r1 = wt.tick(world, { days: days, rules: rules });
     var state = r1.state;
     var changes = r1.changes ? r1.changes.slice() : [];
     changes = _plotRestoreBoundedInvalidation(state, snapEvRun, changes);
+    _plotFixTickLog(state, logLenBeforeRun, changes);
     state = _deriveRelationsInWorld(state, {});
     /* P1-j：普通正文/规避关键词不再直推 invalidated；事件失效只走 applyPlotAction
      * 规则行动校验。知识写入最多 canon→at_risk，且不在此路径激活分支。 */
@@ -28724,11 +28740,13 @@ function runBackgroundTick(travRef, opts){
     var snapEv = _plotSnapEventStatuses(world);
     var beforeJ = "";
     try{ beforeJ = JSON.stringify(world); }catch(e){ beforeJ = ""; }
+    var logLenBeforeAdv = (world.log && Array.isArray(world.log)) ? world.log.length : 0;
     var r1 = wt.tick(world, { days: days, rules: rules, reason: reason });
     if(!r1 || !r1.ok || !r1.state){ out.error = "tick_failed"; out.state = world; out.world = world; out.branch = st0.branch || null; return out; }
     var state = r1.state;
     var changes = r1.changes ? r1.changes.slice() : [];
     changes = _plotRestoreBoundedInvalidation(state, snapEv, changes);
+    _plotFixTickLog(state, logLenBeforeAdv, changes);
     state = _deriveRelationsInWorld(state, {});
     var afterDay = (state.clock && isFinite(state.clock.day)) ? state.clock.day : beforeDay;
     var tickChanged = (beforeDay !== afterDay) || changes.length > 0;

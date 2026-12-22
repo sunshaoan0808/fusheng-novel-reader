@@ -127,7 +127,10 @@
    - ST 宏安全白名单（`RP_PROMPT.subMacros`）：`char/user`、`newline/trim`、日期时间、`random/pick/roll`、`getvar`、`format_message_variable::stat_data`；不 eval/不递归/输入截断/原型键拒绝，char/user 值不二次展开
    - 长字段入库：`FIELD_MAX 20000→60000`、`WB_MAX 500→800`、`LIST_MAX 200→400`、`mes_example` 120k；raw 副本仍 20k 限长
    - 仍不执行酒馆卡外部 JS；测试 `test_var_statusbar.js` 9、`test_st_macros_safe.js` 11、`test_card_long_fields.js` 6；`npm test` 612/612
-5. **P2｜原著线真模型闭环**：两轮劝服→action 校验→事件 `invalidated`；与知识层一起用真模型复验
+5. ✅ **P2｜原著线真模型闭环（已完成）**
+   - dev 真实 `deepseek-v4.1-flash-fast`（水浒 `stage-11` / `event-e707`，知识层已加载）：一轮警告「沂岭有虎、岭下王婆家借宿」→ 模型回复质疑/防备 → 自动判定/行动校验通过 → `branch.active=true`、`invalidated=['event-e707','event-e708']`（上限 2）、`at_risk` 5 个、总事件 2014 不爆
+   - 发现并修日志口径：`wt.tick` 在 `_plotRestoreBoundedInvalidation` 之前写入全图传播 changes，导致 `worldTick.log` 记 80 条 invalidated 而实际状态只有 2 条；`runWorldTick/syncWorldTick/advanceWorldTick` 现在把最后一条 tick log 替换为收回后的 changes
+   - 配合知识层真模型复验：第4章“你是不是冰蝶”无确认句，第5章进入揭示点；全量 `npm test` 612/612
 6. **P2｜生图下一轮 / ST 镜子对照**：16+14+16+12 预设样例、provider 决策、同卡同预设对照
 
 ### P0 · 安全收口（最后）
