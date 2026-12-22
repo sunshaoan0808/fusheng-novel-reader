@@ -510,7 +510,8 @@ var LORE_MAX_HITS = 8;  /* 单次注入上限: 按 priority 取前 N, 避免触�
 /* textOrMessages: 字符串(老调用) 或消息数组(支持条目级 depth 扫描窗口)。
  * 返回 {text, hits:[标题...], hitDetails:[{title,probability,priority}...], placed:{段->文本}}。
  * hits 保持标题字符串数组 (老契约); Inspector 用 hitDetails 展示 probability/priority。 */
-function buildLoreLegacy(worldbook, recentText, budgetTokens){
+function buildLoreLegacy(worldbook, recentText, budgetTokens, maxHits){
+  var __cap = (maxHits != null && isFinite(+maxHits)) ? Math.max(1, Math.min(60, Math.floor(+maxHits))) : LORE_MAX_HITS;
   var sel = matchLoreLegacy(worldbook, recentText);
   var lines = [], hits = [], used = 0;
   var diags = [];
@@ -529,7 +530,7 @@ function buildLoreLegacy(worldbook, recentText, budgetTokens){
     }
     var __hit = sel.some(function(x){ return x.title === ne.title && x.text === ne.text; });
     if(__hit){
-      if(hits.length >= LORE_MAX_HITS){ d.reason = "hit-limit"; diags.push(d); return; }
+      if(hits.length >= __cap){ d.reason = "hit-limit"; diags.push(d); return; }
       var need = Math.min(tok, ne.budget);
       if(used + need > budgetTokens){ d.reason = "budget-exceeded"; diags.push(d); return; }
       lines.push(line); hits.push(ne.title || ""); used += need;
@@ -625,7 +626,7 @@ function markKeyLore(wb){
     return e;
   });
 }
-function buildLore(worldbook, textOrMessages, budgetTokens, msgCount){
+function buildLore(worldbook, textOrMessages, budgetTokens, msgCount, opts){
   try{
     if(typeof RP_TAGS !== "undefined" && RP_TAGS && typeof RP_TAGS.filterWorldbook === "function")
       worldbook = RP_TAGS.filterWorldbook(worldbook);
@@ -656,7 +657,10 @@ function buildLore(worldbook, textOrMessages, budgetTokens, msgCount){
         if(__lrc && __lrc.enabled) __loreRec = __lrc;
       }
     }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-    var res = RP_LOREBOOK.build(worldbook, textOrMessages, budgetTokens, msgCount, estTokens, __loreRec ? { recursive: __loreRec } : null);
+    var __loreOpts = {};
+    if(__loreRec) __loreOpts.recursive = __loreRec;
+    if(opts && opts.maxHits != null) __loreOpts.maxHits = opts.maxHits;
+    var res = RP_LOREBOOK.build(worldbook, textOrMessages, budgetTokens, msgCount, estTokens, Object.keys(__loreOpts).length ? __loreOpts : null);
     return {text: res.text, placed: res.placed,
       hits: res.hits.map(function(h){ return h.title; }), hitDetails: res.hits,
       diagnostics: res.diagnostics || []};
@@ -664,7 +668,7 @@ function buildLore(worldbook, textOrMessages, budgetTokens, msgCount){
   var rt = Array.isArray(textOrMessages)
     ? textOrMessages.slice(-4).map(function(m){ return m.content; }).join("\n")
     : textOrMessages;
-  return buildLoreLegacy(worldbook, rt, budgetTokens);
+  return buildLoreLegacy(worldbook, rt, budgetTokens, (opts && opts.maxHits != null) ? opts.maxHits : null);
 }
 /* placed 世界书拼到对应 prompt 段 (personality->core, scenario->background, exampleDialogs->examples) */
 function lorePlacedText(loreRes, anchor){
@@ -1459,7 +1463,10 @@ function buildMessages(card, ctx, budget){
   function add(kind, text){ if(text && P[kind] != null) perm.push({kind: kind, text: text, pri: P[kind]}); }
 
   // lore 用独立预算; 传消息数组以支持条目级 depth 扫描窗口; 触发可视化只显示实际注入的条目
-  var loreBudget = Math.min(900, Math.floor(avail * preset.loreRatio));
+  var __loreBudCfg = (budget && budget.loreBudget != null && isFinite(+budget.loreBudget) && +budget.loreBudget > 0)
+    ? Math.floor(+budget.loreBudget) : null;
+  var loreBudget = (__loreBudCfg != null) ? Math.max(100, Math.min(Math.floor(avail * 0.5), __loreBudCfg))
+    : Math.min(900, Math.floor(avail * preset.loreRatio));
   var histForLore = ctx.history || [];
   /* 2026-12-17 酒馆卡变量/条件世界书: 先确保本聊 stat_data 初值([InitVar]), 再对
      含 EJS 的条目求值, 只把命中的阶段段落注入 prompt。 */
@@ -1735,7 +1742,8 @@ function buildMessages(card, ctx, budget){
       }
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  var loreRes = buildLore(loreForKnower(__wbEval, name), histForLore, loreBudget, histForLore.length);
+  var loreRes = buildLore(loreForKnower(__wbEval, name), histForLore, loreBudget, histForLore.length,
+    (budget && budget.loreMaxHits != null) ? { maxHits: budget.loreMaxHits } : null);
   var loreHitTitles = loreRes.hits;
   var loreHitDetails = loreRes.hitDetails || null;
   var loreDiagnostics = loreRes.diagnostics || [];

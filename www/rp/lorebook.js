@@ -544,6 +544,7 @@ function build(entries, textOrMessages, budgetTokens, msgCount, estFn, opts){
   budgetTokens = Math.max(0, num(budgetTokens, 0));
   var isMessages = Array.isArray(textOrMessages);
   var res = matchDiag(entries, textOrMessages, msgCount, isMessages);
+  var __maxHits = (opts && opts.maxHits != null && isFinite(+opts.maxHits)) ? Math.max(1, Math.min(60, Math.floor(+opts.maxHits))) : LORE_MAX_HITS;
   var matched = res.matched;
   var diagMap = {};
   res.diags.forEach(function(d){ diagMap[d.id] = d; });
@@ -588,7 +589,7 @@ function build(entries, textOrMessages, budgetTokens, msgCount, estFn, opts){
     var line = "- 《" + (e.name || "无标题") + "》：" + e.content;
     var tok = estFn(line);
     if(d) d.tokens = tok;
-    if(hits.length + placedHits.length >= LORE_MAX_HITS){
+    if(hits.length + placedHits.length >= __maxHits){
       if(d && d.selected){ d.selected = false; d.reason = "hit-limit"; }
       return;
     }

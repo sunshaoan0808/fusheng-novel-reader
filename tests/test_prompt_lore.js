@@ -64,5 +64,19 @@ t("loreHits 不超过 8", b2.stats.loreHits.length <= 8);
 const bl2 = RP_PROMPT.buildLore(wb, "昨天去了大观园散步", 900);
 t("小量命中不受上限影响", bl2.hits.length === 2);
 
+/* P0/P2 世界书注入预算与命中上限可按 budget 覆盖（默认不变） */
+const blMore = RP_PROMPT.buildLore(wbBig, "贾府来人了", 100000, 1, {maxHits: 40});
+t("buildLore maxHits=40 可超默认 8", blMore.hits.length === 30);
+const b3 = RP_PROMPT.buildMessages(card, {
+  novel: "红楼梦", worldbook: wbBig, relations: [], memory: "",
+  history: [{role: "user", content: "贾府来人了"}],
+}, {maxContext: 8192, response: 512, loreBudget: 100000, loreMaxHits: 40});
+t("buildMessages loreBudget/loreMaxHits 覆盖生效", b3.stats.loreHits.length > 8 && b3.stats.loreHits.length <= 30);
+const b4 = RP_PROMPT.buildMessages(card, {
+  novel: "红楼梦", worldbook: wbBig, relations: [], memory: "",
+  history: [{role: "user", content: "贾府来人了"}],
+}, {maxContext: 8192, response: 512});
+t("不传覆盖仍保持默认 8", b4.stats.loreHits.length === 8);
+
 console.log(`prompt lore (cap): ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);

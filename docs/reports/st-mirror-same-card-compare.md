@@ -154,3 +154,38 @@
   - 浮生 `RP_LOREBOOK`/prompt 预算按关键词命中与预算只注入一部分（5.9k），所以总 prompt 更小、输出更短。
 - 两边都已进入角色正文，且 `张琪` 年龄/职业等事实一致；ST 额外有天时/兔子镜扩展 HTML。
 - 下一步若要“同体积”对照，应在浮生提高 lore 预算或注入 constant 世界书条目后重抓；当前默认行为更省 token，不一定需要对齐。
+
+## 第六轮：浮生提高 lore 预算/命中上限后的同体积复验
+
+新增可覆盖参数（默认不变：`loreBudget=900` 上限、`loreMaxHits=8`）：
+- `budget.loreBudget`：覆盖 `buildMessages` 的世界书 token 预算（仍受 `avail*0.5` 封顶）
+- `budget.loreMaxHits`：覆盖 `RP_LOREBOOK`/legacy 的单次命中条数上限
+- `app_plotline.js` 的 `sendOpts.budget` 透传 `rcfg.loreBudget / rcfg.loreMaxHits`
+
+### 复验设置
+
+- `张琪` 原卡（36 条世界书，28 启用）+ 去蛾摩拉预设 53 条 + 无历史
+- `rc.maxContext=2000000`、`rc.respTokens=30000`、`temp=1`、`top_p=0.9`
+- `rc.loreBudget=6000`、`rc.loreMaxHits=40`
+- 同句 `你好，用两三句话介绍一下你自己。`
+
+### 浮生实际请求（第六轮）
+
+- 主请求：**23 条消息 / 28432 字符**
+  - 其中世界书 system 段 **21395 字符**
+- `max_tokens=30000`
+- 回复：**1122 字符**，张琪视角正文
+
+### 与 ST 对齐结果
+
+| 指标 | ST | 浮生默认预算 | 浮生 loreBudget=6000/maxHits=40 |
+|---|---:|---:|---:|
+| 主请求总字符 | 30349 | 13009 | **28432** |
+| 最大单段 | 24749（user） | 5972（system） | **21395（system）** |
+| 输出字数 | 9394 | 681 | **1122** |
+
+### 结论
+
+- 调高 lore 预算与命中上限后，浮生主请求从 13009 → **28432 字符**，世界书段从 5972 → **21395 字符**，已非常接近 ST 的 30349 字符（差值主要来自 ST 扩展注入/单条大 user 段；浮生保持分层 system 段）。
+- 说明前几轮的长度差确实来自**世界书注入预算/命中上限**，而非预设解析或 token 上限。
+- 默认值仍保持 900 / 8（更省 token）；`loreBudget/loreMaxHits` 作为可选覆盖保留，测试 `test_prompt_lore.js` 新增 3 断言覆盖该行为。
