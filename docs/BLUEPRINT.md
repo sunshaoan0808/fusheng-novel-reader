@@ -110,10 +110,13 @@
    - 续写失败仍保留半截正文，不落致命 ghost；401/402/400 不重试，429/5xx/网络/超时按重试路径
    - 回复消息带 `autoRetry`，名牌显示「续写」；不重复写用户消息/历史
    - `test_stream_recovery.js` 14 断言；`npm test` 607/607
-2. **P1｜通用防剧透与人物知识层（把《网调》特例引擎化）**
-   - 剧本包元数据：`revealAt` / `knower` / `secret`；按当前幕过滤世界书、角色卡、事实、ledger、timeline，未到阶段不注入 prompt
-   - 每个角色维护「知道 / 怀疑 / 不知道」；旁白、选项与角色行动同受知识边界约束
-   - 迁移《网调》硬编码；新剧本包无需改代码；以第1~5章、第28~29章做回归
+2. ✅ **P1｜通用防剧透与人物知识层（已完成）**
+   - 新增 `RP_KNOWLEDGE`（随 `rp/prompt.js` 启动）：读取包 `knowledge` 元数据或内置注册表，不按包 id 写死
+   - 元数据：`secrets[{id,label,revealAt,clue,pair,rewrites,knowers{suspectAt,knowAt}}]`、`prompts[{min,max,stages,text}]`
+   - 按当前幕遮罩世界书/角色卡/记忆/城市场景，过滤带 `revealAt` 或 `{secret,knower}` 的对象（世界书/ledger/timeline 同构可用）；未到阶段不注入 prompt
+   - 每个角色按幕计算「知道/怀疑/不知道」，与 `prompts` 一起约束旁白、选项与角色行动
+   - 《网调》硬编码（`_SPOILER_PKG`/`_maskEarlyStage`/`plotSpoilerRule`）已迁到 `data/distill_pkg_wangdiao.js` 的 `__FS_PKG_KNOWLEDGE__`；seed 时写入 `pkg.knowledge`，随导出携带
+   - `test_knowledge_layer.js` 23 断言；`npm test` 608/608
 3. **P1｜《网调》第1~6章可玩样本线**
    - 节点节拍、关键场景触发、连续章节标签、第5章揭示点；验证不剧透、不中断、身份不重置
    - 先验收这一条，再扩更多剧本包

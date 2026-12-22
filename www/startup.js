@@ -5206,6 +5206,278 @@ try{
 return __api;
 })();
 
+
+/* ===== 通用剧本包知识边界 / 防剧透层（原 rp/knowledge.js，随 prompt.js 启动加载） ===== */
+/* 通用剧本包知识边界 / 防剧透层（P1）
+ *
+ * 数据来源：剧本包 pkg.knowledge（导入/导出随 meta 携带），或内置注册表
+ * window.__FS_PKG_KNOWLEDGE__[pkgId]。不再按包 id 写死任何剧情。
+ *
+ * 最小 schema：
+ * knowledge = {
+ *   secrets: [{
+ *     id, label,                 // label 只在揭示后注入 prompt；揭示前用 alias/代号
+ *     revealAt,                  // stage 索引（0 起）达到后才允许旁白/选项/模型明示
+ *     clue,                      // 揭示前的提示口径
+ *     pair: [A, B],              // 可选：揭示前遮罩「A（B）/A就是B/A是B」等确认句
+ *     rewrites: [{before, find, replace, pattern, flags}], // 包内文本遮罩规则
+ *     knowers: {角色名: {suspectAt, knowAt}}
+ *   }],
+ *   prompts: [{min, max, stages, text}], // 按幕追加的边界口径
+ *   rewrites: [...],           // 包级文本遮罩规则
+ *   instruction: "..."         // 额外总则
+ * }
+ *
+ * 约定：
+ * - 揭示前不把 secret.label / text 放进入 prompt；角色状态只显示「知道/怀疑/不知道」；
+ * - 字符串过 maskText；对象带 revealAt 或 {secret, knower} 在未满足时直接剔除；
+ * - 角色状态由 knowers 计算，并同时约束旁白、选项与角色行动。
+ */
+var RP_KNOWLEDGE = (function(){
+"use strict";
+var STATE_CN = { know: "知道", suspect: "怀疑", unknown: "不知道" };
+
+function _warn(e){ try{ console.warn('[fusheng]', e && e.message || e); }catch(_e){} }
+function _pkgId(id){
+  var s = String(id == null ? "" : id);
+  return s.indexOf("distill_") === 0 ? s.slice(8) : s;
+}
+function _stageNum(v){ var n = Number(v); return (isFinite(n) && n >= 0) ? Math.floor(n) : 0; }
+function _asStage(v, def){ var n = Number(v); return (isFinite(n) && n >= 0) ? Math.floor(n) : def; }
+
+function metaFor(runIdOrPkg){
+  try{
+    var id = _pkgId(runIdOrPkg);
+    if(!id) return null;
+    var pkg = null;
+    try{ if(typeof DISTILL_PACKAGE !== "undefined" && DISTILL_PACKAGE && DISTILL_PACKAGE.getPackage) pkg = DISTILL_PACKAGE.getPackage(id); }catch(e){}
+    var m = (pkg && pkg.knowledge) ? pkg.knowledge : null;
+    if(!m && typeof window !== "undefined" && window && window.__FS_PKG_KNOWLEDGE__) m = window.__FS_PKG_KNOWLEDGE__[id] || null;
+    if(!m || typeof m !== "object") return null;
+    return m;
+  }catch(e){ _warn(e); return null; }
+}
+function hasKnowledge(runId){ return !!metaFor(runId); }
+
+function _knowerObj(sec, name){
+  if(!sec || !sec.knowers || typeof sec.knowers !== "object") return null;
+  var k = sec.knowers[name];
+  if(k == null) return null;
+  if(typeof k === "number") return { knowAt: k };
+  return k;
+}
+function _stateOf(sec, name, stage){
+  var k = _knowerObj(sec, name);
+  if(!k) return "unknown";
+  var knowAt = _asStage(k.knowAt != null ? k.knowAt : k.at, null);
+  var suspectAt = _asStage(k.suspectAt != null ? k.suspectAt : k.suspect, null);
+  if(knowAt != null && stage >= knowAt) return "know";
+  if(suspectAt != null && stage >= suspectAt) return "suspect";
+  return "unknown";
+}
+function _revealed(sec, stage){
+  var r = _asStage(sec && (sec.revealAt != null ? sec.revealAt : sec.revealAtStage), null);
+  return r == null ? false : stage >= r;
+}
+function secretStates(runId, stage){
+  var m = metaFor(runId); if(!m) return [];
+  var st = _stageNum(stage);
+  var out = [];
+  (Array.isArray(m.secrets) ? m.secrets : []).forEach(function(sec, i){
+    if(!sec || typeof sec !== "object") return;
+    var states = {};
+    Object.keys(sec.knowers || {}).forEach(function(name){ states[name] = _stateOf(sec, name, st); });
+    out.push({ id: String(sec.id || ("secret-" + i)), label: String(sec.label || sec.id || ""),
+      revealed: _revealed(sec, st), states: states });
+  });
+  return out;
+}
+
+function _applyRewrite(s, rw, stage){
+  if(!rw || typeof rw !== "object") return s;
+  var before = _asStage(rw.before != null ? rw.before : rw.beforeStage, null);
+  if(before != null && stage >= before) return s;
+  var from = _asStage(rw.from != null ? rw.from : rw.after, null);
+  if(from != null && stage < from) return s;
+  var to = (rw.replace != null) ? String(rw.replace) : "";
+  if(typeof rw.pattern === "string" && rw.pattern){
+    try{ return s.replace(new RegExp(rw.pattern, rw.flags || "g"), to); }catch(e){ return s; }
+  }
+  if(typeof rw.find === "string" && rw.find) return s.split(rw.find).join(to);
+  return s;
+}
+function _escRe(v){ return String(v == null ? "" : v).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); }
+function _maskPairs(s, sec, stage){
+  if(!sec || !Array.isArray(sec.pair) || sec.pair.length < 2) return s;
+  if(_revealed(sec, stage)) return s;
+  var a = String(sec.pair[0] || ""), b = String(sec.pair[1] || "");
+  if(!a || !b) return s;
+  var A = _escRe(a), B = _escRe(b);
+  var reps = [
+    [new RegExp(A + "\\s*[（(][^）)]*" + B + "[^）)]*[）)]", "g"), a],
+    [new RegExp(B + "\\s*[（(][^）)]*" + A + "[^）)]*[）)]", "g"), b],
+    [new RegExp("确认\\s*" + A + "\\s*(?:就是|是|为|=|＝)?\\s*" + B, "g"), "怀疑" + a + "与" + b + "有关联"],
+    [new RegExp("确认\\s*" + B + "\\s*(?:就是|是|为|=|＝)?\\s*" + A, "g"), "怀疑" + b + "与" + a + "有关联"],
+    [new RegExp(A + "\\s*(?:就是|是|为|=|＝)\\s*" + B, "g"), a + "与" + b + "的关联尚未确认"],
+    [new RegExp(B + "\\s*(?:就是|是|为|=|＝)\\s*" + A, "g"), b + "与" + a + "的关联尚未确认"],
+    [new RegExp(A + "\\s*[\\/／]\\s*" + B, "g"), a],
+    [new RegExp(B + "\\s*[\\/／]\\s*" + A, "g"), b]
+  ];
+  for(var i = 0; i < reps.length; i++) s = s.replace(reps[i][0], reps[i][1]);
+  return s;
+}
+function maskText(runId, text, stage){
+  var s = String(text == null ? "" : text);
+  if(!s) return s;
+  var m = metaFor(runId); if(!m) return s;
+  var st = _stageNum(stage);
+  (Array.isArray(m.rewrites) ? m.rewrites : []).forEach(function(rw){ s = _applyRewrite(s, rw, st); });
+  (Array.isArray(m.secrets) ? m.secrets : []).forEach(function(sec){
+    if(!sec || typeof sec !== "object") return;
+    s = _maskPairs(s, sec, st);
+    (Array.isArray(sec.rewrites) ? sec.rewrites : []).forEach(function(rw){ s = _applyRewrite(s, rw, st); });
+  });
+  return s;
+}
+
+function _filterDepth(runId, v, stage, depth){
+  if(depth > 12) return v;
+  if(typeof v === "string") return maskText(runId, v, stage);
+  if(Array.isArray(v)){
+    var arr = [];
+    for(var i = 0; i < v.length; i++){
+      var fi = _filterDepth(runId, v[i], stage, depth + 1);
+      if(fi !== undefined) arr.push(fi);
+    }
+    return arr;
+  }
+  if(v && typeof v === "object"){
+    if(v.revealAt != null){
+      var ra = _asStage(v.revealAt, null);
+      if(ra != null && _stageNum(stage) < ra) return undefined;
+    }
+    if(v.secret && v.knower){
+      var m = metaFor(runId);
+      var sec = m && (m.secrets || []).filter(function(x){ return x && String(x.id) === String(v.secret); })[0];
+      if(sec){
+        var state = _stateOf(sec, String(v.knower), _stageNum(stage));
+        if(state !== "know") return undefined;
+      }
+    }
+    var out = {};
+    Object.keys(v).forEach(function(k){
+      var fv = _filterDepth(runId, v[k], stage, depth + 1);
+      if(fv !== undefined) out[k] = fv;
+    });
+    return out;
+  }
+  return v;
+}
+function filterValue(runId, value, stage){ return _filterDepth(runId, value, stage, 0); }
+
+function _matchPromptRule(rule, stage){
+  if(!rule || typeof rule !== "object") return false;
+  if(Array.isArray(rule.stages) && rule.stages.map(_stageNum).indexOf(stage) < 0) return false;
+  var mn = _asStage(rule.min != null ? rule.min : rule.after, null);
+  var mx = _asStage(rule.max != null ? rule.max : rule.before, null);
+  if(mn != null && stage < mn) return false;
+  if(mx != null && stage >= mx) return false;
+  return true;
+}
+function _stateLines(m, stage){
+  var lines = [];
+  (Array.isArray(m.secrets) ? m.secrets : []).forEach(function(sec, i){
+    if(!sec || typeof sec !== "object") return;
+    var kn = Object.keys(sec.knowers || {});
+    if(!kn.length) return;
+    var rev = _revealed(sec, stage);
+    var label = rev ? String(sec.label || sec.id || ("秘密" + (i + 1))) : String(sec.alias || ("秘密#" + (i + 1)));
+    var parts = kn.map(function(name){ return name + "：" + STATE_CN[_stateOf(sec, name, stage)]; });
+    if(rev) lines.push("关于「" + label + "」：" + parts.join("；") + "。");
+    else lines.push("尚未揭示的" + label + "（不得点名内容）：" + parts.join("；") + "。");
+  });
+  return lines;
+}
+function promptRule(runId, stage){
+  var m = metaFor(runId); if(!m) return "";
+  var st = _stageNum(stage);
+  var out = [];
+  (Array.isArray(m.prompts) ? m.prompts : []).forEach(function(rule){
+    if(_matchPromptRule(rule, st) && rule.text) out.push(String(rule.text));
+  });
+  var stLines = _stateLines(m, st);
+  if(stLines.length){
+    out.push("【人物知识状态·本幕口径】" + stLines.join(" ") +
+      " 旁白、选项与角色行动都必须遵守：不知道的角色不得说出、暗示或按该信息行动；只怀疑的角色只能依据线索试探；知道的角色也需符合其性格与立场，不得替旁白说破。");
+  }
+  if(m.instruction) out.push(String(m.instruction));
+  return out.join("\n");
+}
+
+function stageForTrav(trav){
+  try{
+    if(!trav || !trav.plotrunId || typeof RP_PLOTRUN === "undefined" || !RP_PLOTRUN) return null;
+    var st = RP_PLOTRUN.load(trav.plotrunId);
+    if(!st || !st.stageId) return null;
+    var stages = RP_PLOTRUN.listStages(trav.worldId) || [];
+    for(var i = 0; i < stages.length; i++){
+      if(stages[i] && stages[i].id === st.stageId) return i;
+    }
+    return null;
+  }catch(e){ return null; }
+}
+function promptForTrav(trav){
+  try{
+    if(!trav || !trav.worldId) return "";
+    var idx = stageForTrav(trav);
+    if(idx == null) idx = _asStage(trav.entryChapter, 0);
+    return promptRule(trav.worldId, idx);
+  }catch(e){ return ""; }
+}
+function contextForTrav(trav){
+  try{
+    if(!trav || !trav.worldId) return null;
+    var m = metaFor(trav.worldId); if(!m) return null;
+    var idx = stageForTrav(trav);
+    if(idx == null) idx = _asStage(trav.entryChapter, 0);
+    return { stage: idx, runId: trav.worldId, meta: m,
+      mask: function(t){ return maskText(trav.worldId, t, idx); },
+      filter: function(v){ return filterValue(trav.worldId, v, idx); },
+      prompt: promptRule(trav.worldId, idx) };
+  }catch(e){ return null; }
+}
+
+function _maskObj(runId, o, stage, depth){
+  if(depth > 12 || o == null) return o;
+  if(typeof o === "string") return maskText(runId, o, stage);
+  if(Array.isArray(o)) return o.map(function(x){ return _maskObj(runId, x, stage, depth + 1); });
+  if(typeof o === "object"){
+    var r = {};
+    Object.keys(o).forEach(function(k){ r[k] = _maskObj(runId, o[k], stage, depth + 1); });
+    return r;
+  }
+  return o;
+}
+
+return {
+  version: 1,
+  metaFor: metaFor,
+  hasKnowledge: hasKnowledge,
+  secretStates: secretStates,
+  stateOf: _stateOf,
+  isRevealed: _revealed,
+  maskText: maskText,
+  maskObject: function(runId, o, stage){ return _maskObj(runId, o, _stageNum(stage), 0); },
+  filterValue: filterValue,
+  promptRule: promptRule,
+  promptForTrav: promptForTrav,
+  stageForTrav: stageForTrav,
+  contextForTrav: contextForTrav,
+  stateLabel: function(s){ return STATE_CN[s] || STATE_CN.unknown; }
+};
+})();
+if(typeof window !== "undefined" && window) window.RP_KNOWLEDGE = RP_KNOWLEDGE;
+
 ;
 
 /* STARTUP: rp/preset.js */
@@ -27359,7 +27631,7 @@ function sealLoreEntries(list, cutoff){
   }).filter(Boolean);
 }
 /* 世界卡（World Bible v1）：书中世界=小说+常驻世界书；卡片世界=卡片设定+自带世界书 */
-function buildWorldBible(kind, id, cutoff){
+function buildWorldBible(kind, id, cutoff, trav){
 var name = worldDisplayName(kind, id);
 try{
 if(typeof RP_TAGS!== "undefined" && RP_TAGS && RP_TAGS.cleanName) name = RP_TAGS.cleanName(name);
@@ -27416,6 +27688,16 @@ loreEntries.push({title: "AI 补完 · 剧情锚点", content: a, constant: true
 }
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 loreEntries = sealLoreEntries(loreEntries, cutoff);
+  /* P1: 按当前幕的知识边界过滤世界书 / 世界背景；未到 revealAt 的条目不注入 prompt。 */
+  try{
+    if(trav && typeof RP_KNOWLEDGE !== "undefined" && RP_KNOWLEDGE){
+      var __kc = RP_KNOWLEDGE.contextForTrav(trav);
+      if(__kc){
+        bg = __kc.mask(bg);
+        loreEntries = __kc.filter(loreEntries);
+      }
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 return {key: kind + ":" + id, name: name, bg: bg, loreEntries: loreEntries, greeting: greeting};
 }
 
@@ -28703,25 +28985,11 @@ function plotPerspectiveRule(){
 /* 《网调》防剧透知识边界：第1~4章只给线索和怀疑，第5章《搜查》才由沈渊确认；
  * 沈清鸢到第28章《赴约》开门才认出主人是沈渊，第29章才在明面上试探。 */
 function plotSpoilerRule(trav){
+  /* P1: 通用知识边界由剧本包 knowledge 元数据驱动；不再写死《网调》包 id/章节。 */
   try{
-    if(!trav || !trav.plotrunId || String(trav.worldId || "") !== "distill_pkg_mxvli5hy_nbdh") return "";
-    if(typeof RP_PLOTRUN === "undefined" || !RP_PLOTRUN || typeof RP_PLOTRUN.listStages !== "function") return "";
-    var st = RP_PLOTRUN.load(trav.plotrunId);
-    if(!st) return "";
-    var stages = RP_PLOTRUN.listStages(trav.worldId) || [];
-    var idx = -1, title = "";
-    for(var i=0;i<stages.length;i++){ if(stages[i] && stages[i].id === st.stageId){ idx = i; title = String(stages[i].title || ""); break; } }
-    if(idx < 0) return "";
-    if(idx < 5){
-      return "【剧透边界·重要】本幕处于第1~4章：一个网络身份与现实中某个人是否同一人尚未被确认，沈渊只有线索、怀疑与试探；任何角色（包括旁白、选项和内心描写）都不得把网络身份与现实人物直接划等号，不得让该网络身份以现实身份行动或自称，也不得提前使用后续才确认的信息。玩家若追问，只能给不确定的线索。";
-    }
-    if(/第28章/.test(title)){
-      return "【人物知识边界】沈渊已确认沈清鸢就是冰蝶；沈清鸢在本章开门见到伪装的沈渊时已经认出“主人”就是他，但不会立刻拆穿，会先配合试探。不要让其他角色替玩家说破。";
-    }
-    if(/第29章/.test(title)){
-      return "【人物知识边界】沈清鸢已认出主人是沈渊，会用“小渊”试探；沈渊仍不确定她知道了多少。按当前节点演，不要替玩家或旁白直接解释她何时知道。";
-    }
-    return "【人物知识边界】沈渊已确认沈清鸢就是冰蝶（第5章起）；但沈清鸢不知道“主人”就是沈渊，直到第28章《赴约》开门才认出。在此之前，禁止让沈清鸢说出、暗示或表现出她知道主人是沈渊，也禁止让她叫“小渊”指代主人。";
+    if(!trav || !trav.plotrunId || !trav.worldId) return "";
+    if(typeof RP_KNOWLEDGE === "undefined" || !RP_KNOWLEDGE) return "";
+    return RP_KNOWLEDGE.promptForTrav(trav);
   }catch(e){ return ""; }
 }
 function branchPromptFor(trav){
@@ -31498,7 +31766,10 @@ var stP = (budget && budget.stPreset && Array.isArray(budget.stPreset.prompts) &
   typeof RP_PRESET!== "undefined") ? budget.stPreset : null;
 
 var cutoff = chapterCutoffFor(trav, ctx);
-var bible = buildWorldBible(trav.worldKind, trav.worldId, cutoff);
+var bible = buildWorldBible(trav.worldKind, trav.worldId, cutoff, trav);
+  /* P1: 剧本包知识元数据（如《网调》身份揭示）统一按当前幕过滤 prompt 素材。 */
+  var __kg = null;
+  try{ if(typeof RP_KNOWLEDGE !== "undefined" && RP_KNOWLEDGE) __kg = RP_KNOWLEDGE.contextForTrav(trav); }catch(e){ __kg = null; }
 var st = getState(trav.id);
 var recentText = (ctx.history || []).slice(-4).map(function(m){ return m.content;}).join("\n");
 
@@ -31510,9 +31781,13 @@ add(trav.mode === "soul" ? soulNarratorInstr(trav) : TRAV_NARRATOR_INSTR, 6.5);
 var castQuery = (ctx.history || []).slice(-6).map(function(m){ return m.content || ""; }).join(" ") +
   " " + [trav.anchorTitle, trav.entryPlace, trav.entryEvent].filter(Boolean).join(" ");
 var cast = castBriefs(trav, castQuery);
+  if(__kg){ try{ cast = __kg.mask(cast || ""); }catch(e){} }
 add(cast? "「在场人物」\n「本场人物事实包（核心常驻，细节按场景召回）」\n" + cast: "", 10);
-add(ctx.memory? "「长期记忆」\n" + ctx.memory: "", 20);
+  var __mem = ctx.memory || "";
+  if(__kg && __mem){ try{ __mem = __kg.mask(__mem); }catch(e){} }
+add(__mem? "「长期记忆」\n" + __mem: "", 20);
 var wb = (bible.loreEntries || []).concat(sealLoreEntries(ctx.worldbook || [], cutoff));
+  if(__kg){ try{ wb = __kg.filter(wb); }catch(e){} }
 // 去重: 同一 title+content 只保留一条 (防调用方把 run.worldbook 又传一遍)
 var seen = {}, wb2 = [];
 wb.forEach(function(e){
@@ -31531,6 +31806,7 @@ add(stTxt, 8);
  * 之前, 与单聊经典序 stage→speech 的相对位置一致。 */
 var stg = travStageFor(trav, ctx);
 var tcard = stg.card;
+  if(__kg && tcard){ try{ tcard = __kg.filter(tcard); }catch(e){} }
 if(trav.mode === "soul") add("「玩家角色」以下【核心人设】【外貌与举止】【人物背景】等第三人称描述，全都指玩家本人扮演的「" + (trav.charName || "") + "」，与叙事中的「你」是同一个人；不是另一个出场人物，不得与「你」并存成两个主体。", 3.8);
 cardFullSegs(tcard, trav, cutoff).forEach(function(sg){ segs.push(sg); });
 if(stg.text) add(stg.text, 6.8);
@@ -31563,7 +31839,7 @@ try{
 
 if(stP){
 /* ---- ST 预设组装 ---- */
-var parts = travParts(trav, bible, loreRes, stg, st, ctx);
+var parts = travParts(trav, bible, loreRes, stg, st, Object.assign({}, ctx, {memory: __mem}));
 var pList = (typeof RP_PRESET!== "undefined" && RP_PRESET.effectivePrompts)
   ? RP_PRESET.effectivePrompts(stP) : stP.prompts.slice();
 /* P0-1: 合成 marker 补回三段（与 prompt.js 对 sysprompt/flair 的合成同法）。
@@ -31703,7 +31979,7 @@ function leanOpeningPreset(preset){
   }catch(e){ console.warn('[fusheng]', e && e.message || e); return preset; }
 }
 async function genOpening(trav, cfg, callChat, opts){
-var bible = buildWorldBible(trav.worldKind, trav.worldId);
+var bible = buildWorldBible(trav.worldKind, trav.worldId, null, trav);
 var pls = plotlineStage(trav);
 var forceAI = !!(opts && (opts.regen || opts.force));
 var hasPre = !!(pls && pls.opening && !pls.opening.fromSummary);
@@ -31777,7 +32053,7 @@ if(t && t.trim()){
 return offlineOpening(trav);
 }
 function offlineOpening(trav){
-var bible = buildWorldBible(trav.worldKind, trav.worldId);
+var bible = buildWorldBible(trav.worldKind, trav.worldId, null, trav);
 if(trav.mode === "soul") return soulOpening(trav, bible, plotlineStage(trav));
 var who = "你以" + identityOneLiner(trav) + "的身份";
 /* 卡片世界: 离线模板也带上卡片的世界设定, 不再是纯套话 */

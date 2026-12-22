@@ -176,7 +176,7 @@ function sealLoreEntries(list, cutoff){
   }).filter(Boolean);
 }
 /* 世界卡（World Bible v1）：书中世界=小说+常驻世界书；卡片世界=卡片设定+自带世界书 */
-function buildWorldBible(kind, id, cutoff){
+function buildWorldBible(kind, id, cutoff, trav){
 var name = worldDisplayName(kind, id);
 try{
 if(typeof RP_TAGS!== "undefined" && RP_TAGS && RP_TAGS.cleanName) name = RP_TAGS.cleanName(name);
@@ -233,6 +233,16 @@ loreEntries.push({title: "AI 补完 · 剧情锚点", content: a, constant: true
 }
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 loreEntries = sealLoreEntries(loreEntries, cutoff);
+  /* P1: 按当前幕的知识边界过滤世界书 / 世界背景；未到 revealAt 的条目不注入 prompt。 */
+  try{
+    if(trav && typeof RP_KNOWLEDGE !== "undefined" && RP_KNOWLEDGE){
+      var __kc = RP_KNOWLEDGE.contextForTrav(trav);
+      if(__kc){
+        bg = __kc.mask(bg);
+        loreEntries = __kc.filter(loreEntries);
+      }
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 return {key: kind + ":" + id, name: name, bg: bg, loreEntries: loreEntries, greeting: greeting};
 }
 
@@ -1520,25 +1530,11 @@ function plotPerspectiveRule(){
 /* 《网调》防剧透知识边界：第1~4章只给线索和怀疑，第5章《搜查》才由沈渊确认；
  * 沈清鸢到第28章《赴约》开门才认出主人是沈渊，第29章才在明面上试探。 */
 function plotSpoilerRule(trav){
+  /* P1: 通用知识边界由剧本包 knowledge 元数据驱动；不再写死《网调》包 id/章节。 */
   try{
-    if(!trav || !trav.plotrunId || String(trav.worldId || "") !== "distill_pkg_mxvli5hy_nbdh") return "";
-    if(typeof RP_PLOTRUN === "undefined" || !RP_PLOTRUN || typeof RP_PLOTRUN.listStages !== "function") return "";
-    var st = RP_PLOTRUN.load(trav.plotrunId);
-    if(!st) return "";
-    var stages = RP_PLOTRUN.listStages(trav.worldId) || [];
-    var idx = -1, title = "";
-    for(var i=0;i<stages.length;i++){ if(stages[i] && stages[i].id === st.stageId){ idx = i; title = String(stages[i].title || ""); break; } }
-    if(idx < 0) return "";
-    if(idx < 5){
-      return "【剧透边界·重要】本幕处于第1~4章：一个网络身份与现实中某个人是否同一人尚未被确认，沈渊只有线索、怀疑与试探；任何角色（包括旁白、选项和内心描写）都不得把网络身份与现实人物直接划等号，不得让该网络身份以现实身份行动或自称，也不得提前使用后续才确认的信息。玩家若追问，只能给不确定的线索。";
-    }
-    if(/第28章/.test(title)){
-      return "【人物知识边界】沈渊已确认沈清鸢就是冰蝶；沈清鸢在本章开门见到伪装的沈渊时已经认出“主人”就是他，但不会立刻拆穿，会先配合试探。不要让其他角色替玩家说破。";
-    }
-    if(/第29章/.test(title)){
-      return "【人物知识边界】沈清鸢已认出主人是沈渊，会用“小渊”试探；沈渊仍不确定她知道了多少。按当前节点演，不要替玩家或旁白直接解释她何时知道。";
-    }
-    return "【人物知识边界】沈渊已确认沈清鸢就是冰蝶（第5章起）；但沈清鸢不知道“主人”就是沈渊，直到第28章《赴约》开门才认出。在此之前，禁止让沈清鸢说出、暗示或表现出她知道主人是沈渊，也禁止让她叫“小渊”指代主人。";
+    if(!trav || !trav.plotrunId || !trav.worldId) return "";
+    if(typeof RP_KNOWLEDGE === "undefined" || !RP_KNOWLEDGE) return "";
+    return RP_KNOWLEDGE.promptForTrav(trav);
   }catch(e){ return ""; }
 }
 function branchPromptFor(trav){
@@ -4315,7 +4311,10 @@ var stP = (budget && budget.stPreset && Array.isArray(budget.stPreset.prompts) &
   typeof RP_PRESET!== "undefined") ? budget.stPreset : null;
 
 var cutoff = chapterCutoffFor(trav, ctx);
-var bible = buildWorldBible(trav.worldKind, trav.worldId, cutoff);
+var bible = buildWorldBible(trav.worldKind, trav.worldId, cutoff, trav);
+  /* P1: 剧本包知识元数据（如《网调》身份揭示）统一按当前幕过滤 prompt 素材。 */
+  var __kg = null;
+  try{ if(typeof RP_KNOWLEDGE !== "undefined" && RP_KNOWLEDGE) __kg = RP_KNOWLEDGE.contextForTrav(trav); }catch(e){ __kg = null; }
 var st = getState(trav.id);
 var recentText = (ctx.history || []).slice(-4).map(function(m){ return m.content;}).join("\n");
 
@@ -4327,9 +4326,13 @@ add(trav.mode === "soul" ? soulNarratorInstr(trav) : TRAV_NARRATOR_INSTR, 6.5);
 var castQuery = (ctx.history || []).slice(-6).map(function(m){ return m.content || ""; }).join(" ") +
   " " + [trav.anchorTitle, trav.entryPlace, trav.entryEvent].filter(Boolean).join(" ");
 var cast = castBriefs(trav, castQuery);
+  if(__kg){ try{ cast = __kg.mask(cast || ""); }catch(e){} }
 add(cast? "「在场人物」\n「本场人物事实包（核心常驻，细节按场景召回）」\n" + cast: "", 10);
-add(ctx.memory? "「长期记忆」\n" + ctx.memory: "", 20);
+  var __mem = ctx.memory || "";
+  if(__kg && __mem){ try{ __mem = __kg.mask(__mem); }catch(e){} }
+add(__mem? "「长期记忆」\n" + __mem: "", 20);
 var wb = (bible.loreEntries || []).concat(sealLoreEntries(ctx.worldbook || [], cutoff));
+  if(__kg){ try{ wb = __kg.filter(wb); }catch(e){} }
 // 去重: 同一 title+content 只保留一条 (防调用方把 run.worldbook 又传一遍)
 var seen = {}, wb2 = [];
 wb.forEach(function(e){
@@ -4348,6 +4351,7 @@ add(stTxt, 8);
  * 之前, 与单聊经典序 stage→speech 的相对位置一致。 */
 var stg = travStageFor(trav, ctx);
 var tcard = stg.card;
+  if(__kg && tcard){ try{ tcard = __kg.filter(tcard); }catch(e){} }
 if(trav.mode === "soul") add("「玩家角色」以下【核心人设】【外貌与举止】【人物背景】等第三人称描述，全都指玩家本人扮演的「" + (trav.charName || "") + "」，与叙事中的「你」是同一个人；不是另一个出场人物，不得与「你」并存成两个主体。", 3.8);
 cardFullSegs(tcard, trav, cutoff).forEach(function(sg){ segs.push(sg); });
 if(stg.text) add(stg.text, 6.8);
@@ -4380,7 +4384,7 @@ try{
 
 if(stP){
 /* ---- ST 预设组装 ---- */
-var parts = travParts(trav, bible, loreRes, stg, st, ctx);
+var parts = travParts(trav, bible, loreRes, stg, st, Object.assign({}, ctx, {memory: __mem}));
 var pList = (typeof RP_PRESET!== "undefined" && RP_PRESET.effectivePrompts)
   ? RP_PRESET.effectivePrompts(stP) : stP.prompts.slice();
 /* P0-1: 合成 marker 补回三段（与 prompt.js 对 sysprompt/flair 的合成同法）。
@@ -4520,7 +4524,7 @@ function leanOpeningPreset(preset){
   }catch(e){ console.warn('[fusheng]', e && e.message || e); return preset; }
 }
 async function genOpening(trav, cfg, callChat, opts){
-var bible = buildWorldBible(trav.worldKind, trav.worldId);
+var bible = buildWorldBible(trav.worldKind, trav.worldId, null, trav);
 var pls = plotlineStage(trav);
 var forceAI = !!(opts && (opts.regen || opts.force));
 var hasPre = !!(pls && pls.opening && !pls.opening.fromSummary);
@@ -4594,7 +4598,7 @@ if(t && t.trim()){
 return offlineOpening(trav);
 }
 function offlineOpening(trav){
-var bible = buildWorldBible(trav.worldKind, trav.worldId);
+var bible = buildWorldBible(trav.worldKind, trav.worldId, null, trav);
 if(trav.mode === "soul") return soulOpening(trav, bible, plotlineStage(trav));
 var who = "你以" + identityOneLiner(trav) + "的身份";
 /* 卡片世界: 离线模板也带上卡片的世界设定, 不再是纯套话 */
