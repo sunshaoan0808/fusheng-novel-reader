@@ -617,3 +617,73 @@ window.shuffleOpts = async function(idx, btn){
     }catch(e){ /* 按钮已被重渲染替换 */ }
   }
 };
+
+/* ============ P2: MVU varSchema -> 聊天页实时变量状态栏 ============
+ * 数据源 RP_VARS + card.tavernStructure.varSchema；每次 renderChat 后刷新。
+ * 只用 createElement/textContent（不把变量值拼进 innerHTML），无变量设置不出现。 */
+function renderVarStatusBar(){
+  try{
+    const head = document.getElementById("chathead");
+    let bar = document.getElementById("varstatus");
+    if(!head || typeof CHAT === "undefined" || !CHAT || CHAT.mode === "group" || CHAT.mode === "traverse"){
+      if(bar) bar.remove(); return;
+    }
+    if(typeof RP_VARS === "undefined" || !RP_VARS || typeof RP_VARS.statusBarModel !== "function"){
+      if(bar) bar.remove(); return;
+    }
+    let card = null;
+    try{ if(typeof RP !== "undefined" && RP.findCard) card = RP.findCard(CHAT.runId, CHAT.name); }catch(e){}
+    if(!card){ try{ if(typeof RP_CARDIMPORT !== "undefined") card = RP_CARDIMPORT.find(CHAT.name); }catch(e){} }
+    let scope = null;
+    try{
+      if(typeof RP_VARS.scopeFor === "function") scope = RP_VARS.scopeFor(card || {}, {runId:CHAT.runId, name:CHAT.name, chatMode:CHAT.mode});
+      else scope = RP_VARS.scopeKey(CHAT.runId, CHAT.name);
+    }catch(e){ scope = RP_VARS.scopeKey(CHAT.runId, CHAT.name); }
+    const model = RP_VARS.statusBarModel(card || {}, scope, {runId:CHAT.runId, name:CHAT.name});
+    if(!model || !model.visible){ if(bar) bar.remove(); return; }
+    if(!bar){
+      bar = document.createElement("div");
+      bar.id = "varstatus"; bar.className = "simbar varstatus";
+      bar.setAttribute("data-xfade", "");
+      bar.title = "实时变量状态栏：点开查看全部变量与阶段";
+      bar.addEventListener("click", function(){
+        try{
+          if(typeof openCardArchive === "function"){
+            openCardArchive(CHAT.runId, CHAT.name);
+            setTimeout(function(){
+              try{
+                const hs = document.querySelectorAll("h2.sec");
+                for(let i=0;i<hs.length;i++){ if(/当前变量/.test(hs[i].textContent || "")){ hs[i].scrollIntoView({block:"start"}); break; } }
+              }catch(e){}
+            }, 350);
+          }
+        }catch(e){ console.warn("[fusheng]", e && e.message || e); }
+      });
+      const sim = document.getElementById("simbar");
+      if(sim && sim.parentNode === head.parentNode) sim.parentNode.insertBefore(bar, sim.nextSibling);
+      else head.parentNode.insertBefore(bar, head.nextSibling);
+    }
+    bar.style.display = (window.__barsVisible === false) ? "none" : "flex";
+    while(bar.firstChild) bar.removeChild(bar.firstChild);
+    const lab = document.createElement("span");
+    lab.className = "siminfo"; lab.textContent = "📊 变量";
+    bar.appendChild(lab);
+    (model.items || []).forEach(function(it){
+      const sp = document.createElement("span");
+      sp.className = "simchip";
+      let tx = String(it.label || it.path || "") + " " + String(it.valueText != null ? it.valueText : it.value);
+      if(it.max != null) tx += "/" + it.max;
+      if(it.stage) tx += " · " + it.stage;
+      sp.textContent = tx;
+      sp.title = String(it.path || "") + (it.max != null ? ("（0~" + it.max + "）") : "") + (it.stage ? (" · " + it.stage) : "");
+      bar.appendChild(sp);
+    });
+    if(model.route && model.route.name){
+      const r = document.createElement("span");
+      r.className = "simchip";
+      r.textContent = "路线 " + String(model.route.name) + (model.route.final ? " · 终局" : "");
+      r.title = String(model.route.reason || "");
+      bar.appendChild(r);
+    }
+  }catch(e){ console.warn("[fusheng]", e && e.message || e); }
+}

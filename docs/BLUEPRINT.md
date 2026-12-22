@@ -122,7 +122,11 @@
    - `tests/test_wangdiao_sample_line.js`：同一 state 从第1章连续滚到第6章，不跳幕、不重置身份、落盘可恢复；第5章节点含“搜查/证据/衣柜”；逐幕校验第1~4章不泄露确认句、第5章进入揭示点、第5~6章不提前泄第28章主人身份
    - dev 真实 fast 模型冒烟：第4章逼问“你是不是冰蝶”只给防备/转移，无确认句；第5章进入揭示点
    - `npm test` 609/609
-4. **P2｜酒馆卡深兼容**：MVU `varSchema`→`RP_VARS` 实时状态栏；ST 宏安全实现；长字段入库截断放宽；仍不执行外部 JS
+4. ✅ **P2｜酒馆卡深兼容（已完成）**
+   - `RP_VARS.statusBarModel` + 聊天页 `renderVarStatusBar`：按 card `tavernStructure.varSchema`（bounds/enums）和变量更新规则输出数值/上限/阶段/结局路线，随 `renderChat` 刷新；dev 实测注入 MVU 卡状态栏显示“母亲·亲密度 85/200 · 动摇期 …”，变量改为 130 后立即变“越界期”；无变量卡不出现空栏
+   - ST 宏安全白名单（`RP_PROMPT.subMacros`）：`char/user`、`newline/trim`、日期时间、`random/pick/roll`、`getvar`、`format_message_variable::stat_data`；不 eval/不递归/输入截断/原型键拒绝，char/user 值不二次展开
+   - 长字段入库：`FIELD_MAX 20000→60000`、`WB_MAX 500→800`、`LIST_MAX 200→400`、`mes_example` 120k；raw 副本仍 20k 限长
+   - 仍不执行酒馆卡外部 JS；测试 `test_var_statusbar.js` 9、`test_st_macros_safe.js` 11、`test_card_long_fields.js` 6；`npm test` 612/612
 5. **P2｜原著线真模型闭环**：两轮劝服→action 校验→事件 `invalidated`；与知识层一起用真模型复验
 6. **P2｜生图下一轮 / ST 镜子对照**：16+14+16+12 预设样例、provider 决策、同卡同预设对照
 

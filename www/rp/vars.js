@@ -756,6 +756,74 @@
     return {};
   }
 
+
+  /* ---------- P2: MVU varSchema -> 实时状态栏模型 ----------
+   * 返回可见条目：数值带上下限、枚举显示当前值、阶段标签与结局路线。
+   * 纯读，不写盘；无变量设置/无数据时 visible=false，UI 不出现空条。 */
+  function _shortVarLabel(path){
+    var x = String(path == null ? "" : path).replace(/^stat_data\./, "");
+    x = x.replace(/^(?:角色状态|世界状态|关系状态)\./, "");
+    x = x.replace(/\./g, "·");
+    return x.length > 22 ? x.slice(0, 21) + "…" : x;
+  }
+  function _varDisplay(v){
+    if(typeof v === "number" && isFinite(v)) return String(Math.round(v * 100) / 100);
+    if(typeof v === "boolean") return v ? "是" : "否";
+    var s = String(v == null ? "" : v).replace(/\s+/g, " ").trim();
+    return s.length > 18 ? s.slice(0, 17) + "…" : s;
+  }
+  function statusBarModel(card, scope, opts){
+    try{
+      card = card || {}; opts = opts || {};
+      var vars = load(scope);
+      var wb = Array.isArray(card.worldbook) ? card.worldbook : [];
+      var schema = (card.tavernStructure && card.tavernStructure.varSchema) || null;
+      var rules = parseVarRules(wb);
+      var bounds = (schema && schema.bounds && typeof schema.bounds === "object") ? schema.bounds : {};
+      var enums = (schema && schema.enums && typeof schema.enums === "object") ? schema.enums : {};
+      var hasBounds = Object.keys(bounds).length > 0, hasEnums = Object.keys(enums).length > 0;
+      var hasInit = false;
+      if(card.vars && card.vars.initial && Object.keys(card.vars.initial).length) hasInit = true;
+      if(!hasInit){
+        for(var wi = 0; wi < wb.length; wi++){
+          var we = wb[wi] || {}, wt = String(we.title || we.name || we.comment || ""), wc = String(we.content || "");
+          if(/(^|\[|【)InitVar|初始化/i.test(wt) || (/^\s*角色状态\s*[:：]/.test(wc) && /:\s*\n/.test(wc + "\n"))){ hasInit = true; break; }
+        }
+      }
+      if(!Object.keys(vars).length) return {visible:false, items:[], route:null};
+      if(!rules.length && !hasBounds && !hasEnums && !hasInit) return {visible:false, items:[], route:null};
+      var an = analyze(vars, wb, opts.runId || "", schema);
+      var items = [], seen = {};
+      function addItem(path, kind, stage){
+        path = String(path || "");
+        if(!path || seen[path]) return;
+        var val = getVar(vars, path);
+        if(val === undefined || val === null || val === "") return;
+        if(val && typeof val === "object") return;
+        var mx = null;
+        try{ if(bounds[path] && bounds[path].max != null && isFinite(Number(bounds[path].max))) mx = Number(bounds[path].max); }catch(e){}
+        if(mx == null && kind === "num") mx = _maxFor(path, rules, schema);
+        seen[path] = 1;
+        items.push({ path:path, label:_shortVarLabel(path), value:val, valueText:_varDisplay(val),
+          kind:kind || "num", max:mx, stage:String(stage || ""),
+          enumValues: Array.isArray(enums[path]) ? enums[path].slice(0, 20) : null });
+      }
+      (an.stages || []).forEach(function(st2){ addItem(st2.path, "num", st2.stage); });
+      rules.forEach(function(r){ if(!seen[r.path]) addItem(r.path, "num", stageOf(r.path, getVar(vars, r.path), rules)); });
+      Object.keys(bounds).forEach(function(path){ if(!seen[path]) addItem(path, "num", ""); });
+      Object.keys(enums).forEach(function(path){ if(!seen[path]) addItem(path, "enum", ""); });
+      if(!items.length){
+        flatVars(vars).slice(0, 6).forEach(function(line){
+          var i = line.indexOf("："); if(i > 0) addItem(line.slice(0, i), "num", "");
+        });
+      }
+      items = items.slice(0, 6);
+      if(!items.length) return {visible:false, items:[], route:null};
+      return { visible:true, items:items, route:(an && an.route) || null,
+        hasRules: rules.length > 0, hasSchema: !!(hasBounds || hasEnums) };
+    }catch(e){ console.warn("[fusheng]", e && e.message || e); return {visible:false, items:[], route:null}; }
+  }
+
   return {
     scopeKey: scopeKey, load: load, save: save, parseInitYaml: parseInitYaml, initFromWorldbook: initFromWorldbook,
     ensure: ensure, ensureForChat: ensureForChat, scopeFor: scopeFor,
@@ -763,6 +831,6 @@
     getVar: getVar, evalExpr: evalExpr, renderEjs: renderEjs, renderWorldbook: renderWorldbook,
     flatVars: flatVars, parseVarRules: parseVarRules, stageOf: stageOf, inferRoute: inferRoute, analyze: analyze,
     routeNotice: routeNotice, bootstrapForRun: bootstrapForRun, mirrorFavor: mirrorFavor, plotRoute: plotRoute,
-    clampVars: clampVars, coerceEnums: coerceEnums
+    clampVars: clampVars, coerceEnums: coerceEnums, statusBarModel: statusBarModel
   };
 });

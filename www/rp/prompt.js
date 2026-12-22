@@ -125,13 +125,104 @@ function clipTokens(text, maxTokens, suffixes){
   return estTokens(out) <= maxTokens ? out : "";
 }
 
-/* ST 宏替换: {{char}}->角色名, {{user}}->玩家名(无则"你"); 大小写/空格容忍, 全局替换 */
-function subMacros(text, charName, userName){
+/* ST 宏替换（安全白名单，2026-12 扩展）：
+ * - 只做确定性字符串替换，不 eval / Function / 不执行任意 JS；
+ * - 支持 {{char}}/{{user}}、换行/裁剪、日期时间、random/pick/roll、getvar/format_message_variable；
+ * - 宏值来自玩家/卡片内容时只当字面量（最后再展开 char/user，避免二次宏注入）；
+ * - 超长输入截断、单次展开、不递归。 */
+function _macroNow(opts){
+  try{
+    var n = opts && opts.now;
+    if(n != null){ var d = (n instanceof Date) ? n : new Date(n); if(!isNaN(d.getTime())) return d; }
+  }catch(e){}
+  return new Date();
+}
+function _macroPad(n){ return (n < 10 ? "0" : "") + n; }
+function _macroHash(str){
+  var h = 2166136261;
+  for(var i = 0; i < str.length; i++){ h ^= str.charCodeAt(i); h = (h * 16777619) >>> 0; }
+  return h >>> 0;
+}
+function _macroPick(payload, seed){
+  var arr = String(payload || "").split(",").map(function(x){ return x.trim(); }).filter(Boolean).slice(0, 32);
+  if(!arr.length) return "";
+  return arr[_macroHash(String(seed || "") + "|" + arr.join("\u0001")) % arr.length];
+}
+function _macroGetVar(payload, opts){
+  try{
+    var path = String(payload == null ? "" : payload).trim().replace(/^stat_data\./, "");
+    if(!path) return "";
+    var segs = path.split(".").map(function(x){ return x.trim(); }).filter(Boolean);
+    if(!segs.length || segs.some(function(x){ return x === "__proto__" || x === "constructor" || x === "prototype"; })) return "";
+    var vars = opts && opts.vars;
+    if(!vars && opts && opts.scope && typeof RP_VARS !== "undefined" && RP_VARS && typeof RP_VARS.load === "function"){
+      try{ vars = RP_VARS.load(opts.scope); }catch(e){}
+    }
+    if(!vars || typeof vars !== "object") return "";
+    var cur = vars;
+    for(var i = 0; i < segs.length; i++){
+      if(cur == null || typeof cur !== "object" || !Object.prototype.hasOwnProperty.call(cur, segs[i])) return "";
+      cur = cur[segs[i]];
+    }
+    return (cur == null) ? "" : String(cur);
+  }catch(e){ return ""; }
+}
+function subMacros(text, charName, userName, opts){
   var s = String(text == null ? "" : text);
+  var LIMIT = 300000;
+  if(s.length > LIMIT) s = s.slice(0, LIMIT);
+  if(s.indexOf("{{") < 0) return s;
   var cn = String(charName || "");
   var un = String(userName || "你");
-  s = s.replace(/{{\s*char\s*\d*\s*}}/gi, cn);
-  s = s.replace(/{{\s*user\s*}}/gi, un);
+  try{
+    /* 注释宏：{{// ... }} 删除 */
+    s = s.replace(/\{\{\s*\/\/[\s\S]*?\}\}/g, "");
+    s = s.replace(/\{\{\s*newline\s*\}\}/gi, "\n");
+    s = s.replace(/[ \t]*\{\{\s*trim\s*\}\}[ \t]*/gi, "");
+    /* 日期时间：只在出现时计算 */
+    if(/\{\{\s*(?:iso)?(?:date|time|weekday)\s*\}\}/i.test(s)){
+      var d = _macroNow(opts);
+      var dstr = d.getFullYear() + "-" + _macroPad(d.getMonth() + 1) + "-" + _macroPad(d.getDate());
+      var tstr = _macroPad(d.getHours()) + ":" + _macroPad(d.getMinutes());
+      var wd = "星期" + "日一二三四五六".charAt(d.getDay());
+      s = s.replace(/\{\{\s*isodate\s*\}\}/gi, dstr);
+      s = s.replace(/\{\{\s*date\s*\}\}/gi, dstr);
+      s = s.replace(/\{\{\s*isotime\s*\}\}/gi, tstr);
+      s = s.replace(/\{\{\s*time\s*\}\}/gi, tstr);
+      s = s.replace(/\{\{\s*weekday\s*\}\}/gi, wd);
+    }
+    /* 随机/抽取（确定性哈希，避免每次重渲染跳变；选项 32 个上限） */
+    s = s.replace(/\{\{\s*(?:random|pick)\s*::([^{}]{0,4000})\}\}/gi, function(m, p){ return _macroPick(p, m); });
+    /* 掷骰：?d? + 修正，范围有界 */
+    s = s.replace(/\{\{\s*roll\s*:([^{}]{0,40})\}\}/gi, function(m, p){
+      var mm = String(p || "").trim().match(/^(\d{1,2})d(\d{1,4})([+-]\d{1,4})?$/i);
+      if(!mm) return m;
+      var n = Math.max(1, Math.min(20, parseInt(mm[1], 10) || 1));
+      var sides = Math.max(2, Math.min(1000, parseInt(mm[2], 10) || 6));
+      var add = mm[3] ? parseInt(mm[3], 10) : 0;
+      var h = _macroHash(m);
+      var sum = add;
+      for(var i = 0; i < n; i++){ h = (h * 1664525 + 1013904223) >>> 0; sum += (h % sides) + 1; }
+      return String(sum);
+    });
+    /* 变量读取 / 格式化 */
+    s = s.replace(/\{\{\s*getvar\s*::([^{}]{0,200})\}\}/gi, function(m, p){ return _macroGetVar(p, opts); });
+    s = s.replace(/\{\{\s*format_message_variable\s*::\s*stat_data\s*\}\}/gi, function(m){
+      if(opts && opts.vars && typeof opts.vars === "object"){
+        var j = ""; try{ j = JSON.stringify(opts.vars, null, 2); }catch(e){ j = ""; }
+        return j.length > 12000 ? j.slice(0, 12000) + "\n…" : j;
+      }
+      if(opts && opts.scope && typeof RP_VARS !== "undefined" && RP_VARS && typeof RP_VARS.load === "function"){
+        var v = null; try{ v = RP_VARS.load(opts.scope); }catch(e){ v = null; }
+        if(v && Object.keys(v).length){ var j2 = JSON.stringify(v, null, 2); return j2.length > 12000 ? j2.slice(0, 12000) + "\n…" : j2; }
+      }
+      return m;
+    });
+    /* 最后展开 char/user，值只当字面量（不二次宏展开） */
+    s = s.replace(/\{\{\s*(char|user)\s*\d*\s*\}\}/gi, function(m, k){
+      return String(k).toLowerCase() === "char" ? cn : un;
+    });
+  }catch(e){ console.warn("[fusheng]", e && e.message || e); }
   return s;
 }
 

@@ -1268,6 +1268,7 @@ if(stick){
 }
 renderWsBar();
 renderSimBar();
+try{ if(typeof renderVarStatusBar === "function") renderVarStatusBar(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 try{ refreshSceneBanner(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 animateWireNum(log);
 /* 段评 marker：仅当消息带 m.pcomments 且配置开启时，由 RP_PCOMMENTS_UI.decorate 在

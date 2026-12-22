@@ -3565,3 +3565,9 @@ body.chatmode.immersive #asst_fab{ display:none !important; }
 
 /* 沉浸态：全幅壁纸压暗/米白罩也退出，屏幕上下不再留任何半透明层。 */
 body.chatmode.immersive .chatbg::before{ display:none !important; }
+
+/* ============ P2: MVU 变量实时状态栏（聊天顶栏下，随 renderChat 刷新） ============ */
+#varstatus{display:flex;align-items:center;gap:6px;margin:0 10px 4px;padding:4px 10px;font-size:calc(12px * var(--fs));border:1px solid var(--line-soft);border-radius:999px;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;background:color-mix(in srgb,var(--bg2) 88%,transparent);}
+#varstatus::-webkit-scrollbar{display:none;}
+#varstatus .simchip{white-space:nowrap;flex:none;}
+body.chatmode.immersive #varstatus{display:none!important;}

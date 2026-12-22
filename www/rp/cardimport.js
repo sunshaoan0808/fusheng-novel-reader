@@ -804,7 +804,7 @@ function normalizeTavern(d){
   /* v37 安全: 导入卡是不可信 JSON（用户从网上拿的 PNG/JSON），字段必须有上限，
    * 否则超长 description/mes_example 会打爆内存与 localStorage 配额。
    * raw 也做浅层截断，避免原始超大对象整包入库。 */
-  var FIELD_MAX = 20000, NAME_MAX = 200, LIST_MAX = 200, WB_MAX = 500;
+  var FIELD_MAX = 60000, RAW_MAX = 20000, MES_MAX = 120000, NAME_MAX = 200, LIST_MAX = 400, WB_MAX = 800;
   var conversionReport = makeCardConversionReport();
   function capStr(v, max){ var s = String(v == null ? "" : v); return s.length > max ? s.slice(0, max) : s; }
   function cleanText(v, path){ return capStr(stripCardTemplate(v, path, conversionReport), FIELD_MAX).trim(); }
@@ -813,10 +813,10 @@ function normalizeTavern(d){
     try{
       Object.keys(src).forEach(function(k){
         var v = src[k];
-        if(typeof v === "string") out[k] = capStr(v, FIELD_MAX);
+        if(typeof v === "string") out[k] = capStr(v, RAW_MAX);
         else if(Array.isArray(v)) out[k] = v.slice(0, LIST_MAX);
         else if(v && typeof v === "object"){
-          try{ out[k] = JSON.stringify(v).length <= FIELD_MAX ? v : null; }catch(e){ out[k] = null; }
+          try{ out[k] = JSON.stringify(v).length <= RAW_MAX ? v : null; }catch(e){ out[k] = null; }
         }else out[k] = v;
       });
     }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -832,7 +832,7 @@ function normalizeTavern(d){
      开场白走独立 greeting 字段。 */
   /* v37: O(n²) indexOf 去重改为哈希表（mes_example 可能很长） */
   var __seenLine = {};
-  exampleLines(stripCardTemplate(capStr(d.mes_example, FIELD_MAX * 5), "mes_example", conversionReport), name).forEach(function(l){
+  exampleLines(stripCardTemplate(capStr(d.mes_example, MES_MAX), "mes_example", conversionReport), name).forEach(function(l){
     if(l && !__seenLine[l]){ __seenLine[l] = 1; lines.push(l); }
   });
   if(lines.length) fields.typical_lines = lines.slice(0, 5);
@@ -933,7 +933,7 @@ function normalizeTavern(d){
     greeting: greeting,
     altGreetings: altGreetings,
     exampleDialogue: exampleDialogue,
-    exampleBlocks: exampleBlocks(stripCardTemplate(capStr(d.mes_example, FIELD_MAX * 5), "mes_example", conversionReport), name).slice(0, LIST_MAX),
+    exampleBlocks: exampleBlocks(stripCardTemplate(capStr(d.mes_example, MES_MAX), "mes_example", conversionReport), name).slice(0, LIST_MAX),
     scenario: cleanText(d.scenario, "scenario"),
     systemPrompt: systemPrompt,
     postHistoryInstructions: postHistoryInstructions,
