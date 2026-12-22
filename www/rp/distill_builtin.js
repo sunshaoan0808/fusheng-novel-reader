@@ -100,7 +100,9 @@ function _director(pkg){
     var summaryRaw = String((s && (s.summary || s.description)) || "").slice(0, 1200);
     var summary = _maskText(pkgId, summaryRaw, i);
     /* 一章拆成多个后台节拍，避免一轮完成整章直接跳下一章。 */
-    var parts = (summary.match(/[^。！？!?]+[。！？!?]*/g) || []).map(function(x){ return String(x || "").trim(); }).filter(Boolean);
+    /* 节点节拍：按句号/问叹号/分号切分（分号常承载『上午…；下午…』的连续节拍，
+     * 只按句号会把第3~6章压成 3 个大节点），再限制 3~10 拍。 */
+    var parts = (summary.match(/[^。！？!?；;]+[。！？!?；;]*/g) || []).map(function(x){ return String(x || "").trim(); }).filter(Boolean);
     if(parts.length < 3) parts = parts.concat(["场景继续推进，细节逐渐展开。", "新的选择与变数出现。"]);
     parts = parts.slice(0, 10);
     var nodeIds = [];
