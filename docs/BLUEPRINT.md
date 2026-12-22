@@ -139,7 +139,7 @@
    - `test_img_presets_provider.js` 11 断言；`npm test` 613/613
 
 ### A/B 召回试验（2026-12-22）
-- 真模型（`deepseek-v4.1-flash-fast`）同卡（林黛玉）同题三变体：classic 8/9；classic+10k 通用作家提示 9/9；MoM 去身份预设 53 条 6/9（Q1 偏题 0/3，重复出现空回复）。结论：**长度本身不必然稀释蒸馏字段**；强任务框架预设会增加偏题/不稳定风险。详见 `docs/reports/distill-recall-ab.md`（n 小，仅风险提示）
+- 真模型（`deepseek-v4.1-flash-fast`）同卡（林黛玉）同题三变体：单轮 classic/generic10k/MoM 均 9/10；多轮 6/12 轮历史下 7/7 或 6/7（12 轮全满分），无空回复/偏题。第一版 maxTokens=400 的截断/空回复已排除（推理段吃预算）。结论：**长度本身不系统性稀释蒸馏字段**；真正要注意的是内容冲突（预设身份条目）与 lore 预算裁剪。详见 `docs/reports/distill-recall-ab.md`
 
 ### P0 · 安全收口（最后）
 4. ✅ **成人票年龄门控（已完成）**：`RP_ADULT.ageInfo/ageGate/gateForSources/gateTicket` 只读解析角色卡字段（`age/age_stage/年龄段/appearance_age/fields/raw/core_identity 年龄句`）、中文/阿拉伯数字年龄、群聊成员与穿越身份；未成年或年龄不明强制降级普通票并在 prompt/面板提示；绝不静默改年龄；`test_adult_gate.js` 32
