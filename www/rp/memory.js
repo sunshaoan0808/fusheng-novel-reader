@@ -1170,6 +1170,32 @@ return !/^\s*【NPC[^】]*】/.test(ln);
  * 旧实现先按条截 300 字、再整段截 8000 字, 却把水位提交到全文末尾,
  * 尾部承诺/伏笔从此永久跳过 (Q3)。 */
 var ANALYSIS_INPUT_MAX = 8000;
+/* LeanMem source fingerprint: short, deterministic hash of the source message fields.
+ * Keep the input explicit so edits to id/role/content (and optional seq/thinking) invalidate it. */
+function sourceStamp(m){
+  m = m || {};
+  var raw = JSON.stringify([
+    m.conversationId != null ? m.conversationId : (m.conversation_id != null ? m.conversation_id : ""),
+    m.mid != null ? m.mid : (m.id != null ? m.id : ""),
+    m.seq != null ? m.seq : "",
+    m.role || "",
+    m.content == null ? "" : String(m.content),
+    m.thinking == null ? "" : String(m.thinking)
+  ]);
+  var h = 0x811c9dc5;
+  for(var i = 0; i < raw.length; i++){
+    h ^= raw.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return ("00000000" + h.toString(16)).slice(-8);
+}
+function makeSourceRef(msg, msgRange){
+  msg = msg || {};
+  var id = msgIdOf(msg);
+  if(id == null) return null;
+  return {msgId: id, msgFrom: msgRange && msgRange.from != null ? msgRange.from : id,
+    msgTo: msgRange && msgRange.to != null ? msgRange.to : id, stamp: sourceStamp(msg)};
+}
 function msgIdOf(m){ return m && (m.mid || m.id) ? (m.mid || m.id) : null; }
 function findMsgIdx(history, id){
 if(!id) return -1;
@@ -1475,6 +1501,7 @@ maybeAnalyze: maybeAnalyze, stripNpcSegments: stripNpcSegments, togglePin: toggl
 memStats: memStats, SHORT_MAX: SHORT_MAX, PIN_MAX: PIN_MAX,
 leanmemOn: leanmemOn, leanRatio: leanRatio, migrate3: migrate3, seedStores: seedStores,
 verifyCitation: verifyCitation, normalizeCitationText: normalizeCitationText,
+sourceStamp: sourceStamp, makeSourceRef: makeSourceRef,
 buildAnalysisPrompt3: buildAnalysisPrompt3, parseState3: parseState3, eventSimilar: eventSimilar,
 PROFILE3_MAX: PROFILE3_MAX, EVENT3_MAX: EVENT3_MAX, RECORD3_MAX: RECORD3_MAX,
 FACT_CATS: FACT_CATS, FACTS_MAX_CHARS: FACTS_MAX_CHARS,
