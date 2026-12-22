@@ -116,7 +116,7 @@ var SEG_SOURCE = {
   flair: "card.flair→flair", narrator: "prompt.js→NARRATOR_INSTR", core: "card.fields→core",
   memory: "memory→memory", arc: "ctx.arc→arc", stage: "ctx.stage→stage",
   speech: "card.fields→speech", appearance: "card.fields→appearance", examples: "card.examples→examples",
-  background: "card.fields→background", relations: "ctx.relations→relations", lore: "lorebook→lore",
+  background: "card.fields→background", relations: "ctx.relations→relations", study: "ND_STUDY→study", lore: "lorebook→lore",
   charDesc: "card.fields→charDesc", charPers: "card.fields→charPers", scenario: "card.fields→scenario"
 };
 
@@ -478,7 +478,7 @@ function buildLoreLegacy(worldbook, recentText, budgetTokens){
 var BP_KEY = "nd_prompt_bp_v1", BP_HIST_KEY = "nd_prompt_bp_hist_v1";
 /* 写作规则三组分开控：rules_before / rules_prompt / rules_chat。
  * 三组全部关掉即完全关闭规则注入（无规则时本来也不产生段/消息）。 */
-var BP_DISABLEABLE = ["lore", "relations", "examples", "background", "appearance", "speech", "memory", "arc", "tags", "flair", "outline", "ledger", "calendar", "lines", "event_track", "darklines", "quick", "selfcheck", "bgm_auto", "rules_before", "rules_prompt", "rules_chat"];
+var BP_DISABLEABLE = ["lore", "relations", "study", "examples", "background", "appearance", "speech", "memory", "arc", "tags", "flair", "outline", "ledger", "calendar", "lines", "event_track", "darklines", "quick", "selfcheck", "bgm_auto", "rules_before", "rules_prompt", "rules_chat"];
 function blueprint(){
   try{ var d = JSON.parse(localStorage.getItem(BP_KEY) || "{}"); return (d && typeof d === "object") ? d : {}; }
   catch(e){ return {}; }
@@ -620,6 +620,60 @@ function pickRelations(relations, name){
   }).join("\n");
 }
 
+/* 同修状态只读投影：剧情 prompt 只接收当前书/当前角色相关课程的短摘要。
+ * 它不切课、不写存储、不调用模型；固定 token 上限使它使用现有 prompt 配额，
+ * 且不进入蒸馏核心段的 coreKinds。 */
+var STUDY_PROMPT_MAX_TOKENS = 220;
+function studyPromptFor(runId, name){
+  runId = String(runId || "").trim();
+  name = String(name || "").trim();
+  if(!runId || typeof ND_STUDY === "undefined" || !ND_STUDY ||
+     typeof ND_STUDY.lessons !== "function") return "";
+  try{
+    var all = ND_STUDY.lessons() || [];
+    var courses = all.filter(function(c){
+      if(!c || !c.id) return false;
+      var origin = c.origin && typeof c.origin === "object" ? c.origin : null;
+      return !!(origin && String(origin.bookId || "") === runId) ||
+        String(c.tutorName || "") === name;
+    });
+    if(!courses.length) return "";
+    courses = courses.slice(0, 4);
+    var ids = {};
+    courses.forEach(function(c){ ids[String(c.id)] = 1; });
+    var lines = ["【同修状态（来源：ND_STUDY，只读；仅供剧情连续性参考）】"];
+    lines.push("进度：" + courses.map(function(c){
+      var title = String(c.title || "未命名课程").slice(0, 36);
+      var done = Math.max(0, parseInt(c.done, 10) || 0);
+      var total = Math.max(0, parseInt(c.total, 10) || 0);
+      var pct = Math.max(0, Math.min(100, parseInt(c.pct, 10) || 0));
+      return title + " " + pct + "%（" + done + "/" + total + " 步" +
+        (c.completed ? "，已完成" : "") + (c.due ? "，待复习" + Math.max(0, parseInt(c.due, 10) || 0) + "张" : "") + "）";
+    }).join("；"));
+    var wrong = [];
+    try{
+      if(typeof ND_STUDY.wrongbookEntries === "function"){
+        var wb = ND_STUDY.wrongbookEntries(Date.now(), {includeResolved: false}) || {};
+        wrong = (Array.isArray(wb.entries) ? wb.entries : []).filter(function(e){ return e && ids[String(e.lessonId)]; }).slice(0, 3);
+      }
+    }catch(e){ wrong = []; }
+    lines.push("错题：" + (wrong.length ? wrong.map(function(e){
+      var lessonTitle = String(e.lessonTitle || "课程").slice(0, 24);
+      var kpTitle = String(e.kpTitle || "知识点").slice(0, 24);
+      return lessonTitle + "·" + kpTitle + "（" + Math.max(1, parseInt(e.count, 10) || 1) + "次，" + String(e.kindLabel || e.kind || "待巩固") + "）";
+    }).join("；") : "暂无未解决错题"));
+    var tutors = [];
+    courses.forEach(function(c){
+      var tutor = String(c.tutorName || "").trim();
+      if(tutor && tutors.indexOf(tutor) < 0) tutors.push(tutor);
+    });
+    lines.push("导师关系：" + (tutors.length ? tutors.slice(0, 4).map(function(t){
+      return t + (t === name ? "（当前角色为导师）" : "（课程导师）");
+    }).join("、") : "未记录"));
+    return clipTokens(lines.join("\n"), STUDY_PROMPT_MAX_TOKENS);
+  }catch(e){ return ""; }
+}
+
 /* P0-3: post-history 纠偏指令 (视角/人称可配; 默认: 玩家主视角+第二人称) */
 function postInstructions(name, pov, person){
   pov = pov || "player"; person = person || "second";
@@ -681,16 +735,16 @@ var LENGTH_FLOOR_INSTR = "【篇幅】每轮回复要有段落体量，叙事与
 /* P1-1 预设: 分段顺序/开关/预算比例可配置 (Risu 式预设, 不做 ST 拖拽) */
 var PRESETS = {
   classic: {name: "经典序", desc: "完整人设，适合长上下文", lengthFloor: true,
-    order: {quick: 3.0, selfcheck: 3.2, rules_before: 3.5, calendar: 4.5, identity: 5, scene: 5.5, outline: 5.8, persona: 6, sysprompt: 7, rules_prompt: 7.5, ooc: 9, tags: 8, core: 10, arc: 15, stage: 16, lines: 18.5, event_track: 18.6, darklines: 18.8, ledger: 19, memory: 20, speech: 30, timeline: 32, appearance: 45, flair: 35, examples: 40, bgm_auto: 41, background: 50, relations: 60, lore: 70},
+    order: {quick: 3.0, selfcheck: 3.2, rules_before: 3.5, calendar: 4.5, identity: 5, scene: 5.5, outline: 5.8, persona: 6, sysprompt: 7, rules_prompt: 7.5, ooc: 9, tags: 8, core: 10, arc: 15, stage: 16, lines: 18.5, event_track: 18.6, darklines: 18.8, ledger: 19, memory: 20, speech: 30, timeline: 32, appearance: 45, flair: 35, examples: 40, bgm_auto: 41, background: 50, relations: 60, study: 61, lore: 70},
     loreRatio: 0.2},
   lite: {name: "精简序", desc: "去背景/示例，省 token，适合小上下文",
-    order: {quick: 3.0, selfcheck: 3.2, rules_before: 3.5, calendar: 4.5, identity: 5, scene: 5.5, outline: 5.8, persona: 6, sysprompt: 7, rules_prompt: 7.5, ooc: 9, tags: 8, core: 10, arc: 15, stage: 16, lines: 18.5, event_track: 18.6, darklines: 18.8, ledger: 19, memory: 15, speech: 20, timeline: 22, appearance: 25, flair: 35, relations: 30, lore: 40, bgm_auto: 41},
+    order: {quick: 3.0, selfcheck: 3.2, rules_before: 3.5, calendar: 4.5, identity: 5, scene: 5.5, outline: 5.8, persona: 6, sysprompt: 7, rules_prompt: 7.5, ooc: 9, tags: 8, core: 10, arc: 15, stage: 16, lines: 18.5, event_track: 18.6, darklines: 18.8, ledger: 19, memory: 15, speech: 20, timeline: 22, appearance: 25, flair: 35, relations: 30, study: 31, lore: 40, bgm_auto: 41},
     loreRatio: 0.12},
   immers: {name: "沉浸序", desc: "说话方式优先，代入感最强",
-    order: {quick: 3.0, selfcheck: 3.2, rules_before: 3.5, calendar: 4.5, identity: 5, scene: 5.5, outline: 5.8, persona: 6, sysprompt: 7, rules_prompt: 7.5, ooc: 9, tags: 8, speech: 10, timeline: 21, flair: 35, examples: 15, core: 20, arc: 22, stage: 23, lines: 18.5, event_track: 18.6, darklines: 18.8, ledger: 19, memory: 25, appearance: 36, background: 40, bgm_auto: 41, relations: 50, lore: 60},
+    order: {quick: 3.0, selfcheck: 3.2, rules_before: 3.5, calendar: 4.5, identity: 5, scene: 5.5, outline: 5.8, persona: 6, sysprompt: 7, rules_prompt: 7.5, ooc: 9, tags: 8, speech: 10, timeline: 21, flair: 35, examples: 15, core: 20, arc: 22, stage: 23, lines: 18.5, event_track: 18.6, darklines: 18.8, ledger: 19, memory: 25, appearance: 36, background: 40, bgm_auto: 41, relations: 50, study: 51, lore: 60},
     loreRatio: 0.15},
   narr: {name: "叙事者", desc: "双线叙事+角色主动推进剧情，适合跑剧情",
-    order: {quick: 3.0, selfcheck: 3.2, rules_before: 3.5, calendar: 4.5, identity: 5, scene: 5.5, outline: 5.8, persona: 6, sysprompt: 7, rules_prompt: 7.5, ooc: 9, tags: 8, narrator: 8, core: 10, speech: 15, timeline: 16, flair: 35, arc: 18, stage: 19, lines: 18.5, event_track: 18.6, darklines: 18.8, ledger: 19, memory: 20, examples: 30, relations: 40, bgm_auto: 41, appearance: 45, background: 50, lore: 60},
+    order: {quick: 3.0, selfcheck: 3.2, rules_before: 3.5, calendar: 4.5, identity: 5, scene: 5.5, outline: 5.8, persona: 6, sysprompt: 7, rules_prompt: 7.5, ooc: 9, tags: 8, narrator: 8, core: 10, speech: 15, timeline: 16, flair: 35, arc: 18, stage: 19, lines: 18.5, event_track: 18.6, darklines: 18.8, ledger: 19, memory: 20, examples: 30, relations: 40, study: 41, bgm_auto: 41, appearance: 45, background: 50, lore: 60},
     loreRatio: 0.15},
 };
 
@@ -1775,7 +1829,9 @@ function buildMessages(card, ctx, budget){
     keyEventsText(card, __keStage, __keCut) +
     (card.scenario ? "\n世界设定：" + String(card.scenario).trim() : "") + lorePlacedText(loreRes, "background"));
   var rel = pickRelations(ctx.relations, name);
+  var studyText = studyPromptFor(ctx.runId || (ctx.memBudgeted && ctx.memBudgeted.runId), name);
   add("relations", rel ? "【人物关系】\n" + rel + "\n" + REL_CONSTRAINT : "");
+  add("study", studyText);
   add("lore", loreRes.text ? loreRes.text + "\n" + LORE_CONSTRAINT : "");
 
   /* 蓝图编辑（2026-12-02 #19）：用户关掉的段整段不注入（身份/核心等功能段不在可关名单） */
@@ -1910,7 +1966,8 @@ function buildMessages(card, ctx, budget){
          * 在 ST 预设下不生效。现折进 charDesc 同一相对位置; ctx.stage 自带
          * 【人生阶段】头, 为空时 filter(Boolean) 自动跳过, 不产生空段。 */
         ctx.stage ? ctx.stage : "",
-        (!__bpOff("relations") && rel) ? "【人物关系】\n" + rel + "\n" + REL_CONSTRAINT : ""].filter(Boolean).join("\n\n"),
+        (!__bpOff("relations") && rel) ? "【人物关系】\n" + rel + "\n" + REL_CONSTRAINT : "",
+        (!__bpOff("study") && studyText) ? studyText : ""].filter(Boolean).join("\n\n"),
       /* P1-5: 叙事者指令只在经典预设选 narr/含 narrator 槽位时注入；
        * 其余 ST 预设保留自己的风格与视角，不再被强制切成第二人称叙事者。 */
       charPers: [(P.narrator != null ? NARRATOR_INSTR : ""),
@@ -2552,6 +2609,7 @@ var __api = {
   blueprint: blueprint, setBlueprintSeg: setBlueprintSeg, blueprintHist: blueprintHist,
   restoreBlueprint: restoreBlueprint, bpDiff: bpDiff, blueprintKinds: BP_DISABLEABLE,
   _rulesScopeFor: _rulesScopeFor, _rulesCharacterKey: _rulesCharacterKey,
+  studyPromptFor: studyPromptFor,
   _quickScopeFor: _quickScopeFor, _quickCharacterKey: _quickCharacterKey,
   quickTextsFor: quickTextsFor, consumeQuickOnce: consumeQuickOnce,
   buildQuickBlock: buildQuickBlock,
