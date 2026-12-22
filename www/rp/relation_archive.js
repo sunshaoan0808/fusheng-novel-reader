@@ -21,7 +21,7 @@ var RP_RELARCHIVE = (function () {
     name = String(name || "");
     var perspective = _perspective(runId, name, opts);
     var promises = [];
-    var experiences = _dynamicRelations(runId, name);
+    var experiences = _dynamicRelations(runId, name, perspective.sourceHistory);
     var st = null;
     try { st = (typeof RP_MEM !== "undefined" && RP_MEM && typeof RP_MEM.get === "function") ? RP_MEM.get(runId, name) : null; }
     catch (e) { st = null; }
@@ -105,11 +105,14 @@ var RP_RELARCHIVE = (function () {
   }
   function _perspective(runId, name, opts) {
     var p = opts && opts.perspective;
-    if (p && typeof p === "object") return p;
-    return { world: runId, worldId: runId, characterIds: name ? [name] : [] };
+    var base = p && typeof p === "object" ? p : { world: runId, worldId: runId, characterIds: name ? [name] : [] };
+    var history = typeof RP_MEM !== "undefined" && RP_MEM.sourceHistory ? RP_MEM.sourceHistory(runId, name, opts && opts.history) : [];
+    return Object.assign({}, base, {sourceHistory: history});
   }
   function _visible(entry, perspective) {
     try {
+      if(typeof RP_MEM !== "undefined" && RP_MEM.sourceStatus &&
+          RP_MEM.sourceStatus(entry, perspective && perspective.sourceHistory) === "invalid") return false;
       if (typeof RP_MEM !== "undefined" && RP_MEM && typeof RP_MEM.memoryVisibility === "function")
         return !!RP_MEM.memoryVisibility(entry, perspective).ok;
       if (typeof RP_MEM !== "undefined" && RP_MEM && typeof RP_MEM.knowledgeVisible === "function")
@@ -122,7 +125,7 @@ var RP_RELARCHIVE = (function () {
   }
   /* 剧情线动态关系的只读投影：关系层按当前角色键隔离，这里只收当前角色
    * 参与且有摘要的条目。放在已有事件之前，重复文本去重时优先保留来源标记。 */
-  function _dynamicRelations(runId, name) {
+  function _dynamicRelations(runId, name, history) {
     var out = [];
     try {
       if (typeof AGENT_RELATIONS === "undefined" || !AGENT_RELATIONS ||
@@ -131,6 +134,8 @@ var RP_RELARCHIVE = (function () {
       if (!Array.isArray(dyn)) return out;
       dyn.forEach(function (d) {
         if (!d || !d.summary) return;
+        var evidence = typeof RP_MEM !== "undefined" && RP_MEM.sourceHistory ? RP_MEM.sourceHistory(runId, name, history) : [];
+        if(typeof RP_MEM !== "undefined" && RP_MEM.sourceStatus && RP_MEM.sourceStatus(d, evidence) === "invalid") return;
         var a = String(d.a || "").trim();
         var b = String(d.b || "").trim();
         if (!a || !b || (a !== name && b !== name)) return;
@@ -243,7 +248,7 @@ var RP_RELARCHIVE = (function () {
     name = String(name || "");
     var perspective = _perspective(runId, name, opts);
     var promises = [];
-    var experiences = _dynamicRelations(runId, name);
+    var experiences = _dynamicRelations(runId, name, perspective.sourceHistory);
     var st = null;
     try { st = (typeof RP_MEM !== "undefined" && RP_MEM && typeof RP_MEM.get === "function") ? RP_MEM.get(runId, name) : null; }
     catch (e) { st = null; }

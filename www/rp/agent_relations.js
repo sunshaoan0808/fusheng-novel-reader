@@ -31,8 +31,12 @@ function setDyn(runId, cardName, arr){
 }
 
 /* 合并：动态层覆盖静态层 */
-function merged(runId, staticRels, cardName){
+function merged(runId, staticRels, cardName, history){
   var dyn = getDyn(runId, cardName);
+  if(typeof RP_MEM !== "undefined" && RP_MEM.sourceStatus){
+    var evidence = RP_MEM.sourceHistory(runId, cardName, history);
+    dyn = dyn.filter(function(d){ return RP_MEM.sourceStatus(d, evidence) !== "invalid"; });
+  }
   if(!dyn.length) return staticRels || [];
   var map = {};
   (staticRels || []).forEach(function(r){
@@ -74,7 +78,7 @@ async function detectChanges(runId, name, history, callChat, cfg){
     .map(function(d){ return d.a + "-" + d.b; }).join("、");
 
   var recent = history.slice(-10).map(function(m){
-    return (m.role === "user" ? "用户" : name) + ": " + (m.content || "").slice(0, 400);
+    return (m.mid || m.id ? "[msgId=" + (m.mid || m.id) + "] " : "") + (m.role === "user" ? "用户" : name) + ": " + (m.content || "").slice(0, 400);
   }).join("\n");
 
   try{
@@ -84,6 +88,7 @@ async function detectChanges(runId, name, history, callChat, cfg){
         "只报告：关系亲密度显著变化、新建立的关系、关系破裂。\n" +
         "不要报告：一次性情绪、已有关系中无变化的。\n" +
         (lockedPairs ? "以下关系已锁定，不要动：" + lockedPairs + "\n" : "") +
+        "每条可带 sourceMsgId，使用对话中的消息 id 作为出处。\n" +
         "返回 JSON 数组，最多2条: [{\"a\":\"人物A\",\"b\":\"人物B\",\"summary\":\"关系描述\",\"type\":\"positive/neutral/negative/complicated\"}]\n" +
         "无变化返回 []。只返回 JSON。"},
       {role: "user", content: recent}
@@ -100,13 +105,19 @@ async function detectChanges(runId, name, history, callChat, cfg){
       // 锁定的跳过
       var existing = dyn.find(function(d){ return relKey(d.a, d.b) === k; });
       if(existing && existing.locked) return;
+      var src = typeof RP_MEM !== "undefined" && RP_MEM.sourceRefForEntry
+        ? RP_MEM.sourceRefForEntry(c, {sources: history.slice(-10)}, {
+          from: history.slice(-10)[0] && (history.slice(-10)[0].mid || history.slice(-10)[0].id),
+          to: history.length && (history[history.length - 1].mid || history[history.length - 1].id)
+        }) : null;
       if(existing){
+        existing.src = src || undefined;
         existing.summary = c.summary;
         existing.type = c.type || existing.type;
         existing.updated = Date.now();
       }else{
         dyn.push({a: c.a, b: c.b, summary: c.summary,
-          type: c.type || "neutral", locked: false, updated: Date.now()});
+          type: c.type || "neutral", locked: false, updated: Date.now(), src: src || undefined});
       }
       updated++;
     });
