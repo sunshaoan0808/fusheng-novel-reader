@@ -183,6 +183,8 @@ function _buildBook(pkg){
   var run = {
     run_id: runId, novel: disp, characters: names,
     n_chunks: 0, n_profiles: chars.length, has_plot: true, has_worldcard: false,
+    mode: pkg.mode || "", pov: pkg.pov || "", protagonist: pkg.protagonist || "",
+    recommendedIdentityMode: pkg.recommendedIdentityMode || "",
     bg: bg,
     sections: d.sections.map(function(s, i){ return { title: _maskText(pkgId, (s && s.title) || "", i), summary: _maskText(pkgId, (s && s.summary) || "", i) }; }),
     worldbook: lore

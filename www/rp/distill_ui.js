@@ -3409,6 +3409,10 @@ function importPkg(file){
       // 创建新包
       var pkg = DISTILL_PACKAGE.createPackage(novel + "(导入)");
       pkg.characters = san.characters;
+      /* 自传体/身份提示元数据：只接受短字符串白名单，不把外部 meta 原样塞入 */
+      ["mode", "pov", "protagonist", "recommendedIdentityMode", "identityNote"].forEach(function(k){
+        if(typeof data.meta[k] === "string" && data.meta[k]) pkg[k] = String(data.meta[k]).slice(0, 240);
+      });
       DISTILL_PACKAGE.updatePackage(pkg);
       // 导入角色卡（名字由 saveCharacterCard 再校验一遍，非法名不落盘）
       var cardsIn = (data.characters && typeof data.characters === "object" && !Array.isArray(data.characters)) ? data.characters : {};

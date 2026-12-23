@@ -326,5 +326,18 @@ const ev = (code) => vm.runInContext(code, ctx);
   t("身份无物品时不凭空刷资源", stNo.items.length === 0);
 }
 
+/* ---------- 8) 自传体包：默认魂穿主角，不走旅人 ---------- */
+{
+  ev(`window.__DATA__.runs.mem = {run_id:'mem', novel:'sxsy_laoma', characters:['妈妈','珂珂','爸爸','后娘'], mode:'memoir', pov:'first', protagonist:'珂珂', recommendedIdentityMode:'soul'}; window.__DATA__.index.push({run_id:'mem', novel:'sxsy_laoma'});`);
+  ev("CHAT = {mode:'single'}; NAV = 'traverse';");
+  ev("plotlineStart('mem','stage-mem','')");
+  t("自传体包选身份页默认勾选主角珂珂", /plsoulchip on[^>]*data-pl-soul="珂珂"/.test(viewHTML()) || /data-pl-soul="珂珂"[^>]*class="[^"]*on/.test(viewHTML()));
+  t("自传体包 window._plSoul 默认=珂珂", ev("window._plSoul") === "珂珂");
+  t("自传体包按钮显示魂穿珂珂", ev("document.getElementById('plIdentityStart').textContent") === "开始原著线 · 魂穿珂珂");
+  ev("plotlineIdentityStart()");
+  const ms = ev("RP_TRAVERSE.recent().find(s => s.mode === 'soul' && s.charName === '珂珂' && s.worldId === 'mem')");
+  t("不手选直接开始 -> 创建 soul 会话（玩家=珂珂）", !!ms);
+}
+
 console.log(`plotline_identity: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);

@@ -6771,20 +6771,24 @@ function plotlineIdentityPick(ctx){
   document.body.classList.remove("chatmode","immersive");
   window._idtDraft = null;
   titleEl.innerHTML = icon("clapperboard")+" 选身份"; subEl.textContent = ctx.worldName || "走原著线";
-  window._plSoul = "";
   let _plChars = [];
+  let _plRec = "";
   try{
     const run = (((window.__DATA__||{}).runs||{})[ctx.worldId]) || {};
     if(Array.isArray(run.characters)) _plChars = run.characters.filter(Boolean).slice(0, 24);
+    /* 自传体包：原文的“我”=主角，默认魂穿主角而不是另加旅人 */
+    const rec = String(run.protagonist || "").trim();
+    if(run.mode === "memoir" && rec && _plChars.indexOf(rec) >= 0) _plRec = rec;
   }catch(e){ console.warn("[fusheng]", e && e.message || e); }
-  const _plSoulSec = _plChars.length ? `<h2 class="sec">魂穿成书中角色（可选）</h2>
-    <div class="card"><div class="hint" style="margin:0 0 8px">不选 = 以「旅人」身份走原著线；选 = 魂穿成 TA，玩家就是该角色本人，剧情线仍按原著推进。</div>
-    <div class="povchips" style="display:flex;flex-wrap:wrap;gap:6px">${_plChars.map(n=>`<div class="povchip plsoulchip" data-pl-soul="${esc(String(n))}">${esc(String(n))}</div>`).join("")}</div></div>` : "";
+  window._plSoul = _plRec;
+  const _plSoulSec = _plChars.length ? `<h2 class="sec">魂穿成书中角色（${_plRec ? "自传体默认主角" : "可选"}）</h2>
+    <div class="card"><div class="hint" style="margin:0 0 8px">${_plRec ? `自传体剧本包：已默认魂穿主角「${esc(_plRec)}」（原文的“我”），不要在原著线里另加旅人；点名字可切换，不选才会变成旅人。` : "不选 = 以「旅人」身份走原著线；选 = 魂穿成 TA，玩家就是该角色本人，剧情线仍按原著推进。"}</div>
+    <div class="povchips" style="display:flex;flex-wrap:wrap;gap:6px">${_plChars.map(n=>`<div class="povchip plsoulchip${n===_plRec?" on":""}" data-pl-soul="${esc(String(n))}">${esc(String(n))}</div>`).join("")}</div></div>` : "";
   const _plPage = `<button class="back" id="plIdentityBack">${icon("back")} 返回</button>` + _plSoulSec + RP_TRAVERSE2.plotlineIdentityHTML();
   view.innerHTML = _plPage;
   try{
     var _pb = document.getElementById("plIdentityBack"); if(_pb) _pb.addEventListener("click", function(){ plotlineIdentityBack(); });
-    var _ps = document.getElementById("plIdentityStart"); if(_ps) _ps.addEventListener("click", function(){ plotlineIdentityStart(); });
+    var _ps = document.getElementById("plIdentityStart"); if(_ps){ _ps.addEventListener("click", function(){ plotlineIdentityStart(); }); if(_plRec) _ps.textContent = "开始原著线 · 魂穿" + _plRec; }
     var _pch = view.querySelectorAll(".povchip[data-pl-preset]");
     for(var _pi=0; _pi<_pch.length; _pi++){ (function(el){ el.addEventListener("click", function(){ var ix = +el.getAttribute("data-pl-preset"); if(RP_TRAVERSE2 && RP_TRAVERSE2.applyPlotlinePreset) RP_TRAVERSE2.applyPlotlinePreset(ix); }); })(_pch[_pi]); }
     var _psoul = view.querySelectorAll(".plsoulchip");
