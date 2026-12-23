@@ -376,8 +376,7 @@ document.getElementById("r_ooc").checked = !!rc.ooc;
 document.getElementById("r_ttsauto").checked = !!rc.ttsAuto;
 document.getElementById("r_ttsmode").value = rc.ttsMode||"all";
 document.getElementById("r_typewriter").checked = rc.typewriter!==false;
-document.getElementById("r_vb_hide").checked = rc.varBlockHide!==false; document.getElementById("r_vb_fold").checked = rc.varBlockFold!==false;
-var __rnp=document.getElementById("r_np_show"); if(__rnp) __rnp.checked = rc.summaryCardShow===true;
+document.getElementById("r_vb_hide").checked = rc.varBlockHide!==false; document.getElementById("r_vb_fold").checked = rc.varBlockFold!==false; var __rnp=document.getElementById("r_np_show"); if(__rnp) __rnp.checked = rc.summaryCardShow===true;
 document.getElementById("r_ws_on").checked = rc.worldsim!==false;
 document.getElementById("r_ws_permsg").value = rc.wsPerMsg||3;
 document.getElementById("r_ws_stepmin").value = rc.wsStepMin||30;
@@ -609,8 +608,7 @@ optMood:$("#r_optmood").value||"none", optPack:($("#r_optpack")?$("#r_optpack").
 ooc:$("#r_ooc").checked, preset:$("#r_preset").value,
 stPreset:_stId,
 ttsAuto:$("#r_ttsauto").checked, ttsMode:$("#r_ttsmode")?$("#r_ttsmode").value:"all", typewriter:$("#r_typewriter").checked,
-varBlockHide:$("#r_vb_hide")?$("#r_vb_hide").checked:true, varBlockFold:$("#r_vb_fold")?$("#r_vb_fold").checked:true,
-summaryCardShow:$("#r_np_show")?$("#r_np_show").checked:false,
+varBlockHide:$("#r_vb_hide")?$("#r_vb_hide").checked:true, varBlockFold:$("#r_vb_fold")?$("#r_vb_fold").checked:true, summaryCardShow:$("#r_np_show")?$("#r_np_show").checked:false,
 memCycle:Math.max(5,parseInt($("#r_memcycle").value)||10),
 memPoolRatio:(($("#r_mempool")&&$("#r_mempool").value)||"50/30/20").trim()||"50/30/20",
 memWindowN:Math.min(500,Math.max(10,parseInt(($("#r_memwin")&&$("#r_memwin").value)||"60")||60)), /* Tier2 #12 */
