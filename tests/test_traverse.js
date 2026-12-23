@@ -80,6 +80,7 @@ const sys = b.messages[0].content, post = b.messages[b.messages.length-1].conten
 t("含世界", sys.indexOf("《红楼梦》") >= 0);
 t("含身份", sys.indexOf("玩家扮演的是「林黛玉」") >= 0 && sys.indexOf("不是旁观者或另一个来客") >= 0);
 t("魂穿身份块带性别硬设定", sys.indexOf("性别：女") >= 0 && sys.indexOf("玩家本人性别/身份") >= 0);
+t("场景连续性铁律在 prompt 内", (sys + "\n" + post).indexOf("场景连续性铁律") >= 0 && (sys + "\n" + post).indexOf("不能回跳或让同一角色重复登场") >= 0);
 t("含在场人物", sys.indexOf("贾宝玉") >= 0);
 t("魂穿不含玩家角色", sys.indexOf("「在场人物」") < 0 || sys.split("「在场人物」")[1].indexOf("林黛玉：") < 0);
 t("含记忆", sys.indexOf("记得葬花") >= 0);

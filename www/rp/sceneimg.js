@@ -593,9 +593,15 @@ return ap ? nm + "（" + String(ap).slice(0, 320) + "）" : nm;
 }).join("、");
 /* 人物锚点放在场景画面之后并加硬约束，避免被画面/正文摘录冲掉 */
 parts.push("在场：" + pres);
-parts.push("人物设定优先于画面描述：严格保持每个人的性别、年龄、发型发色、纹身位置与图案等标志特征，不得更改或省略");
+/* 配图人数/名单硬约束：正文摘录里出现「我/一家三口/他」等，模型容易自己加人（在场只有爸妈却画出三口）。 */
+if(names.length){
+  parts.push("画面人物只有以下" + names.length + "人：" + names.join("、") + "；只画这" + names.length + "人，不得添加任何未列出的角色、孩子、旁观者或第三人；即使正文摘录写了其他人或第一人称「我/我们」，不在名单里的也绝不画出来");
+}
+parts.push("人物设定优先于画面描述：严格保持每个人的性别、年龄、发型发色、纹身位置与图案等标志特征，不得更改或省略；括号里的「性别：男/女」是硬约束，严禁把男性画成女性或改变任何人的性别");
 if(__ageCues.length) parts.push("人物年龄感：" + __ageCues.join("；"));
 parts.push("人物比例：年龄、丰腴/丰满等体态描写不等于矮壮；所有成年人物保持正常成人的身高与人体比例，身形舒展匀称，不要五短身材、不要矮胖敦实、不要Q版短身、不要压缩腿长");
+}else{
+parts.push("画面中不要出现任何人物，只画场景");
 }
 var sceneText = cleanExcerpt(opts.excerpt||"") + " " + String(scene.diary||"") + " " + String(scene.place||"");
 if(typeof RP_IMGLOOK !== "undefined"){
