@@ -6122,6 +6122,34 @@ function parseFile(json, fallbackName){
       }).filter(function(r){ return !!ND_PARSE_REGEX(r); });
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  /* 2026-12-18: ST 预设仍可能带 tavern_helper 扩展脚本（如 MoM 的「蛾摩拉-音乐播放器」）。
+   * 本应用没有酒馆助手脚本运行沙箱，parseFile 只导入 prompts/regexScripts；这里统计被忽略的
+   * 脚本数量与名称回传给导入入口，导入 toast 明示，避免用户以为悬浮播放器等脚本已生效。 */
+  var ignoredExtScripts = 0, ignoredExtNames = [];
+  try{
+    var _th = d.extensions && d.extensions.tavern_helper;
+    var _ths = [];
+    if(Array.isArray(_th)){
+      if(_th.length && _th[0] === "scripts" && Array.isArray(_th[1])) _ths = _th[1];
+      else _th.forEach(function(g){
+        if(!g) return;
+        if(Array.isArray(g.scripts)) _ths = _ths.concat(g.scripts);
+        else if(g !== "scripts") _ths.push(g);
+      });
+    } else if(_th && Array.isArray(_th.scripts)){
+      _th.scripts.forEach(function(g){
+        if(!g) return;
+        if(Array.isArray(g.scripts)) _ths = _ths.concat(g.scripts);
+        else _ths.push(g);
+      });
+    }
+    _ths.forEach(function(sc){
+      if(!sc || typeof sc !== "object") return;
+      ignoredExtScripts++;
+      var nm = String(sc.name || "").trim();
+      if(nm && ignoredExtNames.length < 5 && ignoredExtNames.indexOf(nm) < 0) ignoredExtNames.push(nm);
+    });
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var preset = {
     id: "st" + Date.now().toString(36) + Math.floor(Math.random() * 1e4).toString(36),
     name: String(d.name || fallbackName || "未命名预设").slice(0, 60),
@@ -6130,7 +6158,7 @@ function parseFile(json, fallbackName){
     prompts: prompts,
     regexScripts: regexScripts
   };
-  return {ok: true, preset: preset};
+  return {ok: true, preset: preset, ignoredExtScripts: ignoredExtScripts, ignoredExtNames: ignoredExtNames};
 }
 
 /* 新变量作用域(单次组装内有效) */
@@ -6759,6 +6787,48 @@ function _extNoteHTML(url){
    * 直接静默跳过，避免每条回复都顶一块红色提示。 */
   return "";
 }
+/* 2026-12-18 脚本驱动 HTML 面板（如 ST 状态栏里的音乐播放器）：
+ * 预设正则替换常是整页 HTML，界面/播放逻辑全在内联或外链 <script> 里（React+Babel+Music.js）。
+ * 安全策略下 script/on* 必须剥掉；直接 sanitize 会只剩空 #root + ```html 围栏 + 全局 <style>
+ * （样式还会漏进整个 App），用户既看不到面板也没法播。识别这种"剥完无可见静态内容"的脚本壳，
+ * 改渲染说明占位（只列外部脚本域名，均经转义），绝不执行任何脚本。 */
+function _extScriptHosts(rep){
+  var hosts = [];
+  String(rep == null ? "" : rep).replace(/<script\b[^>]*\bsrc\s*=\s*["']([^"']+)["'][^>]*>/gi, function(_all, u){
+    var m = String(u || "").match(/^https?:\/\/([^\/?#]+)/i);
+    if(m && m[1] && hosts.indexOf(m[1]) < 0) hosts.push(m[1]);
+    return "";
+  });
+  return hosts;
+}
+function _scriptOnlyHtml(rep){
+  var raw = String(rep == null ? "" : rep);
+  if(!/<script\b/i.test(raw)) return null;
+  var stripped = sanitize(raw)
+    .replace(/```[a-z]*/gi, "")
+    .replace(/<!DOCTYPE[^>]*>/gi, "")
+    .replace(/<!--[\s\S]*?-->/g, "")
+    .replace(/<style\b[\s\S]*?<\/style>/gi, "")
+    .replace(/<title\b[\s\S]*?<\/title>/gi, "")
+    .replace(/<\/?(?:html|head|body|meta|link)\b[^>]*>/gi, "");
+  /* 2026-12-23 R1（收窄口径，对齐 sanitize 白名单）：
+   * 现行 sanitize 白名单仅放行 img，audio/video/source/picture/canvas/svg 均被剥离。
+   * 仅块内含 img 时不算脚本壳（保留图片）；其余媒体标签同块带 script 时仍走占位说明，不静默消失。 */
+  if(/<img(?=[\s\/>])/i.test(stripped)) return null;
+  var s = stripped
+    .replace(/<[^>]*>/g, "")
+    .replace(/&nbsp;/gi, "")
+    .replace(/\s+/g, "");
+  if(s) return null;
+  return { hosts: _extScriptHosts(raw) };
+}
+function _extScriptNoteHTML(info){
+  var hosts = (info && info.hosts) || [];
+  return '<div class="st-ext-note"><div class="st-ext-k">酒馆脚本面板</div>'
+    + '<div class="st-ext-t">这块内容由预设脚本绘制（播放器/交互按钮等），当前版本不执行外部或内联脚本，已跳过该面板；可在「预设正则管理」里关闭对应脚本。</div>'
+    + (hosts.length ? '<div class="st-ext-u">外部脚本：' + _fbEsc(hosts.join("、")) + '</div>' : '')
+    + '</div>';
+}
 function applyDisplay(text, role, scripts, opts){
   var out = {text: balanceTags(String(text == null ? "" : text)), blocks: []};
   if(!Array.isArray(scripts)){
@@ -6793,7 +6863,8 @@ function applyDisplay(text, role, scripts, opts){
         if(rep === ""){ changed = true; return ""; }
         var idx = out.blocks.length;
         var ext = _extLoadUrl(rep);
-        out.blocks.push(ext ? _extNoteHTML(ext) : sanitize(rep));
+        var shell = ext ? null : _scriptOnlyHtml(rep);
+        out.blocks.push(ext ? _extNoteHTML(ext) : (shell ? _extScriptNoteHTML(shell) : sanitize(rep)));
         changed = true;
         return "@@STREG" + idx + "@@";
       });
