@@ -1070,6 +1070,29 @@ function removeCastMember(pkgId, name){
   if(cast.members.length !== before) DISTILL_PACKAGE.saveData(pkgId, "cast", cast);
   return before - cast.members.length;
 }
+/* 确保角色存在于 pkg.characters（仅在 cast 分区的群像成员手动精蒸/升重点时补齐 meta 条目） */
+function ensurePkgCharacter(pkgId, name){
+  if(!pkgId || !name) return false;
+  var pkg = DISTILL_PACKAGE.getPackage(pkgId);
+  if(!pkg) return false;
+  if(!Array.isArray(pkg.characters)) pkg.characters = [];
+  for(var i = 0; i < pkg.characters.length; i++){
+    if(pkg.characters[i] && pkg.characters[i].name === name) return true;
+  }
+  var cast = DISTILL_PACKAGE.getCast(pkgId);
+  var cm = null;
+  (cast.members || []).forEach(function(m){ if(m && m.name === name) cm = m; });
+  if(!cm) return false;
+  pkg.characters.push({
+    name: cm.name,
+    aliases: Array.isArray(cm.aliases) ? cm.aliases.slice() : [],
+    importance: 5,
+    count: (cm.appears && cm.appears.chunks) || 0,
+    tier: "supporting"
+  });
+  DISTILL_PACKAGE.updatePackage(pkg);
+  return true;
+}
 function logTierChange(pkgId, name, from, to, note){
   try{
     var hist = DISTILL_PACKAGE.getData(pkgId, "change_log") || [];
@@ -2466,7 +2489,8 @@ function openPackage(id){
   var leadCards = [], supCards = [], seenNames = dict(null);
   cards.forEach(function(c){
     seenNames[c.name] = 1;
-    if(pkgCharTier(pkg, c.name) === "supporting") supCards.push(c);
+    var isSkel = !c.hasCard && getPkgCharMode(pkg, c.name) === "skeleton";
+    if(pkgCharTier(pkg, c.name) === "supporting" || isSkel) supCards.push(c);
     else leadCards.push(c);
   });
   /* cast 里可能有不在 meta.characters 的成员（管线支持/导入包），补进群像区 */
@@ -2479,9 +2503,10 @@ function openPackage(id){
     return `<div class="card" style="padding:12px">
       <div class="card--tap" data-dact="openCharacter" data-did="${escA(id)}" data-dname="${escA(c.name)}">
         <div style="font-weight:600">${esc(c.name)}${modeBadgeHtml(pkg, c.name, c.hasCard)}</div>
-        <div style="font-size:calc(11px * var(--fs));color:var(--ink-faint)">★${c.importance || 0}${c.hasCard ? " · 已蒸馏" : ""}</div>
+        <div style="font-size:calc(11px * var(--fs));color:var(--ink-faint)">★${c.importance || 0}${c.hasCard ? " · 已蒸馏" : " · 骨架"}</div>
       </div>
       <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px">
+        ${!c.hasCard ? `<button class="btn dm-upbtn" data-dact="promoteChar" data-did="${escA(id)}" data-dname="${escA(c.name)}">⬆ 精细蒸馏</button>` : ""}
         ${canUpgrade ? `<button class="btn dm-upbtn" data-dact="upgradeChar" data-did="${escA(id)}" data-dname="${escA(c.name)}">⬆ 精蒸补蒸</button>` : ""}
         ${c.hasCard ? `<button class="btn dm-upbtn" data-dact="toggleClassic" data-dfrom="pkg" data-did="${escA(id)}" data-dname="${escA(c.name)}">${classicBtnLabel(id, c.name)}</button>` : ""}
         ${c.hasCard ? `<button class="btn dm-upbtn" data-dact="demoteChar" data-did="${escA(id)}" data-dname="${escA(c.name)}">↓ 降为配角</button>` : ""}
@@ -2491,13 +2516,15 @@ function openPackage(id){
   function supCardHtml(c){
     var cm = castMap[c.name] || {};
     var thin = cm.evidence === "thin";
+    var upLabel = (!c.hasCard || getPkgCharMode(pkg, c.name) !== "full") ? "⬆ 精细蒸馏" : "⬆ 升为重点";
+    var subBrief = cm.brief || (getPkgCharMode(pkg, c.name) === "skeleton" ? "骨架角色 · 仅群像收纳" : "剧本群像");
     return `<div class="card" style="padding:12px">
       <div class="card--tap" data-dact="openCharacter" data-did="${escA(id)}" data-dname="${escA(c.name)}">
         <div style="font-weight:600">${esc(c.name)}${thin ? ` <span class="dm-badge">资料薄</span>` : ""}</div>
-        <div style="font-size:calc(11px * var(--fs));color:var(--ink-faint)">${esc(cm.brief || "剧本群像")}</div>
+        <div style="font-size:calc(11px * var(--fs));color:var(--ink-faint)">${esc(subBrief)}</div>
       </div>
       <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px">
-        <button class="btn dm-upbtn" data-dact="promoteChar" data-did="${escA(id)}" data-dname="${escA(c.name)}">⬆ 升为重点</button>
+        <button class="btn dm-upbtn" data-dact="promoteChar" data-did="${escA(id)}" data-dname="${escA(c.name)}">${upLabel}</button>
         <button class="btn dm-upbtn" disabled title="配角不能收录，先升为重点">☆ 经典收录（先升重点）</button>
       </div>
     </div>`;
@@ -2893,37 +2920,50 @@ async function startRedo(){
   }
 }
 
-/* ── 精蒸补蒸（2026-12-03 分级蒸馏）──────────────────────────
- * 粗蒸（batch 18 字段）角色单独升级为精蒸（full 全套逐人链）：
- * 以 [该角色] + charModes:{该角色:"full"} 再跑一轮单人全链（引擎现成路径）。
- * 与「重蒸」的区别：重蒸是按字段/理由返工，补蒸是整档升级——不挑字段、
- * 不写理由。旧卡先存进包内 char_backups 分区留底，成功才替换并把模式
- * 标记改 full；失败/中止时旧卡与标记原样不动。 */
-async function startUpgrade(pkgId, name){
+/* ── 精蒸补蒸 / 手动精细蒸馏（2026-12-03 分级蒸馏；2026-12-22 兼容骨架/群像单人精蒸）──
+ * 粗蒸（batch 18 字段）或骨架/群像（无独立卡）角色单独执行单人全套精蒸（full）：
+ * 以 [该角色] + charModes:{该角色:"full"} 跑一轮单人全链，绕过自动 3 人精蒸上限。
+ * 有旧卡时先存进包内 char_backups 分区留底；成功后写卡、档位改 full、记 manualFine:true，
+ * 骨架/群像角色同时补齐 meta.characters、tier 升 lead、移除 cast 薄卡；失败/中止原样不动。 */
+async function startUpgrade(pkgId, name, opts){
+  opts = opts || {};
   var pkg = DISTILL_PACKAGE.getPackage(pkgId);
   if(!pkg){ rpToast("剧本包不存在"); return {ok: false, reason: "剧本包不存在"}; }
   var oldCard = DISTILL_PACKAGE.getCharacterCard(pkgId, name);
-  if(!oldCard){ rpToast("这个角色还没有卡，先蒸出来再补蒸"); return {ok: false, reason: "这个角色还没有卡，先蒸出来再补蒸"}; }
-  if(getPkgCharMode(pkg, name) !== "batch"){
+  var isSkeletonOrCast = !oldCard;
+  if(isSkeletonOrCast){
+    var inMeta = (pkg.characters || []).some(function(c){ return c && c.name === name; });
+    var inCast = (DISTILL_PACKAGE.getCast(pkgId).members || []).some(function(m){ return m && m.name === name; });
+    if(!inMeta && !inCast){
+      rpToast("剧本包里找不到角色「" + name + "」");
+      return {ok: false, reason: "剧本包里找不到角色「" + name + "」"};
+    }
+  }else if(getPkgCharMode(pkg, name) !== "batch"){
     rpToast(name + " 已经是精蒸档了，不用补蒸"); return {ok: false, reason: name + " 已经是精蒸档了，不用补蒸"};
   }
   if(RUNS[pkgId]){ rpToast("这个剧本包正在蒸馏中，等它跑完再来补蒸"); return {ok: false, reason: "这个剧本包正在蒸馏中，等它跑完再来补蒸"}; }
-  if(!(S.chunks && S.chunks.length && S.fileName === pkg.novel)){
+  if(!(S.chunks && S.chunks.length && sameBookName(S.fileName, pkg.novel))){
     var needTxt = "补蒸要读原文：先回蒸馏页上传《" + pkg.novel + "》的 .txt（只需上传，不用重新发现角色），再回来开始。";
     rpToast(needTxt);
     return {ok: false, reason: needTxt};
   }
   var c = DISTILL_LLM.cfg();
   if(!c.key || !c.baseUrl){ llmNeedCfg("distill"); return {ok: false, reason: "缺少蒸馏模型配置，请先在设置里配置"}; }
-  if(!(await uiConfirm("精蒸补蒸", "给 " + esc(name) + " 精蒸补蒸？<br><br>会单独为他走一遍全套精蒸（逐块细读、全字段），耗时和模型调用都比粗蒸多不少。<br>完成后新档案替换现在的粗蒸档，旧档会留底备份，不会丢。", "开始补蒸")))
+  var cfTitle = isSkeletonOrCast ? "精细蒸馏" : "精蒸补蒸";
+  var cfMsg = isSkeletonOrCast
+    ? ("给 " + esc(name) + " 执行单人精细蒸馏？<br><br>将单独为 TA 走一遍全套精蒸（逐块细读、全字段），不受自动 3 人精蒸上限拦截。<br>完成后生成完整角色卡并升为重点角色。")
+    : ("给 " + esc(name) + " 精蒸补蒸？<br><br>会单独为他走一遍全套精蒸（逐块细读、全字段），耗时和模型调用都比粗蒸多不少。<br>完成后新档案替换现在的粗蒸档，旧档会留底备份，不会丢。");
+  if(!(await uiConfirm(cfTitle, cfMsg, isSkeletonOrCast ? "开始精蒸" : "开始补蒸")))
     return {ok: false, reason: "用户取消了补蒸确认"};
 
-  /* 旧档留底：跑之前先存，跑挂了备份也还在（旧卡本身更不会被动） */
-  try{
-    var backups = dict(DISTILL_PACKAGE.getData(pkgId, "char_backups"));
-    backups[name] = {card: oldCard, mode: "batch", ts: Date.now()};
-    DISTILL_PACKAGE.saveData(pkgId, "char_backups", backups);
-  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  /* 旧档留底：仅已有旧卡时存备份，跑挂了旧卡本身也不会被动 */
+  if(oldCard){
+    try{
+      var backups = dict(DISTILL_PACKAGE.getData(pkgId, "char_backups"));
+      backups[name] = {card: oldCard, mode: "batch", ts: Date.now()};
+      DISTILL_PACKAGE.saveData(pkgId, "char_backups", backups);
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  }
 
   var aliasMap = {};
   try{
@@ -2960,7 +3000,7 @@ async function startUpgrade(pkgId, name){
   RUNS[pkgId] = run; syncRunning();
   S.viewPkgId = pkgId;
   S.step = 4; render();
-  run.stageState = `<div style="font-size:calc(13px * var(--fs));padding:4px 0;color:var(--gold)">◉ 精蒸补蒸 ${esc(name)}（粗蒸 → 精蒸）</div>`;
+  run.stageState = `<div style="font-size:calc(13px * var(--fs));padding:4px 0;color:var(--gold)">◉ ${isSkeletonOrCast ? "精细蒸馏" : "精蒸补蒸"} ${esc(name)}（${isSkeletonOrCast ? "骨架/群像 → 精蒸" : "粗蒸 → 精蒸"}）</div>`;
   restoreStages();
   function prog(msg, pct){
     run.lastMsg = msg;
@@ -2979,35 +3019,42 @@ async function startUpgrade(pkgId, name){
       shouldPause: function(){ return run.paused; },
       shouldAbort: function(){ return !!run.aborted; },
       abortSignal: run.ac ? run.ac.signal : undefined,
-      onProgress: function(d2, t2, m2){ prog("[精蒸补蒸] " + m2, t2 ? d2 / t2 * 100 : 0); },
+      onProgress: function(d2, t2, m2){ prog((isSkeletonOrCast ? "[精细蒸馏] " : "[精蒸补蒸] ") + m2, t2 ? d2 / t2 * 100 : 0); },
       onCheckpoint: function(){ ckptStoreSet(ckptKey, JSON.stringify(ckpt)); }
     });
     ckptStoreSet(ckptKey, JSON.stringify(ckpt));
     var entry = profiles && profiles[name];
     endRun();
     if(run.aborted){
-      rpToast("补蒸已中止，" + name + " 的原档未动（还是粗蒸档）。");
+      rpToast("补蒸已中止，" + name + " 的原档未动。");
       openCharacter(pkgId, name);
       return {ok: false, aborted: true, reason: "补蒸已中止"};
     }
-    /* 补蒸在开跑前已显式留底 (见本函数上方), 这里二次落卡跳过备份, 避免把
-     * 同一张旧卡重复写一遍或覆盖掉真正的开跑前快照。 */
-    if(!entry || !_saveCardFor(pkgId, name, entry, true)){
+    /* 已有旧卡在开跑前已显式留底, 这里二次落卡跳过备份, 避免覆盖真正的开跑前快照。 */
+    if(!entry || !_saveCardFor(pkgId, name, entry, !!oldCard)){
       uiMessage("补蒸无产出", "补蒸没有产出可用内容（可能被门禁全拦或出场不足），原档未动。");
       openCharacter(pkgId, name);
       return {ok: false, reason: "补蒸没有产出可用内容"};
     }
     saveArbFor(run, name, entry);
-    /* 标记改精蒸：以引擎回的 distillModes 为准，没有就按本轮档位记 full */
+    /* 标记改精蒸并记录手动精蒸 manualFine:true（绕过自动上限 3） */
     setPkgCharMode(pkgId, name,
       (profiles.distillModes && profiles.distillModes[name]) || "full");
+    ensurePkgCharacter(pkgId, name);
+    setPkgManualFine(pkgId, name, true);
+    var curPkg = DISTILL_PACKAGE.getPackage(pkgId) || pkg;
+    if(!opts.fromFlow && (isSkeletonOrCast || pkgCharTier(curPkg, name) === "supporting")){
+      DISTILL_PACKAGE.setCharTier(pkgId, name, "lead");
+      logTierChange(pkgId, name, "supporting", "lead", "manual_fine");
+      removeCastMember(pkgId, name);
+    }
     openCharacter(pkgId, name);
-    if(typeof rpToast === "function") rpToast(name + " 已升级为精蒸（旧档已留底）");
-    return {ok: true, runId: pkgId, name: name};
+    if(typeof rpToast === "function") rpToast(isSkeletonOrCast ? (name + " 已完成精细蒸馏并升为重点角色") : (name + " 已升级为精蒸（旧档已留底）"));
+    return {ok: true, runId: pkgId, name: name, manualFine: true, tier: "lead"};
   }catch(e){
     endRun();
     if(run.aborted || (e && e.message === "__aborted__")){
-      rpToast("补蒸已中止，" + name + " 的原档未动（还是粗蒸档）。");
+      rpToast("补蒸已中止，" + name + " 的原档未动。");
       openCharacter(pkgId, name);
       return {ok: false, aborted: true, reason: "补蒸已中止"};
     }
@@ -3039,15 +3086,16 @@ function openCharacter(pkgId, name, stage){
         </div>
         <div class="btnrow" style="margin-top:12px">
           <button class="btn" data-dact="openPackage" data-did="${escA(pkgId)}">← 返回</button>
-          <button class="btn" data-dact="openRedo" data-did="${escA(pkgId)}" data-dname="${escA(name)}">蒸馏这个角色</button>
-          <button class="btn primary" data-dact="promoteChar" data-did="${escA(pkgId)}" data-dname="${escA(name)}">⬆ 升为重点角色</button>
+          <button class="btn" data-dact="openRedo" data-did="${escA(pkgId)}" data-dname="${escA(name)}">按理由重蒸</button>
+          <button class="btn primary" data-dact="promoteChar" data-did="${escA(pkgId)}" data-dname="${escA(name)}">⬆ 精细蒸馏</button>
         </div>`;
       v.innerHTML = cmHtml;
       return;
     }
-    v.innerHTML = `<div class="empty">角色卡未生成（可能还没蒸到它，或被门禁拦下）</div>
-    <div class="btnrow"><button class="btn" onclick="DISTILL_UI.showHome()">返回</button>
-    <button class="btn primary" data-dact="openRedo" data-did="${escA(pkgId)}" data-dname="${escA(name)}">蒸馏这个角色</button></div>`;
+    v.innerHTML = `<div class="empty">角色卡未生成（骨架/候选角色，尚未精细蒸馏或被门禁拦下）</div>
+    <div class="btnrow"><button class="btn" data-dact="openPackage" data-did="${escA(pkgId)}">← 返回</button>
+    <button class="btn" data-dact="openRedo" data-did="${escA(pkgId)}" data-dname="${escA(name)}">按理由重蒸</button>
+    <button class="btn primary" data-dact="promoteChar" data-did="${escA(pkgId)}" data-dname="${escA(name)}">⬆ 精细蒸馏</button></div>`;
     return;
   }
   var d = card._distill || {};
@@ -3161,7 +3209,7 @@ function openCharacter(pkgId, name, stage){
     var tierBtn = document.getElementById("d_tier_btn");
     if(tierBtn){
       tierBtn.innerHTML = isSupChar
-        ? `<button class="btn" data-dact="promoteChar" data-did="${escA(pkgId)}" data-dname="${escA(name)}">⬆ 升为重点角色</button>`
+        ? `<button class="btn" data-dact="promoteChar" data-did="${escA(pkgId)}" data-dname="${escA(name)}">⬆ 精细蒸馏</button>`
         : `<button class="btn" data-dact="demoteChar" data-did="${escA(pkgId)}" data-dname="${escA(name)}">↓ 降为配角</button>`;
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -3435,48 +3483,44 @@ async function demoteCharFlow(pkgId, name){
   rpToast("已把「" + name + "」降为剧本群像。");
   return true;
 }
-/* 升为重点：已有精蒸卡直接改层级；粗蒸卡接单人精蒸补蒸，补蒸成功才改层级并移除 cast 薄卡。
- * 层级只在补蒸真正成功后落盘：取消确认 / 中止 / 失败时保持配角 + cast 薄卡，
- * 不会留下"标了重点却没有精蒸卡"的悬空状态。 */
+/* 升为重点 / 手动精细蒸馏：已有精蒸卡直接改层级；骨架/群像（无卡）或粗蒸卡统一复用
+ * startUpgrade 跑单人 charModes full 精蒸（绕过自动 3 人上限），成功写卡后才改层级、
+ * 记 manualFine:true 并移除 cast 薄卡；取消确认 / 中止 / 失败时保持原状。 */
 async function upgradeCharFlow(pkgId, name){
   var pkg = DISTILL_PACKAGE.getPackage(pkgId);
-  if(!pkg) return;
+  if(!pkg) return {ok: false, reason: "剧本包不存在"};
   var card = DISTILL_PACKAGE.getCharacterCard(pkgId, name);
-  if(!card){
-    /* 降级会删独立卡；没有卡就先把单人蒸馏入口打开，蒸出卡再回来升重点 */
-    if(S.chunks && S.chunks.length && S.fileName === pkg.novel){
-      rpToast("先给「" + name + "」蒸出角色卡，蒸好后再回来升为重点。");
-      renderRedoPanel(pkgId, name);
-    }else{
-      rpToast("「" + name + "」还没有角色卡：先回蒸馏页上传《" + pkg.novel + "》的 .txt，蒸出卡后再升重点。");
-    }
-    return;
-  }
   var mode = getPkgCharMode(pkg, name);
-  if(mode === "full"){
+  if(card && mode === "full"){
+    ensurePkgCharacter(pkgId, name);
     DISTILL_PACKAGE.setCharTier(pkgId, name, "lead");
+    setPkgManualFine(pkgId, name, true);
     logTierChange(pkgId, name, "supporting", "lead", "upgrade");
     removeCastMember(pkgId, name);
     rpToast("「" + name + "」已升为重点角色。");
     openPackage(pkgId);
-    return;
+    return {ok: true, name: name, manualFine: true, tier: "lead"};
   }
-  /* 粗蒸卡补蒸要读原文与蒸馏模型; 前置不满足就不改层级 */
-  if(!(S.chunks && S.chunks.length && S.fileName === pkg.novel)){
-    rpToast("补蒸要读原文：先回蒸馏页上传《" + pkg.novel + "》的 .txt（只需上传，不用重新发现角色），再回来升级。");
-    return;
+  /* 骨架/群像单人精蒸或粗蒸卡补蒸均要读原文与蒸馏模型; 前置不满足就不改层级 */
+  if(!(S.chunks && S.chunks.length && sameBookName(S.fileName, pkg.novel))){
+    var needTxt = "精细蒸馏要读原文：先回蒸馏页上传《" + pkg.novel + "》的 .txt（只需上传，不用重新发现角色），再回来开始。";
+    rpToast(needTxt);
+    return {ok: false, reason: needTxt};
   }
   var lc = DISTILL_LLM.cfg();
-  if(!lc.key || !lc.baseUrl){ llmNeedCfg("distill"); return; }
-  /* 粗蒸卡：走既有单人精蒸补蒸入口（startUpgrade 自带确认/进度 UI，跑完才返回） */
-  await startUpgrade(pkgId, name);
+  if(!lc.key || !lc.baseUrl){ llmNeedCfg("distill"); return {ok: false, reason: "缺少蒸馏模型配置"}; }
+  /* 统一走既有单人精蒸入口 startUpgrade（charModes[name]="full"，绕过自动 3 人上限） */
+  var res = await startUpgrade(pkgId, name, {fromFlow: true});
   var after = DISTILL_PACKAGE.getPackage(pkgId) || pkg;
   if(getPkgCharMode(after, name) === "full" && DISTILL_PACKAGE.getCharacterCard(pkgId, name)){
+    ensurePkgCharacter(pkgId, name);
     DISTILL_PACKAGE.setCharTier(pkgId, name, "lead");
-    logTierChange(pkgId, name, "supporting", "lead", "upgrade");
+    setPkgManualFine(pkgId, name, true);
+    logTierChange(pkgId, name, "supporting", "lead", "manual_fine");
     removeCastMember(pkgId, name);
     openCharacter(pkgId, name);
   }
+  return res;
 }
 
 /* ── 手动整理角色 (S7) ────────────────────────────────────────── */

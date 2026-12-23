@@ -101,6 +101,7 @@ function sanitizeImportCharacter(c){
   out.count = (isFinite(cnt) && cnt > 0) ? Math.min(1000000, Math.floor(cnt)) : 0;
   if(typeof c.reason === "string") out.reason = c.reason.slice(0, 200);
   if(c.tier === "supporting" || c.tier === "lead") out.tier = c.tier;
+  if(c.manualFine === true) out.manualFine = true;
   return out;
 }
 /* F-I2: 限角色数（默认 200，硬上限同值）；重名去重。 */
