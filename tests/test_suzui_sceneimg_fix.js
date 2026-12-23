@@ -200,6 +200,25 @@ await run("群聊开场白：自动配图并带成员锚点", async () => {
   assert.ok(calls[0].appearance["母亲"].includes("性别：女"));
 });
 
+await run("穿越场景有显式在场时，不把同幕演员全塞进配图（无关爸爸不再每次出现）", async () => {
+  const cfg = () => ({ sceneAuto: true, sceneAutoMode: "scene", sceneAutoEvery: 3 });
+  const k = "nd_travchat_t2";
+  const { win, calls, histCache } = loadRundata({
+    getRpCfg: cfg, k,
+    CHAT: { mode: "traverse", travId: "t2" },
+    RP_TRAVERSE: { get: () => ({ worldKind: "book", worldId: "suzui_after", plotrunId: "pr2", charName: "珂珂" }) },
+    RP_PLOTRUN: { load: () => ({ runId: "suzui_after", stageId: "stage-00" }), stageActorsOf: () => ["妈妈", "珂珂", "爸爸", "后娘"] }
+  });
+  const hist = [{ mid: "t2m1", role: "assistant", content: "客厅里只有妈妈和我。", scene: { place: "客厅", period: "night", present: ["妈妈"] } }];
+  histCache[k] = hist;
+  win.autoSceneImgsAfterSend(k, hist, 0, { opening: true, force: true });
+  await new Promise((r) => setTimeout(r, 50));
+  const m = hist[0];
+  assert.deepStrictEqual(m.scene.present, ["妈妈"], JSON.stringify(m.scene.present));
+  assert.ok(!calls[0].scene.present.includes("爸爸"), "爸爸不在场不应被配图带上");
+  assert.strictEqual(calls[0].seedKey, "suzui_after|妈妈");
+});
+
 await t("单聊 CHAT 缺 mode 字段（深链/恢复路径）仍补当前角色在场", () => {
   const cfg = () => ({ sceneAuto: true, sceneAutoMode: "scene", sceneAutoEvery: 3 });
   const { win, calls, histCache } = loadRundata({

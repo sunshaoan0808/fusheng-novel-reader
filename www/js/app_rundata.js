@@ -552,8 +552,10 @@ if(sc && Array.isArray(sc.present) && sc.present.length){ sc.present.forEach(add
 }
 }
 try{
-if(typeof CHAT !== "undefined" && CHAT){
-if(CHAT.mode === "group" && Array.isArray(CHAT.members)) CHAT.members.forEach(add);
+if(!names.length && typeof CHAT !== "undefined" && CHAT){
+/* 只有场景卡完全没有在场名单时才兜底；有显式在场时绝不能把同幕演员/群成员全塞进来，
+ * 否则爸爸/无关角色会每张图都出现。 */
+if(CHAT.mode === "group" && Array.isArray(CHAT.members)) CHAT.members.slice(0, 4).forEach(add);
 else if(CHAT.mode === "traverse" && CHAT.travId && typeof RP_TRAVERSE !== "undefined"){
 const t = RP_TRAVERSE.get(CHAT.travId);
 if(t){

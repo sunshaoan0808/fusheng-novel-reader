@@ -97,7 +97,9 @@ function _director(pkg){
   try{ preOps = (window.__FS_BUILTIN_DISTILL_OPENINGS__ && window.__FS_BUILTIN_DISTILL_OPENINGS__[pkgId]) || []; }catch(e){}
   secs.forEach(function(s, i){
     var title = String((s && s.title) || ("第 " + (i + 1) + " 幕")).slice(0, 60);
-    var summaryRaw = String((s && (s.summary || s.description)) || "").slice(0, 1200);
+    /* plot_summary 只用于剧情节点/幕说明；summary 保留给旧客户端的摘要开场兜底（可为现场开场），
+     * 避免把长剧情摘要拼进旧版 260 字截断开场里出现半截【背景】。 */
+    var summaryRaw = String((s && (s.plot_summary || s.plotSummary || s.summary || s.description)) || "").slice(0, 1200);
     var summary = _maskText(pkgId, summaryRaw, i);
     /* 一章拆成多个后台节拍，避免一轮完成整章直接跳下一章。 */
     /* 节点节拍：按句号/问叹号/分号切分（分号常承载『上午…；下午…』的连续节拍，
