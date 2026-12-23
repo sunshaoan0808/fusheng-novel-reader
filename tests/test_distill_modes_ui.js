@@ -42,17 +42,18 @@ vm.runInContext(rp("distill_ui.js"), ctx, { filename: "distill_ui.js" });
 const UI = sb.DISTILL_UI, PKG = sb.DISTILL_PACKAGE;
 t("模块加载成功", !!UI && !!PKG);
 
-/* 默认分级 */
+/* 默认分级（2026-12-22 配额对齐：按排序位次 前1-3 full / 第4-15 batch / 第16+ skeleton） */
 const modes = UI.defaultCharModes([
-  { name: "主角", importance: 10 }, { name: "重要配角", importance: 7 },
-  { name: "配角", importance: 6 }, { name: "路人", importance: 1 },
-  { name: "无分", importance: 0 }, { name: "缺分" },
+  { name: "主角一", importance: 10 }, { name: "主角二", importance: 9 },
+  { name: "主角三", importance: 7 }, { name: "配角", importance: 6 },
+  { name: "路人", importance: 1 }, { name: "无分", importance: 0 }, { name: "缺分" },
 ]);
-t("★10 精蒸", modes["主角"] === "full");
-t("★7 边界算精蒸", modes["重要配角"] === "full");
-t("★6 粗蒸", modes["配角"] === "batch");
-t("★1 粗蒸", modes["路人"] === "batch");
-t("★0/缺失 粗蒸", modes["无分"] === "batch" && modes["缺分"] === "batch");
+t("前3名默认精蒸", modes["主角一"] === "full" && modes["主角二"] === "full" && modes["主角三"] === "full");
+t("第4名起默认粗蒸/速写", modes["配角"] === "batch");
+t("第5名默认粗蒸/速写", modes["路人"] === "batch");
+t("★0/缺失（第6-7名）默认粗蒸", modes["无分"] === "batch" && modes["缺分"] === "batch");
+const modes20 = UI.defaultCharModes(Array.from({length: 18}, (_, i) => ({ name: "位" + (i + 1), importance: 20 - i })));
+t("第16+名默认骨架 skeleton", modes20["位15"] === "batch" && modes20["位16"] === "skeleton" && modes20["位18"] === "skeleton");
 t("空名单得空表", Object.keys(UI.defaultCharModes([])).length === 0 &&
   Object.keys(UI.defaultCharModes(null)).length === 0);
 

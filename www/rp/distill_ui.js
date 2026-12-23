@@ -9,7 +9,8 @@ var S = {
   text: null, fileName: null, chunks: [],
   discovered: [],   // 发现的角色
   selected: {},     // 选中的角色名
-  charModes: {},    // 分级蒸馏档位: {角色名: "full" 精蒸 | "batch" 粗蒸}，选角步逐人可改
+  charModes: {},    // 分级蒸馏档位: {角色名: "full" 精蒸 | "batch" 速写 | "skeleton" 骨架}，选角步逐人可改
+  manualFine: {},   // 用户手动改选为 full 的角色标记（绕过自动上限 3）
   pkg: null,
   running: false,   // 镜像: 是否有任一 run 在跑 (syncRunning 维护)
   viewPkgId: null,  // 进度详情页正在看哪个包的 run
@@ -516,6 +517,7 @@ function resumeDistill(pkgId){
   });
   /* 续蒸沿用上一轮的档位（会话里有就还原），免得粗蒸的人续蒸时被默默改成精蒸 */
   S.charModes = dict(sess.charModes);
+  S.manualFine = dict(sess.manualFine);
   S.plan = null;
   S.depth = sess.depth || "full";
   onStartDistill();
@@ -542,7 +544,7 @@ function show(){
       window.__PENDING_UPLOAD__ = null;
       S.text = pu.text; S.fileName = pu.title;
       S.chunks = DISTILL_CHUNK.chunkNovel(S.text);
-      S.discovered = []; S.selected = dict(null); S.charModes = dict(null); S.pkg = null;
+      S.discovered = []; S.selected = dict(null); S.charModes = dict(null); S.manualFine = dict(null); S.pkg = null;
       var __autoId = null;
       if(pu.autoResume){
         try{
@@ -819,23 +821,17 @@ function unselHintText(total, picked){
   return parts.join("；");
 }
 
-/* ── 分级蒸馏档位（2026-12-03 用户拍板）────────────────────────
- * 精蒸 full = 全套逐人链（95 字段）；粗蒸 batch = 批量（18 字段），
- * 事后可单独精蒸补蒸升级。默认按戏份给：发现结果的 importance 是
- * 1-10 戏份分（主角/关键推动者通常 8-10，重要配角 7），>=7 默认精蒸，
- * 其余默认粗蒸；逐人可改，向导顶部有全精/全粗一键。 */
+/* ── 分级蒸馏档位（2026-12-22 配额对齐）────────────────────────
+ * 精蒸 full = 全套逐人链（95 字段）；速写/粗蒸 batch = 批量（18 字段）；
+ * 骨架 skeleton = 仅骨架+群像收纳（不进入自动精蒸/速写，事后可单独精细蒸馏）。
+ * 默认按排序位次给：前 1-3 名 full / 第 4-15 名 batch / 第 16+ 名 skeleton；
+ * 逐人可改，用户手动改选为 full 时打标 manualFine 且不受自动上限 3 拦截。 */
 var MODE_FULL_MIN_IMPORTANCE = 7;
 function defaultCharMode(c){
   return (c && (c.importance || 0) >= MODE_FULL_MIN_IMPORTANCE) ? "full" : "batch";
 }
-/* 纯函数（同 selectionTop 口径，供 UI 与测试共用）：按默认口径生成全员档位表 */
-function defaultCharModes(discovered){
-  var out = dict(null);
-  (discovered || []).forEach(function(c){ out[c.name] = defaultCharMode(c); });
-  return out;
-}
-/* 金字塔硬配额与 novel-distill 骨架默认口径保持一致：主角最多 3 人，
- * 配角速写最多 12 人。超出的人仍留在发现候选里，只是不进入本轮蒸馏。 */
+/* 金字塔配额与 novel-distill quota1 默认口径保持一致：自动主角 1-3 人，
+ * 配角速写封顶 12 人，第 16+ 位默认骨架；手动精蒸 (manualFine) 绕过自动上限。 */
 var PYRAMID_MAX_LEADS = 3;
 var PYRAMID_SUPPORTING_CAP = 12;
 function pyramidRank(discovered){
@@ -845,28 +841,60 @@ function pyramidRank(discovered){
     return b.importance - a.importance || b.count - a.count || a.i - b.i;
   });
 }
-/* 纯函数：按用户选择与档位把候选分成 lead/supporting/超额候选。
- * full 只占 lead 名额；其余选中人按 supporting 速写处理。 */
-function pyramidQuota(discovered, selected, modes){
+/* 纯函数（同 selectionTop 口径，供 UI 与测试共用）：按排序位次生成全员默认档位表 */
+function defaultCharModes(discovered){
+  var out = dict(null);
+  pyramidRank(discovered).forEach(function(r, i){
+    if(!r.c || !r.c.name) return;
+    if(i < PYRAMID_MAX_LEADS) out[r.c.name] = "full";
+    else if(i < PYRAMID_MAX_LEADS + PYRAMID_SUPPORTING_CAP) out[r.c.name] = "batch";
+    else out[r.c.name] = "skeleton";
+  });
+  return out;
+}
+/* 纯函数：按用户选择、档位与 manualFine 把候选分成 lead/supporting/skeleton/超额候选。
+ * 自动 full 受 PYRAMID_MAX_LEADS(3) 上限约束；用户手动标记 manualFine 的 full 绕过上限。
+ * skeleton 档位角色不进入本轮自动蒸馏，保留在候选/群像层。 */
+function pyramidQuota(discovered, selected, modes, manualFine){
+  var mf = dict(manualFine);
   var rows = pyramidRank(discovered).filter(function(r){
     return selected && selected[r.c.name] === true;
   });
   var full = rows.filter(function(r){
-    return !modes || modes[r.c.name] !== "batch";
+    var m = modes ? modes[r.c.name] : "full";
+    return m !== "batch" && m !== "skeleton";
   });
-  var leadRows = full.slice(0, PYRAMID_MAX_LEADS);
+  var autoLeadRows = full.slice(0, PYRAMID_MAX_LEADS);
+  var manualRows = rows.filter(function(r){
+    var n = r.c.name;
+    var m = modes ? modes[n] : "full";
+    return mf[n] === true && m !== "batch" && m !== "skeleton";
+  });
   var leadSet = dict(null);
-  leadRows.forEach(function(r){ leadSet[r.c.name] = true; });
-  var supportRows = rows.filter(function(r){ return !leadSet[r.c.name]; });
+  autoLeadRows.forEach(function(r){ leadSet[r.c.name] = true; });
+  manualRows.forEach(function(r){ leadSet[r.c.name] = true; });
+  var leadRows = rows.filter(function(r){ return !!leadSet[r.c.name]; });
+  var explicitSkeletonRows = rows.filter(function(r){
+    return !leadSet[r.c.name] && modes && modes[r.c.name] === "skeleton";
+  });
+  var supportRows = rows.filter(function(r){
+    return !leadSet[r.c.name] && (!modes || modes[r.c.name] !== "skeleton");
+  });
   var sketchRows = supportRows.slice(0, PYRAMID_SUPPORTING_CAP);
-  var omittedRows = supportRows.slice(PYRAMID_SUPPORTING_CAP);
+  var overflowRows = supportRows.slice(PYRAMID_SUPPORTING_CAP);
+  var omittedRows = overflowRows.concat(explicitSkeletonRows);
   var normalized = dict(null);
   leadRows.forEach(function(r){ normalized[r.c.name] = "full"; });
   sketchRows.forEach(function(r){ normalized[r.c.name] = "batch"; });
-  omittedRows.forEach(function(r){ normalized[r.c.name] = "batch"; });
+  omittedRows.forEach(function(r){
+    normalized[r.c.name] = (modes && modes[r.c.name] === "skeleton") ? "skeleton" : "batch";
+  });
   return {
     lead: leadRows.map(function(r){ return r.c.name; }),
+    autoLead: autoLeadRows.map(function(r){ return r.c.name; }),
+    manualFine: manualRows.map(function(r){ return r.c.name; }),
     supporting: sketchRows.map(function(r){ return r.c.name; }),
+    skeleton: explicitSkeletonRows.map(function(r){ return r.c.name; }),
     omitted: omittedRows.map(function(r){ return r.c.name; }),
     run: leadRows.concat(sketchRows).map(function(r){ return r.c.name; }),
     modes: normalized,
@@ -874,36 +902,44 @@ function pyramidQuota(discovered, selected, modes){
     supportingCap: PYRAMID_SUPPORTING_CAP
   };
 }
-/* 全精/全粗按钮也必须经过硬配额，避免按钮绕过上限。 */
+/* 全精/全粗一键按钮仍遵循自动配额，不绕过上限。 */
 function pyramidModesFor(discovered, selected, mode){
   var out = dict(null);
-  pyramidRank(discovered).forEach(function(r){ out[r.c.name] = "batch"; });
+  var ranked = pyramidRank(discovered);
+  ranked.forEach(function(r){ out[r.c.name] = "skeleton"; });
+  var picked = ranked.filter(function(r){ return selected && selected[r.c.name] === true; });
   if(mode === "full"){
-    var names = pyramidRank(discovered).filter(function(r){ return selected && selected[r.c.name] === true; })
-      .slice(0, PYRAMID_MAX_LEADS);
-    names.forEach(function(r){ out[r.c.name] = "full"; });
+    picked.slice(0, PYRAMID_MAX_LEADS).forEach(function(r){ out[r.c.name] = "full"; });
+    picked.slice(PYRAMID_MAX_LEADS, PYRAMID_MAX_LEADS + PYRAMID_SUPPORTING_CAP).forEach(function(r){ out[r.c.name] = "batch"; });
+  }else if(mode === "batch"){
+    picked.slice(0, PYRAMID_SUPPORTING_CAP).forEach(function(r){ out[r.c.name] = "batch"; });
   }
   return out;
 }
-function pyramidHintText(discovered, selected, modes){
-  var q = pyramidQuota(discovered, selected, modes);
+function pyramidHintText(discovered, selected, modes, manualFine){
+  var q = pyramidQuota(discovered, selected, modes, manualFine);
   var picked = q.run.length + q.omitted.length;
-  if(!picked) return "金字塔配额：最多 3 人精蒸 + 12 人配角速写；其余候选仍保留，不进入本轮蒸馏";
-  return "本轮将蒸馏：主角精蒸 " + q.lead.length + "/" + q.maxLeads + " · 配角速写 " + q.supporting.length + "/" + q.supportingCap +
-    (q.omitted.length ? " · 超出配额 " + q.omitted.length + " 人（保留候选，不蒸馏）" : "");
+  if(!picked) return "金字塔配额：默认前 3 人精蒸 + 最多 12 人配角速写，第 16+ 位骨架收纳（手动改精蒸不受上限 3 拦截）";
+  var mfTxt = (q.manualFine && q.manualFine.length) ? "（含手动精蒸 " + q.manualFine.length + "）" : "";
+  return "本轮将蒸馏：主角精蒸 " + q.lead.length + "/" + q.maxLeads + mfTxt + " · 配角速写 " + q.supporting.length + "/" + q.supportingCap +
+    (q.omitted.length ? " · 超出配额 " + q.omitted.length + " 人（保留候选/骨架，不蒸馏）" : "");
 }
-/* 补齐 S.charModes：已有合法值保留，缺失/非法按默认口径填 */
+/* 补齐 S.charModes：已有合法值保留，缺失/非法按排序位次默认口径填 */
 function ensureCharModes(){
+  var defs = defaultCharModes(S.discovered);
   (S.discovered || []).forEach(function(c){
-    if(S.charModes[c.name] !== "full" && S.charModes[c.name] !== "batch"){
-      S.charModes[c.name] = defaultCharMode(c);
+    var m = S.charModes[c.name];
+    if(m !== "full" && m !== "batch" && m !== "skeleton"){
+      S.charModes[c.name] = defs[c.name] || "skeleton";
     }
   });
 }
 /* 已蒸角色的实际档位：读包 meta 的 distillModes；老包无此字段/无此人
  * 一律按 full（精蒸不标，老包打开零变化）。 */
 function getPkgCharMode(pkg, name){
-  return (pkg && pkg.distillModes && pkg.distillModes[name] === "batch") ? "batch" : "full";
+  var m = pkg && pkg.distillModes && pkg.distillModes[name];
+  if(m === "batch" || m === "skeleton") return m;
+  return "full";
 }
 /* 粗蒸小标（精蒸不标，不吵）；无卡的角色不标（还没蒸，标档位没意义） */
 function modeBadgeHtml(pkg, name, hasCard){
@@ -918,7 +954,7 @@ function writeRunModes(pkgId, modes){
   var cur = dict(pkg.distillModes);   /* F-P2: 角色名作键，null 原型字典 */
   var changed = false;
   Object.keys(modes).forEach(function(n){
-    if(modes[n] === "full" || modes[n] === "batch"){
+    if(modes[n] === "full" || modes[n] === "batch" || modes[n] === "skeleton"){
       if(cur[n] !== modes[n]){ cur[n] = modes[n]; changed = true; }
     }
   });
@@ -927,6 +963,46 @@ function writeRunModes(pkgId, modes){
 function setPkgCharMode(pkgId, name, mode){
   var m = dict(null); m[name] = mode;
   writeRunModes(pkgId, m);
+}
+/* 手动精蒸标记读写：包级 pkg.manualFine[name]=true 与角色条目 c.manualFine=true 同步落盘。 */
+function isPkgManualFine(pkg, name){
+  if(!pkg || !name) return false;
+  if(pkg.manualFine && pkg.manualFine[name] === true) return true;
+  var cs = pkg.characters || [];
+  for(var i = 0; i < cs.length; i++){
+    if(cs[i] && cs[i].name === name && cs[i].manualFine === true) return true;
+  }
+  return false;
+}
+function setPkgManualFine(pkgId, name, on){
+  if(!pkgId || !name) return false;
+  var pkg = DISTILL_PACKAGE.getPackage(pkgId);
+  if(!pkg) return false;
+  var cur = dict(pkg.manualFine);
+  var flag = on !== false;
+  if(flag) cur[name] = true; else delete cur[name];
+  pkg.manualFine = cur;
+  var cs = pkg.characters || [];
+  for(var i = 0; i < cs.length; i++){
+    if(cs[i] && cs[i].name === name){
+      if(flag) cs[i].manualFine = true; else delete cs[i].manualFine;
+    }
+  }
+  DISTILL_PACKAGE.updatePackage(pkg);
+  return true;
+}
+function writeManualFine(pkgId, names){
+  if(!pkgId || !names || !names.length) return;
+  var pkg = DISTILL_PACKAGE.getPackage(pkgId);
+  if(!pkg) return;
+  var cur = dict(pkg.manualFine);
+  var set = dict(null);
+  names.forEach(function(n){ if(n){ cur[n] = true; set[n] = true; } });
+  pkg.manualFine = cur;
+  (pkg.characters || []).forEach(function(c){
+    if(c && c.name && set[c.name]) c.manualFine = true;
+  });
+  DISTILL_PACKAGE.updatePackage(pkg);
 }
 
 /* ── 收纳层级 lead/supporting (S5, 2026-12-12) ────────────────────
@@ -993,6 +1069,29 @@ function removeCastMember(pkgId, name){
   cast.members = (cast.members || []).filter(function(m){ return !(m && m.name === name); });
   if(cast.members.length !== before) DISTILL_PACKAGE.saveData(pkgId, "cast", cast);
   return before - cast.members.length;
+}
+/* 确保角色存在于 pkg.characters（仅在 cast 分区的群像成员手动精蒸/升重点时补齐 meta 条目） */
+function ensurePkgCharacter(pkgId, name){
+  if(!pkgId || !name) return false;
+  var pkg = DISTILL_PACKAGE.getPackage(pkgId);
+  if(!pkg) return false;
+  if(!Array.isArray(pkg.characters)) pkg.characters = [];
+  for(var i = 0; i < pkg.characters.length; i++){
+    if(pkg.characters[i] && pkg.characters[i].name === name) return true;
+  }
+  var cast = DISTILL_PACKAGE.getCast(pkgId);
+  var cm = null;
+  (cast.members || []).forEach(function(m){ if(m && m.name === name) cm = m; });
+  if(!cm) return false;
+  pkg.characters.push({
+    name: cm.name,
+    aliases: Array.isArray(cm.aliases) ? cm.aliases.slice() : [],
+    importance: 5,
+    count: (cm.appears && cm.appears.chunks) || 0,
+    tier: "supporting"
+  });
+  DISTILL_PACKAGE.updatePackage(pkg);
+  return true;
 }
 function logTierChange(pkgId, name, from, to, note){
   try{
@@ -1129,6 +1228,7 @@ function savePrep(){
       discovered: S.discovered,
       selected: S.selected || {},
       charModes: S.charModes || {},
+      manualFine: S.manualFine || {},
       plan: S.plan || null,
       pkgId: S.pkg ? S.pkg.id : null,
       ts: Date.now()
@@ -1166,6 +1266,7 @@ function maybeRestorePrep(){
   S.discovered = p.discovered;
   S.selected = dict(p.selected);
   S.charModes = dict(p.charModes);
+  S.manualFine = dict(p.manualFine);
   ensureCharModes();   /* 老落盘无档位字段时按默认口径补齐，不丢已有选择 */
   S.plan = p.plan || null;
   S.depth = p.depth || S.depth || "full";
@@ -1196,7 +1297,7 @@ function syncSelection(){
 
 function syncPyramidQuota(){
   var el = document.getElementById("d_pyramid_hint");
-  if(el) el.textContent = pyramidHintText(S.discovered, S.selected, S.charModes);
+  if(el) el.textContent = pyramidHintText(S.discovered, S.selected, S.charModes, S.manualFine);
 }
 
 function charFilterTerms(){
@@ -1214,13 +1315,26 @@ function applyCharFilter(){
   });
 }
 
-/* 选角步每行的精/粗分段切换。放在 <label> 内，点击必须 preventDefault，
- * 否则 label 的默认激活会连带翻转该行勾选框。 */
+/* 选角步每行的精蒸/速写/骨架分段切换。放在 <label> 内，点击必须 preventDefault，
+ * 否则 label 的默认激活会连带翻转该行勾选框。用户手动改选 full 时打标 manualFine，
+ * 不受自动 3 人上限拦截。 */
 function modeSegHtml(c){
-  var m = S.charModes[c.name] === "batch" ? "batch" : "full";
+  var raw = S.charModes[c.name];
+  var m = (raw === "batch" || raw === "skeleton") ? raw : "full";
   return `<div class="dm-seg" role="group" aria-label="蒸馏档位">
-    <span data-cmode="full" data-cname="${escA(c.name)}"${m === "full" ? ` class="on"` : ""}>精蒸</span><span data-cmode="batch" data-cname="${escA(c.name)}"${m === "batch" ? ` class="on"` : ""}>粗蒸</span>
+    <span data-cmode="full" data-cname="${escA(c.name)}"${m === "full" ? ` class="on"` : ""}>精蒸</span><span data-cmode="batch" data-cname="${escA(c.name)}"${m === "batch" ? ` class="on"` : ""}>速写</span><span data-cmode="skeleton" data-cname="${escA(c.name)}"${m === "skeleton" ? ` class="on"` : ""}>骨架</span>
   </div>`;
+}
+/* 逐人档位切换：手动改 full 打标 manualFine（不受上限 3 拦截）；改 batch/skeleton 清标 */
+function setCharMode(name, mode){
+  if(!name || (mode !== "full" && mode !== "batch" && mode !== "skeleton")) return false;
+  if(!S.charModes || Object.getPrototypeOf(S.charModes) !== null) S.charModes = dict(S.charModes);
+  if(!S.manualFine || Object.getPrototypeOf(S.manualFine) !== null) S.manualFine = dict(S.manualFine);
+  S.charModes[name] = mode;
+  if(mode === "full") S.manualFine[name] = true;
+  else delete S.manualFine[name];
+  syncCharModes();
+  return true;
 }
 /* 档位变更后只刷分段高亮不重渲染（保滚动位置，同 syncSelection 口径），并落盘 */
 function syncCharModes(){
@@ -1232,7 +1346,8 @@ function syncCharModes(){
   savePrep();
 }
 function setAllCharModes(mode){
-  /* 全精也走金字塔分配：只给排名前 3 的选中角色 full，其余为 batch。 */
+  /* 全精/全粗一键重置遵循金字塔自动配额，同时清空逐人手动精蒸标记。 */
+  S.manualFine = dict(null);
   S.charModes = pyramidModesFor(S.discovered, S.selected, mode);
   syncCharModes();
 }
@@ -1270,7 +1385,7 @@ function renderDiscover(){
       <button class="btn" id="d_mode_batch">全部粗蒸</button>
       <span style="font-size:calc(11px * var(--fs));color:var(--ink-faint)">精蒸 = 全套细蒸，粗蒸 = 快速简蒸；粗蒸的人之后可以单独补精蒸</span>
     </div>
-    <div id="d_pyramid_hint" style="font-size:calc(11px * var(--fs));color:var(--gold);margin:-4px 0 10px">${esc(pyramidHintText(S.discovered, S.selected, S.charModes))}</div>
+    <div id="d_pyramid_hint" style="font-size:calc(11px * var(--fs));color:var(--gold);margin:-4px 0 10px">${esc(pyramidHintText(S.discovered, S.selected, S.charModes, S.manualFine))}</div>
     <div style="display:flex;gap:8px;align-items:center;margin-bottom:10px">
       <input id="d_sel_filter" placeholder="指定角色：输入名字筛选，多个用逗号分隔（如 黛玉,宝玉）" style="flex:1;${inpStyle}">
       <button class="btn" id="d_sel_match">只选匹配</button>
@@ -1396,7 +1511,7 @@ function renderPlan(){
         <div style="font-size:calc(12px * var(--fs));color:var(--ink-dim);margin-top:2px">推荐理由: ${esc(c.reason)}</div>
       </div>`;
     }).join("")}
-    ${p.quota ? `<div style="font-size:calc(12px * var(--fs));color:var(--gold);margin-top:10px">金字塔配额：主角精蒸 ${p.quota.lead}/3 · 配角速写 ${p.quota.supporting}/12${p.quota.omitted ? " · 超出配额 " + p.quota.omitted + " 人保留候选" : ""}</div>` : ""}
+    ${p.quota ? `<div style="font-size:calc(12px * var(--fs));color:var(--gold);margin-top:10px">金字塔配额：主角精蒸 ${p.quota.lead}/3${p.quota.manualFine ? "（含手动 " + p.quota.manualFine + "）" : ""} · 配角速写 ${p.quota.supporting}/12${p.quota.omitted ? " · 超出配额 " + p.quota.omitted + " 人保留候选/骨架" : ""}</div>` : ""}
 
     <div style="font-size:calc(13px * var(--fs));font-weight:600;margin:12px 0 6px">二、蒸馏深度</div>
     <div style="font-size:calc(13px * var(--fs))">${p.depth === "full" ? "完整 (画像+关系+剧情+世界书)" : "快速 (画像+关系)"}</div>
@@ -1442,7 +1557,7 @@ async function onGenPlan(){
   /* 配置页已在"开始发现角色"时保存 LLM 选择，这里直接读 */
   var c = DISTILL_LLM.cfg();
   if(!c.key){ rpToast("还没配好生成模型的密钥，请返回上一步配置"); return; }
-  var quota = pyramidQuota(S.discovered, S.selected, S.charModes);
+  var quota = pyramidQuota(S.discovered, S.selected, S.charModes, S.manualFine);
   var chars = quota.run;
   if(!chars.length){ rpToast("请至少选一个角色"); return; }
   S.step = 3; render();
@@ -1488,7 +1603,8 @@ async function onGenPlan(){
   S.plan = {
     chars: charInfos,
     modes: quota.modes,
-    quota: {lead: quota.lead.length, supporting: quota.supporting.length, omitted: quota.omitted.length},
+    manualFine: quota.manualFine,
+    quota: {lead: quota.lead.length, supporting: quota.supporting.length, omitted: quota.omitted.length, manualFine: quota.manualFine.length},
     depth: S.depth,
     estCalls: estCalls,
     estTime: estMin > 60 ? Math.round(estMin / 60 * 10) / 10 + " 小时" : estMin + " 分钟",
@@ -1767,8 +1883,7 @@ function wire(){
   document.querySelectorAll("[data-cmode]").forEach(function(el){
     el.addEventListener("click", function(e){
       e.preventDefault(); e.stopPropagation();
-      S.charModes[el.getAttribute("data-cname")] = el.getAttribute("data-cmode");
-      syncCharModes();
+      setCharMode(el.getAttribute("data-cname"), el.getAttribute("data-cmode"));
     });
   });
   var mf = document.getElementById("d_mode_full");
@@ -1812,6 +1927,7 @@ function onFile(e){
     S.discovered = [];
     S.selected = dict(null);
     S.charModes = dict(null);
+    S.manualFine = dict(null);
     S.pkg = null;
     document.getElementById("d_fileinfo").textContent =
       file.name + " · " + S.text.length + " 字 · " + S.chunks.length + " 块";
@@ -1864,7 +1980,8 @@ async function runDiscover(){
     S.selected = selectionRestore(S.discovered,
       savedSel, defaultPickCount(S.discovered.length, savedPickCount(), 12));
     S.charModes = dict(null);
-    ensureCharModes();   /* 档位默认按戏份分级，逐人可在选角步改 */
+    S.manualFine = dict(null);
+    ensureCharModes();   /* 档位默认按排序位次分级，逐人可在选角步改 */
     // 创建剧本包
     S.pkg = DISTILL_PACKAGE.createPackage(S.fileName);
     S.pkg.characters = S.discovered;
@@ -1887,12 +2004,14 @@ async function onStartDistill(){
       : Object.keys(S.selected || {}).filter(function(k){ return S.selected[k]; });
     return names.map(function(n){ return byName[n] || {name: n, aliases: [], importance: 5}; });
   })();
-  var quota = pyramidQuota(pool, S.selected, S.charModes);
+  var quota = pyramidQuota(pool, S.selected, S.charModes, S.manualFine);
   var allowed = dict(null);
   quota.run.forEach(function(n){ allowed[n] = true; });
   var planned = S.plan ? S.plan.chars.map(function(c){ return c.name; }) : quota.run.slice();
   var chars = planned.filter(function(n){ return allowed[n]; });
   var plannedModes = (S.plan && S.plan.modes) || quota.modes;
+  var runManualFine = dict(null);
+  (quota.manualFine || []).forEach(function(n){ runManualFine[n] = true; });
   /* 分级蒸馏：按计划的逐人档位组装 charModes（没记录的一律 full，
    * 与引擎默认口径一致）。传了 charModes 引擎即走分流路径。 */
   var charModes = dict(null);
@@ -2041,7 +2160,7 @@ async function onStartDistill(){
   function writeSession(){
     writeSessionFor({
       fileName: run.fileName, chars: chars, depth: depth, pkgId: run.pkgId,
-      ckptKey: ckptKey, done: run.doneChars.slice(), charModes: charModes, ts: Date.now(),
+      ckptKey: ckptKey, done: run.doneChars.slice(), charModes: charModes, manualFine: runManualFine, ts: Date.now(),
       retryFailed: run.retryFailed || 0,
       completedWithFailures: !!run.completedWithFailures
     });
@@ -2121,8 +2240,21 @@ async function onStartDistill(){
     });
     /* 分级标记落盘：引擎回的 distillModes（只含已有成品的角色）写进包 meta，
      * 包详情/角色页据此给粗蒸角色挂标与补蒸入口。中止时 profiles 也带已完成
-     * 组的标记，写在这里 abortGuard 之前，中止轮次的标记不丢。 */
+     * 组的标记，写在这里 abortGuard 之前，中止轮次的标记不丢。
+     * 同时记录手动精蒸 manualFine:true，以及本轮未蒸的骨架角色 skeleton 标记。 */
     writeRunModes(run.pkgId, profiles && profiles.distillModes);
+    if(quota.manualFine && quota.manualFine.length){
+      writeManualFine(run.pkgId, quota.manualFine.filter(function(n){
+        return !!DISTILL_PACKAGE.getCharacterCard(run.pkgId, n);
+      }));
+    }
+    if(quota.omitted && quota.omitted.length){
+      var skelModes = dict(null);
+      quota.omitted.forEach(function(n){
+        if(!DISTILL_PACKAGE.getCharacterCard(run.pkgId, n)) skelModes[n] = "skeleton";
+      });
+      writeRunModes(run.pkgId, skelModes);
+    }
     // 全套模式: 仲裁冲突与门禁失败落盘, 供人工复核 (不静默吞)
     var arbReport = {};
     chars.forEach(function(ch){
@@ -2357,7 +2489,8 @@ function openPackage(id){
   var leadCards = [], supCards = [], seenNames = dict(null);
   cards.forEach(function(c){
     seenNames[c.name] = 1;
-    if(pkgCharTier(pkg, c.name) === "supporting") supCards.push(c);
+    var isSkel = !c.hasCard && getPkgCharMode(pkg, c.name) === "skeleton";
+    if(pkgCharTier(pkg, c.name) === "supporting" || isSkel) supCards.push(c);
     else leadCards.push(c);
   });
   /* cast 里可能有不在 meta.characters 的成员（管线支持/导入包），补进群像区 */
@@ -2370,9 +2503,10 @@ function openPackage(id){
     return `<div class="card" style="padding:12px">
       <div class="card--tap" data-dact="openCharacter" data-did="${escA(id)}" data-dname="${escA(c.name)}">
         <div style="font-weight:600">${esc(c.name)}${modeBadgeHtml(pkg, c.name, c.hasCard)}</div>
-        <div style="font-size:calc(11px * var(--fs));color:var(--ink-faint)">★${c.importance || 0}${c.hasCard ? " · 已蒸馏" : ""}</div>
+        <div style="font-size:calc(11px * var(--fs));color:var(--ink-faint)">★${c.importance || 0}${c.hasCard ? " · 已蒸馏" : " · 骨架"}</div>
       </div>
       <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px">
+        ${!c.hasCard ? `<button class="btn dm-upbtn" data-dact="promoteChar" data-did="${escA(id)}" data-dname="${escA(c.name)}">⬆ 精细蒸馏</button>` : ""}
         ${canUpgrade ? `<button class="btn dm-upbtn" data-dact="upgradeChar" data-did="${escA(id)}" data-dname="${escA(c.name)}">⬆ 精蒸补蒸</button>` : ""}
         ${c.hasCard ? `<button class="btn dm-upbtn" data-dact="toggleClassic" data-dfrom="pkg" data-did="${escA(id)}" data-dname="${escA(c.name)}">${classicBtnLabel(id, c.name)}</button>` : ""}
         ${c.hasCard ? `<button class="btn dm-upbtn" data-dact="demoteChar" data-did="${escA(id)}" data-dname="${escA(c.name)}">↓ 降为配角</button>` : ""}
@@ -2382,13 +2516,15 @@ function openPackage(id){
   function supCardHtml(c){
     var cm = castMap[c.name] || {};
     var thin = cm.evidence === "thin";
+    var upLabel = (!c.hasCard || getPkgCharMode(pkg, c.name) !== "full") ? "⬆ 精细蒸馏" : "⬆ 升为重点";
+    var subBrief = cm.brief || (getPkgCharMode(pkg, c.name) === "skeleton" ? "骨架角色 · 仅群像收纳" : "剧本群像");
     return `<div class="card" style="padding:12px">
       <div class="card--tap" data-dact="openCharacter" data-did="${escA(id)}" data-dname="${escA(c.name)}">
         <div style="font-weight:600">${esc(c.name)}${thin ? ` <span class="dm-badge">资料薄</span>` : ""}</div>
-        <div style="font-size:calc(11px * var(--fs));color:var(--ink-faint)">${esc(cm.brief || "剧本群像")}</div>
+        <div style="font-size:calc(11px * var(--fs));color:var(--ink-faint)">${esc(subBrief)}</div>
       </div>
       <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px">
-        <button class="btn dm-upbtn" data-dact="promoteChar" data-did="${escA(id)}" data-dname="${escA(c.name)}">⬆ 升为重点</button>
+        <button class="btn dm-upbtn" data-dact="promoteChar" data-did="${escA(id)}" data-dname="${escA(c.name)}">${upLabel}</button>
         <button class="btn dm-upbtn" disabled title="配角不能收录，先升为重点">☆ 经典收录（先升重点）</button>
       </div>
     </div>`;
@@ -2784,37 +2920,50 @@ async function startRedo(){
   }
 }
 
-/* ── 精蒸补蒸（2026-12-03 分级蒸馏）──────────────────────────
- * 粗蒸（batch 18 字段）角色单独升级为精蒸（full 全套逐人链）：
- * 以 [该角色] + charModes:{该角色:"full"} 再跑一轮单人全链（引擎现成路径）。
- * 与「重蒸」的区别：重蒸是按字段/理由返工，补蒸是整档升级——不挑字段、
- * 不写理由。旧卡先存进包内 char_backups 分区留底，成功才替换并把模式
- * 标记改 full；失败/中止时旧卡与标记原样不动。 */
-async function startUpgrade(pkgId, name){
+/* ── 精蒸补蒸 / 手动精细蒸馏（2026-12-03 分级蒸馏；2026-12-22 兼容骨架/群像单人精蒸）──
+ * 粗蒸（batch 18 字段）或骨架/群像（无独立卡）角色单独执行单人全套精蒸（full）：
+ * 以 [该角色] + charModes:{该角色:"full"} 跑一轮单人全链，绕过自动 3 人精蒸上限。
+ * 有旧卡时先存进包内 char_backups 分区留底；成功后写卡、档位改 full、记 manualFine:true，
+ * 骨架/群像角色同时补齐 meta.characters、tier 升 lead、移除 cast 薄卡；失败/中止原样不动。 */
+async function startUpgrade(pkgId, name, opts){
+  opts = opts || {};
   var pkg = DISTILL_PACKAGE.getPackage(pkgId);
   if(!pkg){ rpToast("剧本包不存在"); return {ok: false, reason: "剧本包不存在"}; }
   var oldCard = DISTILL_PACKAGE.getCharacterCard(pkgId, name);
-  if(!oldCard){ rpToast("这个角色还没有卡，先蒸出来再补蒸"); return {ok: false, reason: "这个角色还没有卡，先蒸出来再补蒸"}; }
-  if(getPkgCharMode(pkg, name) !== "batch"){
+  var isSkeletonOrCast = !oldCard;
+  if(isSkeletonOrCast){
+    var inMeta = (pkg.characters || []).some(function(c){ return c && c.name === name; });
+    var inCast = (DISTILL_PACKAGE.getCast(pkgId).members || []).some(function(m){ return m && m.name === name; });
+    if(!inMeta && !inCast){
+      rpToast("剧本包里找不到角色「" + name + "」");
+      return {ok: false, reason: "剧本包里找不到角色「" + name + "」"};
+    }
+  }else if(getPkgCharMode(pkg, name) !== "batch"){
     rpToast(name + " 已经是精蒸档了，不用补蒸"); return {ok: false, reason: name + " 已经是精蒸档了，不用补蒸"};
   }
   if(RUNS[pkgId]){ rpToast("这个剧本包正在蒸馏中，等它跑完再来补蒸"); return {ok: false, reason: "这个剧本包正在蒸馏中，等它跑完再来补蒸"}; }
-  if(!(S.chunks && S.chunks.length && S.fileName === pkg.novel)){
+  if(!(S.chunks && S.chunks.length && sameBookName(S.fileName, pkg.novel))){
     var needTxt = "补蒸要读原文：先回蒸馏页上传《" + pkg.novel + "》的 .txt（只需上传，不用重新发现角色），再回来开始。";
     rpToast(needTxt);
     return {ok: false, reason: needTxt};
   }
   var c = DISTILL_LLM.cfg();
   if(!c.key || !c.baseUrl){ llmNeedCfg("distill"); return {ok: false, reason: "缺少蒸馏模型配置，请先在设置里配置"}; }
-  if(!(await uiConfirm("精蒸补蒸", "给 " + esc(name) + " 精蒸补蒸？<br><br>会单独为他走一遍全套精蒸（逐块细读、全字段），耗时和模型调用都比粗蒸多不少。<br>完成后新档案替换现在的粗蒸档，旧档会留底备份，不会丢。", "开始补蒸")))
+  var cfTitle = isSkeletonOrCast ? "精细蒸馏" : "精蒸补蒸";
+  var cfMsg = isSkeletonOrCast
+    ? ("给 " + esc(name) + " 执行单人精细蒸馏？<br><br>将单独为 TA 走一遍全套精蒸（逐块细读、全字段），不受自动 3 人精蒸上限拦截。<br>完成后生成完整角色卡并升为重点角色。")
+    : ("给 " + esc(name) + " 精蒸补蒸？<br><br>会单独为他走一遍全套精蒸（逐块细读、全字段），耗时和模型调用都比粗蒸多不少。<br>完成后新档案替换现在的粗蒸档，旧档会留底备份，不会丢。");
+  if(!(await uiConfirm(cfTitle, cfMsg, isSkeletonOrCast ? "开始精蒸" : "开始补蒸")))
     return {ok: false, reason: "用户取消了补蒸确认"};
 
-  /* 旧档留底：跑之前先存，跑挂了备份也还在（旧卡本身更不会被动） */
-  try{
-    var backups = dict(DISTILL_PACKAGE.getData(pkgId, "char_backups"));
-    backups[name] = {card: oldCard, mode: "batch", ts: Date.now()};
-    DISTILL_PACKAGE.saveData(pkgId, "char_backups", backups);
-  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  /* 旧档留底：仅已有旧卡时存备份，跑挂了旧卡本身也不会被动 */
+  if(oldCard){
+    try{
+      var backups = dict(DISTILL_PACKAGE.getData(pkgId, "char_backups"));
+      backups[name] = {card: oldCard, mode: "batch", ts: Date.now()};
+      DISTILL_PACKAGE.saveData(pkgId, "char_backups", backups);
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  }
 
   var aliasMap = {};
   try{
@@ -2851,7 +3000,7 @@ async function startUpgrade(pkgId, name){
   RUNS[pkgId] = run; syncRunning();
   S.viewPkgId = pkgId;
   S.step = 4; render();
-  run.stageState = `<div style="font-size:calc(13px * var(--fs));padding:4px 0;color:var(--gold)">◉ 精蒸补蒸 ${esc(name)}（粗蒸 → 精蒸）</div>`;
+  run.stageState = `<div style="font-size:calc(13px * var(--fs));padding:4px 0;color:var(--gold)">◉ ${isSkeletonOrCast ? "精细蒸馏" : "精蒸补蒸"} ${esc(name)}（${isSkeletonOrCast ? "骨架/群像 → 精蒸" : "粗蒸 → 精蒸"}）</div>`;
   restoreStages();
   function prog(msg, pct){
     run.lastMsg = msg;
@@ -2870,35 +3019,42 @@ async function startUpgrade(pkgId, name){
       shouldPause: function(){ return run.paused; },
       shouldAbort: function(){ return !!run.aborted; },
       abortSignal: run.ac ? run.ac.signal : undefined,
-      onProgress: function(d2, t2, m2){ prog("[精蒸补蒸] " + m2, t2 ? d2 / t2 * 100 : 0); },
+      onProgress: function(d2, t2, m2){ prog((isSkeletonOrCast ? "[精细蒸馏] " : "[精蒸补蒸] ") + m2, t2 ? d2 / t2 * 100 : 0); },
       onCheckpoint: function(){ ckptStoreSet(ckptKey, JSON.stringify(ckpt)); }
     });
     ckptStoreSet(ckptKey, JSON.stringify(ckpt));
     var entry = profiles && profiles[name];
     endRun();
     if(run.aborted){
-      rpToast("补蒸已中止，" + name + " 的原档未动（还是粗蒸档）。");
+      rpToast("补蒸已中止，" + name + " 的原档未动。");
       openCharacter(pkgId, name);
       return {ok: false, aborted: true, reason: "补蒸已中止"};
     }
-    /* 补蒸在开跑前已显式留底 (见本函数上方), 这里二次落卡跳过备份, 避免把
-     * 同一张旧卡重复写一遍或覆盖掉真正的开跑前快照。 */
-    if(!entry || !_saveCardFor(pkgId, name, entry, true)){
+    /* 已有旧卡在开跑前已显式留底, 这里二次落卡跳过备份, 避免覆盖真正的开跑前快照。 */
+    if(!entry || !_saveCardFor(pkgId, name, entry, !!oldCard)){
       uiMessage("补蒸无产出", "补蒸没有产出可用内容（可能被门禁全拦或出场不足），原档未动。");
       openCharacter(pkgId, name);
       return {ok: false, reason: "补蒸没有产出可用内容"};
     }
     saveArbFor(run, name, entry);
-    /* 标记改精蒸：以引擎回的 distillModes 为准，没有就按本轮档位记 full */
+    /* 标记改精蒸并记录手动精蒸 manualFine:true（绕过自动上限 3） */
     setPkgCharMode(pkgId, name,
       (profiles.distillModes && profiles.distillModes[name]) || "full");
+    ensurePkgCharacter(pkgId, name);
+    setPkgManualFine(pkgId, name, true);
+    var curPkg = DISTILL_PACKAGE.getPackage(pkgId) || pkg;
+    if(!opts.fromFlow && (isSkeletonOrCast || pkgCharTier(curPkg, name) === "supporting")){
+      DISTILL_PACKAGE.setCharTier(pkgId, name, "lead");
+      logTierChange(pkgId, name, "supporting", "lead", "manual_fine");
+      removeCastMember(pkgId, name);
+    }
     openCharacter(pkgId, name);
-    if(typeof rpToast === "function") rpToast(name + " 已升级为精蒸（旧档已留底）");
-    return {ok: true, runId: pkgId, name: name};
+    if(typeof rpToast === "function") rpToast(isSkeletonOrCast ? (name + " 已完成精细蒸馏并升为重点角色") : (name + " 已升级为精蒸（旧档已留底）"));
+    return {ok: true, runId: pkgId, name: name, manualFine: true, tier: "lead"};
   }catch(e){
     endRun();
     if(run.aborted || (e && e.message === "__aborted__")){
-      rpToast("补蒸已中止，" + name + " 的原档未动（还是粗蒸档）。");
+      rpToast("补蒸已中止，" + name + " 的原档未动。");
       openCharacter(pkgId, name);
       return {ok: false, aborted: true, reason: "补蒸已中止"};
     }
@@ -2930,15 +3086,16 @@ function openCharacter(pkgId, name, stage){
         </div>
         <div class="btnrow" style="margin-top:12px">
           <button class="btn" data-dact="openPackage" data-did="${escA(pkgId)}">← 返回</button>
-          <button class="btn" data-dact="openRedo" data-did="${escA(pkgId)}" data-dname="${escA(name)}">蒸馏这个角色</button>
-          <button class="btn primary" data-dact="promoteChar" data-did="${escA(pkgId)}" data-dname="${escA(name)}">⬆ 升为重点角色</button>
+          <button class="btn" data-dact="openRedo" data-did="${escA(pkgId)}" data-dname="${escA(name)}">按理由重蒸</button>
+          <button class="btn primary" data-dact="promoteChar" data-did="${escA(pkgId)}" data-dname="${escA(name)}">⬆ 精细蒸馏</button>
         </div>`;
       v.innerHTML = cmHtml;
       return;
     }
-    v.innerHTML = `<div class="empty">角色卡未生成（可能还没蒸到它，或被门禁拦下）</div>
-    <div class="btnrow"><button class="btn" onclick="DISTILL_UI.showHome()">返回</button>
-    <button class="btn primary" data-dact="openRedo" data-did="${escA(pkgId)}" data-dname="${escA(name)}">蒸馏这个角色</button></div>`;
+    v.innerHTML = `<div class="empty">角色卡未生成（骨架/候选角色，尚未精细蒸馏或被门禁拦下）</div>
+    <div class="btnrow"><button class="btn" data-dact="openPackage" data-did="${escA(pkgId)}">← 返回</button>
+    <button class="btn" data-dact="openRedo" data-did="${escA(pkgId)}" data-dname="${escA(name)}">按理由重蒸</button>
+    <button class="btn primary" data-dact="promoteChar" data-did="${escA(pkgId)}" data-dname="${escA(name)}">⬆ 精细蒸馏</button></div>`;
     return;
   }
   var d = card._distill || {};
@@ -3052,7 +3209,7 @@ function openCharacter(pkgId, name, stage){
     var tierBtn = document.getElementById("d_tier_btn");
     if(tierBtn){
       tierBtn.innerHTML = isSupChar
-        ? `<button class="btn" data-dact="promoteChar" data-did="${escA(pkgId)}" data-dname="${escA(name)}">⬆ 升为重点角色</button>`
+        ? `<button class="btn" data-dact="promoteChar" data-did="${escA(pkgId)}" data-dname="${escA(name)}">⬆ 精细蒸馏</button>`
         : `<button class="btn" data-dact="demoteChar" data-did="${escA(pkgId)}" data-dname="${escA(name)}">↓ 降为配角</button>`;
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -3326,48 +3483,44 @@ async function demoteCharFlow(pkgId, name){
   rpToast("已把「" + name + "」降为剧本群像。");
   return true;
 }
-/* 升为重点：已有精蒸卡直接改层级；粗蒸卡接单人精蒸补蒸，补蒸成功才改层级并移除 cast 薄卡。
- * 层级只在补蒸真正成功后落盘：取消确认 / 中止 / 失败时保持配角 + cast 薄卡，
- * 不会留下"标了重点却没有精蒸卡"的悬空状态。 */
+/* 升为重点 / 手动精细蒸馏：已有精蒸卡直接改层级；骨架/群像（无卡）或粗蒸卡统一复用
+ * startUpgrade 跑单人 charModes full 精蒸（绕过自动 3 人上限），成功写卡后才改层级、
+ * 记 manualFine:true 并移除 cast 薄卡；取消确认 / 中止 / 失败时保持原状。 */
 async function upgradeCharFlow(pkgId, name){
   var pkg = DISTILL_PACKAGE.getPackage(pkgId);
-  if(!pkg) return;
+  if(!pkg) return {ok: false, reason: "剧本包不存在"};
   var card = DISTILL_PACKAGE.getCharacterCard(pkgId, name);
-  if(!card){
-    /* 降级会删独立卡；没有卡就先把单人蒸馏入口打开，蒸出卡再回来升重点 */
-    if(S.chunks && S.chunks.length && S.fileName === pkg.novel){
-      rpToast("先给「" + name + "」蒸出角色卡，蒸好后再回来升为重点。");
-      renderRedoPanel(pkgId, name);
-    }else{
-      rpToast("「" + name + "」还没有角色卡：先回蒸馏页上传《" + pkg.novel + "》的 .txt，蒸出卡后再升重点。");
-    }
-    return;
-  }
   var mode = getPkgCharMode(pkg, name);
-  if(mode === "full"){
+  if(card && mode === "full"){
+    ensurePkgCharacter(pkgId, name);
     DISTILL_PACKAGE.setCharTier(pkgId, name, "lead");
+    setPkgManualFine(pkgId, name, true);
     logTierChange(pkgId, name, "supporting", "lead", "upgrade");
     removeCastMember(pkgId, name);
     rpToast("「" + name + "」已升为重点角色。");
     openPackage(pkgId);
-    return;
+    return {ok: true, name: name, manualFine: true, tier: "lead"};
   }
-  /* 粗蒸卡补蒸要读原文与蒸馏模型; 前置不满足就不改层级 */
-  if(!(S.chunks && S.chunks.length && S.fileName === pkg.novel)){
-    rpToast("补蒸要读原文：先回蒸馏页上传《" + pkg.novel + "》的 .txt（只需上传，不用重新发现角色），再回来升级。");
-    return;
+  /* 骨架/群像单人精蒸或粗蒸卡补蒸均要读原文与蒸馏模型; 前置不满足就不改层级 */
+  if(!(S.chunks && S.chunks.length && sameBookName(S.fileName, pkg.novel))){
+    var needTxt = "精细蒸馏要读原文：先回蒸馏页上传《" + pkg.novel + "》的 .txt（只需上传，不用重新发现角色），再回来开始。";
+    rpToast(needTxt);
+    return {ok: false, reason: needTxt};
   }
   var lc = DISTILL_LLM.cfg();
-  if(!lc.key || !lc.baseUrl){ llmNeedCfg("distill"); return; }
-  /* 粗蒸卡：走既有单人精蒸补蒸入口（startUpgrade 自带确认/进度 UI，跑完才返回） */
-  await startUpgrade(pkgId, name);
+  if(!lc.key || !lc.baseUrl){ llmNeedCfg("distill"); return {ok: false, reason: "缺少蒸馏模型配置"}; }
+  /* 统一走既有单人精蒸入口 startUpgrade（charModes[name]="full"，绕过自动 3 人上限） */
+  var res = await startUpgrade(pkgId, name, {fromFlow: true});
   var after = DISTILL_PACKAGE.getPackage(pkgId) || pkg;
   if(getPkgCharMode(after, name) === "full" && DISTILL_PACKAGE.getCharacterCard(pkgId, name)){
+    ensurePkgCharacter(pkgId, name);
     DISTILL_PACKAGE.setCharTier(pkgId, name, "lead");
-    logTierChange(pkgId, name, "supporting", "lead", "upgrade");
+    setPkgManualFine(pkgId, name, true);
+    logTierChange(pkgId, name, "supporting", "lead", "manual_fine");
     removeCastMember(pkgId, name);
     openCharacter(pkgId, name);
   }
+  return res;
 }
 
 /* ── 手动整理角色 (S7) ────────────────────────────────────────── */
@@ -3454,7 +3607,8 @@ async function redoPackageFlow(pkgId){
   var rec = {pkgId: pkgId, novel: pkg.novel,
     fileName: (sess && sess.fileName) || pkg.novel,
     characters: pkg.characters || [],
-    charModes: (sess && sess.charModes) || null, ts: Date.now()};
+    charModes: (sess && sess.charModes) || null,
+    manualFine: (sess && sess.manualFine) || pkg.manualFine || null, ts: Date.now()};
   wipePkgRuntimeState(pkgId);
   DISTILL_PACKAGE.wipeOutputs(pkgId);
   try{ localStorage.setItem(REDO_KEY, JSON.stringify(rec)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -3474,6 +3628,7 @@ function tryAdoptRedo(){
   S.selected = dict(null);
   S.discovered.forEach(function(c){ S.selected[c.name] = true; });
   S.charModes = dict(rec.charModes);
+  S.manualFine = dict(rec.manualFine);
   ensureCharModes();
   try{ localStorage.removeItem(REDO_KEY); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   S.step = 2;
@@ -3671,6 +3826,7 @@ var api = {show: show, showHome: showHome, openProgress: openProgress, resumeDis
   // 纯函数，供 UI 与测试共用（不依赖 DOM）
   selectionTop: selectionTop, selectionMatch: selectionMatch,
   defaultCharModes: defaultCharModes, getPkgCharMode: getPkgCharMode,
+  setCharMode: setCharMode, isPkgManualFine: isPkgManualFine, setPkgManualFine: setPkgManualFine,
   pyramidRank: pyramidRank, pyramidQuota: pyramidQuota,
   pyramidModesFor: pyramidModesFor, pyramidHintText: pyramidHintText,
   /* 收纳层级 (S5/S7): 纯函数供 UI 与测试共用 */
