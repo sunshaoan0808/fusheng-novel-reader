@@ -29,7 +29,7 @@ ok("穿越走regenMsgAt", branchSnippet.indexOf("regenMsgAt") >= 0 && branchSnip
 // 3. regenMsgAt 函数存在且逻辑完整
 ok("regenMsgAt定义", appSrc.indexOf("window.regenMsgAt = async (idx)=>") >= 0);
 const fnStart = appSrc.indexOf("window.regenMsgAt");
-const fnBody = appSrc.slice(fnStart, fnStart + 1200);
+const fnBody = appSrc.slice(fnStart, appSrc.indexOf("/* 2026-11-23", fnStart));
 ok("截断历史", fnBody.indexOf("saveHist(k, h.slice(0, idx))") >= 0);
 ok("走sendChatText重发", fnBody.indexOf("await sendChatText(userText)") >= 0);
 ok("非末尾先确认", fnBody.indexOf("会删掉它后面的") >= 0);
@@ -59,7 +59,7 @@ r = truncateForRetry(h, 1); // 重生 a1
 ok("首条重生截断正确", r.kept.length === 1 && r.resend === "u1" && r.after === 4);
 
 /* 5. U2 行为回归：真实 regenMsgAt 函数 + 可控发送桩，验证失败回滚而非只看源码。 */
-const regenFnSrc = appSrc.slice(fnStart, appSrc.indexOf("/* 2026-11-23", fnStart));
+const regenFnSrc = fnBody;
 async function runRegen(mode){
 const initial = [
 {role:"user", content:"u1"}, {role:"assistant", content:"a1"},

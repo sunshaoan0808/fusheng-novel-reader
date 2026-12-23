@@ -81,6 +81,27 @@ t("物品条目存引文", merged.items[0].evidence.length === 2 && merged.items
 const tlEv = PLOT.buildTimeline([{ chunk_id: "c9", events: [{ event: "某事发生", time_marker: "", characters: [], location: "", evidence: "原文里的一句话" }], turning_points: [], hooks: [] }]);
 t("时间线条目带引文", tlEv.length === 1 && tlEv[0].evidence === "原文里的一句话");
 t("旧字符串事件引文为空", PLOT.buildTimeline(summaries)[0].evidence === "");
+/* ── 2026-12-16 阶段标 + 人物级关键事件 ── */
+t("timeline 条目带阶段标(块序三分)", tl[0].stage === "early" && tl[2].stage === "late");
+const ce = PLOT.buildCharEvents(tl);
+t("人物级关键事件按 characters 拆", (ce["林远"] || []).length === 1 && (ce["苏清禾"] || []).length === 2);
+t("人物事件带阶段/证据/块号", ce["林远"][0].stage === "early" && ("evidence" in ce["林远"][0]) && ce["林远"][0].chunk_id === "c1");
+t("阶段门 eventsUpTo 只保留早期", PLOT.eventsUpTo(tl, "early").length === 2 && PLOT.eventsUpTo(tl, "early").every(e => e.stage === "early"));
+t("阶段门 eventsUpTo late 全量", PLOT.eventsUpTo(tl, "late").length === tl.length);
+/* ── 2026-12-16 worldline 阶段门 + prompt 关键事件 ── */
+const runS = { timeline: tl, sections: [{}, {}, {}] };
+t("stageFromChapter: idx0 early / idx2 late", WL._stageFromChapter(runS, 0) === "early" && WL._stageFromChapter(runS, 2) === "late");
+t("worldline 阶段门: early 不报后期事件", WL._timelineLines(runS, ["苏清禾"], "early").every(l => l.indexOf("铜钥匙的来历被揭开") < 0));
+t("worldline 阶段门: late 可报后期", WL._timelineLines(runS, ["苏清禾"], "late").some(l => l.indexOf("铜钥匙的来历被揭开") >= 0));
+const tlCut = [
+  {seq:1, chunk_id:"ch001", event:"早先旧事", characters:["苏清禾"], type:"event", stage:"early", time_marker:"", location:"", evidence:""},
+  {seq:2, chunk_id:"ch014", event:"日后大变", characters:["苏清禾"], type:"event", stage:"early", time_marker:"", location:"", evidence:""}
+];
+const runCut = {timeline: tlCut, sections:[{chunk_range:["ch001","ch001"]}]};
+t("worldline 章节门: 第一章不报 ch014 事件", WL._timelineLines(runCut, ["苏清禾"], "early", WL._cutFromChapter(runCut, 0)).every(l => l.indexOf("日后大变") < 0));
+t("worldline 未选章节默认按第1章裁", WL.build(runCut, {name:"苏清禾", present:["苏清禾"], cards:[]}).indexOf("日后大变") < 0);
+t("worldline 显式锁第1章同样裁", WL.build(runCut, {name:"苏清禾", present:["苏清禾"], cards:[], chapterIdx:0}).indexOf("日后大变") < 0);
+t("worldline 显式全书综合(-2)不裁", WL.build(runCut, {name:"苏清禾", present:["苏清禾"], cards:[], chapterIdx:-2}).indexOf("日后大变") >= 0 && WL._cutFromChapter(runCut, -2) === null);
 
 console.log("entities_timeline: " + pass + " passed, " + fail + " failed");
 process.exit(fail ? 1 : 0);

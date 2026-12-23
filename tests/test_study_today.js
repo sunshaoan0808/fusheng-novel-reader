@@ -1,6 +1,7 @@
 /* P0-08 回归：今日切片（最多三张展示/积压数正确）、共享五卡预算、课程导师身份、
  * 首问可续、顺延/缩范围/归档重开不删证据。先红后绿。 */
 const fs = require("fs"), vm = require("vm"), assert = require("assert");
+const { loadStudyFiles } = require("./study_files");
 const WWW = fs.existsSync("assets/www") ? "assets/www" : "www";
 
 function mkStore(){
@@ -16,7 +17,7 @@ function loadEngine(o){
   ctx.window = ctx; ctx.globalThis = ctx;
   if(o.data) ctx.__DATA__ = o.data;
   vm.createContext(ctx);
-  vm.runInContext(fs.readFileSync(WWW + "/rp/study.js", "utf8"), ctx, { filename: "rp/study.js" });
+  loadStudyFiles(ctx, WWW);
   return { E: vm.runInContext("ND_STUDY", ctx), store: ctx.localStorage, ctx };
 }
 function loadPage(E, store){

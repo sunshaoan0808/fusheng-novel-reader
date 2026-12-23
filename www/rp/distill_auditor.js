@@ -16,7 +16,7 @@ var AUDIT_CORE_FIELDS = [
   "soul_goal", "hidden_desire", "inner_conflict", "moral_bottom_line", "ooc_redline",
   "key_bonds", "foil_pairs", "life_timeline", "arc_type", "timeline_stage",
   "arc_start", "arc_mid", "arc_end", "speech_style", "signature_phrases",
-  "typical_lines", "emotion_model", "stress_response", "action_pattern",
+  "typical_lines", "emotion_model", "stress_response", "anger_triggers", "action_pattern",
   "decision_rules", "self_cognition", "private_self", "worldview", "values",
   "contradiction_note"
 ];
@@ -100,6 +100,7 @@ DISTILL_PACKAGE.saveData(pkgId, "audits", all);
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 return result;
 }catch(e){
+if(e && e.fatalConfig) throw e;
 // fail-open 会让"LLM 全挂"显示成"✅ 全员通过", 这里必须区分"通过"与"未完成"
 return {issues: [], pass: null, status: "error", error: e.message};
 }

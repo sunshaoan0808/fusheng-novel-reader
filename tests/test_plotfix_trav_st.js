@@ -96,7 +96,7 @@ const t = (n, c) => { c ? pass++ : (fail++, console.log("FAIL:", n)); };
     progress: "", items: [], favor: {}, flags: {}});
   ctx.__TRAV2 = trav; ctx.__P2 = PRESET;
   const b = vm.runInContext(`RP_TRAVERSE.buildMessages(__TRAV2, {
-    history: [], memory: "", worldbook: []
+    history: [{role:"user", content:"贾宝玉和林黛玉正在荣国府等候。"}], memory: "", worldbook: []
   }, {maxContext: 32768, stPreset: __P2})`, ctx);
   const all = b.messages.map(m => m.content).join("\n");
   t("书籍世界注入在场人物", all.indexOf("「在场人物」") >= 0);

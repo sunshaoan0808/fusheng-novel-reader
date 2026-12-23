@@ -10,6 +10,18 @@ if(typeof window.unmountModal !== "function") window.unmountModal = (el, keep)=>
 const $ = (s) => document.querySelector(s);
 const view = $("#view"), titleEl = $("#title"), subEl = $("#sub"),
 tabs = $("#tabs"), mainnav = $("#mainnav");
+/* 主题包招牌系统⑥（2026-12-19 一期）：data-brand 只落真品牌位（首页「浮生」）。
+ * 其余功能页标题（设置/创作/书名等）不再吃 Logo 字效后缀——铁穹 ▞、素昼蓝点
+ * 从此只出现在真招牌位；监听 textContent 变化自动摘/挂，免改 20 处赋值点。 */
+try{
+  if(typeof MutationObserver === "function" && titleEl && titleEl.setAttribute){
+    if(titleEl.textContent === "浮生") titleEl.setAttribute("data-brand", "1");
+    new MutationObserver(function(){
+      if(titleEl.textContent === "浮生") titleEl.setAttribute("data-brand", "1");
+      else titleEl.removeAttribute("data-brand");
+    }).observe(titleEl, {childList:true, characterData:true, subtree:true});
+  }
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 let INDEX = [], RUN = null, TAB = "chars", NAV = "product";
 /* 导航代次（2026-12-13 底栏串页修复）：每次 setNav 自增。
  * 按需拉 run 数据 / 等字体壁纸的异步页在每段 await 回来后用它确认自己仍是当前路由；
@@ -20,7 +32,7 @@ function __navToken(){ return __navSeq; }
 function __navStale(tok){
   const stale = tok !== __navSeq;
   /* 诊断日志（默认关）：记录每一次过期守卫命中，便于复盘底栏串页。 */
-  if(stale && window.RP_DIAG && window.RP_DIAG.stale) window.RP_DIAG.stale(tok, __navSeq);
+  if(stale && window.RP_DIAG && window.RP_DIAG.stale){ try{ window.RP_DIAG.stale(tok, __navSeq); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
   return stale;
 }
 /* 把异步回调钉在发起时的导航代次：晚到的渲染/重放若已切过页则整段丢弃。
@@ -31,7 +43,7 @@ function __navGuard(fn){
   return function(){
     if(tok !== __navSeq){
       /* 诊断日志（默认关）：记录被守卫丢弃的迟到异步回调。 */
-      if(window.RP_DIAG && window.RP_DIAG.guardDrop) window.RP_DIAG.guardDrop(tok, __navSeq, fn && fn.name);
+      if(window.RP_DIAG && window.RP_DIAG.guardDrop){ try{ window.RP_DIAG.guardDrop(tok, __navSeq, fn && fn.name); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
       return;
     }
     return fn.apply(this, arguments);
@@ -42,10 +54,73 @@ function __navGuard(fn){
 /* 每个页面登记自己的"返回"动作; 顶层页面为 null(此时按返回键直接退出 App)。
    原生层 onBackPressed 调用此入口。 */
 let __backAction = null;
+/* body 级弹层（半屏/选择面板/抽屉/通用 mountModal 弹窗）统一由这里找最上层，
+ * 优先于页面 __backAction 消费返回键；setNav 切页时也会全部收掉，避免弹层跨页残留。 */
+function __navUiFn(name){
+  try{ if(typeof window !== "undefined" && typeof window[name] === "function") return window[name]; }catch(e){ /* ignore */ }
+  try{ if(typeof globalThis !== "undefined" && typeof globalThis[name] === "function") return globalThis[name]; }catch(e){ /* ignore */ }
+  return null;
+}
+function __findTopOverlay(){
+  const get = (id)=>{ try{ return document.getElementById(id); }catch(e){ return null; } };
+  const hasOn = (el)=>!!(el && el.classList && (el.classList.contains("on") || el.classList.contains("show")));
+  const closeVia = (el, fnName, keep)=>{
+    if(fnName){ const f = __navUiFn(fnName); if(f){ f(); return; } }
+    if(typeof el.__motionClose === "function"){ el.__motionClose(); return; }
+    if(typeof unmountModal === "function"){ unmountModal(el, keep); return; }
+    if(typeof closeAnimated === "function") closeAnimated(el, "on"); else if(el.classList) el.classList.remove("on");
+  };
+
+  const dr = get("drawer");
+  if(hasOn(dr)) return { el: dr, close: ()=>closeVia(dr, "toggleDrawer") };
+  const panel = (id, fnName, keep)=>{
+    const el = get(id);
+    if(hasOn(el)) return { el: el, close: ()=>closeVia(el, fnName, keep) };
+    return null;
+  };
+  let t;
+  if((t = panel("modelpick", "closeChatModelPicker"))) return t;
+  if((t = panel("msgsheet", "msgSheet"))) return t;
+  if((t = panel("opensheet", "openSheet"))) return t;
+  if((t = panel("qcfg", "quickCfgClose", true))) return t;
+  if((t = panel("asst_win", "closeAssistant"))) return t;
+  if((t = panel("giftsheet", "closeGiftSheet"))) return t;
+  if((t = panel("worldob", "worldObClose"))) return t;
+  if((t = panel("onboard", "onboardDone"))) return t;
+  const cand = get("aicandsheet");
+  if(cand) return { el: cand, close: ()=>{ const f = __navUiFn("closeCandSheet"); if(f) f(); else if(cand.remove) cand.remove(); } };
+  const letter = get("lettersheetsheet");
+  if(letter) return { el: letter, close: ()=>{ if(letter.remove) letter.remove(); } };
+  try{
+    if(typeof document.querySelectorAll === "function"){
+      const mods = document.querySelectorAll(".motion-modal.on");
+      for(let i = mods.length - 1; i >= 0; i--){
+        const el = mods[i];
+        if(!hasOn(el)) continue;
+        return { el: el, close: ()=>{ closeVia(el, null); } };
+      }
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return null;
+}
+function __closeTopOverlay(){
+  const t = __findTopOverlay();
+  if(!t) return false;
+  try{ t.close(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return true;
+}
+function __closeAllBodyOverlays(){
+  const seen = [];
+  for(let i = 0; i < 16; i++){
+    const t = __findTopOverlay();
+    if(!t || seen.indexOf(t.el) >= 0) break;
+    seen.push(t.el);
+    try{ t.close(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  }
+}
 window.__onBackPressed = ()=>{
   try{
-    const dr = document.getElementById("drawer");
-    if(dr && dr.classList.contains("on")){ toggleDrawer(false); return true; }
+    if(__closeTopOverlay()) return true;
     if(typeof __backAction === "function"){ __backAction(); return true; }
     /* v42：蒸馏/穿越/写卡归到「创作」下，顶层态按返回先回创作页，而不是直接退出 App */
     if(NAV === "distill" || NAV === "traverse" || NAV === "writer"){ setNav("create"); return true; }
@@ -99,8 +174,11 @@ return html;
 let __skCurrent = "";
 window.__scrollKeepReset = ()=>{ __skCurrent = ""; };
 window.__scrollKeepBegin = (key)=>{
+  /* 首次进入/换页无需读几何：旧页 DOM 可能刚被路由改样式，scrollTop 会
+   * 强制布局。只有确实同页重刷才取当前滚动位置。 */
+  if(__skCurrent !== key) return {key, top:0};
   const live = Math.max(window.scrollY || 0, (typeof view !== "undefined" && view && view.scrollTop) || 0);
-  return {key, top: (__skCurrent === key) ? live : 0};
+  return {key, top:live};
 };
 window.__scrollKeepEnd = (ctx)=>{
   if(!ctx) return;
@@ -201,8 +279,8 @@ __navSeq++;  /* 让所有在飞的异步渲染在下一段 await 后自行作废
 const previousNav = NAV;
 /* 诊断日志（默认关）：记录路由调用与页面所有权代次变更，不改导航行为。 */
 if(window.RP_DIAG){
-  if(window.RP_DIAG.nav) window.RP_DIAG.nav(previousNav, n, __navSeq, opt);
-  if(window.RP_DIAG.owner) window.RP_DIAG.owner("nav:" + n, __navSeq, { from: previousNav, to: n });
+  try{ if(window.RP_DIAG.nav) window.RP_DIAG.nav(previousNav, n, __navSeq, opt); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{ if(window.RP_DIAG.owner) window.RP_DIAG.owner("nav:" + n, __navSeq, { from: previousNav, to: n }); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 /* 左右滑切换（app_navswipe）：位移与入场由手势层负责，跳过路由退场影像与 page-enter，
  * 否则同一帧两套动画抢 #view（影像叠在旧页上、page-enter 又在子节点上重播）。 */
@@ -217,7 +295,8 @@ NAV = n;
 if(previousNav === "study" && n !== "study") __backAction = null;
 if(window.__scrollKeepReset) window.__scrollKeepReset();
 try{ msgSheet(false); }catch(e){ console.warn('[fusheng]', e && e.message || e); } /* L2: 切页时关消息菜单，背景压暗回 chat */
-document.body.classList.remove("chatmode","immersive","studymode"); /* P2-1: 切页同时清 immersive, 不留残；v17 同修课堂整屏态一并复位 */
+try{ __closeAllBodyOverlays(); }catch(e){ console.warn('[fusheng]', e && e.message || e); } /* p0nav: 其余 body 级弹层随切页清掉，不跨页残留 */
+document.body.classList.remove("chatmode","immersive","studymode","studyreviewmode","readermode","rd-chrome-off"); /* P2-1: 切页清 immersive；同修课堂/单题复习整屏态一并复位 */
 try{ document.body.classList.remove("bars-scrolling"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 /* 大改1: 离开聊天页停位置采样器（app_picker 后加载，调用时已可用） */
 try{ if(previousNav === "chat" && n !== "chat" && typeof window.__barSamplerStop === "function") window.__barSamplerStop(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -227,7 +306,8 @@ mainnav.querySelectorAll("button").forEach(b=>
 b.classList.toggle("active", b.dataset.nav===_navTab));
 try{ document.body.classList.toggle("nav-sub", n==="distill" || n==="traverse" || n==="writer"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 window.scrollTo(0,0);
-if(n==="product"){ if(typeof showHomeRoute === "function"){ showHomeRoute(); } else { tabs.classList.toggle("hidden",!RUN); RUN? setTab(TAB,true): showRuns(); } }
+if(n==="fspkpreview"){ tabs.classList.add("hidden"); if(typeof window.__fspkPreviewMount === "function") window.__fspkPreviewMount(); }
+else if(n==="product"){ if(typeof showHomeRoute === "function"){ showHomeRoute(); } else { tabs.classList.toggle("hidden",!RUN); RUN? setTab(TAB,true): showRuns(); } }
 else if(n==="tasks"){ setNav("distill"); }
 else if(n==="chat"){ tabs.classList.add("hidden"); (CHAT.name||CHAT.mode==="traverse"||CHAT.mode==="group") ? showChat() : showChatPicker(); }
 else if(n==="study"){
@@ -239,7 +319,7 @@ else if(n==="study"){
   else if(typeof showStudy === "function") showStudy();
 }
 else if(n==="traverse"){ tabs.classList.add("hidden"); showTraverse(); }
-else if(n==="settings" || n==="me"){ tabs.classList.add("hidden"); showMe(opt);}
+else if(n==="settings" || n==="me"){ tabs.classList.add("hidden"); window.__meFreshNav = true; showMe(opt);}
 else if(n==="create"){ tabs.classList.add("hidden"); showCreateHub();}
 else if(n==="writer"){ tabs.classList.add("hidden"); showWriter();}
 else if(n==="distill"){
@@ -248,11 +328,14 @@ else if(n==="distill"){
      重复进入时 ensureGroup 复用同一个 Promise，不会重复请求。 */
   if(typeof DISTILL_UI !== "undefined"){ DISTILL_UI.show(); }
   else{
+    const __distillTok = __navSeq;
     view.innerHTML = `<div class="empty">正在加载蒸馏模块…</div>`;
     RP_LAZY.ensureGroup("distill").then(function(){
-      if(NAV === "distill") DISTILL_UI.show();
+      if(!__navStale(__distillTok) && NAV === "distill") DISTILL_UI.show();
     }).catch(function(e){
-      view.innerHTML = `<div class="empty">蒸馏模块加载失败<br><span style="font-size:calc(12px * var(--fs))">${escH(e.message)}</span><br><button class="btn" style="margin-top:12px" onclick="setNav('distill')">重试</button></div>`;
+      if(__navStale(__distillTok)) return;
+      const msg = (e && e.message) || (e == null ? "" : String(e));
+      view.innerHTML = `<div class="empty">蒸馏模块加载失败<br><span style="font-size:calc(12px * var(--fs))">${esc(msg)}</span><br><button class="btn" style="margin-top:12px" onclick="setNav('distill')">重试</button></div>`;
     });
   }
 }
@@ -267,7 +350,7 @@ b.addEventListener("click", ()=>{
 
 async function boot(){
 const D = window.__DATA__;
-if(!D ||!D.index){
+if(!D || !Array.isArray(D.index)){
 view.innerHTML = `<div class="empty">数据未生成<br><span style="font-size:calc(12px * var(--fs))">请先运行 snapshot.py</span></div>`;
 return;
 }

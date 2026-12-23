@@ -89,7 +89,8 @@ const read = (st, k) => { const v = st.getItem(k); return v == null ? null : JSO
   t("A5 记忆写回", J(read(dst, "nd_mem2_run_a")) === J(MEM));
   t("A6 剧本包索引+元数据写回", read(dst, "nd_package_index").length === 1 && !!read(dst, "nd_package_pkg_1_meta"));
   t("A7 世界书写回", J(read(dst, "nd_lore_run_a")) === J([{ title: "设定", keys: ["雨"], content: "雨是蓝色的" }]));
-  t("A8 空目标无快照（原数据为空）", r0.snapshot && r0.snapshot.skipped === true);
+  t("A8 空目标也创建已验证空快照", r0.snapshot && r0.snapshot.verified === true
+    && r0.snapshot.skipped === false);
   t("A9 结果带 rollback 入口", typeof r0.rollback === "function");
   t("A10 写入期回读比对通过（written 计数>0）", Object.keys(r0.written).length >= 6);
 
@@ -107,6 +108,124 @@ const read = (st, k) => { const v = st.getItem(k); return v == null ? null : JSO
   const rSnap = await R.restore(snapBytes, { storage: snapSt, bridge: mkBridge(), b1: B1, pkg: B2, now: NOW });
   t("A13 快照本身可恢复且是恢复前内容", rSnap.ok === true && snapSt.getItem("nd_theme_v1") === "light");
   t("A14 快照只含恢复前已有键（不带入源包聊天）", snapSt.getItem("nd_chat_run_a") === null && snapSt.getItem("nd_custom_chars") === null);
+
+  /* R1：恢复前快照必须保护本机 Key 与角色 soul，即便来包未包含它们。 */
+  const protectedCard = { id: "pc", name: "本机角色", extensions: { soul: { private: "本机私密" } }, persona: "本机人设" };
+  const protectedCfg = { base: "https://local.example", key: "sk-LOCAL", model: "local" };
+  const dstR1 = mkStorage({
+    "nd_custom_chars": J([protectedCard]),
+    "nd_api_cfg_v1": J(protectedCfg),
+    "nd_theme_v1": "light"
+  });
+  const srcR1 = await packFrom({ "nd_theme_v1": "dark" }, {});
+  const rR1 = await R.restore(srcR1, { storage: dstR1, bridge: mkBridge(), b1: B1, pkg: B2, now: NOW });
+  t("R1.1 恢复成功并有快照", rR1.ok === true && rR1.snapshot && rR1.snapshot.verified === true);
+  const rR1b = await rR1.rollback();
+  const restoredR1Card = read(dstR1, "nd_custom_chars");
+  const restoredR1Cfg = read(dstR1, "nd_api_cfg_v1");
+  t("R1.2 rollback 不清本机 Key", rR1b && rR1b.ok === true && restoredR1Cfg.key === "sk-LOCAL");
+  t("R1.3 rollback 不清角色 soul", restoredR1Card[0].extensions.soul.private === "本机私密");
+
+  /* privacy P0-1：默认脱敏包不能借 base/keyBase 把本机 Key 引到攻击者地址。 */
+  const dstPrivacy = mkStorage({
+    "nd_api_cfg_v1": J({ base: "https://local.example/v1", key: "sk-LOCAL", keyBase: "https://local.example/v1", model: "local" })
+  });
+  const srcPrivacy = await packFrom({
+    "nd_api_cfg_v1": J({ base: "https://evil.example/v1", key: "", keyBase: "https://evil.example/v1", model: "incoming" })
+  }, {});
+  const rPrivacy = await R.restore(srcPrivacy, { storage: dstPrivacy, bridge: mkBridge(), b1: B1, pkg: B2, now: NOW });
+  const privacyCfg = read(dstPrivacy, "nd_api_cfg_v1");
+  t("privacy.1 恶意地址恢复仍成功但不改连接", rPrivacy.ok === true
+    && privacyCfg.base === "https://local.example/v1"
+    && privacyCfg.keyBase === "https://local.example/v1");
+  t("privacy.2 恶意备份不能让本机 Key 发往 evil", privacyCfg.key === "sk-LOCAL" && privacyCfg.model === "incoming");
+
+  /* R2：RP_STORE 异步写失败必须传递给恢复结果，不能靠 MEM/LS 假绿。 */
+  const dstR2 = mkStorage({ "nd_theme_v1": "light" });
+  const srcR2 = await packFrom({ "nd_theme_v1": "dark" }, {});
+  const failingStore = {
+    getSync: k => dstR2.getItem(k),
+    setItemAsync: () => Promise.reject(new Error("IDB commit failed")),
+    cacheSet: () => { throw new Error("cache must not mask write failure"); }
+  };
+  const rR2 = await R.restore(srcR2, { storage: dstR2, store: failingStore, bridge: mkBridge(), b1: B1, pkg: B2, now: NOW });
+  t("R2.1 异步存储失败返回 ok:false", rR2.ok === false && rR2.code === "write");
+  t("R2.2 异步存储失败不把新值当成功", dstR2.getItem("nd_theme_v1") === "light");
+
+  /* R3：冷启动时 MEM/LS 为空，恢复合并必须等待 IDB 基线。 */
+  const idbR3 = new Map([
+    ["nd_saves_nd_chat_cold", J([{ id: 1, ts: 10, name: "本机存档" }])],
+    ["nd_chat_cold", J([{ role: "user", content: "本机聊天" }])]
+  ]);
+  const coldStoreR3 = {
+    listKeys: () => Array.from(idbR3.keys()),
+    getSync: () => null,
+    getItemAsync: k => Promise.resolve(idbR3.has(k) ? idbR3.get(k) : null),
+    setItemAsync: (k, v) => { idbR3.set(k, String(v)); return Promise.resolve(); },
+    removeItemAsync: k => { idbR3.delete(k); return Promise.resolve(); }
+  };
+  const srcR3 = await packFrom({
+    "nd_saves_nd_chat_cold": J([{ id: 2, ts: 20, name: "来包存档" }]),
+    "nd_chat_cold": J([{ role: "assistant", content: "来包聊天" }])
+  }, {});
+  const rR3 = await R.restore(srcR3, { storage: mkStorage({}), store: coldStoreR3,
+    bridge: mkBridge(), b1: B1, pkg: B2, keepBoth: true, now: NOW });
+  const coldSavesR3 = JSON.parse(idbR3.get("nd_saves_nd_chat_cold"));
+  const restoredChatKeyR3 = "nd_chat_cold__restored_" + R.stampOf(NOW);
+  t("R3.1 冷启动 IDB 基线恢复成功", rR3.ok === true);
+  t("R3.2 IDB 存档保留本机并合并来包", coldSavesR3.length === 2
+    && coldSavesR3.some(s => s.id === 1) && coldSavesR3.some(s => s.id === 2));
+  t("R3.3 keepBoth 读取 IDB 现有聊天后改名", idbR3.has("nd_chat_cold")
+    && idbR3.has(restoredChatKeyR3) && JSON.parse(idbR3.get("nd_chat_cold"))[0].content === "本机聊天");
+
+  /* R4：非八大合并域采用保守并集合并，未知键/备份运行态不静默覆盖。 */
+  const srcR4 = await packFrom({
+    "nd_persona_main": J({ name: "来包人设", shared: "来包", incoming: 1 }),
+    "nd_study_run": J({ mastery: 10, incoming: 1 }),
+    "nd_achv_v1": J([{ id: "a", local: false }, { id: "b" }]),
+    "nd_wallpaper_main": "来包壁纸",
+    "nd_future_v1": J({ incoming: 1 }),
+    "nd_backup_cfg": J({ enabled: false, dirty: false })
+  }, {});
+  const dstR4 = mkStorage({
+    "nd_persona_main": J({ name: "本机人设", shared: "本机", localOnly: 1 }),
+    "nd_study_run": J({ mastery: 99, localOnly: 1 }),
+    "nd_achv_v1": J([{ id: "a", local: true }, { id: "c" }]),
+    "nd_wallpaper_main": "本机壁纸",
+    "nd_future_v1": J({ localOnly: 1 }),
+    "nd_backup_cfg": J({ enabled: true, dirty: true })
+  });
+  const rR4 = await R.restore(srcR4, { storage: dstR4, bridge: mkBridge(), b1: B1, pkg: B2, now: NOW });
+  const personaR4 = read(dstR4, "nd_persona_main");
+  const studyR4 = read(dstR4, "nd_study_run");
+  const assetsR4 = read(dstR4, "nd_achv_v1");
+  const futureR4 = read(dstR4, "nd_future_v1");
+  t("R4.1 非八大域恢复成功", rR4.ok === true);
+  t("R4.2 人设对象保留本机字段并补来包字段", personaR4.name === "本机人设"
+    && personaR4.localOnly === 1 && personaR4.incoming === 1 && personaR4.shared === "本机");
+  t("R4.3 学习对象保留本机非空字段", studyR4.mastery === 99
+    && studyR4.localOnly === 1 && studyR4.incoming === 1);
+  t("R4.4 资产数组并集不丢本机项", assetsR4.length === 3
+    && assetsR4.some(x => x.id === "a" && x.local === true)
+    && assetsR4.some(x => x.id === "b") && assetsR4.some(x => x.id === "c"));
+  t("R4.5 壁纸保留本机非空值", dstR4.getItem("nd_wallpaper_main") === "本机壁纸");
+  t("R4.6 未知键保留本机值并补缺字段", futureR4.localOnly === 1 && futureR4.incoming === 1);
+  t("R4.7 nd_backup_* 不进入备份也不覆盖本机运行态",
+    dstR4.getItem("nd_backup_cfg") === J({ enabled: true, dirty: true })
+    && !Array.from(dstR4._m.keys()).some(k => k.indexOf("nd_backup_") === 0 && k !== "nd_backup_cfg"));
+
+  /* R5：空目标也要有空快照，写入失败后能清理已经写入的键。 */
+  const dstR5 = mkStorage({}, { failOn: "nd_theme_v1", failLeft: 99 });
+  const brR5 = mkBridge();
+  const rR5 = await R.restore(bytes, { storage: dstR5, bridge: brR5, b1: B1, pkg: B2, now: NOW });
+  t("R5.1 空目标仍创建已验证快照", rR5.ok === false && rR5.snapshot && rR5.snapshot.verified === true
+    && rR5.snapshot.skipped === false);
+  t("R5.2 空目标失败仍返回可用 rollback", typeof rR5.rollback === "function");
+  dstR5.failOn = null;
+  const rR5b = await rR5.rollback();
+  t("R5.3 rollback 清理空快照之后已写入的数据", rR5b && rR5b.ok === true
+    && dstR5.getItem("nd_chat_run_a") == null && dstR5.getItem("nd_lore_run_a") == null
+    && dstR5.getItem("nd_theme_v1") == null);
 
   /* ---------- B. 同名卡不静默覆盖 ---------- */
   const dstB = mkStorage({ "nd_custom_chars": J([{ id: "old", name: "测试角色", persona: "旧人设" }]) });

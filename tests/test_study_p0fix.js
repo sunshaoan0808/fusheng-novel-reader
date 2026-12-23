@@ -10,6 +10,7 @@
  * 而失败。ONLY=P0-B|P0-C|P0-A 可只跑一组。
  */
 const fs = require("fs"), vm = require("vm"), assert = require("assert");
+const { loadStudyFiles } = require("./study_files");
 const WWW = fs.existsSync("assets/www") ? "assets/www" : "www";
 const DAY = 86400000;
 const ONLY = process.env.ONLY || "";
@@ -47,7 +48,7 @@ function loadEngine(o){
   if(o.persona) ctx.ND_CLASSICS = { persona: () => o.persona };
   ctx.window = ctx; ctx.globalThis = ctx;
   vm.createContext(ctx);
-  vm.runInContext(fs.readFileSync(WWW + "/rp/study.js", "utf8"), ctx, { filename: "rp/study.js" });
+  loadStudyFiles(ctx, WWW);
   return { E: vm.runInContext("ND_STUDY", ctx), ctx, store };
 }
 

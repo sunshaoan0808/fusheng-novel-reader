@@ -4,6 +4,7 @@
  * 4MB 与 200k 字守卫 / 与 v3 导入抽取管线衔接（quote 逐字守卫不变）/
  * 页面 accept、PDF 明示不支持、解析进度、按章导入。 */
 const fs = require("fs"), vm = require("vm"), assert = require("assert"), zlib = require("zlib");
+const { STUDY_FILES } = require("./study_files");
 const WWW = fs.existsSync("assets/www") ? "assets/www" : "www";
 
 /* ---------- 测试内 zip 生成（与生产解析器相互独立，避免同错同对） ---------- */
@@ -177,7 +178,7 @@ function loadEngine(o){
   ctx.window = ctx; ctx.globalThis = ctx;
   vm.createContext(ctx);
   vm.runInContext(fs.readFileSync(WWW + "/rp/llm.js", "utf8"), ctx);
-  for(const f of ["rp/study.js", "rp/epub.js", "rp/study_visual.js"])
+  for(const f of [...STUDY_FILES, "rp/epub.js", "rp/study_visual.js"])
     vm.runInContext(fs.readFileSync(WWW + "/" + f, "utf8"), ctx, { filename: f });
   return { E: vm.runInContext("ND_STUDY", ctx), P: vm.runInContext("ND_EPUB", ctx),
     V: vm.runInContext("ND_STUDY_SVG", ctx), store, ctx };

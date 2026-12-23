@@ -3,6 +3,7 @@
  * 考官变式题生成、LLM 失败回退模板、判分记录与不回退知识点；
  * 记录员日记署名；页面编组头像/角色徽标与无编组 v6 路径。LLM 全部 mock。 */
 const fs = require("fs"), vm = require("vm"), assert = require("assert");
+const { STUDY_FILES } = require("./study_files");
 const WWW = fs.existsSync("assets/www") ? "assets/www" : "www";
 
 const ROLE = { base: "https://llm.test/v1", key: "sk-test-secret", model: "mock-chat", provider: "MockProv" };
@@ -52,7 +53,7 @@ function loadEngine(o){
   ctx.window = ctx; ctx.globalThis = ctx;
   vm.createContext(ctx);
   vm.runInContext(fs.readFileSync(WWW + "/rp/llm.js", "utf8"), ctx);
-  for(const f of ["rp/study.js", "rp/study_visual.js"])
+  for(const f of [...STUDY_FILES, "rp/study_visual.js"])
     vm.runInContext(fs.readFileSync(WWW + "/" + f, "utf8"), ctx, { filename: f });
   return { E: vm.runInContext("ND_STUDY", ctx), V: vm.runInContext("ND_STUDY_SVG", ctx), store, ctx };
 }

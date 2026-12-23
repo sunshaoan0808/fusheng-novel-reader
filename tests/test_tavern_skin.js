@@ -1,0 +1,25 @@
+/* RP_TAVERN_SKIN 回归：酒馆卡 fenced HTML 降级、状态/选项/主页分类、菜单占位开场识别。 */
+"use strict";
+const path = require("path");
+let pass = 0, fail = 0;
+const t = (n, ok, d) => { if(ok) pass++; else { fail++; console.log("FAIL:", n, d ? " :: " + d : ""); } };
+const S = require(path.join(__dirname, "..", "www", "rp", "tavern_skin.js"));
+const bigHtml = "```html\n<!DOCTYPE html><html><head><title>状态</title><style>.x{color:red}</style></head><body><h1>许婉如状态</h1><p>抵抗值：100</p><script>alert(1)</script></body></html>\n```";
+const p = S.prepare("正文开头\n" + bigHtml + "\n正文结尾");
+t("剥离 fenced HTML 为占位符", p.blocks.length === 1 && p.text.includes("@@TAVERNSKIN0@@") && p.text.includes("正文开头") && p.text.includes("正文结尾"));
+t("原 HTML 不进正文", !p.text.includes("<!DOCTYPE") && !p.text.includes("alert(1)"));
+t("块内转义且不含脚本", p.blocks[0].includes("&lt;") === false && !p.blocks[0].includes("<script"));
+t("块提取可见文本", p.blocks[0].includes("许婉如状态") && p.blocks[0].includes("抵抗值：100"));
+t("状态栏分类", S.htmlKind(bigHtml) === "status" || p.blocks[0].includes("酒馆卡状态栏"));
+t("截断未闭合的 HTML 围栏也折叠", (()=>{ const r=S.prepare("前缀\n```html\n<!DOCTYPE html><html><body><div>状态栏</div>" + "x".repeat(100)); return r.blocks.length===1 && r.text.includes("@@TAVERNSKIN0@@") && !r.text.includes("<!DOCTYPE"); })());
+t("普通代码块不动", S.prepare("```js\nconst a=1;\n```").blocks.length === 0);
+t("短 HTML 代码块不误判", S.prepare("```html\n<div>x</div>\n```").blocks.length === 0);
+t("选项面板分类", S.htmlKind("```\n<html><body>快速回复选项<options>x</options></body></html>") === "options");
+t("主页分类", S.htmlKind("<button onclick=\"switchToOpening(1)\">开启故事</button>") === "menu");
+const card = { altGreetings: ["开场一"], regexScripts: [{ findRegex: "【主页】", replaceString: "```html\n<!DOCTYPE html><html><body>" + "x".repeat(400) + "</body></html>\n```", disabled: false }] };
+t("菜单占位开场识别", S.isHtmlMenuPlaceholder("【主页】", card) === true);
+t("普通首句不误判", S.isHtmlMenuPlaceholder("晚上九点四十分，程家客厅。", card) === false);
+t("无 alt 不跳过", S.isHtmlMenuPlaceholder("【主页】", { altGreetings: [], regexScripts: card.regexScripts }) === false);
+t("坏输入安全", (()=>{ try{ S.prepare(null); S.isHtmlMenuPlaceholder(null, null); return true; }catch(e){ return false; } })());
+console.log(`tavern_skin: ${pass} pass, ${fail} fail`);
+if(fail) process.exit(1);

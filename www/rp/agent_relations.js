@@ -8,21 +8,35 @@
 var AGENT_RELATIONS = (function(){
 "use strict";
 
-/* 导入卡全部共用 runId="imported", 键必须再挂卡 id, 否则所有导入卡共用一个动态关系池
-   (A 卡的演变会污染 B 卡的关系表)。老池 nd_rel_dyn_imported 兼容读见 RP_SCOPE。
-   cardName 是「当前聊天那张卡」的名字: 蒸馏 run 不需要(后缀恒空), imported 用它定位卡 id。 */
-function keyOf(runId, cardName){ return RP_SCOPE.key("nd_rel_dyn_", runId, cardName); }
+/* 键维度 = 世界(runId) + 当前聊天角色卡身份:
+   - imported 全部共用 runId，继续由 RP_SCOPE 挂卡 id 隔离，并兼容旧共享池 nd_rel_dyn_imported；
+   - 蒸馏/自定义 run 同一本书里不同角色聊天各存一份，键追加角色名段，避免甲的关系锁串进丙；
+   - 读新键时回退旧 run 共享键（存量数据不丢），新键一旦存在即为权威。 */
+function keyOf(runId, cardName){
+  var base = RP_SCOPE.key("nd_rel_dyn_", runId, cardName);
+  if(runId === "imported") return base;
+  if(cardName == null || String(cardName) === "") return base;
+  return base + "__char__" + encodeURIComponent(String(cardName));
+}
+function legacyKeyOf(runId, cardName){
+  if(runId === "imported") return RP_SCOPE.legacyKey("nd_rel_dyn_", runId);
+  return RP_SCOPE.key("nd_rel_dyn_", runId, cardName);
+}
 
 function getDyn(runId, cardName){
-  return RP_SCOPE.read(keyOf(runId, cardName), RP_SCOPE.legacyKey("nd_rel_dyn_", runId));
+  return RP_SCOPE.read(keyOf(runId, cardName), legacyKeyOf(runId, cardName));
 }
 function setDyn(runId, cardName, arr){
   try{ RP_SCOPE.write(keyOf(runId, cardName), arr); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 
 /* 合并：动态层覆盖静态层 */
-function merged(runId, staticRels, cardName){
+function merged(runId, staticRels, cardName, history){
   var dyn = getDyn(runId, cardName);
+  if(typeof RP_MEM !== "undefined" && RP_MEM.sourceStatus){
+    var evidence = RP_MEM.sourceHistory(runId, cardName, history);
+    dyn = dyn.filter(function(d){ return RP_MEM.sourceStatus(d, evidence) !== "invalid"; });
+  }
   if(!dyn.length) return staticRels || [];
   var map = {};
   (staticRels || []).forEach(function(r){
@@ -52,10 +66,11 @@ async function detectChanges(runId, name, history, callChat, cfg){
   try{
     if(localStorage.getItem("nd_reldyn_off") === "1") return {updated: 0};
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  var countKey = "nd_reldyn_count_" + keyOf(runId, name);
   var count = 0;
-  try{ count = parseInt(localStorage.getItem("nd_reldyn_count_" + runId) || "0"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{ count = parseInt(localStorage.getItem(countKey) || "0"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   count++;
-  try{ localStorage.setItem("nd_reldyn_count_" + runId, String(count)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{ localStorage.setItem(countKey, String(count)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   if(count % 6 !== 0) return {updated: 0};
 
   var dyn = getDyn(runId, name);
@@ -63,7 +78,7 @@ async function detectChanges(runId, name, history, callChat, cfg){
     .map(function(d){ return d.a + "-" + d.b; }).join("、");
 
   var recent = history.slice(-10).map(function(m){
-    return (m.role === "user" ? "用户" : name) + ": " + (m.content || "").slice(0, 400);
+    return (m.mid || m.id ? "[msgId=" + (m.mid || m.id) + "] " : "") + (m.role === "user" ? "用户" : name) + ": " + (m.content || "").slice(0, 400);
   }).join("\n");
 
   try{
@@ -73,6 +88,7 @@ async function detectChanges(runId, name, history, callChat, cfg){
         "只报告：关系亲密度显著变化、新建立的关系、关系破裂。\n" +
         "不要报告：一次性情绪、已有关系中无变化的。\n" +
         (lockedPairs ? "以下关系已锁定，不要动：" + lockedPairs + "\n" : "") +
+        "每条可带 sourceMsgId，使用对话中的消息 id 作为出处。\n" +
         "返回 JSON 数组，最多2条: [{\"a\":\"人物A\",\"b\":\"人物B\",\"summary\":\"关系描述\",\"type\":\"positive/neutral/negative/complicated\"}]\n" +
         "无变化返回 []。只返回 JSON。"},
       {role: "user", content: recent}
@@ -89,13 +105,19 @@ async function detectChanges(runId, name, history, callChat, cfg){
       // 锁定的跳过
       var existing = dyn.find(function(d){ return relKey(d.a, d.b) === k; });
       if(existing && existing.locked) return;
+      var src = typeof RP_MEM !== "undefined" && RP_MEM.sourceRefForEntry
+        ? RP_MEM.sourceRefForEntry(c, {sources: history.slice(-10)}, {
+          from: history.slice(-10)[0] && (history.slice(-10)[0].mid || history.slice(-10)[0].id),
+          to: history.length && (history[history.length - 1].mid || history[history.length - 1].id)
+        }) : null;
       if(existing){
+        existing.src = src || undefined;
         existing.summary = c.summary;
         existing.type = c.type || existing.type;
         existing.updated = Date.now();
       }else{
         dyn.push({a: c.a, b: c.b, summary: c.summary,
-          type: c.type || "neutral", locked: false, updated: Date.now()});
+          type: c.type || "neutral", locked: false, updated: Date.now(), src: src || undefined});
       }
       updated++;
     });

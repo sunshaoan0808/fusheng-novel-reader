@@ -229,23 +229,19 @@ function closeOb(c){ return c.els.worldob ? !c.els.worldob.classList.contains("o
   t("仪式选书空态给导入/写卡", c2.els.worldob.innerHTML.indexOf("书架上还没有书") >= 0 && c2.els.worldob.innerHTML.indexOf("去写卡") >= 0);
 }
 
-/* ---------- 6. 首页开关：默认新首页，可切回旧书架 ---------- */
+/* ---------- 6. 唯一首页：旧配置不能复活旧首页 ---------- */
 {
-  const c = loadCtx();
-  t("默认启用新首页", c.eval("worldHomeEnabled()") === true);
-  c.eval("showHomeRoute()");
-  t("默认落点三分区", c.view.innerHTML.indexOf("wh-seg") >= 0);
-
-  c.eval("worldToggleHome()");
-  t("关闭写 nd_home_v11=0", c.store.getItem("nd_home_v11") === "0");
-  t("关闭后走旧书架渲染", c.view.innerHTML === "OLD_SHELF" && c.__showRuns === 1);
-
-  c.eval("worldToggleHome()");
-  t("再次开启回三分区", c.store.getItem("nd_home_v11") === "1" && c.view.innerHTML.indexOf("wh-seg") >= 0);
-  t("开关卡在「我的·设置」顶部, 带角色与状态", (() => {
-    const html = c.eval("worldHomeSwitchHTML()");
-    return html.indexOf("首页") >= 0 && html.indexOf('role="switch"') >= 0 && html.indexOf("worldToggleHome()") >= 0;
-  })());
+  for(const oldValue of [null, "0", "1"]){
+    const c = loadCtx();
+    if(oldValue !== null) c.store.setItem("nd_home_v11", oldValue);
+    c.eval("showHomeRoute()");
+    t("首页始终落点三分区（旧值 " + oldValue + "）", c.view.innerHTML.indexOf("wh-seg") >= 0);
+    t("不走旧书架（旧值 " + oldValue + "）", !c.__showRuns);
+    t("不写入旧首页配置（旧值 " + oldValue + "）", c.store.getItem("nd_home_v11") === oldValue);
+    c.eval("RUN='honglou_full';showHomeRoute()");
+    t("已选书返回仍是唯一首页（旧值 " + oldValue + "）", c.view.innerHTML.indexOf("wh-seg") >= 0 && !c.__showRuns);
+    t("开关及导出均已删除（旧值 " + oldValue + "）", c.eval("typeof worldToggleHome === 'undefined' && typeof worldHomeSwitchHTML === 'undefined' && typeof worldHomeEnabled === 'undefined'"));
+  }
 }
 
 /* ---------- 7. XSS：世界名/书名/角色名/日记正文照旧转义 ---------- */
@@ -278,7 +274,7 @@ function closeOb(c){ return c.els.worldob ? !c.els.worldob.classList.contains("o
   const character = read("js/app_character.js");
 
   t("启动默认走 showHomeRoute", /if\(typeof showHomeRoute === "function"\) showHomeRoute\(\); else showRuns\(\);/.test(core));
-  t("底栏书架仍走 showHomeRoute（关开关时内部回旧书架）", /n==="product"\)\{ if\(typeof showHomeRoute === "function"\)\{ showHomeRoute\(\); \} else \{/.test(core));
+  t("底栏首页仍走唯一 showHomeRoute", /n==="product"\)\{ if\(typeof showHomeRoute === "function"\)\{ showHomeRoute\(\); \} else \{/.test(core));
   t("老路由全部保留", ["tasks", "chat", "traverse", "settings", "me", "create", "writer", "distill"].every(n => core.indexOf('n==="' + n + '"') >= 0));
   t("书架渲染抽成 shelfBodyHTML 且 showRuns 复用", /function shelfBodyHTML\(\)/.test(read("js/app_shelf.js")) && /view\.innerHTML = shelfBodyHTML\(\);/.test(read("js/app_shelf.js")));
   t("同修页、共读页、图鉴、写卡等旧入口仍在模块中",
@@ -286,7 +282,7 @@ function closeOb(c){ return c.els.worldob ? !c.els.worldob.classList.contains("o
     && gallery.indexOf("function showGallery") >= 0 && runner.indexOf("window.uploadShelfHTML") >= 0
     && character.indexOf("window.charDetail") >= 0);
   t("世界房间复用旧路径名", ["showStudy", "groupPicker", "galleryData", "plotlinePickStage"].every(n => world.indexOf(n) >= 0));
-  t("设置开关挂在「我的」统计卡", ui.indexOf("worldHomeSwitchHTML") >= 0);
+  t("「我的」不再拼入双首页开关", ui.indexOf("worldHomeSwitchHTML") < 0);
   t("app_world 在 index.html 挂载且位于 app.js 前", (() => {
     const a = html.indexOf('<script src="js/app_world.js"></script>');
     return a >= 0 && a < html.indexOf('<script src="app.js">');

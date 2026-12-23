@@ -26,7 +26,7 @@ function block(sel) {
 
 const rb = block(".runbanner") || "";
 t(".runbanner 块存在", rb.length > 0);
-t(".runbanner height 152px", /\bheight:152px\b/.test(rb) && !/\bheight:138px\b/.test(rb));
+t(".runbanner aspect-ratio 16/7 (P1-7)", /aspect-ratio:16\/7/.test(rb) && !/\bheight:(138|152)px\b/.test(rb));
 t(".runbanner 圆角走 --r-xl", /border-radius:var\(--r-xl\)/.test(rb) && !/border-radius:14px/.test(rb));
 t(".runbanner margin-bottom 16px", /margin-bottom:16px/.test(rb) && !/margin-bottom:12px/.test(rb));
 

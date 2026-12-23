@@ -33,11 +33,12 @@ const clone = (v) => v == null ? v : JSON.parse(JSON.stringify(v));
 const store = {};
 const localStorage = {
   getItem: k => (k in store ? store[k] : null),
-  setItem: (k, v) => { store[k] = String(v); },
+  setItem: (k, v) => { if(failOnKey && k === failOnKey) throw new Error("quota"); store[k] = String(v); },
   removeItem: k => { delete store[k]; },
 };
 const histDB = {};
 const state = {mem: null, favor: 0, rels: []};
+let failOnKey = null; /* 分片④: 精确注入某个键写失败，验回滚不留半状态 */
 const toasts = [];
 const ctx = {
   console, localStorage, JSON, Date, Math, Object, Array, String, Number, RegExp,
@@ -73,7 +74,9 @@ vm.createContext(ctx);
 vm.runInContext("var REWIND_MAX = 20, REWIND_DAYS = 7;", ctx);
 for(const f of ["savesKey", "savesStoreGet", "savesStoreSet", "getSaves", "getBranchSrc",
   "setBranchSrc", "rewindCheck", "snapRewindIdx", "stateJournalKey", "stateJournalRead",
-  "stateJournalWrite", "cloneState","cloneSnap","currentSingleSnap", "captureStateSnapshot", "restoreStateForRewind"])
+  "stateJournalWrite", "cloneState","cloneSnap","currentSingleSnap", "captureStateSnapshot", "restoreStateForRewind",
+  "wlHas", "lsTextRaw", "lsParseRaw", "lsWriteRaw", "wlSlotRead",
+  "currentWorldlineSnap", "restoreWorldlineSnap", "wlSnippet", "wlWho", "wlMsgBrief"])
   vm.runInContext(extract(f), ctx);
 vm.runInContext(extract("rewindMsg"), ctx);
 
@@ -93,6 +96,14 @@ const t = (n, c) => { c ? pass++ : (fail++, console.log("FAIL:", n)); };
   ];
   histDB[k] = clone(h);
 
+  /* 分片④: 情绪/认知图/世界模拟/羁绊/生活痕迹五键也进锚点快照 */
+  const EK = "nd_emotion_v1:" + k, PK = "nd_epistemic_v1:" + k, WK = "nd_worldsim_" + k;
+  store[EK] = JSON.stringify({mood: "旧情绪"});
+  store[PK] = JSON.stringify({entries: [{id: "e1", fact: "旧认知"}]});
+  store[WK] = JSON.stringify({day: 1});
+  store["nd_bonds_v1"] = JSON.stringify({r1: [{a: "阿绫", b: "你", kind: "救命", text: "旧羁绊"}], other: [{a: "X", b: "Y"}]});
+  store["nd_lifesim_v1"] = JSON.stringify({[k]: {traces: {阿绫: {text: "旧扑空"}}}, other: {traces: {}}});
+
   /* 在 a1 结算后落快照（真实流程: 下一轮发送前捕获） */
   state.mem = {mood: {state: "回溯前心境"}, short: [], long: "回溯前的稳定事实"};
   state.favor = 10;
@@ -100,7 +111,20 @@ const t = (n, c) => { c ? pass++ : (fail++, console.log("FAIL:", n)); };
   ctx.__h = clone(h.slice(0, 2));
   const captured = vm.runInContext("captureStateSnapshot(__h)", ctx);
   t("发送前快照已写入", captured === true && vm.runInContext("stateJournalRead().length", ctx) === 1);
+  const j0 = vm.runInContext("stateJournalRead()", ctx)[0];
+  t("锚点快照含五键世界线状态(v:1)", !!(j0 && j0.wl && j0.wl.v === 1
+    && j0.wl.emotion && j0.wl.emotion.mood === "旧情绪"
+    && j0.wl.epistemic && j0.wl.epistemic.entries[0].fact === "旧认知"
+    && j0.wl.worldsim && j0.wl.worldsim.day === 1
+    && j0.wl.bonds && j0.wl.bonds[0].text === "旧羁绊"
+    && j0.wl.lifesim && j0.wl.lifesim.traces["阿绫"].text === "旧扑空"));
 
+  /* 之后剧情推进到未来状态（另一条线把五键也改了） */
+  store[EK] = JSON.stringify({mood: "未来情绪"});
+  store[PK] = JSON.stringify({entries: [{id: "e2", fact: "未来认知"}]});
+  store[WK] = JSON.stringify({day: 9});
+  store["nd_bonds_v1"] = JSON.stringify({r1: [{a: "阿绫", b: "你", kind: "结义", text: "未来羁绊"}], other: [{a: "X", b: "Y"}], keep: 1});
+  store["nd_lifesim_v1"] = JSON.stringify({[k]: {traces: {阿绫: {text: "未来扑空"}}}, other: {traces: {z: 1}}});
   /* 之后剧情推进到未来状态 */
   state.mem = {mood: {state: "回溯前未来心境"}, short: [], long: "回溯前未来事实"};
   state.favor = 80;
@@ -117,6 +141,17 @@ const t = (n, c) => { c ? pass++ : (fail++, console.log("FAIL:", n)); };
     Array.isArray(state.rels) && state.rels.length === 1 && state.rels[0].summary === "旧关系");
   t("回溯提示明确说明已回退",
     toasts.some(m => /已回退/.test(m) && /记忆/.test(m) && /好感/.test(m)));
+  /* 分片④: 回溯一并恢复情绪/认知图/世界模拟/羁绊/生活痕迹，且只动本线槽 */
+  const pj = (ks)=>JSON.parse(store[ks] || "null");
+  t("回溯恢复情绪", pj(EK).mood === "旧情绪");
+  t("回溯恢复认知图", pj(PK).entries[0].fact === "旧认知");
+  t("回溯恢复世界模拟", pj(WK).day === 1);
+  t("回溯恢复羁绊本线槽且保留他线", pj("nd_bonds_v1").r1[0].text === "旧羁绊"
+    && JSON.stringify(pj("nd_bonds_v1").other) === JSON.stringify([{a: "X", b: "Y"}]));
+  t("回溯恢复生活痕迹本线槽且保留他线", pj("nd_lifesim_v1")[k].traces["阿绫"].text === "旧扑空"
+    && pj("nd_lifesim_v1").other.traces.z === 1);
+  const brSlot = (JSON.parse(store["nd_saves_" + k] || "[]").find(x=>x.name.indexOf("回溯分支") === 0));
+  t("回溯分支名带分叉点摘要", !!brSlot && brSlot.name.indexOf("「第2条」") > 0);
 
   /* 无快照节点：不得崩溃，并明确提示未回退 */
   histDB[k] = clone(h);
@@ -126,6 +161,52 @@ const t = (n, c) => { c ? pass++ : (fail++, console.log("FAIL:", n)); };
   await vm.runInContext("rewindMsg(4)", ctx);
   t("无快照时历史仍可回溯", (histDB[k] || []).length === 5);
   t("无快照时提示未回退", toasts.some(m => /没有状态快照|未回退/.test(m)));
+
+  /* 分片④: 旧锚点快照无 wl 字段 -> 保留当前五键并明确提示 */
+  histDB[k] = clone(h);
+  state.mem = {long: "未来"};
+  state.favor = 80;
+  const curEmo = JSON.stringify({mood: "当前线情绪"});
+  store[EK] = curEmo;
+  const jr = vm.runInContext("stateJournalRead()", ctx).filter(e=>e.mid !== "a1");
+  jr.push({mid: "a1", ts: Date.now(), mem: {long: "旧记忆"}, favor: 10, relations: []});
+  store["nd_statejournal_" + k] = JSON.stringify(jr);
+  toasts.length = 0;
+  await vm.runInContext("rewindMsg(2)", ctx);
+  t("旧快照无wl不崩且保留当前状态", store[EK] === curEmo);
+  t("旧快照提示保留当前值", toasts.some(m=>/旧快照未含/.test(m) && /保留当前值/.test(m)));
+
+  /* 分片④: 五键写入中途失败 -> 已写项回滚、不留半状态、记忆/关系不回退并明确提示 */
+  histDB[k] = clone(h);
+  state.mem = {long: "未来"};
+  state.favor = 80;
+  store[EK] = JSON.stringify({mood: "当前情绪"});
+  store[PK] = JSON.stringify({entries: [{fact: "当前认知"}]});
+  store[WK] = JSON.stringify({day: 5});
+  store["nd_bonds_v1"] = JSON.stringify({r1: [{text: "当前羁绊"}], other: [{a: "X", b: "Y"}]});
+  store["nd_lifesim_v1"] = JSON.stringify({[k]: {traces: {阿绫: {text: "当前扑空"}}}, other: {traces: {}}});
+  const jf = vm.runInContext("stateJournalRead()", ctx).filter(e=>e.mid !== "a1");
+  jf.push({mid: "a1", ts: Date.now(), mem: {long: "旧记忆"}, favor: 10, relations: [],
+    wl: {v: 1, emotion: {mood: "旧情绪"}, epistemic: {entries: [{fact: "旧认知"}]},
+      worldsim: {day: 1}, bonds: [{text: "旧羁绊"}], lifesim: {traces: {阿绫: {text: "旧扑空"}}}}});
+  store["nd_statejournal_" + k] = JSON.stringify(jf);
+  toasts.length = 0;
+  failOnKey = "nd_bonds_v1"; /* 第4个键写失败，前面三个必须回滚 */
+  const histBeforeFail = JSON.stringify(histDB[k]);
+  const savesBeforeFail = JSON.parse(store["nd_saves_" + k] || "[]").length;
+  await vm.runInContext("rewindMsg(2)", ctx);
+  failOnKey = null;
+  t("wl写失败时五键全部回滚到原值",
+    store[EK] === JSON.stringify({mood: "当前情绪"})
+    && store[PK] === JSON.stringify({entries: [{fact: "当前认知"}]})
+    && store[WK] === JSON.stringify({day: 5})
+    && store["nd_bonds_v1"] === JSON.stringify({r1: [{text: "当前羁绊"}], other: [{a: "X", b: "Y"}]})
+    && store["nd_lifesim_v1"] === JSON.stringify({[k]: {traces: {阿绫: {text: "当前扑空"}}}, other: {traces: {}}}));
+  t("wl写失败不留半状态且历史未动", JSON.stringify(histDB[k]) === histBeforeFail);
+  t("wl写失败记忆/关系不回退", state.mem.long === "未来" && state.favor === 80);
+  t("wl写失败撤销分支存档不留痕",
+    JSON.parse(store["nd_saves_" + k] || "[]").length === savesBeforeFail);
+  t("wl写失败明确提示已回滚", toasts.some(m=>/世界线状态恢复失败/.test(m) && /已回滚/.test(m) && /未留下半状态/.test(m)));
 
   /* 静态守卫：发送前接线 + agent_relations 导出 setDyn */
   const relSrc = fs.readFileSync(WWW + "/rp/agent_relations.js", "utf8");

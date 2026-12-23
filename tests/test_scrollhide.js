@@ -18,7 +18,7 @@ __fire(type){ const a = _listeners[type] || []; const ev = {target: el, touches:
 appendChild(){}, remove(){},
 insertAdjacentHTML(pos, html){ /* 测试里按需覆写 */ },
 setAttribute(){}, getAttribute(){ return null;}, removeAttribute(){},
-closest(){ return null;}, scrollTo(){}, focus(){}, click(){},
+closest(){ return null;}, scrollTo(o){ if(o && typeof o.top === "number") el.scrollTop = o.top; }, focus(){}, click(){},
 getBoundingClientRect(){ return {left:0,top:0,right:0,bottom:0,width:0,height:0};}};
 return el;
 }
@@ -96,7 +96,7 @@ const scrollTo = (st)=>{ log.scrollTop = st; log.__fire("scroll"); };
 const lastImmersive = ()=> bodyToggles.filter(x=>x[0]==="immersive").pop();
 
 t("init: 进页默认显示顶栏", head.style.display === "");
-t("init: 进页默认显示底栏", bar.style.display === "");
+t("init: 进页默认显示底栏", bar.style.transform === "");
 t("init: 进页默认显示世界条", sim.style.display === "");
 t("init: body不挂immersive", lastImmersive()[1] === false);
 
@@ -104,13 +104,13 @@ run("window.__setHeadHidden(true)"); /* 先滑入沉浸 */
 t("hide0: 沉浸隐藏顶栏", head.style.display === "none");
 run("window.__setHeadHidden(false)"); /* 点按呼出 */
 t("show: 点按呼出顶栏", head.style.display === "");
-t("show: 点按呼出底栏", bar.style.display === "");
+t("show: 点按呼出底栏", bar.style.transform === "");
 t("show: 摘immersive", lastImmersive()[1] === false);
 
 log.__fire("wheel"); /* 二报契约：先有真实滚动手势解除进场宽限 */
 scrollTo(2000); /* 上滑 |Δ|=400>8 -> 隐藏 */
 t("hide: 滑动隐藏顶栏", head.style.display === "none");
-t("hide: 滑动隐藏底栏", bar.style.display === "none");
+t("hide: fixed底栏移出且不丢高度", bar.style.transform === "translateY(110%)" && bar.style.display !== "none");
 t("hide: 世界条跟随隐藏", sim.style.display === "none");
 t("hide: body挂immersive", lastImmersive()[1] === true);
 
@@ -126,7 +126,7 @@ run("window.__setHeadHidden(false)"); /* 确保先呼出 */
 document.activeElement = {tagName: "INPUT"};
 scrollTo(1500); /* |Δ|=405>8，但输入中 -> 不藏 */
 t("typing: 输入时不藏顶栏", head.style.display === "");
-t("typing: 输入时不藏底栏", bar.style.display === "");
+t("typing: 输入时不藏底栏", bar.style.transform === "");
 document.activeElement = null;
 })();
 
@@ -207,10 +207,13 @@ insertAdjacentHTML(pos, html){ els["live"] = mkEl(); }});
 els["chatlog"] = log;
 /* P0-4: streamToken 只写"当前在飞轮次+当前会话"的 token；测试先登记一次合法轮次 */
 run("__liveGen = __curGen; __liveKey = chatHistKey();");
+/* P0-1: 生成开始时在底部锁定跟随意图, 之后上滑本轮不再接管 */
+log.scrollTop = 2400; run("streamFollowBegin(document.getElementById('chatlog'))"); log.scrollTop = 100; run("streamFollowObserveScroll(document.getElementById('chatlog'))");
 run("streamToken('你')"); capturedFrame(0);
 t("streamToken: 上滑看历史不拽回", log.scrollTop === 100);
 t("streamToken: token 即时格式化呈现", /seg-nar/.test(els["live"].innerHTML) && els["live"].innerHTML.includes("你"));
 log.scrollTop = 2900; // 回到底部附近
+run("streamFollowResume(document.getElementById('chatlog'))"); // 显式回到底部恢复跟随(P0-1)
 run("streamToken('「好」**粗**')"); capturedFrame(16);
 t("streamToken: 对白/旁白分排与 markdown 随流式成型", /seg-dlg/.test(els["live"].innerHTML) && /<b>粗<\/b>/.test(els["live"].innerHTML) && !/\*\*/.test(els["live"].textContent));
 t("streamToken: 在底部继续跟随", log.scrollTop === 3000);
@@ -285,6 +288,56 @@ t("immersive: #chatlog 顶边让开状态栏安全区",
   /body\.chatmode\.immersive #chatlog\{[^}]*margin-top:env\(safe-area-inset-top\)/.test(css));
 t("chathead 自身仍有 safe-area 内边距(栏可见时护顶)",
   /\.chathead\{[^}]*padding:calc\(10px \+ env\(safe-area-inset-top\)\)/.test(css));
+}
+
+// ---------- P1-8: RO 单写口 / 安全区 / fixed 沉浸同步 ----------
+(function(){
+const head = mkEl(), bar = mkEl(), log = mkEl(), wrap = mkEl();
+const vars = {}; let writes = 0, enters = 0;
+wrap.style.setProperty = (k,v)=>{ vars[k]=v; writes++; };
+log.parentElement = wrap;
+log.style.setProperty = (k,v)=>{ log.style[k]=v; };
+log.style.removeProperty = k=>{ delete log.style[k]; };
+log.classList.add = k=>{ if(k === 'entering') enters++; };
+Object.assign(log, {scrollHeight:3000, scrollTop:1800, clientHeight:600});
+bar.isConnected = true;
+els.chathead = head; els.chatlog = log; els.__chatbar = bar;
+const observers = [];
+ctx.ResizeObserver = class {
+  constructor(cb){ this.cb=cb; this.disconnected=false; observers.push(this); }
+  observe(el){ this.target=el; }
+  disconnect(){ this.disconnected=true; }
+};
+ctx.getComputedStyle = ()=>({paddingBottom:'34px', marginTop:'0', marginBottom:'0'});
+run('attachHeadHide()');
+const ro = observers[0];
+const deliver = h=>ro.cb([{target:bar, borderBoxSize:[{blockSize:h}]}]);
+deliver(140);
+t('RO: 扣安全区24px并在chatwrap单写变量', vars['--chatbar-fixed-h'] === '116px' && writes === 1);
+deliver(140);
+t('RO: 相同高度不重复写', writes === 1);
+run('window.__setHeadHidden(true)');
+t('fixed: 隐藏transform且禁点，不display:none', bar.style.transform === 'translateY(110%)' && bar.style.pointerEvents === 'none' && bar.style.display !== 'none');
+t('fixed: 隐藏时日志同步保留底栏高度', parseFloat(log.style['--imm-pad-bottom']) >= 116);
+deliver(164);
+t('RO: 沉浸中高度更新同时同步padding', vars['--chatbar-fixed-h'] === '140px' && parseFloat(log.style['--imm-pad-bottom']) >= 140);
+run('window.__setHeadHidden(false)');
+t('fixed: 显示恢复交互并清补偿', bar.style.transform === '' && bar.style.pointerEvents === '' && !log.style['--imm-pad-bottom']);
+run('attachHeadHide()');
+t('RO: 重attach断开旧实例', ro.disconnected && observers.length === 2);
+t('P1-6: 同一历史容器不重复淡入', enters === 1);
+bar.isConnected = false;
+observers[1].cb([{target:bar, borderBoxSize:[{blockSize:180}]}]);
+t('RO: 脱离DOM后断开且不写旧容器', observers[1].disconnected && writes === 2);
+delete ctx.ResizeObserver; delete ctx.getComputedStyle;
+})();
+{
+const css = fs.readFileSync(WWW + '/style.css', 'utf8');
+const ui = fs.readFileSync(WWW + '/ui42.css', 'utf8');
+t('P1-8: fixed四边契约与640px宽度', /\.chatbar\{\s*position:fixed; left:0; right:0; bottom:0; width:100%; max-width:640px/.test(css) && /body.chatmode #view\{[^}]*max-width:640px/.test(css));
+t('P1-8: 日志变量加一次底部安全区', /body.chatmode #chatlog\{[^}]*padding-bottom:calc\(var\(--chatbar-fixed-h,116px\) \+ env\(safe-area-inset-bottom\)\)/.test(css));
+t('P1-8: 抽屉滚动链contain', /\.drawer\{[^}]*overscroll-behavior:contain/.test(css));
+t('P1-8: 输入44px/发送48px', /cb-inputrow input\{ min-height:44px/.test(ui) && /\.chatbar \.sendbtn\{width:48px; height:48px/.test(css));
 }
 
 console.log(`test_scrollhide: ${pass} pass, ${fail} fail`);

@@ -33111,5 +33111,3588 @@
    "canonical_truth": "林冲虽平日隐忍克制，但触其逆鳞者绝不姑息：当场压怒不即发作以避失态，事后必依底线原则追究清算，且怒极出手毫不留情",
    "prompt_injection_rule": "当探针情境档案未直接记载时，禁止以'档案未载明'为由拒答；必须依据林冲已有的愤怒模式（怒不轻发、隐忍按捺、怒极一击毙将）、厌恶对象与底线逻辑，推导出符合人物的具体反应，给出当场与事后两阶段的明确行为判断。"
   }
- ]
+ ],
+ "timeline": [
+  {
+   "seq": 1,
+   "chunk_id": "ch001",
+   "time_marker": "",
+   "event": "洪信强开伏魔之殿，掘出地穴黑气，放出被镇镇压的妖魔",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 2,
+   "chunk_id": "ch001",
+   "time_marker": "",
+   "event": "高俅因踢气球得端王宠信，登殿帅府太尉之位",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 3,
+   "chunk_id": "ch001",
+   "time_marker": "",
+   "event": "王进遭高俅报复，母子私逃出京投奔延安府",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 4,
+   "chunk_id": "ch001",
+   "time_marker": "",
+   "event": "王进史家庄授艺半年，史进学成后王进辞行",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 5,
+   "chunk_id": "ch001",
+   "time_marker": "",
+   "event": "史进擒陈达后被朱武杨春义气感化，释放陈达并与少华山结交",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 6,
+   "chunk_id": "ch001",
+   "time_marker": "",
+   "event": "李吉盗书出首致官府围庄，史进杀官烧庄落草少华山",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 7,
+   "chunk_id": "ch003-1",
+   "time_marker": "",
+   "event": "鲁智深为金翠莲出头，三拳打死郑屠，由提辖沦为在逃犯人",
+   "characters": [
+    "鲁智深"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 8,
+   "chunk_id": "ch003-1",
+   "time_marker": "",
+   "event": "赵员外送鲁智深五台山剃度出家，改名鲁智深",
+   "characters": [
+    "鲁智深"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 9,
+   "chunk_id": "ch003-1",
+   "time_marker": "",
+   "event": "鲁智深两次醉酒大闹五台山，长老最终决定将他逐出",
+   "characters": [
+    "鲁智深"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 10,
+   "chunk_id": "ch003-1",
+   "time_marker": "",
+   "event": "桃花村鲁智深痛打周通、促成退婚，又卷走李忠周通财物不欢而散",
+   "characters": [
+    "鲁智深"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 11,
+   "chunk_id": "ch003-1",
+   "time_marker": "",
+   "event": "赤松林鲁智深与史进重逢，合力除崔道成邱小乙并火烧瓦官寺",
+   "characters": [
+    "鲁智深"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 12,
+   "chunk_id": "ch003-1",
+   "time_marker": "",
+   "event": "鲁智深到大相国寺管菜园，泼皮设下粪窖之计",
+   "characters": [
+    "鲁智深"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 13,
+   "chunk_id": "ch007-1",
+   "time_marker": "",
+   "event": "林冲与鲁智深菜园结义，随即因高衙内调戏娘子与高家结怨",
+   "characters": [
+    "林冲",
+    "鲁智深"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 14,
+   "chunk_id": "ch007-1",
+   "time_marker": "",
+   "event": "陆谦设局背叛林冲，与富安定下借高俅之手害其性命的毒计",
+   "characters": [
+    "林冲"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 15,
+   "chunk_id": "ch007-1",
+   "time_marker": "",
+   "event": "林冲被骗入白虎节堂，被高俅当场拿下问罪刺配",
+   "characters": [
+    "林冲"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 16,
+   "chunk_id": "ch007-1",
+   "time_marker": "",
+   "event": "野猪林鲁智深飞杖相救，林冲过柴进庄棒打洪教头获赠银荐书",
+   "characters": [
+    "林冲",
+    "鲁智深"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 17,
+   "chunk_id": "ch007-1",
+   "time_marker": "",
+   "event": "山神庙林冲听破火烧草料场阴谋，手刃差拨、富安、陆谦",
+   "characters": [
+    "林冲"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 18,
+   "chunk_id": "ch007-1",
+   "time_marker": "",
+   "event": "柴进荐林冲上梁山，王伦设三日投名状之限，大汉出现与林冲交手",
+   "characters": [
+    "林冲"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 19,
+   "chunk_id": "ch012",
+   "time_marker": "",
+   "event": "林冲杨志恶斗，王伦请杨志上山又送其下山，林冲方坐第四位",
+   "characters": [
+    "杨志",
+    "林冲"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 20,
+   "chunk_id": "ch012",
+   "time_marker": "",
+   "event": "杨志求复职被高俅批驳，卖刀杀牛二，刺配北京大名府",
+   "characters": [
+    "杨志"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 21,
+   "chunk_id": "ch012",
+   "time_marker": "",
+   "event": "梁中书留用杨志，东郭教场演武，杨志胜周谨、平索超，升管军提辖使",
+   "characters": [
+    "杨志"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 22,
+   "chunk_id": "ch012",
+   "time_marker": "",
+   "event": "梁中书备十万贯生辰纲送京，押送人选未定",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 23,
+   "chunk_id": "ch012",
+   "time_marker": "",
+   "event": "雷横灵官庙拿住醉卧大汉刘唐，押至晁盖庄",
+   "characters": [
+    "晁盖"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 24,
+   "chunk_id": "ch014",
+   "time_marker": "",
+   "event": "晁盖假认刘唐为外甥相救，刘唐献生辰纲之计，吴用招聚人手",
+   "characters": [
+    "吴用",
+    "晁盖"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 25,
+   "chunk_id": "ch014",
+   "time_marker": "",
+   "event": "吴用说三阮、公孙胜来投，七星歃血聚义定智取之计",
+   "characters": [
+    "公孙胜",
+    "吴用"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 26,
+   "chunk_id": "ch014",
+   "time_marker": "",
+   "event": "黄泥冈吴用智取生辰纲，杨志被麻翻，押送十四人诬告杨志",
+   "characters": [
+    "吴用",
+    "杨志"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 27,
+   "chunk_id": "ch014",
+   "time_marker": "",
+   "event": "官府严追，何清指认，宋江私放晁盖，朱仝义纵众人出逃",
+   "characters": [
+    "宋江",
+    "晁盖"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 28,
+   "chunk_id": "ch014",
+   "time_marker": "",
+   "event": "石碣村阮氏兄弟尽歼官兵，晁盖等上梁山",
+   "characters": [
+    "晁盖"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 29,
+   "chunk_id": "ch014",
+   "time_marker": "",
+   "event": "林冲火并王伦，强推新主，梁山权力彻底改写",
+   "characters": [
+    "林冲"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 30,
+   "chunk_id": "ch020-1",
+   "time_marker": "",
+   "event": "林冲推晁盖为寨主排座次，梁山击败黄安，公然对抗官府",
+   "characters": [
+    "晁盖",
+    "林冲"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 31,
+   "chunk_id": "ch020-1",
+   "time_marker": "",
+   "event": "林冲得知妻子自缢、张教头亡故，断绝家室挂念",
+   "characters": [
+    "林冲"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 32,
+   "chunk_id": "ch020-1",
+   "time_marker": "",
+   "event": "宋江纳阎婆惜又遭冷落，刘唐送信留下通匪把柄",
+   "characters": [
+    "宋江"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 33,
+   "chunk_id": "ch020-1",
+   "time_marker": "",
+   "event": "阎婆惜持晁盖书信要挟，宋江怒杀之，朱仝私放宋江出逃",
+   "characters": [
+    "宋江",
+    "晁盖"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 34,
+   "chunk_id": "ch020-1",
+   "time_marker": "",
+   "event": "宋江投柴进庄，误泼炭火结识武松，二人结拜",
+   "characters": [
+    "宋江",
+    "武松"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 35,
+   "chunk_id": "ch020-1",
+   "time_marker": "",
+   "event": "武松景阳冈连吃十八碗酒，赤手打死猛虎",
+   "characters": [
+    "武松"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 36,
+   "chunk_id": "ch023-2",
+   "time_marker": "",
+   "event": "武松打虎封都头，街上认兄迁入武大家",
+   "characters": [
+    "武松"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 37,
+   "chunk_id": "ch023-2",
+   "time_marker": "",
+   "event": "潘金莲挑逗被斥、武松奉差离开阳谷，叉竿打中西门庆",
+   "characters": [
+    "武松"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 38,
+   "chunk_id": "ch023-2",
+   "time_marker": "",
+   "event": "王婆设计撮合，西门庆与潘金莲成奸日久",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 39,
+   "chunk_id": "ch023-2",
+   "time_marker": "",
+   "event": "武大捉奸被踢伤，三人合谋下砒霜毒杀武大",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 40,
+   "chunk_id": "ch023-2",
+   "time_marker": "",
+   "event": "武松告状遭知县驳回，设祭逼供手刃潘金莲、西门庆",
+   "characters": [
+    "武松"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 41,
+   "chunk_id": "ch027",
+   "time_marker": "",
+   "event": "武松刺配孟州，十字坡反擒孙二娘与张青结拜",
+   "characters": [
+    "武松"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 42,
+   "chunk_id": "ch027",
+   "time_marker": "",
+   "event": "施恩恳请复仇，武松醉打蒋门神重霸快活林",
+   "characters": [
+    "武松"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 43,
+   "chunk_id": "ch027",
+   "time_marker": "",
+   "event": "张都监中秋设局栽赃，武松陷入死囚牢",
+   "characters": [
+    "武松"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 44,
+   "chunk_id": "ch027",
+   "time_marker": "",
+   "event": "飞云浦反杀四人，武松夜入鸳鸯楼连杀十五人",
+   "characters": [
+    "武松"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 45,
+   "chunk_id": "ch027",
+   "time_marker": "",
+   "event": "张青扮武松为行者避缉，武松遇宋江后三岔路口分途",
+   "characters": [
+    "宋江",
+    "武松"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 46,
+   "chunk_id": "ch033-1",
+   "time_marker": "",
+   "event": "宋江灯下被刘高妻认出遭拷打，花荣抢人并以箭退军",
+   "characters": [
+    "宋江"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 47,
+   "chunk_id": "ch033-1",
+   "time_marker": "",
+   "event": "黄信诈和擒下花荣、宋江，押囚车解赴青州",
+   "characters": [
+    "宋江"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 48,
+   "chunk_id": "ch033-1",
+   "time_marker": "",
+   "event": "清风山好汉劫囚车救出二人，刘高被剜心祭献",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 49,
+   "chunk_id": "ch033-1",
+   "time_marker": "",
+   "event": "秦明挂帅征讨中计全军覆没，被擒上清风山",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 50,
+   "chunk_id": "ch033-1",
+   "time_marker": "",
+   "event": "秦明拒落草被宋江等人放归青州",
+   "characters": [
+    "宋江"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 51,
+   "chunk_id": "ch034-2",
+   "time_marker": "",
+   "event": "宋江使人假扮秦明屠村烧官，逼秦明归顺并劝降黄信",
+   "characters": [
+    "宋江"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 52,
+   "chunk_id": "ch034-2",
+   "time_marker": "",
+   "event": "燕顺杀死刘高之妻，宋江主婚将花荣之妹嫁秦明",
+   "characters": [
+    "宋江"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 53,
+   "chunk_id": "ch034-2",
+   "time_marker": "",
+   "event": "宋江决定全夥投奔梁山泊，途中收服吕方、郭盛",
+   "characters": [
+    "宋江"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 54,
+   "chunk_id": "ch034-2",
+   "time_marker": "",
+   "event": "宋江接假死家书抛队奔丧，归家方知是父亲计策与朝廷大赦",
+   "characters": [
+    "宋江"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 55,
+   "chunk_id": "ch034-2",
+   "time_marker": "",
+   "event": "花荣射雁立威排定座次，官军夜围宋家庄捉拿宋江",
+   "characters": [
+    "宋江"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 56,
+   "chunk_id": "ch036-1",
+   "time_marker": "",
+   "event": "宋江自首被判刺配江州，拒上梁山而坚守父命",
+   "characters": [
+    "宋江"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 57,
+   "chunk_id": "ch036-1",
+   "time_marker": "",
+   "event": "揭阳岭、浔阳江两度遇险获救，结交李俊、穆弘、张横",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 58,
+   "chunk_id": "ch036-1",
+   "time_marker": "",
+   "event": "江州识戴宗、李逵、张顺，组建江州一系班底",
+   "characters": [
+    "李逵"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 59,
+   "chunk_id": "ch036-1",
+   "time_marker": "",
+   "event": "醉题反诗被黄文炳告发，装疯败露下入死囚牢",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 60,
+   "chunk_id": "ch036-1",
+   "time_marker": "",
+   "event": "吴用定假书智救之计，事后发现回书破绽危及戴宋二人",
+   "characters": [
+    "吴用"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 61,
+   "chunk_id": "ch040-1",
+   "time_marker": "",
+   "event": "梁山好汉劫法场救出宋江、戴宗，白龙庙小聚义",
+   "characters": [
+    "宋江"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 62,
+   "chunk_id": "ch040-1",
+   "time_marker": "",
+   "event": "宋江率众破无为军杀黄文炳报仇，江州人马合流梁山",
+   "characters": [
+    "宋江"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 63,
+   "chunk_id": "ch040-1",
+   "time_marker": "",
+   "event": "还道村九天玄女授宋江三卷天书，宋太公一家上山团聚",
+   "characters": [
+    "宋江"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 64,
+   "chunk_id": "ch040-1",
+   "time_marker": "",
+   "event": "李逵下山搬母遭擒，朱贵朱富救之并拉李云入夥",
+   "characters": [
+    "李逵"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 65,
+   "chunk_id": "ch040-1",
+   "time_marker": "",
+   "event": "戴宗寻访公孙胜途中收杨林、裴宣，遇石秀结识杨雄",
+   "characters": [
+    "公孙胜"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 66,
+   "chunk_id": "ch044-2",
+   "time_marker": "",
+   "event": "石秀结义杨雄、识破潘巧云奸情并智杀裴如海",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 67,
+   "chunk_id": "ch044-2",
+   "time_marker": "",
+   "event": "翠屏山杨雄杀妻，与时迁投奔梁山",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 68,
+   "chunk_id": "ch044-2",
+   "time_marker": "",
+   "event": "时迁偷鸡烧店被擒，引发宋江攻打祝家庄",
+   "characters": [
+    "宋江"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 69,
+   "chunk_id": "ch044-2",
+   "time_marker": "",
+   "event": "宋江一打、二打祝家庄连番中伏失利",
+   "characters": [
+    "宋江"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 70,
+   "chunk_id": "ch044-2",
+   "time_marker": "",
+   "event": "登州劫牢，孙立献计充当内应",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 71,
+   "chunk_id": "ch044-2",
+   "time_marker": "",
+   "event": "三打祝家庄里应外合成功，李应被劫上山",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 72,
+   "chunk_id": "ch051-1",
+   "time_marker": "",
+   "event": "雷横怒杀白秀英沦为死囚，朱仝放走雷横自首顶罪",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 73,
+   "chunk_id": "ch051-1",
+   "time_marker": "",
+   "event": "吴用、雷横沧州夜访劝朱仝上山遭拒",
+   "characters": [
+    "吴用"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 74,
+   "chunk_id": "ch051-1",
+   "time_marker": "",
+   "event": "李逵杀死小衙内，绝朱仝归路",
+   "characters": [
+    "李逵"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 75,
+   "chunk_id": "ch051-1",
+   "time_marker": "",
+   "event": "朱仝经柴进调解，提出条件后上梁山",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 76,
+   "chunk_id": "ch052-1",
+   "time_marker": "",
+   "event": "李逵打死殷天锡，柴进陷高唐州死囚牢",
+   "characters": [
+    "李逵"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 77,
+   "chunk_id": "ch052-1",
+   "time_marker": "",
+   "event": "宋江两战高廉连败，被迫僵持",
+   "characters": [
+    "宋江"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 78,
+   "chunk_id": "ch052-1",
+   "time_marker": "",
+   "event": "戴宗、李逵寻访蓟州二仙山请公孙胜",
+   "characters": [
+    "公孙胜",
+    "李逵"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 79,
+   "chunk_id": "ch052-1",
+   "time_marker": "",
+   "event": "李逵夜劈罗真人被法术惩戒",
+   "characters": [
+    "李逵"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 80,
+   "chunk_id": "ch052-1",
+   "time_marker": "",
+   "event": "罗真人放公孙胜下山赴高唐州",
+   "characters": [
+    "公孙胜"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 81,
+   "chunk_id": "ch055-1",
+   "time_marker": "",
+   "event": "公孙胜破高廉妖法、李逵下井救柴进，高唐州大捷",
+   "characters": [
+    "公孙胜",
+    "李逵"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 82,
+   "chunk_id": "ch055-1",
+   "time_marker": "",
+   "event": "朝廷起用呼延灼，连环马大败梁山",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 83,
+   "chunk_id": "ch055-1",
+   "time_marker": "",
+   "event": "时迁盗甲、汤隆赚徐宁上山传授钩镰枪",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 84,
+   "chunk_id": "ch055-1",
+   "time_marker": "",
+   "event": "梁山大破连环马，呼延灼败走青州",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 85,
+   "chunk_id": "ch059-1",
+   "time_marker": "",
+   "event": "宋江大破青州，呼延灼归降，三山人马并入梁山",
+   "characters": [
+    "宋江"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 86,
+   "chunk_id": "ch059-1",
+   "time_marker": "",
+   "event": "宋江假扮宿太尉智取华州，救出史进、鲁智深",
+   "characters": [
+    "宋江",
+    "鲁智深"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 87,
+   "chunk_id": "ch059-1",
+   "time_marker": "",
+   "event": "公孙胜八卦阵降服樊瑞，芒砀山归附",
+   "characters": [
+    "公孙胜"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 88,
+   "chunk_id": "ch059-1",
+   "time_marker": "",
+   "event": "晁盖曾头市中箭身亡，遗言留下梁山之主悬嘱",
+   "characters": [
+    "晁盖"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 89,
+   "chunk_id": "ch059-1",
+   "time_marker": "",
+   "event": "宋江继任寨主，改忠义堂、分拨职守",
+   "characters": [
+    "宋江"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 90,
+   "chunk_id": "ch062-1",
+   "time_marker": "",
+   "event": "吴用卦歌藏头计赚卢俊义，梁山将其生擒劝留",
+   "characters": [
+    "卢俊义",
+    "吴用"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 91,
+   "chunk_id": "ch062-1",
+   "time_marker": "",
+   "event": "卢俊义归家遭陷刺配，燕青冷箭救主、石秀跳楼劫法场",
+   "characters": [
+    "卢俊义"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 92,
+   "chunk_id": "ch062-1",
+   "time_marker": "",
+   "event": "宋江起兵打大名府，连胜官军围城求救",
+   "characters": [
+    "宋江"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 93,
+   "chunk_id": "ch062-1",
+   "time_marker": "",
+   "event": "关胜献围魏救赵之计，率师直取梁山",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 94,
+   "chunk_id": "ch065-1",
+   "time_marker": "",
+   "event": "呼延灼诈降赚关胜，关胜被擒后率众归降梁山",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 95,
+   "chunk_id": "ch065-1",
+   "time_marker": "",
+   "event": "吴用雪天掘陷坑佯败，生擒索超并使其归降",
+   "characters": [
+    "吴用"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 96,
+   "chunk_id": "ch065-1",
+   "time_marker": "",
+   "event": "宋江夜梦晁盖示警退兵，背上生疽遣张顺请安道全",
+   "characters": [
+    "宋江",
+    "晁盖"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 97,
+   "chunk_id": "ch065-1",
+   "time_marker": "",
+   "event": "张顺水上报冤杀张旺，携安道全上山救活宋江",
+   "characters": [
+    "宋江"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 98,
+   "chunk_id": "ch065-1",
+   "time_marker": "",
+   "event": "时迁火烧翠云楼为号，梁山里应外合攻破大名府",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 99,
+   "chunk_id": "ch065-1",
+   "time_marker": "",
+   "event": "卢俊义救出后擒李固贾氏、抄没家私，梁中书突出城",
+   "characters": [
+    "卢俊义"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 100,
+   "chunk_id": "ch068-1",
+   "time_marker": "",
+   "event": "李逵私走劫陷车救宣赞郝思文，助关胜降服水火二将",
+   "characters": [
+    "李逵"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 101,
+   "chunk_id": "ch068-1",
+   "time_marker": "",
+   "event": "郁保四反间成功，史文恭中计劫寨被卢俊义活捉",
+   "characters": [
+    "卢俊义"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 102,
+   "chunk_id": "ch068-1",
+   "time_marker": "",
+   "event": "宋江以抓阄分兵赌东平东昌，义释董平、折箭收张清",
+   "characters": [
+    "宋江"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 103,
+   "chunk_id": "ch068-1",
+   "time_marker": "",
+   "event": "石碣受天文勘定一百单八人座次，梁山大聚义",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 104,
+   "chunk_id": "ch073-1",
+   "time_marker": "",
+   "event": "菊花会招安之议引发武松、李逵当众反抗，兄弟生隙",
+   "characters": [
+    "李逵",
+    "武松"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 105,
+   "chunk_id": "ch073-1",
+   "time_marker": "",
+   "event": "宋江不顾谏阻坚持赴东京观灯，柴进私刻御书'山东宋江'",
+   "characters": [
+    "宋江"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 106,
+   "chunk_id": "ch073-1",
+   "time_marker": "",
+   "event": "李逵火烧李师师家败露行藏，梁山众人仓促撤出东京",
+   "characters": [
+    "李逵"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 107,
+   "chunk_id": "ch073-1",
+   "time_marker": "",
+   "event": "李逵误疑宋江抢亲砍旗劈宋江，赌头落空后负荆请罪",
+   "characters": [
+    "宋江",
+    "李逵"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 108,
+   "chunk_id": "ch073-1",
+   "time_marker": "",
+   "event": "李逵、燕青杀冒名强人澄清误会，燕青禀话引出打擂",
+   "characters": [
+    "李逵"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 109,
+   "chunk_id": "ch076-1",
+   "time_marker": "",
+   "event": "燕青献台以鹁鸽旋摔倒任原，李逵打死任原致梁山行藏暴露，卢俊义等接应突围",
+   "characters": [
+    "卢俊义",
+    "李逵"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 110,
+   "chunk_id": "ch076-1",
+   "time_marker": "",
+   "event": "李逵私闯寿张县衙乔坐衙，回山被宋江当众定罪立规",
+   "characters": [
+    "宋江",
+    "李逵"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 111,
+   "chunk_id": "ch076-1",
+   "time_marker": "",
+   "event": "崔靖奏请招安，天子差陈宗善出京，蔡京高俅遣人随行掣肘",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 112,
+   "chunk_id": "ch076-1",
+   "time_marker": "",
+   "event": "阮小七偷换御酒、李逵扯诏殴打钦差，首次招安彻底破裂",
+   "characters": [
+    "李逵"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 113,
+   "chunk_id": "ch076-1",
+   "time_marker": "",
+   "event": "崔靖下狱，童贯受命为大元帅率军征剿梁山",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 114,
+   "chunk_id": "ch078-1",
+   "time_marker": "",
+   "event": "梁山摆九宫八卦阵、十面埋伏两赢童贯，童贯大军三停折二停",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 115,
+   "chunk_id": "ch078-1",
+   "time_marker": "",
+   "event": "宋江礼放酆美、主动表态归顺，将胜利转为招安的政治筹码",
+   "characters": [
+    "宋江"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 116,
+   "chunk_id": "ch078-1",
+   "time_marker": "",
+   "event": "高俅率十节度十三万兵来犯，水陆两路接连败绩",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 117,
+   "chunk_id": "ch078-1",
+   "time_marker": "",
+   "event": "高俅设曲读诏书毒计诱擒宋江，花荣射死开诏使臣，招安彻底破裂",
+   "characters": [
+    "宋江"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 118,
+   "chunk_id": "ch078-1",
+   "time_marker": "",
+   "event": "张顺凿漏海鳅船生擒高俅，宋江以礼相送，高俅许诺回朝保奏招安",
+   "characters": [
+    "宋江"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 119,
+   "chunk_id": "ch083-1",
+   "time_marker": "",
+   "event": "燕青经李师师见天子陈情，获御笔赦书，戳破奸臣欺瞒",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 120,
+   "chunk_id": "ch083-1",
+   "time_marker": "",
+   "event": "宿太尉奉诏招安成功，梁山买市答谢百姓、全夥进京面圣",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 121,
+   "chunk_id": "ch083-1",
+   "time_marker": "",
+   "event": "童贯奏请剿除一百八人被御屏后大臣喝止，宋江等暂安",
+   "characters": [
+    "宋江"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 122,
+   "chunk_id": "ch083-1",
+   "time_marker": "",
+   "event": "宿太尉力保宋江出征，陈桥驿宋江滴泪处死杀官军校",
+   "characters": [
+    "宋江"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 123,
+   "chunk_id": "ch083-1",
+   "time_marker": "",
+   "event": "连取檀州、蓟州，阵斩耶律二皇侄，张清重伤退场",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 124,
+   "chunk_id": "ch083-1",
+   "time_marker": "",
+   "event": "宋江拒吴用弃宋之劝，假降夜度益津关智取霸州",
+   "characters": [
+    "吴用",
+    "宋江"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 125,
+   "chunk_id": "ch087-2",
+   "time_marker": "",
+   "event": "宋江诈降赚开益津关，与卢俊义里应外合擒国舅、夺霸州",
+   "characters": [
+    "卢俊义",
+    "宋江"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 126,
+   "chunk_id": "ch087-2",
+   "time_marker": "",
+   "event": "宋江拒谏中伏，卢俊义陷青石峪，靠白胜报信获救并乘势取幽州",
+   "characters": [
+    "卢俊义",
+    "宋江"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 127,
+   "chunk_id": "ch087-2",
+   "time_marker": "",
+   "event": "兀颜延寿闯九宫八卦阵被呼延灼生擒，辽军先胜后败",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 128,
+   "chunk_id": "ch087-2",
+   "time_marker": "",
+   "event": "宋江三攻混天阵皆败，梦受九天玄女授法造雷车破阵斩兀颜统军",
+   "characters": [
+    "宋江"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 129,
+   "chunk_id": "ch087-2",
+   "time_marker": "",
+   "event": "辽主投降，蔡京等受贿促天子归还所夺城池，宋江功勋被送还",
+   "characters": [
+    "宋江"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 130,
+   "chunk_id": "ch093",
+   "time_marker": "",
+   "event": "宋江请缨渡河征田虎，卢俊义连赚陵川、高平二城",
+   "characters": [
+    "卢俊义",
+    "宋江"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 131,
+   "chunk_id": "ch093",
+   "time_marker": "",
+   "event": "时迁石秀混入纵火为内应，盖州陷落、钮文忠被截杀",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 132,
+   "chunk_id": "ch093",
+   "time_marker": "",
+   "event": "宋江与卢俊义拈阄分兵，唐斌倒戈献壶关",
+   "characters": [
+    "卢俊义",
+    "宋江"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 133,
+   "chunk_id": "ch093",
+   "time_marker": "",
+   "event": "乔道清妖术困住李逵等五百人，宋江讨人反致连败，土神显灵救险",
+   "characters": [
+    "宋江",
+    "李逵"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 134,
+   "chunk_id": "ch093",
+   "time_marker": "",
+   "event": "公孙胜斗法败乔道清，昭德守将以降，乔道清被点化归降",
+   "characters": [
+    "公孙胜"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 135,
+   "chunk_id": "ch100-1",
+   "time_marker": "",
+   "event": "琼英得知父母被田虎所害，习飞石并为先锋出战",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 136,
+   "chunk_id": "ch100-1",
+   "time_marker": "",
+   "event": "吴用定计遣张清、安道全进城，张清娶琼英并鸩杀邬梨",
+   "characters": [
+    "吴用"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 137,
+   "chunk_id": "ch100-1",
+   "time_marker": "",
+   "event": "李俊献水灌太原之计，卢俊义掘渠破城",
+   "characters": [
+    "卢俊义"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 138,
+   "chunk_id": "ch100-1",
+   "time_marker": "",
+   "event": "张清生擒田虎、琼英诈取威胜，田虎势力彻底覆灭",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 139,
+   "chunk_id": "ch100-1",
+   "time_marker": "",
+   "event": "宋江开仓安民、遣表奏捷，平田虎之役收束",
+   "characters": [
+    "宋江"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 140,
+   "chunk_id": "ch103",
+   "time_marker": "",
+   "event": "罗戬冒死奏报、侯蒙举荐，宋江改征淮西，蔡京等密谋借刀杀人",
+   "characters": [
+    "宋江"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 141,
+   "chunk_id": "ch103",
+   "time_marker": "",
+   "event": "王庆被屈打成招判死罪，押解途中拜龚端为师",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 142,
+   "chunk_id": "ch103",
+   "time_marker": "",
+   "event": "王庆怒杀张世开、庞元越狱，遇范全改名匿于房州",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 143,
+   "chunk_id": "ch103",
+   "time_marker": "",
+   "event": "王庆入赘段家庄，事发后烧庄杀官上房山，杀廖立夺寨",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 144,
+   "chunk_id": "ch107",
+   "time_marker": "",
+   "event": "王庆占房州僭号楚王，宋江奉诏征淮西",
+   "characters": [
+    "宋江"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 145,
+   "chunk_id": "ch107",
+   "time_marker": "",
+   "event": "乔道清回风反火烧败刘敏，宋军克宛州",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 146,
+   "chunk_id": "ch107",
+   "time_marker": "",
+   "event": "吴用夜袭山后大破纪山，朱武八阵图破六花阵",
+   "characters": [
+    "吴用"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 147,
+   "chunk_id": "ch107",
+   "time_marker": "",
+   "event": "萧嘉穗起事杀贼开荆南城，救出萧让等三人",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 148,
+   "chunk_id": "ch107",
+   "time_marker": "",
+   "event": "南丰决战大破王庆，李俊清江扮渔生擒王庆",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 149,
+   "chunk_id": "ch112-2",
+   "time_marker": "",
+   "event": "宋江受诏征方腊，萧让、乐和等五兄弟被权贵留用",
+   "characters": [
+    "宋江"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 150,
+   "chunk_id": "ch112-2",
+   "time_marker": "",
+   "event": "智取润州渡江，折宋万、焦挺、陶宗旺三将",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 151,
+   "chunk_id": "ch112-2",
+   "time_marker": "",
+   "event": "拈阄分兵，常州、宣州惨胜连折韩滔、彭舾、郑天寿等将",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 152,
+   "chunk_id": "ch112-2",
+   "time_marker": "",
+   "event": "李俊太湖结义费保，劫衣甲船智取苏州斩方貌",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 153,
+   "chunk_id": "ch112-2",
+   "time_marker": "",
+   "event": "安道全被召回、徐宁郝思文亡，张顺独赴涌金门冒险",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 154,
+   "chunk_id": "ch116-2",
+   "time_marker": "",
+   "event": "张顺潜水越涌金门不成，被乱箭射死于城下水池",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 155,
+   "chunk_id": "ch116-2",
+   "time_marker": "",
+   "event": "宋江亲往西陵桥吊孝遭伏，反借伏兵大败南军",
+   "characters": [
+    "宋江"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 156,
+   "chunk_id": "ch116-2",
+   "time_marker": "",
+   "event": "独松关、北关门连番失利，索超、邓飞、刘唐、鲍旭相继阵亡",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 157,
+   "chunk_id": "ch116-2",
+   "time_marker": "",
+   "event": "吴用用解粮船施里应外合之计攻破杭州",
+   "characters": [
+    "吴用"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 158,
+   "chunk_id": "ch116-2",
+   "time_marker": "",
+   "event": "张顺魂附张横杀方天定，张横得知兄死讯哭昏",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 159,
+   "chunk_id": "ch118-1",
+   "time_marker": "",
+   "event": "宋江卢俊义拈阄分兵，柴进入方腊军中为驸马卧底",
+   "characters": [
+    "卢俊义",
+    "宋江"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 160,
+   "chunk_id": "ch118-1",
+   "time_marker": "",
+   "event": "乌龙岭水战失利，阮小二、孟康阵亡，解珍解宝攀岭被杀尸示",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 161,
+   "chunk_id": "ch118-1",
+   "time_marker": "",
+   "event": "宋江夺尸中伏被围，花荣救援并箭射邓元觉",
+   "characters": [
+    "宋江"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 162,
+   "chunk_id": "ch118-1",
+   "time_marker": "",
+   "event": "关胜斩郑魔君、凌振炮杀包道乙，宋军攻破睦州",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 163,
+   "chunk_id": "ch118-1",
+   "time_marker": "",
+   "event": "时迁越关火攻克昱岭关，卢俊义破歙州斩方腊皇叔王寅",
+   "characters": [
+    "卢俊义"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 164,
+   "chunk_id": "ch121-1",
+   "time_marker": "",
+   "event": "柴进反戈、燕青斩方杰，宋军破帮源洞，鲁智深生擒方腊",
+   "characters": [
+    "鲁智深"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 165,
+   "chunk_id": "ch121-1",
+   "time_marker": "",
+   "event": "鲁智深听潮坐化，燕青辞去、李俊出海，众将星散",
+   "characters": [
+    "鲁智深"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 166,
+   "chunk_id": "ch121-1",
+   "time_marker": "",
+   "event": "高俅等下毒害卢俊义，宋江饮药酒并毒死李逵",
+   "characters": [
+    "卢俊义",
+    "宋江",
+    "李逵"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 167,
+   "chunk_id": "ch121-1",
+   "time_marker": "",
+   "event": "吴用花荣自缢殉义，同葬蓼儿洼",
+   "characters": [
+    "吴用"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 168,
+   "chunk_id": "ch121-1",
+   "time_marker": "",
+   "event": "徽宗梦游梁山察冤，敕封宋江建靖忠之庙",
+   "characters": [
+    "宋江"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  }
+ ],
+ "char_events": {
+  "鲁智深": [
+   {
+    "seq": 7,
+    "chunk_id": "ch003-1",
+    "time_marker": "",
+    "event": "鲁智深为金翠莲出头，三拳打死郑屠，由提辖沦为在逃犯人",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 8,
+    "chunk_id": "ch003-1",
+    "time_marker": "",
+    "event": "赵员外送鲁智深五台山剃度出家，改名鲁智深",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 9,
+    "chunk_id": "ch003-1",
+    "time_marker": "",
+    "event": "鲁智深两次醉酒大闹五台山，长老最终决定将他逐出",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 10,
+    "chunk_id": "ch003-1",
+    "time_marker": "",
+    "event": "桃花村鲁智深痛打周通、促成退婚，又卷走李忠周通财物不欢而散",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 11,
+    "chunk_id": "ch003-1",
+    "time_marker": "",
+    "event": "赤松林鲁智深与史进重逢，合力除崔道成邱小乙并火烧瓦官寺",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 12,
+    "chunk_id": "ch003-1",
+    "time_marker": "",
+    "event": "鲁智深到大相国寺管菜园，泼皮设下粪窖之计",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 13,
+    "chunk_id": "ch007-1",
+    "time_marker": "",
+    "event": "林冲与鲁智深菜园结义，随即因高衙内调戏娘子与高家结怨",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 16,
+    "chunk_id": "ch007-1",
+    "time_marker": "",
+    "event": "野猪林鲁智深飞杖相救，林冲过柴进庄棒打洪教头获赠银荐书",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 86,
+    "chunk_id": "ch059-1",
+    "time_marker": "",
+    "event": "宋江假扮宿太尉智取华州，救出史进、鲁智深",
+    "location": "",
+    "type": "event",
+    "stage": "mid",
+    "evidence": ""
+   },
+   {
+    "seq": 164,
+    "chunk_id": "ch121-1",
+    "time_marker": "",
+    "event": "柴进反戈、燕青斩方杰，宋军破帮源洞，鲁智深生擒方腊",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   },
+   {
+    "seq": 165,
+    "chunk_id": "ch121-1",
+    "time_marker": "",
+    "event": "鲁智深听潮坐化，燕青辞去、李俊出海，众将星散",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   }
+  ],
+  "林冲": [
+   {
+    "seq": 13,
+    "chunk_id": "ch007-1",
+    "time_marker": "",
+    "event": "林冲与鲁智深菜园结义，随即因高衙内调戏娘子与高家结怨",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 14,
+    "chunk_id": "ch007-1",
+    "time_marker": "",
+    "event": "陆谦设局背叛林冲，与富安定下借高俅之手害其性命的毒计",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 15,
+    "chunk_id": "ch007-1",
+    "time_marker": "",
+    "event": "林冲被骗入白虎节堂，被高俅当场拿下问罪刺配",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 16,
+    "chunk_id": "ch007-1",
+    "time_marker": "",
+    "event": "野猪林鲁智深飞杖相救，林冲过柴进庄棒打洪教头获赠银荐书",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 17,
+    "chunk_id": "ch007-1",
+    "time_marker": "",
+    "event": "山神庙林冲听破火烧草料场阴谋，手刃差拨、富安、陆谦",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 18,
+    "chunk_id": "ch007-1",
+    "time_marker": "",
+    "event": "柴进荐林冲上梁山，王伦设三日投名状之限，大汉出现与林冲交手",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 19,
+    "chunk_id": "ch012",
+    "time_marker": "",
+    "event": "林冲杨志恶斗，王伦请杨志上山又送其下山，林冲方坐第四位",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 29,
+    "chunk_id": "ch014",
+    "time_marker": "",
+    "event": "林冲火并王伦，强推新主，梁山权力彻底改写",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 30,
+    "chunk_id": "ch020-1",
+    "time_marker": "",
+    "event": "林冲推晁盖为寨主排座次，梁山击败黄安，公然对抗官府",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 31,
+    "chunk_id": "ch020-1",
+    "time_marker": "",
+    "event": "林冲得知妻子自缢、张教头亡故，断绝家室挂念",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   }
+  ],
+  "杨志": [
+   {
+    "seq": 19,
+    "chunk_id": "ch012",
+    "time_marker": "",
+    "event": "林冲杨志恶斗，王伦请杨志上山又送其下山，林冲方坐第四位",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 20,
+    "chunk_id": "ch012",
+    "time_marker": "",
+    "event": "杨志求复职被高俅批驳，卖刀杀牛二，刺配北京大名府",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 21,
+    "chunk_id": "ch012",
+    "time_marker": "",
+    "event": "梁中书留用杨志，东郭教场演武，杨志胜周谨、平索超，升管军提辖使",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 26,
+    "chunk_id": "ch014",
+    "time_marker": "",
+    "event": "黄泥冈吴用智取生辰纲，杨志被麻翻，押送十四人诬告杨志",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   }
+  ],
+  "晁盖": [
+   {
+    "seq": 23,
+    "chunk_id": "ch012",
+    "time_marker": "",
+    "event": "雷横灵官庙拿住醉卧大汉刘唐，押至晁盖庄",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 24,
+    "chunk_id": "ch014",
+    "time_marker": "",
+    "event": "晁盖假认刘唐为外甥相救，刘唐献生辰纲之计，吴用招聚人手",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 27,
+    "chunk_id": "ch014",
+    "time_marker": "",
+    "event": "官府严追，何清指认，宋江私放晁盖，朱仝义纵众人出逃",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 28,
+    "chunk_id": "ch014",
+    "time_marker": "",
+    "event": "石碣村阮氏兄弟尽歼官兵，晁盖等上梁山",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 30,
+    "chunk_id": "ch020-1",
+    "time_marker": "",
+    "event": "林冲推晁盖为寨主排座次，梁山击败黄安，公然对抗官府",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 33,
+    "chunk_id": "ch020-1",
+    "time_marker": "",
+    "event": "阎婆惜持晁盖书信要挟，宋江怒杀之，朱仝私放宋江出逃",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 88,
+    "chunk_id": "ch059-1",
+    "time_marker": "",
+    "event": "晁盖曾头市中箭身亡，遗言留下梁山之主悬嘱",
+    "location": "",
+    "type": "event",
+    "stage": "mid",
+    "evidence": ""
+   },
+   {
+    "seq": 96,
+    "chunk_id": "ch065-1",
+    "time_marker": "",
+    "event": "宋江夜梦晁盖示警退兵，背上生疽遣张顺请安道全",
+    "location": "",
+    "type": "event",
+    "stage": "mid",
+    "evidence": ""
+   }
+  ],
+  "吴用": [
+   {
+    "seq": 24,
+    "chunk_id": "ch014",
+    "time_marker": "",
+    "event": "晁盖假认刘唐为外甥相救，刘唐献生辰纲之计，吴用招聚人手",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 25,
+    "chunk_id": "ch014",
+    "time_marker": "",
+    "event": "吴用说三阮、公孙胜来投，七星歃血聚义定智取之计",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 26,
+    "chunk_id": "ch014",
+    "time_marker": "",
+    "event": "黄泥冈吴用智取生辰纲，杨志被麻翻，押送十四人诬告杨志",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 60,
+    "chunk_id": "ch036-1",
+    "time_marker": "",
+    "event": "吴用定假书智救之计，事后发现回书破绽危及戴宋二人",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 73,
+    "chunk_id": "ch051-1",
+    "time_marker": "",
+    "event": "吴用、雷横沧州夜访劝朱仝上山遭拒",
+    "location": "",
+    "type": "event",
+    "stage": "mid",
+    "evidence": ""
+   },
+   {
+    "seq": 90,
+    "chunk_id": "ch062-1",
+    "time_marker": "",
+    "event": "吴用卦歌藏头计赚卢俊义，梁山将其生擒劝留",
+    "location": "",
+    "type": "event",
+    "stage": "mid",
+    "evidence": ""
+   },
+   {
+    "seq": 95,
+    "chunk_id": "ch065-1",
+    "time_marker": "",
+    "event": "吴用雪天掘陷坑佯败，生擒索超并使其归降",
+    "location": "",
+    "type": "event",
+    "stage": "mid",
+    "evidence": ""
+   },
+   {
+    "seq": 124,
+    "chunk_id": "ch083-1",
+    "time_marker": "",
+    "event": "宋江拒吴用弃宋之劝，假降夜度益津关智取霸州",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   },
+   {
+    "seq": 136,
+    "chunk_id": "ch100-1",
+    "time_marker": "",
+    "event": "吴用定计遣张清、安道全进城，张清娶琼英并鸩杀邬梨",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   },
+   {
+    "seq": 146,
+    "chunk_id": "ch107",
+    "time_marker": "",
+    "event": "吴用夜袭山后大破纪山，朱武八阵图破六花阵",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   },
+   {
+    "seq": 157,
+    "chunk_id": "ch116-2",
+    "time_marker": "",
+    "event": "吴用用解粮船施里应外合之计攻破杭州",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   },
+   {
+    "seq": 167,
+    "chunk_id": "ch121-1",
+    "time_marker": "",
+    "event": "吴用花荣自缢殉义，同葬蓼儿洼",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   }
+  ],
+  "公孙胜": [
+   {
+    "seq": 25,
+    "chunk_id": "ch014",
+    "time_marker": "",
+    "event": "吴用说三阮、公孙胜来投，七星歃血聚义定智取之计",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 65,
+    "chunk_id": "ch040-1",
+    "time_marker": "",
+    "event": "戴宗寻访公孙胜途中收杨林、裴宣，遇石秀结识杨雄",
+    "location": "",
+    "type": "event",
+    "stage": "mid",
+    "evidence": ""
+   },
+   {
+    "seq": 78,
+    "chunk_id": "ch052-1",
+    "time_marker": "",
+    "event": "戴宗、李逵寻访蓟州二仙山请公孙胜",
+    "location": "",
+    "type": "event",
+    "stage": "mid",
+    "evidence": ""
+   },
+   {
+    "seq": 80,
+    "chunk_id": "ch052-1",
+    "time_marker": "",
+    "event": "罗真人放公孙胜下山赴高唐州",
+    "location": "",
+    "type": "event",
+    "stage": "mid",
+    "evidence": ""
+   },
+   {
+    "seq": 81,
+    "chunk_id": "ch055-1",
+    "time_marker": "",
+    "event": "公孙胜破高廉妖法、李逵下井救柴进，高唐州大捷",
+    "location": "",
+    "type": "event",
+    "stage": "mid",
+    "evidence": ""
+   },
+   {
+    "seq": 87,
+    "chunk_id": "ch059-1",
+    "time_marker": "",
+    "event": "公孙胜八卦阵降服樊瑞，芒砀山归附",
+    "location": "",
+    "type": "event",
+    "stage": "mid",
+    "evidence": ""
+   },
+   {
+    "seq": 134,
+    "chunk_id": "ch093",
+    "time_marker": "",
+    "event": "公孙胜斗法败乔道清，昭德守将以降，乔道清被点化归降",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   }
+  ],
+  "宋江": [
+   {
+    "seq": 27,
+    "chunk_id": "ch014",
+    "time_marker": "",
+    "event": "官府严追，何清指认，宋江私放晁盖，朱仝义纵众人出逃",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 32,
+    "chunk_id": "ch020-1",
+    "time_marker": "",
+    "event": "宋江纳阎婆惜又遭冷落，刘唐送信留下通匪把柄",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 33,
+    "chunk_id": "ch020-1",
+    "time_marker": "",
+    "event": "阎婆惜持晁盖书信要挟，宋江怒杀之，朱仝私放宋江出逃",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 34,
+    "chunk_id": "ch020-1",
+    "time_marker": "",
+    "event": "宋江投柴进庄，误泼炭火结识武松，二人结拜",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 45,
+    "chunk_id": "ch027",
+    "time_marker": "",
+    "event": "张青扮武松为行者避缉，武松遇宋江后三岔路口分途",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 46,
+    "chunk_id": "ch033-1",
+    "time_marker": "",
+    "event": "宋江灯下被刘高妻认出遭拷打，花荣抢人并以箭退军",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 47,
+    "chunk_id": "ch033-1",
+    "time_marker": "",
+    "event": "黄信诈和擒下花荣、宋江，押囚车解赴青州",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 50,
+    "chunk_id": "ch033-1",
+    "time_marker": "",
+    "event": "秦明拒落草被宋江等人放归青州",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 51,
+    "chunk_id": "ch034-2",
+    "time_marker": "",
+    "event": "宋江使人假扮秦明屠村烧官，逼秦明归顺并劝降黄信",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 52,
+    "chunk_id": "ch034-2",
+    "time_marker": "",
+    "event": "燕顺杀死刘高之妻，宋江主婚将花荣之妹嫁秦明",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 53,
+    "chunk_id": "ch034-2",
+    "time_marker": "",
+    "event": "宋江决定全夥投奔梁山泊，途中收服吕方、郭盛",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 54,
+    "chunk_id": "ch034-2",
+    "time_marker": "",
+    "event": "宋江接假死家书抛队奔丧，归家方知是父亲计策与朝廷大赦",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 55,
+    "chunk_id": "ch034-2",
+    "time_marker": "",
+    "event": "花荣射雁立威排定座次，官军夜围宋家庄捉拿宋江",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 56,
+    "chunk_id": "ch036-1",
+    "time_marker": "",
+    "event": "宋江自首被判刺配江州，拒上梁山而坚守父命",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 61,
+    "chunk_id": "ch040-1",
+    "time_marker": "",
+    "event": "梁山好汉劫法场救出宋江、戴宗，白龙庙小聚义",
+    "location": "",
+    "type": "event",
+    "stage": "mid",
+    "evidence": ""
+   },
+   {
+    "seq": 62,
+    "chunk_id": "ch040-1",
+    "time_marker": "",
+    "event": "宋江率众破无为军杀黄文炳报仇，江州人马合流梁山",
+    "location": "",
+    "type": "event",
+    "stage": "mid",
+    "evidence": ""
+   },
+   {
+    "seq": 63,
+    "chunk_id": "ch040-1",
+    "time_marker": "",
+    "event": "还道村九天玄女授宋江三卷天书，宋太公一家上山团聚",
+    "location": "",
+    "type": "event",
+    "stage": "mid",
+    "evidence": ""
+   },
+   {
+    "seq": 68,
+    "chunk_id": "ch044-2",
+    "time_marker": "",
+    "event": "时迁偷鸡烧店被擒，引发宋江攻打祝家庄",
+    "location": "",
+    "type": "event",
+    "stage": "mid",
+    "evidence": ""
+   },
+   {
+    "seq": 69,
+    "chunk_id": "ch044-2",
+    "time_marker": "",
+    "event": "宋江一打、二打祝家庄连番中伏失利",
+    "location": "",
+    "type": "event",
+    "stage": "mid",
+    "evidence": ""
+   },
+   {
+    "seq": 77,
+    "chunk_id": "ch052-1",
+    "time_marker": "",
+    "event": "宋江两战高廉连败，被迫僵持",
+    "location": "",
+    "type": "event",
+    "stage": "mid",
+    "evidence": ""
+   },
+   {
+    "seq": 85,
+    "chunk_id": "ch059-1",
+    "time_marker": "",
+    "event": "宋江大破青州，呼延灼归降，三山人马并入梁山",
+    "location": "",
+    "type": "event",
+    "stage": "mid",
+    "evidence": ""
+   },
+   {
+    "seq": 86,
+    "chunk_id": "ch059-1",
+    "time_marker": "",
+    "event": "宋江假扮宿太尉智取华州，救出史进、鲁智深",
+    "location": "",
+    "type": "event",
+    "stage": "mid",
+    "evidence": ""
+   },
+   {
+    "seq": 89,
+    "chunk_id": "ch059-1",
+    "time_marker": "",
+    "event": "宋江继任寨主，改忠义堂、分拨职守",
+    "location": "",
+    "type": "event",
+    "stage": "mid",
+    "evidence": ""
+   },
+   {
+    "seq": 92,
+    "chunk_id": "ch062-1",
+    "time_marker": "",
+    "event": "宋江起兵打大名府，连胜官军围城求救",
+    "location": "",
+    "type": "event",
+    "stage": "mid",
+    "evidence": ""
+   },
+   {
+    "seq": 96,
+    "chunk_id": "ch065-1",
+    "time_marker": "",
+    "event": "宋江夜梦晁盖示警退兵，背上生疽遣张顺请安道全",
+    "location": "",
+    "type": "event",
+    "stage": "mid",
+    "evidence": ""
+   },
+   {
+    "seq": 97,
+    "chunk_id": "ch065-1",
+    "time_marker": "",
+    "event": "张顺水上报冤杀张旺，携安道全上山救活宋江",
+    "location": "",
+    "type": "event",
+    "stage": "mid",
+    "evidence": ""
+   },
+   {
+    "seq": 102,
+    "chunk_id": "ch068-1",
+    "time_marker": "",
+    "event": "宋江以抓阄分兵赌东平东昌，义释董平、折箭收张清",
+    "location": "",
+    "type": "event",
+    "stage": "mid",
+    "evidence": ""
+   },
+   {
+    "seq": 105,
+    "chunk_id": "ch073-1",
+    "time_marker": "",
+    "event": "宋江不顾谏阻坚持赴东京观灯，柴进私刻御书'山东宋江'",
+    "location": "",
+    "type": "event",
+    "stage": "mid",
+    "evidence": ""
+   },
+   {
+    "seq": 107,
+    "chunk_id": "ch073-1",
+    "time_marker": "",
+    "event": "李逵误疑宋江抢亲砍旗劈宋江，赌头落空后负荆请罪",
+    "location": "",
+    "type": "event",
+    "stage": "mid",
+    "evidence": ""
+   },
+   {
+    "seq": 110,
+    "chunk_id": "ch076-1",
+    "time_marker": "",
+    "event": "李逵私闯寿张县衙乔坐衙，回山被宋江当众定罪立规",
+    "location": "",
+    "type": "event",
+    "stage": "mid",
+    "evidence": ""
+   },
+   {
+    "seq": 115,
+    "chunk_id": "ch078-1",
+    "time_marker": "",
+    "event": "宋江礼放酆美、主动表态归顺，将胜利转为招安的政治筹码",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   },
+   {
+    "seq": 117,
+    "chunk_id": "ch078-1",
+    "time_marker": "",
+    "event": "高俅设曲读诏书毒计诱擒宋江，花荣射死开诏使臣，招安彻底破裂",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   },
+   {
+    "seq": 118,
+    "chunk_id": "ch078-1",
+    "time_marker": "",
+    "event": "张顺凿漏海鳅船生擒高俅，宋江以礼相送，高俅许诺回朝保奏招安",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   },
+   {
+    "seq": 121,
+    "chunk_id": "ch083-1",
+    "time_marker": "",
+    "event": "童贯奏请剿除一百八人被御屏后大臣喝止，宋江等暂安",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   },
+   {
+    "seq": 122,
+    "chunk_id": "ch083-1",
+    "time_marker": "",
+    "event": "宿太尉力保宋江出征，陈桥驿宋江滴泪处死杀官军校",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   },
+   {
+    "seq": 124,
+    "chunk_id": "ch083-1",
+    "time_marker": "",
+    "event": "宋江拒吴用弃宋之劝，假降夜度益津关智取霸州",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   },
+   {
+    "seq": 125,
+    "chunk_id": "ch087-2",
+    "time_marker": "",
+    "event": "宋江诈降赚开益津关，与卢俊义里应外合擒国舅、夺霸州",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   },
+   {
+    "seq": 126,
+    "chunk_id": "ch087-2",
+    "time_marker": "",
+    "event": "宋江拒谏中伏，卢俊义陷青石峪，靠白胜报信获救并乘势取幽州",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   },
+   {
+    "seq": 128,
+    "chunk_id": "ch087-2",
+    "time_marker": "",
+    "event": "宋江三攻混天阵皆败，梦受九天玄女授法造雷车破阵斩兀颜统军",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   },
+   {
+    "seq": 129,
+    "chunk_id": "ch087-2",
+    "time_marker": "",
+    "event": "辽主投降，蔡京等受贿促天子归还所夺城池，宋江功勋被送还",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   },
+   {
+    "seq": 130,
+    "chunk_id": "ch093",
+    "time_marker": "",
+    "event": "宋江请缨渡河征田虎，卢俊义连赚陵川、高平二城",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   },
+   {
+    "seq": 132,
+    "chunk_id": "ch093",
+    "time_marker": "",
+    "event": "宋江与卢俊义拈阄分兵，唐斌倒戈献壶关",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   },
+   {
+    "seq": 133,
+    "chunk_id": "ch093",
+    "time_marker": "",
+    "event": "乔道清妖术困住李逵等五百人，宋江讨人反致连败，土神显灵救险",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   },
+   {
+    "seq": 139,
+    "chunk_id": "ch100-1",
+    "time_marker": "",
+    "event": "宋江开仓安民、遣表奏捷，平田虎之役收束",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   },
+   {
+    "seq": 140,
+    "chunk_id": "ch103",
+    "time_marker": "",
+    "event": "罗戬冒死奏报、侯蒙举荐，宋江改征淮西，蔡京等密谋借刀杀人",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   },
+   {
+    "seq": 144,
+    "chunk_id": "ch107",
+    "time_marker": "",
+    "event": "王庆占房州僭号楚王，宋江奉诏征淮西",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   },
+   {
+    "seq": 149,
+    "chunk_id": "ch112-2",
+    "time_marker": "",
+    "event": "宋江受诏征方腊，萧让、乐和等五兄弟被权贵留用",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   },
+   {
+    "seq": 155,
+    "chunk_id": "ch116-2",
+    "time_marker": "",
+    "event": "宋江亲往西陵桥吊孝遭伏，反借伏兵大败南军",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   },
+   {
+    "seq": 159,
+    "chunk_id": "ch118-1",
+    "time_marker": "",
+    "event": "宋江卢俊义拈阄分兵，柴进入方腊军中为驸马卧底",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   },
+   {
+    "seq": 161,
+    "chunk_id": "ch118-1",
+    "time_marker": "",
+    "event": "宋江夺尸中伏被围，花荣救援并箭射邓元觉",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   },
+   {
+    "seq": 166,
+    "chunk_id": "ch121-1",
+    "time_marker": "",
+    "event": "高俅等下毒害卢俊义，宋江饮药酒并毒死李逵",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   },
+   {
+    "seq": 168,
+    "chunk_id": "ch121-1",
+    "time_marker": "",
+    "event": "徽宗梦游梁山察冤，敕封宋江建靖忠之庙",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   }
+  ],
+  "武松": [
+   {
+    "seq": 34,
+    "chunk_id": "ch020-1",
+    "time_marker": "",
+    "event": "宋江投柴进庄，误泼炭火结识武松，二人结拜",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 35,
+    "chunk_id": "ch020-1",
+    "time_marker": "",
+    "event": "武松景阳冈连吃十八碗酒，赤手打死猛虎",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 36,
+    "chunk_id": "ch023-2",
+    "time_marker": "",
+    "event": "武松打虎封都头，街上认兄迁入武大家",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 37,
+    "chunk_id": "ch023-2",
+    "time_marker": "",
+    "event": "潘金莲挑逗被斥、武松奉差离开阳谷，叉竿打中西门庆",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 40,
+    "chunk_id": "ch023-2",
+    "time_marker": "",
+    "event": "武松告状遭知县驳回，设祭逼供手刃潘金莲、西门庆",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 41,
+    "chunk_id": "ch027",
+    "time_marker": "",
+    "event": "武松刺配孟州，十字坡反擒孙二娘与张青结拜",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 42,
+    "chunk_id": "ch027",
+    "time_marker": "",
+    "event": "施恩恳请复仇，武松醉打蒋门神重霸快活林",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 43,
+    "chunk_id": "ch027",
+    "time_marker": "",
+    "event": "张都监中秋设局栽赃，武松陷入死囚牢",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 44,
+    "chunk_id": "ch027",
+    "time_marker": "",
+    "event": "飞云浦反杀四人，武松夜入鸳鸯楼连杀十五人",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 45,
+    "chunk_id": "ch027",
+    "time_marker": "",
+    "event": "张青扮武松为行者避缉，武松遇宋江后三岔路口分途",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 104,
+    "chunk_id": "ch073-1",
+    "time_marker": "",
+    "event": "菊花会招安之议引发武松、李逵当众反抗，兄弟生隙",
+    "location": "",
+    "type": "event",
+    "stage": "mid",
+    "evidence": ""
+   }
+  ],
+  "李逵": [
+   {
+    "seq": 58,
+    "chunk_id": "ch036-1",
+    "time_marker": "",
+    "event": "江州识戴宗、李逵、张顺，组建江州一系班底",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 64,
+    "chunk_id": "ch040-1",
+    "time_marker": "",
+    "event": "李逵下山搬母遭擒，朱贵朱富救之并拉李云入夥",
+    "location": "",
+    "type": "event",
+    "stage": "mid",
+    "evidence": ""
+   },
+   {
+    "seq": 74,
+    "chunk_id": "ch051-1",
+    "time_marker": "",
+    "event": "李逵杀死小衙内，绝朱仝归路",
+    "location": "",
+    "type": "event",
+    "stage": "mid",
+    "evidence": ""
+   },
+   {
+    "seq": 76,
+    "chunk_id": "ch052-1",
+    "time_marker": "",
+    "event": "李逵打死殷天锡，柴进陷高唐州死囚牢",
+    "location": "",
+    "type": "event",
+    "stage": "mid",
+    "evidence": ""
+   },
+   {
+    "seq": 78,
+    "chunk_id": "ch052-1",
+    "time_marker": "",
+    "event": "戴宗、李逵寻访蓟州二仙山请公孙胜",
+    "location": "",
+    "type": "event",
+    "stage": "mid",
+    "evidence": ""
+   },
+   {
+    "seq": 79,
+    "chunk_id": "ch052-1",
+    "time_marker": "",
+    "event": "李逵夜劈罗真人被法术惩戒",
+    "location": "",
+    "type": "event",
+    "stage": "mid",
+    "evidence": ""
+   },
+   {
+    "seq": 81,
+    "chunk_id": "ch055-1",
+    "time_marker": "",
+    "event": "公孙胜破高廉妖法、李逵下井救柴进，高唐州大捷",
+    "location": "",
+    "type": "event",
+    "stage": "mid",
+    "evidence": ""
+   },
+   {
+    "seq": 100,
+    "chunk_id": "ch068-1",
+    "time_marker": "",
+    "event": "李逵私走劫陷车救宣赞郝思文，助关胜降服水火二将",
+    "location": "",
+    "type": "event",
+    "stage": "mid",
+    "evidence": ""
+   },
+   {
+    "seq": 104,
+    "chunk_id": "ch073-1",
+    "time_marker": "",
+    "event": "菊花会招安之议引发武松、李逵当众反抗，兄弟生隙",
+    "location": "",
+    "type": "event",
+    "stage": "mid",
+    "evidence": ""
+   },
+   {
+    "seq": 106,
+    "chunk_id": "ch073-1",
+    "time_marker": "",
+    "event": "李逵火烧李师师家败露行藏，梁山众人仓促撤出东京",
+    "location": "",
+    "type": "event",
+    "stage": "mid",
+    "evidence": ""
+   },
+   {
+    "seq": 107,
+    "chunk_id": "ch073-1",
+    "time_marker": "",
+    "event": "李逵误疑宋江抢亲砍旗劈宋江，赌头落空后负荆请罪",
+    "location": "",
+    "type": "event",
+    "stage": "mid",
+    "evidence": ""
+   },
+   {
+    "seq": 108,
+    "chunk_id": "ch073-1",
+    "time_marker": "",
+    "event": "李逵、燕青杀冒名强人澄清误会，燕青禀话引出打擂",
+    "location": "",
+    "type": "event",
+    "stage": "mid",
+    "evidence": ""
+   },
+   {
+    "seq": 109,
+    "chunk_id": "ch076-1",
+    "time_marker": "",
+    "event": "燕青献台以鹁鸽旋摔倒任原，李逵打死任原致梁山行藏暴露，卢俊义等接应突围",
+    "location": "",
+    "type": "event",
+    "stage": "mid",
+    "evidence": ""
+   },
+   {
+    "seq": 110,
+    "chunk_id": "ch076-1",
+    "time_marker": "",
+    "event": "李逵私闯寿张县衙乔坐衙，回山被宋江当众定罪立规",
+    "location": "",
+    "type": "event",
+    "stage": "mid",
+    "evidence": ""
+   },
+   {
+    "seq": 112,
+    "chunk_id": "ch076-1",
+    "time_marker": "",
+    "event": "阮小七偷换御酒、李逵扯诏殴打钦差，首次招安彻底破裂",
+    "location": "",
+    "type": "event",
+    "stage": "mid",
+    "evidence": ""
+   },
+   {
+    "seq": 133,
+    "chunk_id": "ch093",
+    "time_marker": "",
+    "event": "乔道清妖术困住李逵等五百人，宋江讨人反致连败，土神显灵救险",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   },
+   {
+    "seq": 166,
+    "chunk_id": "ch121-1",
+    "time_marker": "",
+    "event": "高俅等下毒害卢俊义，宋江饮药酒并毒死李逵",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   }
+  ],
+  "卢俊义": [
+   {
+    "seq": 90,
+    "chunk_id": "ch062-1",
+    "time_marker": "",
+    "event": "吴用卦歌藏头计赚卢俊义，梁山将其生擒劝留",
+    "location": "",
+    "type": "event",
+    "stage": "mid",
+    "evidence": ""
+   },
+   {
+    "seq": 91,
+    "chunk_id": "ch062-1",
+    "time_marker": "",
+    "event": "卢俊义归家遭陷刺配，燕青冷箭救主、石秀跳楼劫法场",
+    "location": "",
+    "type": "event",
+    "stage": "mid",
+    "evidence": ""
+   },
+   {
+    "seq": 99,
+    "chunk_id": "ch065-1",
+    "time_marker": "",
+    "event": "卢俊义救出后擒李固贾氏、抄没家私，梁中书突出城",
+    "location": "",
+    "type": "event",
+    "stage": "mid",
+    "evidence": ""
+   },
+   {
+    "seq": 101,
+    "chunk_id": "ch068-1",
+    "time_marker": "",
+    "event": "郁保四反间成功，史文恭中计劫寨被卢俊义活捉",
+    "location": "",
+    "type": "event",
+    "stage": "mid",
+    "evidence": ""
+   },
+   {
+    "seq": 109,
+    "chunk_id": "ch076-1",
+    "time_marker": "",
+    "event": "燕青献台以鹁鸽旋摔倒任原，李逵打死任原致梁山行藏暴露，卢俊义等接应突围",
+    "location": "",
+    "type": "event",
+    "stage": "mid",
+    "evidence": ""
+   },
+   {
+    "seq": 125,
+    "chunk_id": "ch087-2",
+    "time_marker": "",
+    "event": "宋江诈降赚开益津关，与卢俊义里应外合擒国舅、夺霸州",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   },
+   {
+    "seq": 126,
+    "chunk_id": "ch087-2",
+    "time_marker": "",
+    "event": "宋江拒谏中伏，卢俊义陷青石峪，靠白胜报信获救并乘势取幽州",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   },
+   {
+    "seq": 130,
+    "chunk_id": "ch093",
+    "time_marker": "",
+    "event": "宋江请缨渡河征田虎，卢俊义连赚陵川、高平二城",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   },
+   {
+    "seq": 132,
+    "chunk_id": "ch093",
+    "time_marker": "",
+    "event": "宋江与卢俊义拈阄分兵，唐斌倒戈献壶关",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   },
+   {
+    "seq": 137,
+    "chunk_id": "ch100-1",
+    "time_marker": "",
+    "event": "李俊献水灌太原之计，卢俊义掘渠破城",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   },
+   {
+    "seq": 159,
+    "chunk_id": "ch118-1",
+    "time_marker": "",
+    "event": "宋江卢俊义拈阄分兵，柴进入方腊军中为驸马卧底",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   },
+   {
+    "seq": 163,
+    "chunk_id": "ch118-1",
+    "time_marker": "",
+    "event": "时迁越关火攻克昱岭关，卢俊义破歙州斩方腊皇叔王寅",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   },
+   {
+    "seq": 166,
+    "chunk_id": "ch121-1",
+    "time_marker": "",
+    "event": "高俅等下毒害卢俊义，宋江饮药酒并毒死李逵",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   }
+  ]
+ }
 }

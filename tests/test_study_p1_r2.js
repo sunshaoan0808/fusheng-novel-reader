@@ -1,6 +1,7 @@
 /* P1-r2（2026-12-14）：费曼复述 / 错题本 / 闪卡三来源与抽样验证 /
  * 动态计划偏差重规划与中断恢复 / FSRS 离线评估与影子间隔 / 导师学科视角层。 */
 const fs = require("fs"), vm = require("vm"), assert = require("assert");
+const { loadStudyFiles } = require("./study_files");
 const WWW = fs.existsSync("assets/www") ? "assets/www" : "www";
 const DAY = 86400000;
 const NOW = new Date(2026, 11, 14, 10).getTime();
@@ -23,7 +24,7 @@ function loadEngine(o){
     vm.runInContext(fs.readFileSync(WWW + "/data/classic_tutors/index.js", "utf8"), ctx);
     vm.runInContext(fs.readFileSync(WWW + "/rp/classic_tutors.js", "utf8"), ctx);
   }
-  vm.runInContext(fs.readFileSync(WWW + "/rp/study.js", "utf8"), ctx, { filename: "rp/study.js" });
+  loadStudyFiles(ctx, WWW);
   return { E: vm.runInContext("ND_STUDY", ctx), ctx, store: ctx.localStorage };
 }
 function reply(obj){
@@ -407,6 +408,23 @@ t("FSRS：离线评估给出校准对比；影子不改实际 due；上线入口
   assert(shadow.items[0].fsrsInterval >= 1);
   const cardAfter = E.readSession(cid).reviews[0];
   assert.equal(cardAfter.due, cardBefore.due, "影子计算不得改实际 due");
+  /* FSRS 回放从 history.intervalBefore 起步；改动当前 interval 不得把同一历史再累计一次。 */
+  const seeded = E.readSession(cid);
+  seeded.reviews.push({ id: "shadow-history", kpId: "kp2", kpTitle: "点2", status: "pending",
+    due: NOW - 1, interval: 7, createdAt: NOW - 10 * DAY,
+    history: [
+      { at: NOW - 10 * DAY, signal: "remember", intervalBefore: 1, intervalAfter: 3 },
+      { at: NOW - 6 * DAY, signal: "forgot", intervalBefore: 3, intervalAfter: 1 },
+      { at: NOW - 2 * DAY, signal: "remember", intervalBefore: 1, intervalAfter: 3 }
+    ] });
+  E.save(seeded);
+  const shadowA = E.fsrsShadow(NOW).items.filter(x => x.reviewId === "shadow-history")[0];
+  const mutated = E.readSession(cid);
+  mutated.reviews.filter(x => x.id === "shadow-history")[0].interval = 60;
+  E.save(mutated);
+  const shadowB = E.fsrsShadow(NOW).items.filter(x => x.reviewId === "shadow-history")[0];
+  assert.equal(shadowA.fsrsInterval, shadowB.fsrsInterval,
+    "影子间隔只由历史回放决定，不受当前固定阶梯 interval 重复初始化影响");
   const gate = E.applyFSRS(NOW);
   assert.equal(gate.ok, false);
   assert.equal(gate.reason, "shadow-only");

@@ -33,6 +33,10 @@ public class MainActivity extends Activity {
     private static final int REQ_FILE_CHOOSER = 1001;
     /** P1-6: 当前页面 URL（WebViewClient.onPageStarted 维护），供 JS 桥做来源白名单校验 */
     private volatile String lastPageUrl = null;
+    /** dev 壳（仅 FLAG_DEBUGGABLE 构建）：启动时读 files/dev-url.txt 的一行 http(s) 地址，
+     *  从 dev server 加载 www（改完文件刷新即生效，不用每次重打 APK）。
+     *  release 包 FLAG_DEBUGGABLE=0，devBase 恒为 null，行为与原来完全一致。 */
+    private volatile String devBase = null;
     /** v37: Android 13+ 通知权限被拒时暂存本次通知，授权回调里补发 */
     private String pendingNotifyTitle = null;
     private String pendingNotifyText = null;
@@ -192,6 +196,15 @@ public class MainActivity extends Activity {
             "(function(){try{if(window.__onFspkPending)window.__onFspkPending();}catch(e){}})()", null);
     }
 
+    private JsBridge asrBridge;
+    private static final int REQ_ASR_PERM = 7401;
+
+    @Override
+    protected void onDestroy() {
+        if (asrBridge != null) asrBridge.releaseAsr();
+        super.onDestroy();
+    }
+
     /** JS 桥: 分享 PNG 角色卡。base64 解码后写 cache/shared, 经 SharedFileProvider
      *  以 content:// URI 调起系统分享面板。文件名做白名单过滤, 防路径穿越。 */
     public class JsBridge {
@@ -205,11 +218,215 @@ public class MainActivity extends Activity {
             String u = null;
             try { u = MainActivity.this.web != null ? MainActivity.this.web.getUrl() : null; } catch (Exception e) {}
             if (u == null) u = MainActivity.this.lastPageUrl;
-            return u != null && u.startsWith("file:///android_asset/");
+            if (u == null) return false;
+            if (u.startsWith("file:///android_asset/")) return true;
+            /* dev 壳：debug 构建且 dev-url.txt 配了地址时，同源的 dev 页也允许用桥 */
+            return MainActivity.this.devBase != null && sameOrigin(u, MainActivity.this.devBase);
         }
         /* P1#3: 单次桥调用大小上限（纵深防御）。sharePng/ndFileWrite 在解码/分配前
          * 先做廉价长度预检，避免恶意超大输入直接触发 OOM（2GB 配额检查在分配之后，拦不住）。 */
         private static final long ND_SINGLE_OP_MAX = 5L * 1024 * 1024;
+
+        /* P0 路径白名单：桥接文件名参数统一校验（拒绝空字节/绝对路径/.. 穿越），
+         * 并在指定应用私有目录内做 canonical path 前缀校验；null = 拒绝。
+         * 现有桥只写/读以下私有目录：cacheDir/shared、filesDir/ndblob、filesDir/backups。 */
+        private boolean ndPathArgOk(String name) {
+            if (name == null || name.isEmpty()) return false;
+            if (name.indexOf('\0') >= 0) return false;
+            if (name.startsWith("/") || name.startsWith("\\")) return false;
+            if (name.length() >= 2 && name.charAt(1) == ':'
+                    && ((name.charAt(0) >= 'A' && name.charAt(0) <= 'Z')
+                        || (name.charAt(0) >= 'a' && name.charAt(0) <= 'z'))) return false;
+            String[] segs = name.split("[/\\]");
+            for (String seg : segs) {
+                if (seg.equals("..")) return false;
+            }
+            return true;
+        }
+        private File ndResolveInDir(File baseDir, String name) {
+            if (baseDir == null || !ndPathArgOk(name)) return null;
+            if (name.indexOf('/') >= 0 || name.indexOf('\\') >= 0) return null;
+            try {
+                File base = baseDir.getCanonicalFile();
+                File f = new File(base, name).getCanonicalFile();
+                String prefix = base.getPath() + File.separator;
+                if (!f.getPath().startsWith(prefix)) return null;
+                return f;
+            } catch (Exception e) {
+                return null;
+            }
+        }
+
+        /* ASR: events are JSON objects, never executable text. All recognizer operations
+         * run on the UI thread. Permission request deliberately requires a second tap. */
+        private android.speech.SpeechRecognizer recognizer;
+        private volatile boolean recording;
+        private volatile Thread recThread;
+        private volatile android.media.AudioRecord recorder;
+        private volatile String recWav = "";
+        private volatile boolean recDiscard;
+        private final Object recLock = new Object();
+        private void asrEvent(String type, String text, int code, String message) {
+            try {
+                org.json.JSONObject o = new org.json.JSONObject();
+                o.put("type", type); o.put("text", text == null ? "" : text);
+                if (message != null) { o.put("code", code); o.put("error", message); }
+                ndJs("if(window.__asrEvent)window.__asrEvent(" + o.toString() + ");");
+            } catch (Exception e) { android.util.Log.e("novelreader", "ASR event", e); }
+        }
+        private boolean audioPermission() {
+            if (Build.VERSION.SDK_INT < 23 || checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
+                    == PackageManager.PERMISSION_GRANTED) return true;
+            runOnUiThread(() -> requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO}, REQ_ASR_PERM));
+            asrEvent("error", "", -1, "permission: 请允许麦克风权限后再次点击识别");
+            return false;
+        }
+        @JavascriptInterface
+        public String asrAvailable() {
+            if (!pageAllowed()) return "{\"recognition\":false,\"onDevice\":false}";
+            java.util.concurrent.FutureTask<String> task = new java.util.concurrent.FutureTask<>(() -> {
+                org.json.JSONObject o = new org.json.JSONObject();
+                o.put("recognition", android.speech.SpeechRecognizer.isRecognitionAvailable(MainActivity.this));
+                o.put("onDevice", Build.VERSION.SDK_INT >= 31 &&
+                    android.speech.SpeechRecognizer.isOnDeviceRecognitionAvailable(MainActivity.this));
+                return o.toString();
+            });
+            runOnUiThread(task);
+            try { return task.get(3, java.util.concurrent.TimeUnit.SECONDS); }
+            catch (Exception e) { return "{\"recognition\":false,\"onDevice\":false}"; }
+        }
+        private void destroyRecognizer() {
+            if (recognizer != null) {
+                android.speech.SpeechRecognizer old = recognizer; recognizer = null;
+                old.cancel(); old.destroy();
+            }
+        }
+        private String speechError(int code) {
+            switch (code) {
+                case 1: return "网络超时";
+                case 2: return "网络错误";
+                case 3: return "录音错误";
+                case 4: return "识别服务错误";
+                case 5: return "识别客户端错误";
+                case 6: return "未听到语音";
+                case 7: return "未识别到匹配语音";
+                case 8: return "识别服务繁忙";
+                case 9: return "permission: 麦克风权限不足";
+                case 10: return "识别请求过多";
+                case 11: return "识别服务断开";
+                case 12: return "不支持此语言";
+                case 13: return "此语言模型不可用";
+                default: return "识别失败（错误码 " + code + "）";
+            }
+        }
+        @JavascriptInterface
+        public void asrStart(final String lang, final boolean preferOffline) {
+            if (!pageAllowed() || !audioPermission()) return;
+            runOnUiThread(() -> {
+                destroyRecognizer();
+                if (recThread != null) { asrEvent("error", "", -2, "录音正在进行"); return; }
+                try {
+                    final android.speech.SpeechRecognizer sr = preferOffline && Build.VERSION.SDK_INT >= 31 &&
+                        android.speech.SpeechRecognizer.isOnDeviceRecognitionAvailable(MainActivity.this)
+                        ? android.speech.SpeechRecognizer.createOnDeviceSpeechRecognizer(MainActivity.this)
+                        : android.speech.SpeechRecognizer.createSpeechRecognizer(MainActivity.this);
+                    recognizer = sr;
+                    sr.setRecognitionListener(new android.speech.RecognitionListener() {
+                        private String text(Bundle b) {
+                            java.util.ArrayList<String> a = b == null ? null : b.getStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION);
+                            return a == null || a.isEmpty() ? "" : a.get(0);
+                        }
+                        private void finish() { if (recognizer == sr) { destroyRecognizer(); asrEvent("end", "", 0, null); } }
+                        public void onReadyForSpeech(Bundle b) { if (recognizer == sr) asrEvent("ready", "", 0, null); }
+                        public void onBeginningOfSpeech() {}
+                        public void onRmsChanged(float rms) { if (recognizer == sr) asrEvent("rms", Float.toString(rms), 0, null); }
+                        public void onBufferReceived(byte[] b) {}
+                        public void onEndOfSpeech() { if (recognizer == sr) asrEvent("processing", "", 0, null); }
+                        public void onError(int code) { if (recognizer == sr) { asrEvent("error", "", code, speechError(code)); finish(); } }
+                        public void onResults(Bundle b) { if (recognizer == sr) { asrEvent("final", text(b), 0, null); finish(); } }
+                        public void onPartialResults(Bundle b) { if (recognizer == sr) asrEvent("partial", text(b), 0, null); }
+                        public void onEvent(int t, Bundle b) {}
+                    });
+                    Intent intent = new Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+                    intent.putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+                    intent.putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, lang == null || lang.isEmpty() ? "zh-CN" : lang);
+                    intent.putExtra(android.speech.RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
+                    intent.putExtra(android.speech.RecognizerIntent.EXTRA_PREFER_OFFLINE, preferOffline);
+                    sr.startListening(intent);
+                } catch (Exception e) { destroyRecognizer(); asrEvent("error", "", -2, e.toString()); asrEvent("end", "", 0, null); }
+            });
+        }
+        @JavascriptInterface
+        public void asrStop() { if (pageAllowed()) runOnUiThread(() -> { if (recognizer != null) recognizer.stopListening(); }); }
+        @JavascriptInterface
+        public void asrCancel() {
+            if (!pageAllowed()) return;
+            runOnUiThread(() -> { destroyRecognizer(); asrEvent("end", "", 0, null); });
+            recDiscard = true; recStop();
+        }
+        private String wav(byte[] pcm) throws Exception {
+            java.nio.ByteBuffer b = java.nio.ByteBuffer.allocate(44 + pcm.length).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+            b.put("RIFF".getBytes("US-ASCII")).putInt(36 + pcm.length).put("WAVEfmt ".getBytes("US-ASCII"));
+            b.putInt(16).putShort((short)1).putShort((short)1).putInt(16000).putInt(32000).putShort((short)2).putShort((short)16);
+            b.put("data".getBytes("US-ASCII")).putInt(pcm.length).put(pcm);
+            return Base64.encodeToString(b.array(), Base64.NO_WRAP);
+        }
+        @JavascriptInterface
+        public void recStart() {
+            if (!pageAllowed() || !audioPermission()) return;
+            synchronized (recLock) {
+                if (recThread != null) { asrEvent("error", "", -2, "录音正在进行"); return; }
+                runOnUiThread(this::destroyRecognizer);
+                recWav = ""; recDiscard = false; recording = true;
+                recThread = new Thread(() -> {
+                    android.media.AudioRecord ar = null;
+                    try {
+                        int size = android.media.AudioRecord.getMinBufferSize(16000, android.media.AudioFormat.CHANNEL_IN_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT);
+                        if (size <= 0) throw new IllegalStateException("16kHz PCM16 不可用");
+                        ar = new android.media.AudioRecord(android.media.MediaRecorder.AudioSource.MIC, 16000,
+                            android.media.AudioFormat.CHANNEL_IN_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT, Math.max(size, 4096));
+                        recorder = ar;
+                        if (ar.getState() != android.media.AudioRecord.STATE_INITIALIZED) throw new IllegalStateException("录音初始化失败");
+                        java.io.ByteArrayOutputStream pcm = new java.io.ByteArrayOutputStream();
+                        byte[] buf = new byte[4096]; ar.startRecording();
+                        asrEvent("ready", "", 0, null);
+                        long deadline = android.os.SystemClock.elapsedRealtime() + 60000;
+                        while (recording && android.os.SystemClock.elapsedRealtime() < deadline && pcm.size() < 1920000) {
+                            int n = ar.read(buf, 0, Math.min(buf.length, 1920000 - pcm.size()));
+                            if (n < 0) { if (!recording) break; throw new IllegalStateException("AudioRecord.read: " + n); }
+                            if (n > 0) pcm.write(buf, 0, n);
+                        }
+                        if (!recDiscard) recWav = wav(pcm.toByteArray());
+                    } catch (Exception e) { if (!recDiscard) asrEvent("error", "", -3, e.toString()); }
+                    finally {
+                        recording = false;
+                        if (ar != null) { try { ar.stop(); } catch (Exception e) {} ar.release(); }
+                        recorder = null;
+                        synchronized (recLock) { recThread = null; }
+                        if (!recDiscard && !recWav.isEmpty()) asrEvent("recorded", recWav, 0, null);
+                    }
+                }, "asr-pcm");
+                recThread.start();
+            }
+        }
+        @JavascriptInterface
+        public String recStop() {
+            if (!pageAllowed()) return "";
+            recording = false;
+            android.media.AudioRecord ar = recorder;
+            if (ar != null) { try { ar.stop(); } catch (Exception e) {} }
+            Thread t = recThread;
+            if (t != null && t != Thread.currentThread()) {
+                try { t.join(3000); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+            }
+            return recWav;
+        }
+        private void releaseAsr() {
+            runOnUiThread(this::destroyRecognizer);
+            recDiscard = true; recording = false;
+            android.media.AudioRecord ar = recorder;
+            if (ar != null) { try { ar.stop(); } catch (Exception e) {} }
+        }
 
         /* 原生网络通道（2026-12-06，配合 rp/netfetch.js）：OpenCode Go 网关的
          * 跨域策略不许浏览器带 x-opencode-session 头，WebView fetch 永远发不出
@@ -224,18 +441,59 @@ public class MainActivity extends Activity {
                 try { if (web != null) web.evaluateJavascript(js, null); } catch (Exception e) {}
             });
         }
-        /* P1 F-B1: 原生请求通道主机白名单，仅放行 OpenCode Go 网关（与 apihdr.js isGo 同口径）。 */
-        private boolean ndFetchUrlAllowed(String url){
+        /* P0 2026-12-20：原生请求通道出口策略。
+         * - 正式包（非 debuggable）：只放行 https，且拒绝 localhost/环回/私网/链路本地/CGNAT
+         *   等内网目标——既避免 API Key 走明文，也避免页面脚本借原生通道探测局域网/云元数据。
+         * - 可调试包（DEBUG=1，FLAG_DEBUGGABLE）：允许 http 与内网地址，供 dev 壳/局域网联调
+         *   （manifest 的 usesCleartextTraffic 也只在可调试构建由 android/build.sh 注入）。
+         * - 公网 https 放行任意主机：用户可换任意 OpenAI 兼容端点，WebView fetch 会被 CORS 挡。
+         * 来源仍由 pageAllowed()（仅本站资产页）限制。 */
+        private boolean ndFetchDebuggable(){
+            try { return (getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0; }
+            catch (Exception e) { return false; }
+        }
+        private boolean ndIpBlocked(java.net.InetAddress a){
+            if (a == null) return true;
+            if (a.isLoopbackAddress() || a.isAnyLocalAddress() || a.isLinkLocalAddress()
+                || a.isSiteLocalAddress() || a.isMulticastAddress()) return true;
+            byte[] b = a.getAddress();
+            if (b == null) return true;
+            if (b.length == 16 && (b[0] & 0xfe) == 0xfc) return true; /* IPv6 ULA fc00::/7 */
+            if (b.length == 4){
+                int b0 = b[0] & 0xff, b1 = b[1] & 0xff;
+                if (b0 == 100 && b1 >= 64 && b1 <= 127) return true; /* CGNAT 100.64/10 */
+            }
+            return false;
+        }
+        /** null = 放行；否则返回给页面看的拒绝原因（纯静态判定，DNS 结果在请求线程复查）。 */
+        private String ndFetchUrlError(String url){
             try {
                 java.net.URL u = new java.net.URL(url);
-                if(!"https".equals(u.getProtocol())) return false;
-                if(!"opencode.ai".equalsIgnoreCase(u.getHost())) return false;
-                if(u.getPort() != -1 && u.getPort() != 443) return false;
-                if(u.getUserInfo() != null) return false;
-                String p = u.getPath() == null ? "" : u.getPath();
-                return p.equals("/zen/go") || p.startsWith("/zen/go/");
-            } catch (Exception e) { return false; }
+                String scheme = u.getProtocol();
+                boolean dbg = ndFetchDebuggable();
+                if (!"https".equals(scheme)){
+                    if ("http".equals(scheme)){
+                        if (!dbg) return "正式包仅允许 https 接口，请改用 https://";
+                    } else return "请求被拒绝";
+                }
+                String host = u.getHost();
+                if (host == null || host.isEmpty()) return "请求被拒绝";
+                if (u.getUserInfo() != null) return "请求被拒绝";
+                if (!dbg){
+                    String h = host.toLowerCase(java.util.Locale.ROOT);
+                    if (h.startsWith("[") && h.endsWith("]")) h = h.substring(1, h.length() - 1);
+                    if (h.equals("localhost") || h.endsWith(".localhost")) return "目标地址不允许（本机/内网地址）";
+                    /* 字面量 IP 先挡；域名在请求线程解析后逐个地址复查 */
+                    if (h.matches("[0-9.]+") || h.indexOf(':') >= 0){
+                        try {
+                            if (ndIpBlocked(java.net.InetAddress.getByName(h))) return "目标地址不允许（本机/内网地址）";
+                        } catch (Exception ignore) { /* 非法字面量交给后续解析报错 */ }
+                    }
+                }
+                return null;
+            } catch (Exception e) { return "请求被拒绝"; }
         }
+        private boolean ndFetchUrlAllowed(String url){ return ndFetchUrlError(url) == null; }
         private boolean ndFetchHeaderBlocked(String k){
             if(k == null) return true;
             String l = k.trim().toLowerCase(java.util.Locale.ROOT);
@@ -254,11 +512,12 @@ public class MainActivity extends Activity {
         public void ndFetch(final String id, final String method, final String url,
                             final String headersJson, final String body){
             if(!pageAllowed()) return;
-            if(id == null || url == null || !url.startsWith("https://")) return;
+            if(id == null || url == null || !(url.startsWith("https://") || url.startsWith("http://"))) return;
             final String m = method == null || method.isEmpty() ? "GET" : method.toUpperCase(java.util.Locale.ROOT);
-            if(!ndFetchUrlAllowed(url) || !(m.equals("GET") || m.equals("POST"))){
+            final String deny = ndFetchUrlError(url);
+            if(deny != null || !(m.equals("GET") || m.equals("POST"))){
                 ndJs("window.__ndFetchError && window.__ndFetchError("
-                    + org.json.JSONObject.quote(id) + "," + org.json.JSONObject.quote("请求被拒绝") + ")");
+                    + org.json.JSONObject.quote(id) + "," + org.json.JSONObject.quote(deny != null ? deny : "请求被拒绝") + ")");
                 return;
             }
             if(body != null && body.length() > 20 * 1024 * 1024){
@@ -269,6 +528,18 @@ public class MainActivity extends Activity {
             new Thread(() -> {
                 java.net.HttpURLConnection conn = null;
                 try {
+                    /* 正式包：域名解析后复查每个地址，挡住解析到内网/环回的域名 */
+                    if (!ndFetchDebuggable()){
+                        java.net.InetAddress[] addrs = java.net.InetAddress.getAllByName(new java.net.URL(url).getHost());
+                        boolean blocked = (addrs == null || addrs.length == 0);
+                        if (addrs != null) for (java.net.InetAddress a : addrs) { if (ndIpBlocked(a)) { blocked = true; break; } }
+                        if (blocked){
+                            ndJs("window.__ndFetchError && window.__ndFetchError("
+                                + org.json.JSONObject.quote(id) + ","
+                                + org.json.JSONObject.quote("目标地址不允许（本机/内网地址）") + ")");
+                            return;
+                        }
+                    }
                     conn = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
                     ndFetchConns.put(id, conn);
                     conn.setConnectTimeout(30000);
@@ -329,11 +600,23 @@ public class MainActivity extends Activity {
                 }
             }).start();
         }
+        /** 长任务（蒸馏等）期间保持屏幕常亮：锁屏/息屏会让 WebView 定时器被节流、网络断流。 */
+        @JavascriptInterface
+        public void setKeepScreen(final boolean on) {
+            if(!pageAllowed()) return;
+            runOnUiThread(() -> {
+                try { if(web != null) web.setKeepScreenOn(on); } catch (Exception e) {}
+            });
+        }
         @JavascriptInterface
         public void sharePng(final String base64Png, final String fileName) {
             if(!pageAllowed()) return;
             /* base64 约膨胀 4/3，5MB 上限对应输入约 6.6M 字符 */
             if(base64Png == null || (long)base64Png.length() > ND_SINGLE_OP_MAX * 4 / 3) return;
+            if (fileName != null && !ndPathArgOk(fileName)) {
+                android.util.Log.e("novelreader", "sharePng rejected bad fileName");
+                return;
+            }
             try {
                 byte[] data = Base64.decode(base64Png, Base64.DEFAULT);
                 File dir = new File(getCacheDir(), "shared");
@@ -342,7 +625,11 @@ public class MainActivity extends Activity {
                         : fileName.replaceAll("[^A-Za-z0-9._-]", "_");
                 if (safe.isEmpty()) safe = "card.png";
                 if (!safe.toLowerCase().endsWith(".png")) safe += ".png";
-                File f = new File(dir, safe);
+                File f = ndResolveInDir(dir, safe);
+                if (f == null) {
+                    android.util.Log.e("novelreader", "sharePng rejected path outside cache/shared");
+                    return;
+                }
                 FileOutputStream os = new FileOutputStream(f);
                 os.write(data);
                 os.close();
@@ -378,6 +665,7 @@ public class MainActivity extends Activity {
         /** 剧本包文件名清洗。返回 null = 拒绝（不尝试修补路径分隔符/..，避免歧义）。 */
         private String fspkSafeName(String name){
             if (name == null || name.isEmpty()) return null;
+            if (!ndPathArgOk(name)) return null;
             if (name.indexOf('/') >= 0 || name.indexOf('\\') >= 0 || name.indexOf("..") >= 0) return null;
             String s = name.replaceAll("[^A-Za-z0-9._-]", "_");
             if (s.isEmpty() || s.equals(".") || s.equals("..")) return null;
@@ -404,8 +692,9 @@ public class MainActivity extends Activity {
                     PackSink s = new PackSink();
                     s.name = safe;
                     s.total = totalBytes;
-                    s.tmp = new File(fspkSharedDir(), ".pack-" + token + ".part");
-                    s.dst = new File(fspkSharedDir(), safe);
+                    s.tmp = ndResolveInDir(fspkSharedDir(), ".pack-" + token + ".part");
+                    s.dst = ndResolveInDir(fspkSharedDir(), safe);
+                    if (s.tmp == null || s.dst == null) return null;
                     s.os = new FileOutputStream(s.tmp);
                     fspkPacks.put(token, s);
                     return token;
@@ -469,9 +758,15 @@ public class MainActivity extends Activity {
         public void fspkPackShare(final String fileName) {
             if (!pageAllowed()) return;
             final String safe = fspkSafeName(fileName);
-            if (safe == null) return;
-            final File f = new File(fspkSharedDir(), safe);
-            if (!f.exists() || f.length() <= 0 || f.length() > FSPK_MAX_BYTES) return;
+            if (safe == null) {
+                android.util.Log.w("novelreader", "fspkPackShare rejected bad fileName");
+                return;
+            }
+            final File f = ndResolveInDir(fspkSharedDir(), safe);
+            if (f == null || !f.exists() || f.length() <= 0 || f.length() > FSPK_MAX_BYTES) {
+                android.util.Log.w("novelreader", "fspkPackShare rejected path/file");
+                return;
+            }
             final Uri uri = Uri.parse("content://com.ling.novelreader.shared/" + safe);
             runOnUiThread(() -> {
                 try {
@@ -493,17 +788,24 @@ public class MainActivity extends Activity {
             if (!pageAllowed()) return;
             if (base64Pack == null || (long) base64Pack.length() > ND_SINGLE_OP_MAX * 4 / 3) return;
             final String safe = fspkSafeName(fileName);
-            if (safe == null) return;
+            if (safe == null) {
+                android.util.Log.w("novelreader", "sharePackFile rejected bad fileName");
+                return;
+            }
             try {
                 byte[] data = Base64.decode(base64Pack, Base64.DEFAULT);
                 if (data.length <= 0 || data.length > FSPK_MAX_BYTES) return;
                 File dir = fspkSharedDir();
-                File tmp = new File(dir, ".pack-" + java.util.UUID.randomUUID().toString() + ".part");
+                File tmp = ndResolveInDir(dir, ".pack-" + java.util.UUID.randomUUID().toString() + ".part");
+                File dst = ndResolveInDir(dir, safe);
+                if (tmp == null || dst == null) {
+                    android.util.Log.w("novelreader", "sharePackFile rejected path outside cache/shared");
+                    return;
+                }
                 FileOutputStream os = new FileOutputStream(tmp);
                 os.write(data);
                 os.getFD().sync();
                 os.close();
-                File dst = new File(dir, safe);
                 if (dst.exists()) dst.delete();
                 if (!tmp.renameTo(dst)) { tmp.delete(); return; }
                 fspkPackShare(safe);
@@ -594,13 +896,16 @@ public class MainActivity extends Activity {
                 return Integer.toHexString(name == null ? 0 : name.hashCode());
             }
         }
-        /* 按新名找文件，找不到则试老名；命中老名时原地迁移为新名，之后只走新名 */
+        /* 按新名找文件，找不到则试老名；命中老名时原地迁移为新名，之后只走新名。
+         * P0: 原始参数先拒空字节/绝对路径/.. 穿越；落盘名由 ndSafeName 清洗后再做 canonical 校验。 */
         private File ndResolveFile(String name){
+            if(!ndPathArgOk(name)) return null;
             File dir = ndBlobDir();
-            File f = new File(dir, ndSafeName(name));
+            File f = ndResolveInDir(dir, ndSafeName(name));
+            if(f == null) return null;
             if(f.exists()) return f;
-            File legacy = new File(dir, ndSafeNameLegacy(name));
-            if(legacy.exists()){
+            File legacy = ndResolveInDir(dir, ndSafeNameLegacy(name));
+            if(legacy != null && legacy.exists()){
                 try{ legacy.renameTo(f); }catch(Exception e){ return legacy; }
                 return f.exists() ? f : legacy;
             }
@@ -613,8 +918,10 @@ public class MainActivity extends Activity {
              * 避免 getBytes() 直接分配超大数组；2GB 总配额检查保留在后。 */
             if(text != null && (long)text.length() * 4 > ND_SINGLE_OP_MAX) return "err:too_large";
             try{
+                if(!ndPathArgOk(name)) return "err:bad_name";
                 File dir = ndBlobDir();
                 File f = ndResolveFile(name); /* 命中老名时先迁移为新名 */
+                if(f == null) return "err:bad_name";
                 byte[] data = text == null ? new byte[0]
                         : text.getBytes(java.nio.charset.StandardCharsets.UTF_8);
                 long total = 0;
@@ -643,6 +950,7 @@ public class MainActivity extends Activity {
             if(!pageAllowed()) return ND_IO_ERROR;
             try{
                 File f = ndResolveFile(name);
+                if(f == null){ android.util.Log.w("novelreader", "ndFileRead rejected bad name"); return ND_IO_ERROR; }
                 if(!f.exists()) return null;
                 FileInputStream is = new FileInputStream(f);
                 java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
@@ -661,11 +969,13 @@ public class MainActivity extends Activity {
         public boolean ndFileDelete(final String name){
             if(!pageAllowed()) return false;
             try{
+                if(!ndPathArgOk(name)) return false;
                 File f = ndResolveFile(name);
+                if(f == null) return false;
                 boolean ok = !f.exists() || f.delete();
                 /* 保险：老名残留也清掉 */
-                File legacy = new File(ndBlobDir(), ndSafeNameLegacy(name));
-                if(legacy.exists() && !legacy.getAbsolutePath().equals(f.getAbsolutePath()))
+                File legacy = ndResolveInDir(ndBlobDir(), ndSafeNameLegacy(name));
+                if(legacy != null && legacy.exists() && !legacy.getAbsolutePath().equals(f.getAbsolutePath()))
                     ok = legacy.delete() && ok;
                 return ok;
             }catch(Exception e){ return false; }
@@ -675,7 +985,7 @@ public class MainActivity extends Activity {
             if(!pageAllowed()) return -1;
             try{
                 File f = ndResolveFile(name);
-                return f.exists() ? f.length() : -1;
+                return (f != null && f.exists()) ? f.length() : -1;
             }catch(Exception e){ return -1; }
         }
         /* v36: 一键清空整个文件区。wipeAll 不再依赖 localStorage 标记反推，
@@ -727,13 +1037,14 @@ public class MainActivity extends Activity {
         }
         /** 文件名白名单: [A-Za-z0-9._-]，禁 .. 与斜杠，首字符须字母数字 */
         private File ndBackupFile(String name){
-            if(name == null) return null;
+            if(name == null || name.indexOf('\0') >= 0) return null;
+            if(!ndPathArgOk(name.trim())) return null;
             String s = name.trim();
             if(s.isEmpty() || s.length() > 128) return null;
             if(s.contains("..") || s.contains("/") || s.contains("\\")) return null;
             if(!s.matches("[A-Za-z0-9._-]+")) return null;
             if(!Character.isLetterOrDigit(s.charAt(0))) return null;
-            return new File(ndBackupDir(), s);
+            return ndResolveInDir(ndBackupDir(), s);
         }
         private static final long ND_BACKUP_MAX = 8L * 1024 * 1024;
         @JavascriptInterface
@@ -745,7 +1056,8 @@ public class MainActivity extends Activity {
             if((long)base64.length() > ND_BACKUP_MAX * 4 / 3) return ndErrJson("too_large", "内容过大");
             try{
                 byte[] data = Base64.decode(base64, Base64.DEFAULT);
-                File tmp = new File(f.getParentFile(), f.getName() + ".tmp");
+                File tmp = ndResolveInDir(ndBackupDir(), f.getName() + ".tmp");
+                if(tmp == null) return ndErrJson("bad_name", "文件名不合法");
                 FileOutputStream os = new FileOutputStream(tmp);
                 os.write(data);
                 os.getFD().sync();
@@ -995,10 +1307,55 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** 未配置 dev-url.txt 时 debug 包的默认 dev 地址；写 "off"/"assets" 可回到内置资产页。 */
+    private static final String DEFAULT_DEV_URL = "https://fusheng.claw.ssan.me/";
+
+    /** dev 壳：读 /sdcard/Android/data/<pkg>/files/dev-url.txt 的第一行（http/https）。
+     *  只认 debuggable 构建；文件不存在 → DEFAULT_DEV_URL；写 off/assets/local → 走资产页。 */
+    private String readDevUrl(){
+        try{
+            if((getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) == 0) return null;
+            java.io.File d = getExternalFilesDir(null);
+            java.io.File f = d == null ? null : new java.io.File(d, "dev-url.txt");
+            String line = null;
+            if(f != null && f.isFile()){
+                java.io.BufferedReader br = new java.io.BufferedReader(
+                    new java.io.InputStreamReader(new java.io.FileInputStream(f), "UTF-8"));
+                line = br.readLine();
+                br.close();
+                if(line != null) line = line.trim();
+            }
+            if(line == null) return DEFAULT_DEV_URL;
+            if(line.isEmpty() || line.equalsIgnoreCase("off") || line.equalsIgnoreCase("assets") || line.equalsIgnoreCase("local")) return null;
+            if(!(line.startsWith("http://") || line.startsWith("https://"))) return null;
+            return line;
+        }catch(Exception e){
+            android.util.Log.e("novelreader", "read dev-url failed", e);
+            return null;
+        }
+    }
+
+    /** 同源判定（scheme + host + port），用于 dev 壳放行自己的页面。 */
+    private static boolean sameOrigin(String a, String b){
+        try{
+            Uri x = Uri.parse(a), y = Uri.parse(b);
+            String sx = x.getScheme(), sy = y.getScheme();
+            String hx = x.getHost(), hy = y.getHost();
+            if(sx == null || sy == null || hx == null || hy == null) return false;
+            if(!sx.equalsIgnoreCase(sy) || !hx.equalsIgnoreCase(hy)) return false;
+            int p1 = x.getPort(), p2 = y.getPort();
+            if(p1 < 0) p1 = sx.equalsIgnoreCase("https") ? 443 : 80;
+            if(p2 < 0) p2 = sy.equalsIgnoreCase("https") ? 443 : 80;
+            return p1 == p2;
+        }catch(Exception e){ return false; }
+    }
+
     /** v37: 导航策略。返回 true 表示拦截（不在 WebView 内加载）。 */
     private boolean handleNavigation(String url){
         if (url == null) return true;
         if (url.startsWith("file:///android_asset/")) return false; /* 站内资产页放行 */
+        /* dev 壳（debug 构建且配了 dev-url.txt）：dev 源自身也留在 WebView 内 */
+        if (devBase != null && sameOrigin(url, devBase)) return false;
         if (url.startsWith("http://") || url.startsWith("https://")
                 || url.startsWith("mailto:") || url.startsWith("tel:")) {
             try {
@@ -1023,6 +1380,8 @@ public class MainActivity extends Activity {
          * 任何第三方 App 都无法通过 adb forward 接管页面执行 JS。 */
         if ((getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
             WebView.setWebContentsDebuggingEnabled(true);
+            devBase = readDevUrl();
+            if (devBase != null) android.util.Log.i("novelreader", "DEV shell: load from " + devBase);
         }
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
@@ -1099,7 +1458,8 @@ public class MainActivity extends Activity {
                 return null;
             }
         });
-        web.addJavascriptInterface(new JsBridge(), "Android");
+        asrBridge = new JsBridge();
+        web.addJavascriptInterface(asrBridge, "Android");
         /* 2026-12-13 B3: 下载监听。WebView 默认对 blob:/data:/http 下载一律静默丢弃，
          * 这里 data: 能直接落的落到 files/backups/，其余至少 toast + 派发 nd-download 给 JS。 */
         web.setDownloadListener((url, userAgent, contentDisposition, mimetype, contentLength) -> {
@@ -1218,6 +1578,8 @@ public class MainActivity extends Activity {
             web.restoreState(savedInstanceState);
             /* v37: restoreState 不触发 onPageStarted，回填当前 URL 供桥白名单使用 */
             lastPageUrl = web.getUrl();
+        } else if (devBase != null) {
+            web.loadUrl(devBase); /* dev 壳：远端 www（热改，不用重打包） */
         } else {
             web.loadUrl("file:///android_asset/www/index.html");
         }

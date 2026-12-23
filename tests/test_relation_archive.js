@@ -3,6 +3,7 @@
  * 只读（collect 不写 localStorage）、heartbeat 素材（约定/未完话头/场景线）。
  * 修前红：rp/relation_archive.js 不存在。 */
 const fs = require("fs"), vm = require("vm"), assert = require("assert");
+const { STUDY_FILES } = require("./study_files");
 const WWW = fs.existsSync("assets/www") ? "assets/www" : "www";
 const NOW = new Date(2026, 11, 12, 20).getTime();
 
@@ -24,7 +25,7 @@ function load() {
   const ctx = { console, JSON, Math, Date, Promise, setTimeout: () => 0, clearTimeout() {}, localStorage: store };
   ctx.window = ctx; ctx.globalThis = ctx;
   vm.createContext(ctx);
-  for (const f of ["rp/escutil.js", "rp/memory.js", "rp/apex.js", "rp/bonds.js", "rp/study.js", "rp/relation_archive.js"]) {
+  for (const f of ["rp/escutil.js", "rp/memory.js", "rp/apex.js", "rp/bonds.js", ...STUDY_FILES, "rp/relation_archive.js"]) {
     let src = fs.readFileSync(WWW + "/" + f, "utf8");
     if (f === "rp/memory.js") src += "\n;globalThis.RP_MEM = RP_MEM;";
     vm.runInContext(src, ctx, { filename: f });
@@ -86,6 +87,33 @@ t("聚合：约定来自 event3.agreements，共同经历来自羁绊簿+事件+
   assert(typeof ctx.RP_MEM.get("run1", "林黛玉").event3[0].agreements === "string");
 });
 
+t("动态关系进入档案：带来源标记、当前角色过滤并按文本去重", () => {
+  const { R, M, ctx } = load();
+  M.save("run1", "林黛玉", {
+    migrated3: true, short: [], profile3: [],
+    event3: [
+      { id: 1, topic: "私密边界", state: "乙不该知道", kind: "关系",
+        knowledge: { world: "private", characterIds: ["乙"] }, ts: NOW },
+      { id: 2, topic: "公开事件", state: "一起看灯", kind: "事件", ts: NOW - 1 }
+    ], record3: []
+  });
+  ctx.AGENT_RELATIONS = { getDyn: () => [
+    { a: "林黛玉", b: "玩家", summary: "刚刚和解", type: "positive", updated: NOW },
+    { a: "玩家", b: "林黛玉", summary: "刚刚和解", type: "positive", updated: NOW - 1 },
+    { a: "乙", b: "丙", summary: "无关关系", type: "neutral", updated: NOW }
+  ] };
+  const a = R.collect("run1", "林黛玉");
+  const dyn = a.experiences.filter(x => x.source === "agent-relations");
+  assert.equal(dyn.length, 1, "同一动态关系文本应去重");
+  assert.equal(dyn[0].kind, "动态关系");
+  assert.equal(dyn[0].sourceLabel, "剧情线动态关系");
+  assert(dyn[0].text.includes("刚刚和解"));
+  assert(!a.experiences.some(x => x.text.includes("乙不该知道")), "私密事件仍按 perspective 过滤");
+  assert(a.experiences.some(x => x.text.includes("一起看灯")), "公开事件仍保留");
+  const raw = R.collectRaw("run1", "林黛玉");
+  assert.equal(raw.experiences.filter(x => x.source === "agent-relations").length, 1, "全量档案同样投影动态关系");
+});
+
 t("同修记录：只收导师是本人或同书的课程，并带进度/到期/最近学习日", () => {
   const { R, E } = load();
   const c1 = E.createGoal({ type: "creative", title: "写灯谜", goal: "写一则灯谜", tutor: "p1|林黛玉" });
@@ -135,6 +163,30 @@ t("heartbeat 素材：约定、未完话头、当前场景", () => {
   assert(m.promises.join("").indexOf("桥头") >= 0, "约定素材");
   assert(m.continuation.indexOf("桥头见") >= 0, "未完话头素材");
   assert(m.scene.indexOf("潇湘馆") >= 0 && (m.scene.indexOf("night") >= 0 || m.scene.indexOf("夜里") >= 0), "场景线素材");
+});
+
+t("collectRaw：绕开截断返回全量约定/经历/同修，且只读", () => {
+  const { R, M, B, E, store } = load();
+  const event3 = [];
+  for (let i = 0; i < 10; i++) event3.push({ id: i + 1, topic: "事" + i, state: "经过" + i,
+    agreements: "约定" + i, kind: i % 2 ? "事件" : "关系", ts: NOW - i * 1000 });
+  const record3 = [];
+  for (let i = 0; i < 10; i++) record3.push({ id: 100 + i, gist: "记录" + i, ts: NOW - i * 1000 });
+  M.save("run1", "林黛玉", { migrated3: true, short: [], profile3: [], event3, record3 });
+  for (let i = 0; i < 4; i++) B.add("run1", "林黛玉", "玩家", "共同经历", "羁绊" + i);
+  for (let i = 0; i < 8; i++) {
+    const c = E.createGoal({ type: "creative", title: "写灯谜" + i, goal: "写灯谜", tutor: "p1|林黛玉" });
+    assert(c.ok, c.error);
+  }
+  const before = JSON.stringify(store._raw);
+  const raw = R.collectRaw("run1", "林黛玉");
+  assert.equal(JSON.stringify(store._raw), before, "collectRaw 只读");
+  assert.equal(raw.promises.length, 10, "约定全量（collect 只留 6）");
+  assert(raw.experiences.length > 8, "经历全量（collect 只留 8），实得 " + raw.experiences.length);
+  assert.equal(raw.study.courses.length, 8, "同修课全量（collect 只留 6）");
+  assert.equal(raw.counts.promises, 10);
+  assert.equal(raw.counts.studyCourses, 8);
+  assert.equal(R.collect("run1", "林黛玉").promises.length, 6, "collect 仍按原上限截断");
 });
 
 console.log(`relation_archive: ${pass} pass, ${fail} fail`);

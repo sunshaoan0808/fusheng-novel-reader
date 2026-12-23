@@ -1,6 +1,6 @@
 /* App 端蒸馏核心 (2026-10-07 移植; 2026-11-28 升级为全套方案)。
  * 全套模式 (distill_prompt_full.js 在场时): 与 novel-distill 管线同源 ——
- * zaomeng+overlay 全套提示词、97 字段/24 组、出场门/占位词门禁/values 校验、
+ * zaomeng+overlay 全套提示词、98 字段/24 组、出场门/占位词门禁/values 校验、
  * 字段级仲裁合并 (证据强度记账/冻结字段/冲突队列)、按角色串行增量链。
  * 旧简化模式 (17 字段批量 JSON) 保留为 legacy: batchProfiles:true 或无全套模块时走。
  * 分级蒸馏 (2026-12-03): opts.charModes 可按人分流 full 精蒸 / batch 粗蒸
@@ -40,7 +40,7 @@ var FIELD_SPEC = [
 ];
 var PROFILE_FIELDS = FIELD_SPEC.map(function(f){ return f[0]; });
 /* 全套字段: 核心字段集 (旧 17) 供质量门完整度打分与批量模式使用;
- * 全套模块在场时 PROFILE_FIELDS 升级为 97 字段 (解析/合并/落卡口径)。 */
+ * 全套模块在场时 PROFILE_FIELDS 升级为 98 字段 (解析/合并/落卡口径)。 */
 var CORE_FIELDS = PROFILE_FIELDS.slice();
 var FIELD_GROUPS = (typeof DISTILL_PROMPT_FULL !== "undefined" && DISTILL_PROMPT_FULL.groups) || null;
 var FULL_MODE = !!FIELD_GROUPS;
@@ -557,6 +557,7 @@ async function distillNovelFull(chunks, characters, opts){
           details[ch].push({fields: fields, chunkId: chunk.id, md: "", stage: st});
           settled = true;
         }catch(e){
+          if(e && e.fatalConfig) throw e;
           onProgress(done, total, "失败 " + ch + " @ " + chunk.id + ": " + e.message);
           settled = true;
         }
@@ -625,7 +626,10 @@ async function distillNovelFull(chunks, characters, opts){
       });
       crossnameStripped = cnRes.stripped || [];
       crossnameUnverified = cnRes.unverified || [];
-    }catch(e){ console.warn('[fusheng]', e && e.message || e);  /* 复核失败不阻塞: 字段原样保留, 记录为空 */ }
+    }catch(e){
+      if(e && e.fatalConfig) throw e;
+      console.warn('[fusheng]', e && e.message || e);  /* 复核失败不阻塞: 字段原样保留, 记录为空 */
+    }
   }
   try{ Object.defineProperty(final, "crossnameStripped", {value: crossnameStripped, enumerable: false}); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   try{ Object.defineProperty(final, "crossnameUnverified", {value: crossnameUnverified, enumerable: false}); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -816,7 +820,7 @@ function appearsIn(text, charName, aliasIndex){
 
 /* 分级蒸馏 (2026-12-03 用户在分级建议上完善拍板): 同一轮里按角色分流——
  * charModes[ch]==="batch" 的走 legacy 批量粗蒸 (17 字段), 其余走全套精蒸
- * 链 (97 字段)。默认按戏份分级 (主角精、配角粗), 逐人可改; 粗蒸角色事后
+ * 链 (98 字段)。默认按戏份分级 (主角精、配角粗), 逐人可改; 粗蒸角色事后
  * 可单独精蒸补蒸升级 (以 [该角色] + charModes:{该角色:"full"} 再跑一轮即
  * 单人全链, 与 UI 的单人重蒸入口同形, 引擎层无需额外接口)。
  * 两组顺序执行: 共用同一 checkpoint 对象, 键都是 chunk|角色 且组间角色
@@ -931,7 +935,10 @@ async function distillNovelMixed(chunks, characters, opts){
       });
       crossnameStripped = cnRes.stripped || [];
       crossnameUnverified = cnRes.unverified || [];
-    }catch(e){ console.warn('[fusheng]', e && e.message || e);  /* 复核失败不阻塞: 字段原样保留, 记录为空 */ }
+    }catch(e){
+      if(e && e.fatalConfig) throw e;
+      console.warn('[fusheng]', e && e.message || e);  /* 复核失败不阻塞: 字段原样保留, 记录为空 */
+    }
   }
   try{ Object.defineProperty(merged, "crossnameStripped", {value: crossnameStripped, enumerable: false}); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   try{ Object.defineProperty(merged, "crossnameUnverified", {value: crossnameUnverified, enumerable: false}); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -1059,7 +1066,10 @@ async function distillNovelLegacy(chunks, characters, opts){
     try{
       var r = await distillOne(chunk, ch, {signal: opts.abortSignal});
       storeResult(chunk, ch, key, parseProfile(r.md), r.stage);
-    }catch(e){ console.warn('[fusheng]', e && e.message || e);  /* 单人也失败：留空，由合并阶段跳过 */ }
+    }catch(e){
+      if(e && e.fatalConfig) throw e;
+      console.warn('[fusheng]', e && e.message || e);  /* 单人也失败：留空，由合并阶段跳过 */
+    }
   }
 
   async function runTask(t){
@@ -1084,7 +1094,7 @@ async function distillNovelLegacy(chunks, characters, opts){
       try{
         var br = await distillMany(t.chunk, names, {withSummary: !!t.wantSummary, signal: opts.abortSignal});
         got = parseBatch(br.raw, names);
-      }catch(e){ err = e; }
+      }catch(e){ if(e && e.fatalConfig) throw e; err = e; }
       // 梗概先落 checkpoint：即使角色部分要回退，剧情阶段也不用重跑这块
       if(got && t.wantSummary && got.summary){
         checkpoint["sum_" + t.chunk.id] = {summary: normalizeSummary(t.chunk, got.summary)};
@@ -1118,6 +1128,7 @@ async function distillNovelLegacy(chunks, characters, opts){
       var r2 = await distillOne(t.chunk, t.ch, {signal: opts.abortSignal});
       storeResult(t.chunk, t.ch, t.key, parseProfile(r2.md), r2.stage);
     }catch(e){
+      if(e && e.fatalConfig) throw e;
       onProgress(done, total, "失败 " + t.ch + " @ " + t.chunk.id + ": " + e.message);
     }
     done++;

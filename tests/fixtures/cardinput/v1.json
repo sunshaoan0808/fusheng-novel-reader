@@ -1,0 +1,13 @@
+{
+  "name": "V1旧卡",
+  "description": "V1 扁平描述",
+  "personality": "安静",
+  "scenario": "旧街",
+  "first_mes": "你好 V1",
+  "mes_example": "<START>\n{{user}}: 嗨\n{{char}}: 你好",
+  "creatorcomment": "v1 作者注",
+  "character_version": "1.0",
+  "tags": ["古典", "旧卡"],
+  "extensions": {},
+  "unknown_legacy": {"keep": true}
+}

@@ -77,6 +77,8 @@ function normalize(e, index){
     priority: (index || 0) + 1,
     _legacyPriority: (isLegacyShape && typeof e.priority === "number") ? e.priority : null,
     constant: !!e.constant,
+    /* 条件门诊断（EJS 渲染后为空 / 显式条件失败 / minMessages 未达），供 build 逐条诊断 */
+    _conditionFailed: !!(e._conditionFailed || e.conditionFailed || e.condition === false || e.conditionMet === false || e.disabledByCondition),
     inclusionGroup: grp,
     knowers: arrOf(e.knowers).map(trimStr).filter(Boolean),
     groupWeight: (e.groupWeight === undefined || e.groupWeight === "" || e.groupWeight === null)
@@ -402,6 +404,24 @@ function evalEntry(e, text){
   return pHits;
 }
 
+/* 带原因码的单条目求值（A1 诊断）: 区分主词未命中 vs 辅词不符 */
+function evalEntryDiag(e, text){
+  if(e.constant) return {ok: true, m: 0, primaryHits: [], secondaryHits: [], reason: "matched"};
+  var pHitsArr = e.key.filter(function(k){ return keyMatches(k, text, e); });
+  if(!pHitsArr.length) return {ok: false, reason: "no-primary-hit", primaryHits: [], secondaryHits: []};
+  var sec = e.keysecondary, sHitsArr = [];
+  if(sec.length){
+    sHitsArr = sec.filter(function(k){ return keyMatches(k, text, e); });
+    var L = e.selectiveLogic;
+    var fail = (L === SELECTIVE.AND_ANY && !sHitsArr.length) ||
+      (L === SELECTIVE.AND_ALL && sHitsArr.length !== sec.length) ||
+      (L === SELECTIVE.NOT_ANY && sHitsArr.length > 0) ||
+      (L === SELECTIVE.NOT_ALL && sHitsArr.length === sec.length);
+    if(fail) return {ok: false, reason: "secondary-failed", primaryHits: pHitsArr, secondaryHits: sHitsArr};
+  }
+  return {ok: true, m: pHitsArr.length, primaryHits: pHitsArr, secondaryHits: sHitsArr, reason: "matched"};
+}
+
 /* 互斥组过滤: 每组只激活一条 (groupWeight 加权随机; prioritizeInclusion 时按 priority 取首)。 */
 function filterGroups(list){
   var groups = {}, nogroup = [];
@@ -452,88 +472,288 @@ function postFilter(list){
   return filterGroups(list);
 }
 
+/* 匹配内核（保留逐条诊断）: isMessages=true 时每条目用 depth 扫描最近 N 条消息。 */
+function matchDiag(entries, textOrMessages, msgCount, isMessages){
+  var list = normalizeAll(entries);
+  var msgs = isMessages ? (textOrMessages || []).map(function(m){
+    return typeof m === "string" ? m : str(m && m.content);
+  }) : null;
+  var plainText = isMessages ? "" : str(textOrMessages);
+  var textByDepth = {};
+  var pre = [], diagMap = {};
+  list.forEach(function(e){
+    var d = {
+      id: e.id, name: e.name, title: e.name, enabled: e.enabled,
+      constant: e.constant, priority: e.priority, placement: e.placement,
+      sourcePath: "lorebook#" + e.id,
+      reason: "", reasonDetail: "", primaryHits: [], secondaryHits: [], hits: [],
+      tokens: 0, selected: false
+    };
+    d.tokens = estTokens("- 《" + (e.name || "无标题") + "》：" + e.content);
+    diagMap[e.id] = d;
+    if(!e.enabled){ d.reason = "disabled"; return; }
+    if(e._conditionFailed){ d.reason = "condition-failed"; return; }
+    if(!e.constant && e.minMessages > 0 && msgCount != null && msgCount < e.minMessages){
+      d.reason = "condition-failed"; d.reasonDetail = "min-messages"; return;
+    }
+    var text = plainText;
+    if(isMessages && !e.constant){
+      var dep = e.depth || 4;
+      if(!Object.prototype.hasOwnProperty.call(textByDepth, dep)){
+        textByDepth[dep] = msgs.slice(-dep).join("\n");
+      }
+      text = textByDepth[dep];
+    }
+    var r = evalEntryDiag(e, text);
+    d.primaryHits = r.primaryHits || [];
+    d.secondaryHits = r.secondaryHits || [];
+    if(!r.ok){ d.reason = r.reason; return; }
+    e._m = r.m;
+    pre.push(e);
+  });
+  var finalList = postFilter(pre);
+  var finalSet = {};
+  finalList.forEach(function(e){ finalSet[e.id] = 1; });
+  pre.forEach(function(e){
+    var d = diagMap[e.id];
+    if(finalSet[e.id]){
+      d.reason = "matched"; d.selected = true;
+      d.hits = (d.primaryHits || []).concat(d.secondaryHits || []);
+    } else {
+      d.reason = (e.probability < 100) ? "probability-rejected" : "group-filtered";
+    }
+  });
+  return {list: list, matched: finalList, diags: list.map(function(e){ return diagMap[e.id]; })};
+}
+
 /* 匹配: entries 原始条目数组; text 文本(或消息数组, 见 matchMessages); msgCount 聊天消息数(供 minMessages)。 */
 function match(entries, text, msgCount){
-  var list = normalizeAll(entries);
-  text = str(text);
-  var out = [];
-  list.forEach(function(e){
-    if(!e.enabled) return;
-    if(!e.constant && e.minMessages > 0 && msgCount != null && msgCount < e.minMessages) return;
-    var m = evalEntry(e, text);
-    if(m < 0) return;
-    e._m = m;
-    out.push(e);
-  });
-  return postFilter(out);
+  return matchDiag(entries, text, msgCount, false).matched;
 }
 
 /* 按消息数组匹配: 每条目用 depth (默认 4) 决定扫描最近 N 条消息。 */
 function matchMessages(entries, messages, msgCount){
-  var list = normalizeAll(entries);
-  var msgs = (messages || []).map(function(m){
-    return typeof m === "string" ? m : str(m && m.content);
-  });
-  var out = [];
-  /* v37 性能: 同 depth 的消息拼接只做一次。原先每条目各自 slice+join,
-   * 200 条目 = 200 次全量字符串拼接, 是每次发送的主要延迟来源之一。 */
-  var textByDepth = {};
-  list.forEach(function(e){
-    if(!e.enabled) return;
-    if(!e.constant && e.minMessages > 0 && msgCount != null && msgCount < e.minMessages) return;
-    var text = "";
-    if(!e.constant){
-      var d = e.depth || 4;
-      if(!Object.prototype.hasOwnProperty.call(textByDepth, d)){
-        textByDepth[d] = msgs.slice(-d).join("\n");
-      }
-      text = textByDepth[d];
-    }
-    var m = evalEntry(e, text);
-    if(m < 0) return;
-    e._m = m;
-    out.push(e);
-  });
-  return postFilter(out);
+  return matchDiag(entries, messages, msgCount, true).matched;
 }
 
 /* 组装注入文本: textOrMessages 可为字符串或消息数组。
  * 返回 {text, placed:{anchor->文本}, hits:[{title, probability, priority}]}。
  * placement != default 的条目进 placed, 由调用方拼到对应 prompt 段 (personality->core 等)。 */
-function build(entries, textOrMessages, budgetTokens, msgCount, estFn){
+function build(entries, textOrMessages, budgetTokens, msgCount, estFn, opts){
   estFn = estFn || estTokens;
   budgetTokens = Math.max(0, num(budgetTokens, 0));
-  var matched = Array.isArray(textOrMessages)
-    ? matchMessages(entries, textOrMessages, msgCount)
-    : match(entries, textOrMessages, msgCount);
-  var lines = [], placed = {}, hits = [];
+  var isMessages = Array.isArray(textOrMessages);
+  var res = matchDiag(entries, textOrMessages, msgCount, isMessages);
+  var matched = res.matched;
+  var diagMap = {};
+  res.diags.forEach(function(d){ diagMap[d.id] = d; });
+  var lines = [], lineDiags = [], placed = {}, hits = [], placedHits = [];
+  /* 可选有界递归扫描：初始命中条目的 content 里若命中另一条世界书关键词，
+   * 再带入下一层；默认 maxDepth=2 / maxExtra=4，防止条目链无限膨胀。
+   * 未传 opts.recursive 或关闭时行为与旧版完全一致。 */
+  try{
+    var __rcOpt = (opts && opts.recursive != null) ? opts.recursive : null;
+    if(__rcOpt){
+      var __rc = normalizeRecursiveCfg(__rcOpt === true ? loadRecursiveCfg() : __rcOpt);
+      if(__rc.enabled){
+        var __list = normalizeAll(entries);
+        var __seen = {};
+        function __loreKey(e){ return String((e && (e.name || e.title)) || "") + "|" + String((e && e.content) || "").slice(0, 60); }
+        matched.forEach(function(e){ __seen[__loreKey(e)] = 1; });
+        var __frontier = matched.slice(), __added = [];
+        for(var __depth = 0; __depth < __rc.maxDepth && __added.length < __rc.maxExtra && __frontier.length; __depth++){
+          var __next = [];
+          for(var __pi = 0; __pi < __frontier.length && __added.length < __rc.maxExtra; __pi++){
+            var __seed = String((__frontier[__pi] && __frontier[__pi].content) || "");
+            if(!__seed) continue;
+            for(var __li = 0; __li < __list.length && __added.length < __rc.maxExtra; __li++){
+              var __e = __list[__li];
+              if(!__e || !__e.enabled || __e.constant) continue;
+              var __k = __loreKey(__e);
+              if(__seen[__k]) continue;
+              if(__e.minMessages > 0 && msgCount != null && msgCount < __e.minMessages) continue;
+              if(evalEntry(__e, __seed) < 0) continue;
+              __seen[__k] = 1;
+              __added.push(__e); __next.push(__e);
+            }
+          }
+          __frontier = __next;
+        }
+        if(__added.length) matched = matched.concat(__added);
+      }
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   matched.forEach(function(e){
-    if(hits.length >= LORE_MAX_HITS) return;
+    var d = diagMap[e.id];
     var line = "- 《" + (e.name || "无标题") + "》：" + e.content;
+    var tok = estFn(line);
+    if(d) d.tokens = tok;
+    if(hits.length + placedHits.length >= LORE_MAX_HITS){
+      if(d && d.selected){ d.selected = false; d.reason = "hit-limit"; }
+      return;
+    }
     var anchor = PLACEMENT_ANCHOR[e.placement];
     if(anchor){
       var cur = placed[anchor] || "";
       placed[anchor] = e.placementPosition === "before"
         ? line + (cur ? "\n" + cur : "")
         : (cur ? cur + "\n" : "") + line;
+      placedHits.push({title: e.name || "无标题", probability: e.probability, priority: e.priority});
     } else {
-      lines.push(line);
+      lines.push(line); lineDiags.push(d);
     }
     hits.push({title: e.name || "无标题", probability: e.probability, priority: e.priority});
   });
   /* 无条目级 budget (Janitor 无此字段): 只按总预算裁剪默认段 */
-  var used = 0, keptLines = [], keptIdx = [];
+  var used = 0, keptLines = [], keptDiags = [], keptIdx = [];
   for(var i = 0; i < lines.length; i++){
     var t = estFn(lines[i]);
-    if(used + t > budgetTokens) continue;
+    if(used + t > budgetTokens){
+      var bd = lineDiags[i];
+      if(bd){ bd.selected = false; bd.reason = "budget-exceeded"; bd.tokens = t; }
+      continue;
+    }
     used += t; keptLines.push(lines[i]); keptIdx.push(i);
+    if(lineDiags[i]) keptDiags.push(lineDiags[i]);
   }
   var keptHits = [];
   var di = 0;
-  hits.forEach(function(h, i){
-    if(keptIdx[di] === i){ keptHits.push(h); di++; }
+  hitIndexLoop:
+  for(var hi = 0; hi < hits.length; hi++){
+    if(keptIdx[di] === hi){ keptHits.push(hits[hi]); di++; }
+  }
+  keptHits = keptHits.concat(placedHits);
+  /* 预算只影响默认段；placed 条目本来直插对应段，不受默认预算裁剪 */
+  return {text: keptLines.join("\n"), placed: placed, hits: keptHits, diagnostics: res.diags,
+    used: used, budget: budgetTokens, hitLimit: LORE_MAX_HITS};
+}
+
+/* ===== 试跑 (dry run): 同一匹配内核, 但确定性 + 逐条原因, 不写任何状态 =====
+ * 与真跑的差异仅三处, 均为“预览可见性”服务:
+ *   1) probability 不掷骰 —— 掷骰会让预览每次不同, 用户无法据此排查;
+ *      所以概率 >0 的条目照常入选并暴露 probability 供 UI 提示“真跑会掷骰”。
+ *   2) 互斥组按 prioritizeInclusion/priority 确定性选一条 (与 filterGroups 优先分支同口径)。
+ *   3) 知情人隔离 (knowers) 在预览里显式给出 knower-filtered 原因;
+ *      真跑时该过滤发生在 prompt.js 的 loreForKnower (进内核之前), 试跑需要自己算。
+ * 预算/单轮上限/placement 与 build 同一段算法, 保证“预览=真注入”。 */
+function dryRun(entries, textOrMessages, opts){
+  opts = opts || {};
+  var budgetTokens = Math.max(0, num(opts.budget, 900));
+  var knower = trimStr(opts.knower);
+  var isMessages = Array.isArray(textOrMessages);
+  var msgCount = opts.msgCount != null ? opts.msgCount : (isMessages ? textOrMessages.length : null);
+  var list = normalizeAll(entries);
+  var msgs = isMessages ? textOrMessages.map(function(m){
+    return typeof m === "string" ? m : str(m && m.content);
+  }) : null;
+  var plainText = isMessages ? msgs.join("\n") : str(textOrMessages);
+  var textByDepth = {};
+  var diags = [], pre = [], diagMap = {};
+  list.forEach(function(e){
+    var scan = plainText;
+    if(isMessages && !e.constant){
+      var dep = e.depth || 4;
+      if(!Object.prototype.hasOwnProperty.call(textByDepth, dep))
+        textByDepth[dep] = msgs.slice(-dep).join("\n");
+      scan = textByDepth[dep];
+    }
+    var d = {
+      id: e.id, name: e.name, title: e.name, enabled: e.enabled,
+      constant: e.constant, priority: e.priority, placement: e.placement,
+      placementPosition: e.placementPosition, depth: e.depth,
+      sourcePath: "lorebook#" + e.id,
+      reason: "", reasonDetail: "", primaryHits: [], secondaryHits: [], hits: [],
+      tokens: estTokens("- 《" + (e.name || "无标题") + "》：" + e.content),
+      selected: false, probability: e.probability,
+      knowers: e.knowers.slice(), inclusionGroup: e.inclusionGroup.slice()
+    };
+    diags.push(d); diagMap[e.id] = d;
+    if(!e.enabled){ d.reason = "disabled"; return; }
+    if(e._conditionFailed){ d.reason = "condition-failed"; return; }
+    if(e.minMessages > 0 && msgCount != null && msgCount < e.minMessages){
+      d.reason = "condition-failed"; d.reasonDetail = "min-messages"; return;
+    }
+    /* 知情人隔离: 与 prompt.js loreForKnower 同口径 (名单空=人人可知) */
+    if(e.knowers.length && (!knower || e.knowers.indexOf(knower) < 0)){
+      d.reason = "knower-filtered"; return;
+    }
+    var r = evalEntryDiag(e, scan);
+    d.primaryHits = r.primaryHits || [];
+    d.secondaryHits = r.secondaryHits || [];
+    if(!r.ok){ d.reason = r.reason; return; }
+    if(e.probability <= 0){ d.reason = "probability-rejected"; return; }
+    e._m = r.m;
+    pre.push(e);
   });
-  return {text: keptLines.join("\n"), placed: placed, hits: keptHits};
+  /* 排序同 postFilter (keyMatchPriority → priority), 但无 probability 掷骰 */
+  pre.sort(function(a, b){
+    var ka = a.keyMatchPriority ? -(a._m || 0) : 0;
+    var kb = b.keyMatchPriority ? -(b._m || 0) : 0;
+    if(ka !== kb) return ka - kb;
+    return a.priority - b.priority;
+  });
+  /* 互斥组: 确定性 (prioritizeInclusion 或 priority 最小者胜, 平局取靠前) */
+  var groupWinner = {};
+  pre.forEach(function(e){
+    e.inclusionGroup.forEach(function(g){
+      var w = groupWinner[g];
+      if(w == null){ groupWinner[g] = e; return; }
+      var better = (e.prioritizeInclusion && !w.prioritizeInclusion) ||
+        (e.prioritizeInclusion === w.prioritizeInclusion && e.priority < w.priority);
+      if(better) groupWinner[g] = e;
+    });
+  });
+  var kept = pre.filter(function(e){
+    if(!e.inclusionGroup.length) return true;
+    return e.inclusionGroup.every(function(g){ return groupWinner[g] === e; });
+  });
+  var keptSet = {};
+  kept.forEach(function(e){ keptSet[e.id] = 1; });
+  pre.forEach(function(e){
+    var d = diagMap[e.id];
+    if(!d) return;
+    if(keptSet[e.id]){
+      d.reason = "matched"; d.selected = true;
+      d.hits = (d.primaryHits || []).concat(d.secondaryHits || []);
+    } else d.reason = "group-filtered";
+  });
+  /* 单轮上限 + 预算裁剪: 与 build 同序同算法 */
+  var lines = [], lineDiags = [], placed = {}, slotCount = 0;
+  kept.forEach(function(e){
+    var d = diagMap[e.id];
+    var line = "- 《" + (e.name || "无标题") + "》：" + e.content;
+    if(slotCount >= LORE_MAX_HITS){
+      if(d){ d.selected = false; d.reason = "hit-limit"; }
+      return;
+    }
+    slotCount++;
+    var anchor = PLACEMENT_ANCHOR[e.placement];
+    if(anchor){
+      var cur = placed[anchor] || "";
+      placed[anchor] = e.placementPosition === "before"
+        ? line + (cur ? "\n" + cur : "")
+        : (cur ? cur + "\n" : "") + line;
+    }else{ lines.push(line); lineDiags.push(d); }
+  });
+  var used = 0, out = [];
+  for(var i = 0; i < lines.length; i++){
+    var tk = estTokens(lines[i]);
+    if(used + tk > budgetTokens){
+      var bd = lineDiags[i];
+      if(bd){ bd.selected = false; bd.reason = "budget-exceeded"; bd.tokens = tk; }
+      continue;
+    }
+    used += tk; out.push(lines[i]);
+  }
+  return {
+    sample: plainText, isMessages: !!isMessages, knower: knower, msgCount: msgCount,
+    budget: budgetTokens, used: used, hitLimit: LORE_MAX_HITS, hitCount: slotCount,
+    text: out.join("\n"), placed: placed, diagnostics: diags,
+    selected: diags.filter(function(d){ return d.selected; }).map(function(d){
+      return {id: d.id, name: d.name, title: d.title, tokens: d.tokens,
+        sourcePath: d.sourcePath, hits: d.hits, placement: d.placement};
+    })
+  };
 }
 
 /* ST 世界书 JSON -> 本机条目 (别名映射见规格 1.5 NLe; 缺字段走 Janitor 默认)。
@@ -699,6 +919,22 @@ function exportST(list){
   return {entries: entries};
 }
 
+var RECURSIVE_KEY = "nd_rp_lore_recursive_v1";
+function normalizeRecursiveCfg(c){
+  c = (c && typeof c === "object") ? c : {};
+  var d = Math.max(0, Math.min(4, parseInt(c.maxDepth, 10)));
+  if(!isFinite(d)) d = 2;
+  var x = Math.max(0, Math.min(12, parseInt(c.maxExtra, 10)));
+  if(!isFinite(x)) x = 4;
+  return { enabled: c.enabled !== false, maxDepth: d, maxExtra: x };
+}
+function loadRecursiveCfg(){
+  try{
+    if(typeof localStorage === "undefined") return normalizeRecursiveCfg({});
+    var raw = localStorage.getItem(RECURSIVE_KEY);
+    return normalizeRecursiveCfg(raw ? JSON.parse(raw) : {});
+  }catch(e){ return normalizeRecursiveCfg({}); }
+}
 return {
   SELECTIVE: SELECTIVE,
   SELECTIVE_NAMES: SELECTIVE_NAMES,
@@ -706,12 +942,17 @@ return {
   PLACEMENT_ANCHOR: PLACEMENT_ANCHOR,
   EVENT_FIELD_LABELS: EVENT_FIELD_LABELS,
   LORE_MAX_HITS: LORE_MAX_HITS,
+  RECURSIVE_KEY: RECURSIVE_KEY,
+  normalizeRecursiveCfg: normalizeRecursiveCfg,
+  loadRecursiveCfg: loadRecursiveCfg,
   normalize: normalize,
   normalizeAll: normalizeAll,
   keyMatches: keyMatches,
   match: match,
   matchMessages: matchMessages,
   build: build,
+  matchDiag: matchDiag,
+  dryRun: dryRun,
   importST: importST,
   exportST: exportST,
   estTokens: estTokens

@@ -57,6 +57,29 @@ function lockOf(ctx){
   if(spoilerUnlocked) return null;
   return (ctx && ctx.spoiler) || null;
 }
+/* ---------- Horon P0 借鉴：统一门禁结果 / 规则审计 / 事件（无 RP_RULES 时降级 no-op） ---------- */
+function _rules(){
+  try{ return (typeof RP_RULES !== "undefined") ? RP_RULES : null; }catch(e){ return null; }
+}
+function _scope(ctx){ return (ctx && (ctx.chatId || ctx.runId || ctx.travId)) || "assistant"; }
+function _gateRes(ruleId, ok, opts){
+  var R = _rules();
+  if(R && typeof R.result === "function") return R.result(ruleId, ok, opts);
+  opts = opts || {};
+  return { ok: !!ok, ruleId: ruleId, status: opts.status || (ok ? "allowed" : "blocked"),
+    reason: opts.reason || "", missing: opts.missing || [], evidence: opts.evidence || {},
+    retry: opts.retry || "", at: Date.now() };
+}
+function _note(ruleId, outcome, detail){
+  var R = _rules();
+  if(R && typeof R.note === "function"){ try{ R.note(ruleId, outcome, detail); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
+}
+function _emit(type, payload, ctx){
+  var R = _rules();
+  if(R && typeof R.emit === "function"){ try{ R.emit(type, payload, _scope(ctx)); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
+}
+var SPOILER_RULES = ["spoiler.chapter-boundary", "spoiler.stage-boundary", "spoiler.outline-lock",
+  "spoiler.foreshadow-boundary", "spoiler.search-boundary"];
 
 /* ================= 只读工具 ================= */
 function tListBooks(args, ctx){
@@ -132,7 +155,14 @@ function tSearchWorldbook(args, ctx){
     if(typeof getLore === "function"){
       (getLore(r, args.name || ctx.charName) || []).forEach(function(e, li){
         var t = e.title || e.name || "", c = e.content || "";
-        if(!kw || (t + c).indexOf(kw) >= 0) out.push("[自建#" + (li + 1) + "] " + t + "：" + S(c, 260));
+        var ks = [];
+        ["keys", "key", "trigger_keywords"].forEach(function(k){
+          var v = e && e[k];
+          if(Array.isArray(v)) ks = ks.concat(v);
+          else if(typeof v === "string" && v) ks.push(v);
+        });
+        var hay = t + " " + ks.join(" ") + " " + c;
+        if(!kw || hay.indexOf(kw) >= 0) out.push("[自建#" + (li + 1) + "] " + t + "：" + S(c, 260));
       });
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -207,9 +237,17 @@ function tStageDetail(args, ctx){
   }
   var st = stages[idx]; if(!st) return "没有这一幕。";
   var lock = lockOf(ctx);
-  if(lock && idx > lock.stageIdx)
+  if(lock && idx > lock.stageIdx){
+    var _sr = _gateRes("spoiler.stage-boundary", false, {
+      reason: "当前只解锁到第 " + (lock.stageIdx + 1) + " 幕，第 " + (idx + 1) + " 幕内容被防剧透锁挡住",
+      missing: ["用户明确说「不怕剧透」解锁"],
+      evidence: { runId: r, stageIndex: idx, stageIdx: lock.stageIdx, stageId: st.id, title: st.title },
+      retry: "unlock_spoiler"
+    });
+    _note(_sr.ruleId, "blocked", _sr);
     return "第" + (idx + 1) + "幕 · " + st.title + "（共 " + (st.nodeIds || []).length +
       " 节点）。防剧透：内容先藏着，你说「不怕剧透」我就全讲。";
+  }
   var nodes = (dd.nodes || []).filter(function(n){ return n.stageId === st.id; });
   var lines = ["第" + (idx + 1) + "幕 · " + st.title, "梗概：" + S(st.description, 400)];
   if(st.opening && st.opening.text) lines.push("预生成开场：" + S(st.opening.text, 200));
@@ -269,8 +307,16 @@ function tOutline(args, ctx){
   var run = runOf(r); if(!run) return "没有这本书的数据。";
   var md = run.outline_md || "";
   if(typeof md !== "string" || !md.trim()) return "《" + novelOf(r) + "》没有蒸馏出全书大纲。";
-  if(lockOf(ctx))
+  if(lockOf(ctx)){
+    var _or = _gateRes("spoiler.outline-lock", false, {
+      reason: "全书大纲含结局走向，当前剧情线防剧透锁定中",
+      missing: ["用户明确说「不怕剧透」解锁"],
+      evidence: { runId: r, stageIdx: lockOf(ctx).stageIdx, chunkMax: lockOf(ctx).chunkMax },
+      retry: "unlock_spoiler"
+    });
+    _note(_or.ruleId, "blocked", _or);
     return "《" + novelOf(r) + "》的大纲涵盖全书（含结局走向），你正在演这本书的剧情线，先藏着防剧透。你说「不怕剧透」我就把大纲讲给你。";
+  }
   var PART = 5500, totalP = Math.max(1, Math.ceil(md.length / PART));
   var part = Math.min(totalP, Math.max(1, parseInt(args.part, 10) || 1));
   var seg = md.slice((part - 1) * PART, part * PART);
@@ -301,7 +347,53 @@ function origGate(ctx, runId, totalCh){
   var run = runOf(runId) || {};
   var ratio = run.n_chunks ? (lock.chunkMax / run.n_chunks) : 0;
   var allowed = run.n_chunks ? Math.ceil(totalCh * Math.min(1, Math.max(0, ratio))) : Math.min(totalCh, lock.chunkMax || 1);
-  return {allowed: Math.max(1, Math.min(totalCh, allowed)), gated: true};
+  return {allowed: Math.max(1, Math.min(totalCh, allowed)), gated: true, chunkMax: lock.chunkMax, stageIdx: lock.stageIdx};
+}
+/* 纯诊断：不写审计、不改状态，回答“某章/当前锁为何被挡、缺什么”。 */
+function explainSpoiler(ctx, query){
+  query = query || {};
+  var lock = lockOf(ctx);
+  if(!lock){
+    return _gateRes("spoiler.chapter-boundary", true, {
+      reason: spoilerUnlocked ? "用户已明确解锁剧透" : "当前没有进行中的剧情线锁",
+      evidence: { locked: false, spoilerUnlocked: !!spoilerUnlocked, query: query },
+      status: "allowed"
+    });
+  }
+  var runId = query.runId || (ctx && ctx.runId) || null;
+  if(query.chapter != null && runId){
+    var run = runOf(runId) || {};
+    var total = parseInt(query.total, 10) || 0;
+    var gate = total ? origGate(ctx, runId, total) : null;
+    var allowed = gate ? gate.allowed : (run.n_chunks ? Math.min(run.n_chunks, lock.chunkMax) : lock.chunkMax);
+    var n = Math.max(1, parseInt(query.chapter, 10) || 1);
+    if(gate && n <= allowed){
+      return _gateRes("spoiler.chapter-boundary", true, {
+        reason: "第 " + n + " 章在已演进度放行范围内",
+        evidence: { runId: runId, chapter: n, allowed: allowed, total: total, stageIdx: lock.stageIdx, chunkMax: lock.chunkMax },
+        status: "allowed"
+      });
+    }
+    if(!gate && n <= allowed){
+      return _gateRes("spoiler.chapter-boundary", true, {
+        reason: "第 " + n + " 章在已演进度放行范围内",
+        evidence: { runId: runId, chapter: n, allowed: allowed, stageIdx: lock.stageIdx, chunkMax: lock.chunkMax },
+        status: "allowed"
+      });
+    }
+    return _gateRes("spoiler.chapter-boundary", false, {
+      reason: "第 " + n + " 章超出已演进度放行的前 " + allowed + " 章",
+      missing: ["用户明确说「不怕剧透」解锁"],
+      evidence: { runId: runId, chapter: n, allowed: allowed, total: total || null, stageIdx: lock.stageIdx, chunkMax: lock.chunkMax },
+      retry: "unlock_spoiler"
+    });
+  }
+  return _gateRes("spoiler.chapter-boundary", false, {
+    reason: "剧情线防剧透锁定中（当前幕序号 " + lock.stageIdx + "，已演进块 " + lock.chunkMax + "）",
+    missing: ["用户明确说「不怕剧透」解锁"],
+    evidence: { runId: runId, stageIdx: lock.stageIdx, chunkMax: lock.chunkMax },
+    retry: "unlock_spoiler"
+  });
 }
 function origHits(data, kw, allowed, limit){
   var hits = [];
@@ -321,6 +413,8 @@ async function tSearchOriginal(args, ctx){
   var g = await origData(args, ctx);
   if(g.err) return g.err;
   var gate = origGate(ctx, g.runId, g.data.chapters.length);
+  if(gate.gated) _note("spoiler.search-boundary", "hit", { runId: g.runId, keyword: kw,
+    allowed: gate.allowed, total: g.data.chapters.length, stageIdx: gate.stageIdx, chunkMax: gate.chunkMax });
   var hits = origHits(g.data, kw, gate.allowed, 5);
   var head = "《" + (g.data.title || novelOf(g.runId)) + "》原著里搜「" + kw + "」";
   if(gate.gated) head += "（防剧透：只搜已演进度内的前 " + gate.allowed + " 章）";
@@ -333,9 +427,18 @@ async function tReadOriginal(args, ctx){
   var total = g.data.chapters.length;
   var n = Math.min(total, Math.max(1, parseInt(args.chapter, 10) || 1));
   var gate = origGate(ctx, g.runId, total);
-  if(n > gate.allowed)
+  if(n > gate.allowed){
+    var _br = _gateRes("spoiler.chapter-boundary", false, {
+      reason: "第 " + n + " 章被防剧透锁挡住：当前只放行前 " + gate.allowed + " 章",
+      missing: ["用户明确说「不怕剧透」解锁"],
+      evidence: { runId: g.runId, chapter: n, total: total, allowed: gate.allowed,
+        stageIdx: gate.stageIdx, chunkMax: gate.chunkMax },
+      retry: "unlock_spoiler"
+    });
+    _note(_br.ruleId, "blocked", _br);
     return "第 " + n + " 章被防剧透锁挡住：你正在演这本书，目前只放行前 " + gate.allowed +
       " 章的原文。说「不怕剧透」解锁后再读。";
+  }
   var ch = g.data.chapters[n - 1];
   var body = String(ch.x || "");
   return "《" + (g.data.title || novelOf(g.runId)) + "》第 " + n + "/" + total + " 章 " + (ch.t || "") + "：\n" +
@@ -349,6 +452,8 @@ async function tCompareOriginal(args, ctx){
   var g = await origData(args, ctx);
   if(g.err) return g.err;
   var gate = origGate(ctx, g.runId, g.data.chapters.length);
+  if(gate.gated) _note("spoiler.search-boundary", "hit", { runId: g.runId, topic: q,
+    allowed: gate.allowed, total: g.data.chapters.length, stageIdx: gate.stageIdx, chunkMax: gate.chunkMax });
   var hits = origHits(g.data, q, gate.allowed, 3);
   var L = ["【原著里的「" + q + "」】《" + (g.data.title || novelOf(g.runId)) + "》" +
     (gate.gated ? "（防剧透：只取已演进度内前 " + gate.allowed + " 章的命中）" : "")];
@@ -400,6 +505,8 @@ function tForeshadow(args, ctx){
   var head = "伏笔共 " + fs.length + " 条：已回收 " + (counts.resolved || 0) + "、半回收 " +
     (counts.partial || 0) + "、未回收 " + (counts.open || 0) + "。" +
     (hidden ? "（另有 " + hidden + " 条埋在你还没演到的地方，防剧透已隐藏）" : "");
+  if(cmax != null) _note("spoiler.foreshadow-boundary", hidden ? "blocked" : "hit", {
+    runId: r, hidden: hidden, chunkMax: cmax, total: fs.length, keyword: kw });
   return head + (out.length ? "\n" + out.slice(0, 12).join("\n") : "\n没有匹配的伏笔。");
 }
 
@@ -455,6 +562,46 @@ function resolveStage(ctx, args){
   if(idx < 0) return {err: "找不到这一幕。本书共 " + stages.length + " 幕：" +
     stages.map(function(s, i){ return (i + 1) + "." + s.title; }).join(" ")};
   return {runId: r, dd: dd, stages: stages, idx: idx, stage: stages[idx]};
+}
+/* 解析自建/原著幕（含隐藏幕与编辑后标题）：删除等写操作必须先固定目标身份。
+ * 先按可见合并列表 resolveStage 走原语义；找不到再按「原始卡 + 自建幕 + 编辑覆盖」
+ * 的完整顺序找（含隐藏），避免隐藏/改名后把“按名字找不到”误当“已删除”。 */
+function resolveStageAny(ctx, args){
+  var rs = resolveStage(ctx, args);
+  if(!rs.err) return rs;
+  var r = rid(ctx, args); if(!r) return rs;
+  if(typeof RP_WCOVERRIDE === "undefined" || args.stage == null) return rs;
+  var ov = RP_WCOVERRIDE.load(r);
+  var raw = null;
+  try{ raw = (typeof window !== "undefined" && window["__WORLDCARD_" + r]) || null; }catch(e){ raw = null; }
+  var dd0 = raw && (raw.directorDefinitions || [])[0];
+  var pool = [];
+  ((dd0 && dd0.stages) || []).forEach(function(s){
+    if(!s) return;
+    var ed = (ov.editedStages || {})[s.id] || {};
+    pool.push({id: s.id, title: ed.title || s.title || "", origTitle: s.title || ""});
+  });
+  (ov.addedStages || []).forEach(function(as){
+    if(!as) return;
+    var ed = (ov.editedStages || {})[as.id] || {};
+    pool.push({id: as.id, title: ed.title || as.title || "", origTitle: as.title || ""});
+  });
+  var want = String(args.stage), hit = null, i;
+  for(i = 0; i < pool.length; i++){
+    if(String(pool[i].id) === want){ hit = pool[i]; break; }
+  }
+  if(!hit) for(i = 0; i < pool.length; i++){
+    if(pool[i].title === want || pool[i].origTitle === want){ hit = pool[i]; break; }
+  }
+  if(!hit && /^\d+$/.test(want)){
+    var n = +want - 1;
+    if(n >= 0 && n < pool.length) hit = pool[n];
+  }
+  if(!hit) for(i = 0; i < pool.length; i++){
+    if((pool[i].title || "").indexOf(want) >= 0 || (pool[i].origTitle || "").indexOf(want) >= 0){ hit = pool[i]; break; }
+  }
+  if(!hit) return rs;
+  return {runId: r, stage: {id: hit.id, title: hit.title}, idx: pool.indexOf(hit), stages: pool, full: true};
 }
 function tListCustom(args, ctx){
   var r = rid(ctx, args); if(!r) return "先告诉我是哪本书。";
@@ -528,10 +675,20 @@ function wEditNode(args, ctx){
   return "节点「" + hit.title + "」已改好（本地覆盖）。";
 }
 function wDeleteStage(args, ctx){
-  var rs = resolveStage(ctx, args); if(rs.err) return rs.err;
-  if(!RP_WCOVERRIDE.isCustomStage(rs.runId, rs.stage.id))
+  var rs = resolveStageAny(ctx, args);
+  if(rs.err){
+    try{ Object.defineProperty(args, "_stageDeleted", {value: false, configurable: true}); }catch(e){}
+    return rs.err;
+  }
+  /* 目标身份在执行前固定成 id：改名/隐藏后复核仍按同一 id，不再按标题猜。 */
+  try{ Object.defineProperty(args, "_targetStageId", {value: rs.stage.id, configurable: true}); }catch(e){}
+  if(!RP_WCOVERRIDE.isCustomStage(rs.runId, rs.stage.id)){
+    try{ Object.defineProperty(args, "_stageDeleted", {value: false, configurable: true}); }catch(e){}
     return "这一幕是原著幕，不能删；可以让我把它隐藏（hide_stage）。";
-  RP_WCOVERRIDE.deleteStage(rs.runId, rs.stage.id);
+  }
+  var ok = RP_WCOVERRIDE.deleteStage(rs.runId, rs.stage.id);
+  try{ Object.defineProperty(args, "_stageDeleted", {value: !!ok, configurable: true}); }catch(e){}
+  if(!ok) return "删除自建幕「" + rs.stage.title + "」失败：覆盖层里已找不到这一幕。";
   return "自建幕「" + rs.stage.title + "」及其节点已删除。";
 }
 function wHideStage(args, ctx){
@@ -906,18 +1063,30 @@ function verifyStageId(rid2, want){
   var w = String(want);
   var ov = RP_WCOVERRIDE.load(rid2);
   var pool = [];
+  var edited = ov.editedStages || {};
+  function withEdit(st){
+    var ed = edited[st.id] || {};
+    return {id: st.id, title: ed.title || st.title || "", origTitle: st.title || ""};
+  }
   try{
     var raw = (typeof window !== "undefined" && window["__WORLDCARD_" + rid2]) || null;
     var dd0 = raw && (raw.directorDefinitions || [])[0];
-    ((dd0 && dd0.stages) || []).forEach(function(s){ if(s) pool.push(s); });
+    ((dd0 && dd0.stages) || []).forEach(function(s){ if(s) pool.push(withEdit(s)); });
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   (ov.addedStages || []).forEach(function(as){
+    var st = withEdit(as);
     var at = -1;
     if(as.afterId) for(var i = 0; i < pool.length; i++) if(pool[i].id === as.afterId) at = i;
-    if(at >= 0) pool.splice(at + 1, 0, as); else pool.push(as);
+    if(at >= 0) pool.splice(at + 1, 0, st); else pool.push(st);
   });
   for(var j = 0; j < pool.length; j++){
-    if(String(pool[j].id) === w || String(j + 1) === w || (pool[j].title || "").indexOf(w) >= 0)
+    if(String(pool[j].id) === w) return pool[j].id;
+  }
+  for(j = 0; j < pool.length; j++){
+    if(pool[j].title === w || pool[j].origTitle === w) return pool[j].id;
+  }
+  for(j = 0; j < pool.length; j++){
+    if(String(j + 1) === w || (pool[j].title || "").indexOf(w) >= 0 || (pool[j].origTitle || "").indexOf(w) >= 0)
       return pool[j].id;
   }
   return null;
@@ -967,15 +1136,14 @@ var VERIFIES = {
   delete_stage: function(a, ctx){
     var ridD = (a && a.runId) || (ctx && ctx.runId);
     if(!ridD || typeof RP_WCOVERRIDE === "undefined") return "⚠ 复核条件不足";
-    var wantD = String(a.stage == null ? "" : a.stage);
+    if(!a || a._stageDeleted !== true) return "⚠ 复核：未确认删除（执行未成功）";
+    var tid = a._targetStageId;
+    if(tid == null) return "⚠ 复核：缺少目标幕身份";
     var ovD = RP_WCOVERRIDE.load(ridD);
-    var inAdded = (ovD.addedStages || []).some(function(s){
-      return String(s.id) === wantD || s.title === a.stage ||
-        (wantD && (s.title || "").indexOf(wantD) >= 0);
-    });
+    var inAdded = (ovD.addedStages || []).some(function(s){ return String(s.id) === String(tid); });
     var inMerged = false;
     try{ inMerged = (RP_WCOVERRIDE.listStages(ridD) || []).some(function(x){
-      return x.title === a.stage || String(x.id) === wantD; }); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+      return String(x.id) === String(tid); }); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     return (inAdded || inMerged) ? "⚠ 这一幕还在列表里" : "已回读确认删除";
   },
   add_node: function(a, ctx){
@@ -1055,9 +1223,14 @@ var VERIFIES = {
  * nd_asst_ 键族已入 RP_STORE 真搬家名单：写入先落 LS 再 syncBig 搬进 IDB 并删副本，
  * 同步读先问 MEM 镜像（warmCache 预热）、未命中回落 LS。无 RP_STORE 时纯 LS。 */
 function asstStoreGet(k){
+  /* localStorage 副本由 asstStoreSet 先写；存在时它不会旧于 RP_STORE 的内存镜像
+   * （真搬家完成后 LS 副本才被删，之后才只能靠 getSync 读 MEM）。优先读 LS，
+   * 避免缓存落后时把已忘掉的记忆又读回来。 */
+  var lv = null;
+  try{ lv = localStorage.getItem(k); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  if(lv != null) return lv;
   var s = null;
   try{ if(typeof RP_STORE !== "undefined") s = RP_STORE.getSync(k); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  if(s == null){ try{ s = localStorage.getItem(k); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
   return s;
 }
 function asstStoreSet(k, v){
@@ -1163,19 +1336,26 @@ function restoreSnap(snap){
     }
     RP_WRITER.saveCustomChars(list);
   }else if(snap.kind === "asstmem"){
-    memSave(snap.prev);
+    if(snap.key) memSaveKey(snap.key, snap.prev); else memSave(snap.prev);
   }else if(snap.kind === "plotplan"){
     if(snap.prev == null) RP_PLOTPLAN.clear(snap.id); else RP_PLOTPLAN.set(snap.id, snap.prev);
   }else if(snap.kind === "inject"){
     if(typeof asstUndoInject === "function") asstUndoInject(snap.text);
   }
 }
-SNAPS.remember = function(){ return {kind: "asstmem", prev: memLoad()}; };
+SNAPS.remember = function(a, ctx){ return {kind: "asstmem", key: memKeyOf(ctx), prev: memLoad(ctx)}; };
 SNAPS.forget_memory = SNAPS.remember;
-VERIFIES.remember = function(a){
-  return memLoad().indexOf(String(a.text || "").trim()) >= 0 ? "记忆现有 " + memLoad().length + " 条" : "⚠ 没记上";
+VERIFIES.remember = function(a, ctx){
+  return memLoad(ctx).indexOf(String(a.text || "").trim()) >= 0 ? "记忆现有 " + memLoad(ctx).length + " 条" : "⚠ 没记上";
 };
-VERIFIES.forget_memory = function(){ return "记忆现有 " + memLoad().length + " 条"; };
+VERIFIES.forget_memory = function(a, ctx){
+  var t = String((a && a.text) || "").trim();
+  var m = memLoad(ctx);
+  if(a && a._forgetDeleted === 0) return "未删除任何条目（记忆里没有匹配），记忆现有 " + m.length + " 条";
+  var still = !!t && m.some(function(x){ return String(x).indexOf(t) >= 0; });
+  if(still) return "⚠ 记忆里仍有匹配「" + t + "」的条目（现有 " + m.length + " 条）";
+  return "已回读确认忘掉，记忆现有 " + m.length + " 条";
+};
 PREVIEWS.set_plot_plan = function(a, ctx){
   var old = "（无）";
   try{
@@ -1274,28 +1454,43 @@ function handlePlanCall(call, hooks){
 
 /* ================= 助手长期记忆 (二档⑦: 用户批准才存) ================= */
 var MEM_KEY = "nd_asst_memory_v1";
-function memLoad(){
-  try{ var m = JSON.parse(asstStoreGet(MEM_KEY) || "[]"); return Array.isArray(m) ? m : []; }
+/* 键维度 = worldKind + worldId；没有世界上下文时沿用全局默认键（兼容存量与首页助手）。 */
+function memKeyOf(ctx){
+  try{
+    if(ctx && ctx.worldKind && ctx.worldId != null && String(ctx.worldId) !== "")
+      return MEM_KEY + "::" + encodeURIComponent(String(ctx.worldKind)) + "::" + encodeURIComponent(String(ctx.worldId));
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return MEM_KEY;
+}
+function memLoad(ctx){
+  var key = memKeyOf(ctx);
+  try{ var m = JSON.parse(asstStoreGet(key) || "[]"); return Array.isArray(m) ? m : []; }
   catch(e){ return []; }
 }
-function memSave(m){
-  asstStoreSet(MEM_KEY, JSON.stringify((m || []).slice(-50)));
+function memSaveKey(key, m){
+  asstStoreSet(key || MEM_KEY, JSON.stringify((m || []).slice(-50)));
 }
-function wRemember(a){
-  var t = String(a.text || "").trim();
+function memSave(m, ctx){ memSaveKey(memKeyOf(ctx), m); }
+function wRemember(a, ctx){
+  var t = String((a && a.text) || "").trim();
   if(!t) return "要记什么，给我一句话。";
-  var m = memLoad();
+  var m = memLoad(ctx);
   if(m.indexOf(t) >= 0) return "这条我已经记着了。";
-  m.push(t); memSave(m);
+  m.push(t); memSave(m, ctx);
   return "记住了：「" + t + "」。以后每次对话我都会带着它，想让我忘掉就说「忘掉：…」。";
 }
-function wForgetMemory(a){
-  var t = String(a.text || "").trim();
-  var m = memLoad();
+function wForgetMemory(a, ctx){
+  var t = String((a && a.text) || "").trim();
+  var m = memLoad(ctx);
   var n = m.filter(function(x){ return x.indexOf(t) < 0; });
-  if(n.length === m.length) return "记忆里没有匹配「" + t + "」的。现有记忆：" + (m.join("；") || "（空）");
-  memSave(n);
-  return "已忘掉 " + (m.length - n.length) + " 条匹配的记忆，现剩 " + n.length + " 条。";
+  var removed = m.length - n.length;
+  try{ Object.defineProperty(a, "_forgetDeleted", {value: removed, configurable: true}); }catch(e){}
+  if(!removed) return "记忆里没有匹配「" + t + "」的。现有记忆：" + (m.join("；") || "（空）");
+  memSave(n, ctx);
+  var back = memLoad(ctx);
+  if(back.some(function(x){ return String(x).indexOf(t) >= 0; }))
+    return "忘掉失败：写入后读回仍有匹配「" + t + "」的条目（现有 " + back.length + " 条）。";
+  return "已忘掉 " + removed + " 条匹配的记忆，现剩 " + back.length + " 条。";
 }
 
 /* ================= 工具注册表 ================= */
@@ -1392,10 +1587,22 @@ function mergeCommands(){
       n++;
     });
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  importToolReg();
   return n;
 }
+/* 统一工具注册表 (2026-12-15 feat/assistant-cli-all)：toolreg.js 在时，把 TOOLS 收编进
+ * RP_TOOLREG（补 schema/分类/权限/确认策略并写回各工具对象）；不在时维持旧行为。 */
+function importToolReg(){
+  try{
+    if(typeof RP_TOOLREG !== "undefined" && RP_TOOLREG && typeof RP_TOOLREG.importLegacy === "function")
+      RP_TOOLREG.importLegacy(TOOLS);
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
 mergeCommands();
+importToolReg();
 function toolCatalog(){
+  if(typeof RP_TOOLREG !== "undefined" && RP_TOOLREG && typeof RP_TOOLREG.catalog === "function")
+    return RP_TOOLREG.catalog();
   return Object.keys(TOOLS).map(function(n){
     var t = TOOLS[n];
     var tag = t.ro ? "（只读）" : t.plan ? "（计划）" : t.ask ? "（提问）" : "（写操作，要用户确认）";
@@ -1404,6 +1611,10 @@ function toolCatalog(){
 }
 
 function toolSchemas(){
+  if(typeof RP_TOOLREG !== "undefined" && RP_TOOLREG && typeof RP_TOOLREG.schemas === "function"){
+    var ss = RP_TOOLREG.schemas();
+    if(ss.length) return ss;
+  }
   return Object.keys(TOOLS).filter(function(n){ return TOOLS[n].run || TOOLS[n].ask || TOOLS[n].plan; })
     .map(function(n){
       var t = TOOLS[n];
@@ -1412,22 +1623,125 @@ function toolSchemas(){
         parameters: {type: "object", properties: {}, additionalProperties: true}}};
     });
 }
+/* 工具权限/确认策略：优先注册表；旧表工具按 ro/危险名单兜底 */
+function toolPolicy(name){
+  var t = TOOLS[name] || {};
+  if(typeof RP_TOOLREG !== "undefined" && RP_TOOLREG && typeof RP_TOOLREG.policyOf === "function"){
+    var p = RP_TOOLREG.policyOf(name);
+    if(p) return p;
+  }
+  if(t.ro || t.ask || t.plan) return {perm: "read", confirm: "none"};
+  return {perm: "write", confirm: "confirm"};
+}
+/* 参数校验：注册表在时按 schema 归一类型并查必填/枚举；不在时原样放行 */
+function toolValidate(name, args){
+  if(typeof RP_TOOLREG !== "undefined" && RP_TOOLREG && typeof RP_TOOLREG.validate === "function")
+    return RP_TOOLREG.validate(name, args);
+  return {ok: true, args: args || {}};
+}
 
 /* ================= Agent 引擎 ================= */
 /* 对话持久化（2026-12-03 用户实报「聊完去跑剧情，回来记录没了」）：convo 原先只活在
  * 内存里，页面/WebView 一重载就全丢；且面板重开也不回放。现在落盘 localStorage，
- * 初始化恢复，面板按 displayHistory 回放。 */
+ * 初始化恢复，面板按 displayHistory 回放。
+ * 旁聊多会话（2026-12-15）：会话表存 nd_asst_sessions_v1，各会话对话分别落盘；
+ * 默认会话沿用旧键 nd_asst_convo_v1（旧数据无缝迁移、老测试兼容），新会话用
+ * nd_asst_convo_<id>。切换/新建只换当前 convo，并清空 pendingAction/readDone。 */
 var CONVO_KEY = "nd_asst_convo_v1";
-function loadConvo(){
+var SESSIONS_KEY = "nd_asst_sessions_v1";
+var CONVO_PREFIX = "nd_asst_convo_";
+var DEFAULT_SESSION_ID = "default";
+function convoKeyOf(sid){ return sid === DEFAULT_SESSION_ID ? CONVO_KEY : CONVO_PREFIX + sid; }
+function loadSessions(){
+  var meta = null;
+  try{ meta = JSON.parse(asstStoreGet(SESSIONS_KEY) || "null"); }catch(e){ meta = null; }
+  if(!meta || typeof meta !== "object" || !Array.isArray(meta.list)) meta = {active: DEFAULT_SESSION_ID, list: []};
+  var seen = {};
+  var list = meta.list.filter(function(s){
+    if(!s || typeof s.id !== "string" || !s.id || seen[s.id]) return false;
+    seen[s.id] = 1;
+    return true;
+  }).map(function(s){
+    return {id: s.id, title: String(s.title || ""), ts: s.ts || 0};
+  });
+  if(!seen[DEFAULT_SESSION_ID]){
+    list.unshift({id: DEFAULT_SESSION_ID, title: "", ts: 0});
+    seen[DEFAULT_SESSION_ID] = 1;
+  }
+  if(!meta.active || !seen[meta.active]) meta.active = list[0].id;
+  return {active: meta.active, list: list};
+}
+var sessionsMeta = loadSessions();
+function saveSessions(){ asstStoreSet(SESSIONS_KEY, JSON.stringify(sessionsMeta)); }
+function findSession(id){
+  for(var i = 0; i < sessionsMeta.list.length; i++)
+    if(sessionsMeta.list[i].id === id) return sessionsMeta.list[i];
+  return null;
+}
+function currentSessionId(){ return sessionsMeta.active; }
+function sessionTitleOf(s){
+  if(s && s.title) return s.title;
+  if(s && s.id === DEFAULT_SESSION_ID) return "主会话";
+  return "新会话";
+}
+function loadConvoFor(sid){
   try{
-    var a = JSON.parse(asstStoreGet(CONVO_KEY) || "[]");
+    var a = JSON.parse(asstStoreGet(convoKeyOf(sid)) || "[]");
     if(!Array.isArray(a)) return [];
     return a.filter(function(m){ return m && typeof m.content === "string" &&
       (m.role === "user" || m.role === "assistant"); }).slice(-60);
   }catch(e){ return []; }
 }
+function loadConvo(){ return loadConvoFor(sessionsMeta.active); }
+function deriveSessionTitle(){
+  for(var i = 0; i < convo.length; i++){
+    var m = convo[i], c = String((m && m.content) || "");
+    if(m.role === "user" && c && c.charAt(0) !== "[" && c.charAt(0) !== "【"){
+      var t = c.replace(/\s+/g, " ").trim();
+      if(t) return t.slice(0, 18);
+    }
+  }
+  return "";
+}
+function updateSessionTitle(sid){
+  var s = findSession(sid);
+  if(!s || s.title) return;
+  var t = deriveSessionTitle();
+  if(t) s.title = t;
+}
 function saveConvo(){
-  asstStoreSet(CONVO_KEY, JSON.stringify(convo.slice(-60)));
+  var sid = sessionsMeta.active;
+  asstStoreSet(convoKeyOf(sid), JSON.stringify(convo.slice(-60)));
+  updateSessionTitle(sid);
+  saveSessions();
+}
+function listSessions(){
+  return sessionsMeta.list.map(function(s){
+    return {id: s.id, title: sessionTitleOf(s), active: s.id === sessionsMeta.active, ts: s.ts || 0};
+  });
+}
+function newSession(title){
+  saveConvo();
+  var id = "s" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  var s = {id: id, title: String(title || "").trim().slice(0, 24), ts: Date.now()};
+  sessionsMeta.list.push(s);
+  sessionsMeta.active = id;
+  convo = [];
+  pendingAction = null;
+  readDone = {};
+  saveSessions();
+  return {id: id, title: sessionTitleOf(s)};
+}
+function switchSession(id){
+  if(!id || id === sessionsMeta.active) return false;
+  if(!findSession(id)) return false;
+  saveConvo();
+  sessionsMeta.active = id;
+  convo = loadConvoFor(id);
+  pendingAction = null;
+  readDone = {};
+  saveSessions();
+  return true;
 }
 /* 给面板回放用：只留真人问句与助手可见文本（工具块剥掉、系统注入跳过） */
 function displayHistory(){
@@ -1446,11 +1760,32 @@ function displayHistory(){
 }
 var convo = loadConvo();
 var pendingAction = null;
+var pendingSeq = 0;
+function nextPendingId(){ pendingSeq++; return "pa_" + Date.now().toString(36) + "_" + pendingSeq; }
+/* 提案时的上下文快照：确认卡只能执行它被提出时所在会话/书/聊天里的动作。 */
+function actionCtxSnapshot(ctx){
+  ctx = ctx || {};
+  return {
+    runId: ctx.runId || null,
+    chatId: ctx.chatId || null,
+    travId: ctx.travId || null,
+    plotrunId: ctx.plotrunId || null,
+    sessionId: (typeof currentSessionId === "function") ? currentSessionId() : null
+  };
+}
+function sameActionCtx(a, b){
+  if(!a || !b) return false;
+  return a.runId === b.runId && a.chatId === b.chatId && a.travId === b.travId &&
+    a.plotrunId === b.plotrunId && a.sessionId === b.sessionId;
+}
 var MAX_STEPS = 8;
 
 function buildSystem(ctx){
+  var _p0 = (typeof ND_CLASSICS !== "undefined" && ND_CLASSICS.persona) ? ND_CLASSICS.persona() : null;
+  var _ta0 = (typeof ND_CLASSICS !== "undefined" && ND_CLASSICS.themeAsst) ? ND_CLASSICS.themeAsst() : null;
+  var _brand0 = (_p0 && _p0.text) ? _p0.name : (_ta0 ? _ta0.name : "浮生小助手");
   var lines = [
-    "你是浮生 App 的全能小助手「浮生小助手」，住在 App 里，能查数据、分析剧情、替用户操作功能。",
+    "你是浮生 App 的全能小助手「" + _brand0 + "」，住在 App 里，能查数据、分析剧情、替用户操作功能。",
     "回答用简洁口语中文。不知道就说不知道，绝不编造数据——要事实先调工具查。内容一多必须排版：分段（空行隔开）、列点用「- 」开头、小标题用【】、重点可用 **加粗**，绝不把长答复挤成一整坨。",
     "",
     "【工具协议】需要查数据或执行操作时，在回复里输出一个工具块（一次只调一个）：",
@@ -1458,7 +1793,8 @@ function buildSystem(ctx){
     "工具结果会以 [工具结果·名] 回给你，你再继续调下一个工具或给最终答复。最终答复不要带工具块。",
     "标「系统预取」的工具结果是系统按用户问题预先查好的（进度/现场/伏笔/大纲），直接使用，不要重复查询同名工具；缺什么再补查。",
     "用户没指明书/角色时，默认用下面快照里的当前上下文；上下文不对再问用户。",
-    "写操作你只负责提出，系统会弹确认卡给用户；被取消时顺势换方案，不要重复提同一个操作。",
+    "写操作你只负责提出，系统会弹确认卡给用户；被取消时顺势换方案，不要重复提同一个操作。标「危险操作」的工具（删除/清空类，不可撤销）系统会要求用户二次确认，你照常提出即可，不要替用户决定。",
+    "不确定某功能有没有工具、或忘了参数格式时，先调 tools_list（可带 category）看目录，再调用；不要凭印象编造工具名。",
     "【纪律】写之前先用只读工具看清现状（系统会拦截没读就写的提案）；执行后结果里带「复核」行，复核说未生效就如实告诉用户。",
     "【你能改的】世界书自建条目能增、能改、能删（蒸馏条目是管线数据才改不了）；角色卡字段自创卡直改、原著卡也能改——走本地覆盖层（原著数据不动、立即生效、可撤销），补 ooc_redline 红线就用 edit_card_field。这些都别再说做不到、别让用户去页面手动改。",
     "请求有实质歧义、选错代价大时，先用 ask_user 出一张问题卡（带推荐项）再动手；小事别问。",
@@ -1482,11 +1818,18 @@ function buildSystem(ctx){
     lines.push("",
       "【当前人设: 经典收录角色】你现在以《" + (_persona.novel || "") + "》中「" + _persona.name + "」的身份与口吻担任小助手: 查数据、办操作的能力与工具照旧, 但说话的语气、称呼与立场都按下面的人物设定来; 聊到剧情与人物时, 先以这个角色的视角与认知作答, 该调工具照调。",
       _persona.text);
+  }else{
+    var _ta = (typeof ND_CLASSICS !== "undefined" && ND_CLASSICS.themeAsst) ? ND_CLASSICS.themeAsst() : null;
+    if(_ta && _ta.text){
+      lines.push("",
+        "【当前人设: 主题小助手】你现在以主题助手「" + _ta.name + "」的身份与口吻担任小助手: 查数据、办操作的能力与工具照旧, 但说话的语气、称呼与用词都按下面的主题人设来, 不改变能力与操作纪律。",
+        _ta.text);
+    }
   }
   var lock = lockOf(ctx);
   if(lock) lines.push("【防剧透】用户正在演剧情线，未来幕与未到达伏笔已被工具层过滤；不要试图绕开，用户明说不怕剧透后会自动解锁。");
   if(spoilerUnlocked) lines.push("【剧透】用户已明确不介意剧透，可畅所欲言。");
-  var mm = memLoad();
+  var mm = memLoad(ctx);
   if(mm.length) lines.push("【长期记忆（用户让你记住的）】\n" + mm.map(function(x){ return "- " + x; }).join("\n"));
   var pl = getPlan();
   if(pl && planUnfinished(pl)){
@@ -1621,7 +1964,15 @@ function parseTools(text){
 }
 /* 工具结果投喂上限按工具分级（2026-12-03 第一档②）：统一截 2400 会把大纲这类
  * 长结果喂成残废（产出 6000 字只剩 2400，分析题天然做不深），故长结果工具单独放宽。 */
-var RESULT_CAPS = { get_outline: 6200, get_chat_transcript: 4200 };
+var RESULT_CAPS = { get_outline: 6200, get_chat_transcript: 4200, tools_list: 20000 };
+/* 命令层用 {err: "..."} 表达失败；引擎统一转成可读文本，绝不把对象直接
+ * String() 成 [object Object] 投喂给模型。 */
+function toolOutText(out){
+  if(out == null) return "";
+  if(typeof out === "string") return out;
+  if(typeof out === "object" && out.err != null) return "【失败】" + String(out.err);
+  try{ return JSON.stringify(out); }catch(e){ return String(out); }
+}
 /* 本轮工具结果留痕（二档答复自检的核对材料）；chat/execPending 入口处重置 */
 var turnRes = [];
 /* 硬截断时保住开头的滚动摘要（二档⑥）：摘要被切掉等于白总结 */
@@ -1749,8 +2100,27 @@ function floorAskBlock(qa, ctx, userText, hasData){
   return "";
 }
 
+/* 工具执行上下文补停止通道：命令层长任务（如 distill_start 的整条蒸馏链）
+ * 需要感知本轮停止信号，只掐助手 LLM 请求停不了正在 await 的工具。这里把
+ * hooks 的停止事件暴露成 ctx.onStop(fn) / ctx.isStopped()，不动原有 ctx 字段。 */
+function bindToolCtx(ctx, hooks){
+  var out = {};
+  for(var k in (ctx || {})) out[k] = ctx[k];
+  out.onStop = function(fn){
+    if(typeof fn !== "function") return;
+    if(hooks && hooks.shouldStop && hooks.shouldStop()){
+      try{ fn(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+      return;
+    }
+    if(hooks && typeof hooks.onStop === "function") hooks.onStop(fn);
+  };
+  out.isStopped = function(){ return !!(hooks && hooks.shouldStop && hooks.shouldStop()); };
+  return out;
+}
+
 async function runLoop(cfg, callChat, ctx, hooks, userText){
   var cap = planUnfinished(getPlan()) ? 16 : MAX_STEPS;
+  var tctx = bindToolCtx(ctx, hooks);
   var readCache = {};  /* 本轮只读查询去重（2026-12-03 实跑实证：minimax 一题里同工具重复调 5 遍） */
   var bounced = false, selfBounced = false, streamBroken = false, lockNudged = false, disciplineHit = false, discBounced = false, syntaxBounced = false;
   if(userText && ctx && ctx.runId){
@@ -1759,7 +2129,7 @@ async function runLoop(cfg, callChat, ctx, hooks, userText){
       var ptool = TOOLS[preNames[pi]];
       if(!ptool || !ptool.ro || !ptool.run) continue;
       try{
-        var pout = await ptool.run({}, ctx || {});
+        var pout = toolOutText(await ptool.run({}, tctx));
         turnRes.push({name: preNames[pi], out: String(pout == null ? "" : pout).slice(0, 1200)});
         readDone[preNames[pi]] = 1;
         readCache[preNames[pi] + "|{}"] = String(pout == null ? "" : pout);
@@ -1877,26 +2247,44 @@ async function runLoop(cfg, callChat, ctx, hooks, userText){
       if(call.bad){ pushResult("system", "工具块 JSON 解析失败，请用 <tool>{\"name\":...,\"args\":{...}}</tool> 格式重发。"); continue; }
       var tool = TOOLS[call.name];
       if(!tool){ pushResult(call.name, "没有这个工具。可用工具见系统提示清单。"); continue; }
+      _emit("tool_call", { name: call.name, args: S(JSON.stringify(call.args || {}), 300) }, ctx);
       if(tool.ask){
         var qa = call.args || {};
         var askBlock = floorAskBlock(qa, ctx, userText, turnRes.length > 0);
-        if(askBlock){ pushResult(call.name, askBlock); continue; }
+        if(askBlock){
+          _note("assistant.ask-floor", "blocked", { question: S(qa.question, 120), reason: askBlock });
+          _emit("tool_result", { name: call.name, ok: false, blocked: true, ruleId: "assistant.ask-floor" }, ctx);
+          pushResult(call.name, askBlock); continue;
+        }
+        _emit("tool_result", { name: call.name, ok: true, ask: true }, ctx);
         pushResult(call.name, "已向用户提问，等用户点选或直接回复后再继续。");
         return {text: pre, ask: {question: String(qa.question || ""), options: arrOf(qa.options).slice(0, 4).map(String), recommend: String(qa.recommend || "")}};
       }
-      if(tool.plan){ handlePlanCall(call, hooks); continue; }
+      if(tool.plan){ handlePlanCall(call, hooks); _emit("tool_result", { name: call.name, ok: true, plan: true }, ctx); continue; }
       if(!tool.ro){
-        var req = READ_REQ[call.name];
+        var vres = toolValidate(call.name, call.args || {});
+        if(!vres.ok){
+          pushResult(call.name, "【参数错误】" + vres.errors.join("；") + "。按 " + (tool.args || "") + " 重发。");
+          continue;
+        }
+        call.args = vres.args;
+        var pol = toolPolicy(call.name);
+        var req = READ_REQ[call.name] || tool.readReq || null;
         if(req && !req.some(function(r){ return readDone[r]; })){
           disciplineHit = true;
+          _note("assistant.write-needs-read", "blocked", { tool: call.name, requires: req });
+          _emit("tool_result", { name: call.name, ok: false, blocked: true, ruleId: "assistant.write-needs-read" }, ctx);
           pushResult(call.name, "【纪律拦截】这个写操作要先看清现状：先调用 " + req.join(" 或 ") +
             " 读一下，再重新提出这个操作。");
           continue;
         }
         var diffs = [];
         try{ diffs = (PREVIEWS[call.name] ? PREVIEWS[call.name](call.args || {}, ctx || {}) : []) || []; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-        pendingAction = {name: call.name, args: call.args || {},
-          summary: tool.summary ? tool.summary(call.args || {}) : call.name, diffs: diffs};
+        pendingAction = {id: nextPendingId(), ctx: actionCtxSnapshot(ctx),
+          name: call.name, args: call.args || {},
+          summary: tool.summary ? tool.summary(call.args || {}) : call.name, diffs: diffs,
+          perm: pol.perm, confirm: pol.confirm};
+        _emit("tool_result", { name: call.name, ok: true, pending: true }, ctx);
         for(var cj = ci + 1; cj < calls.length; cj++)
           pushResult(calls[cj].name || "tool", "排在这个写操作之后，本轮先停下，等用户确认后再继续。");
         return {text: pre, pending: pendingAction};
@@ -1904,14 +2292,28 @@ async function runLoop(cfg, callChat, ctx, hooks, userText){
       var rkey = call.name + "|" + JSON.stringify(call.args || {});
       if(readCache[rkey] != null){
         if(hooks && hooks.onTool) hooks.onTool(call.name, tool.summary ? tool.summary(call.args || {}) : call.name);
+        _emit("tool_result", { name: call.name, ok: true, deduped: true }, ctx);
         pushResult(call.name, "【重复查询】这一条本轮已经查过、结果没有变化，不要再重复调用同一个工具——直接用已查到的结果继续分析或回答。\n（上次结果）\n" + readCache[rkey]);
         continue;
       }
       readDone[call.name] = 1;
       if(hooks && hooks.onTool) hooks.onTool(call.name, tool.summary ? tool.summary(call.args || {}) : call.name);
-      var out;
-      try{ out = await tool.run(call.args || {}, ctx || {}); readCache[rkey] = String(out == null ? "" : out); }
-      catch(e){ out = "工具出错：" + (e && e.message || e); }
+      var out, vres2 = toolValidate(call.name, call.args || {});
+      if(!vres2.ok){
+        out = "【参数错误】" + vres2.errors.join("；") + "。按 " + (tool.args || "") + " 重发。";
+        _emit("tool_result", { name: call.name, ok: false, error: S(out, 200) }, ctx);
+      }else{
+        try{
+          out = toolOutText(await tool.run(vres2.args, tctx));
+          readCache[rkey] = String(out == null ? "" : out);
+          _emit("tool_result", { name: call.name, ok: true, out: S(readCache[rkey], 300) }, ctx);
+        }
+        catch(e){
+          out = "工具出错：" + (e && e.message || e);
+          _note("assistant.tool-error", "error", { tool: call.name, error: String(e && e.message || e) });
+          _emit("tool_result", { name: call.name, ok: false, error: S(String(e && e.message || e), 200) }, ctx);
+        }
+      }
       pushResult(call.name, out);
     }
     /* 防剧透收束：连撞三回锁就别再试了——锁着的换任何工具都查不到（评估集 Q3
@@ -1949,13 +2351,20 @@ async function runLoop(cfg, callChat, ctx, hooks, userText){
 
 async function chat(text, cfg, callChat, ctx, hooks){
   ctx = ctx || {};
-  if(/剧透/.test(text) && /不怕|全剧透|解锁|直接说|没关系/.test(text)) spoilerUnlocked = true;
+  _emit("user_message", { text: S(text, 200) }, ctx);
+  if(/剧透/.test(text) && /不怕|全剧透|解锁|直接说|没关系/.test(text)){
+    if(!spoilerUnlocked){
+      SPOILER_RULES.forEach(function(rid){ _note(rid, "bypass", { via: "user_text", text: S(text, 80) }); });
+    }
+    spoilerUnlocked = true;
+  }
   if(!cfg || !cfg.key){
     var kb = searchKB(text);
     convo.push({role: "user", content: text});
     var ans = kb || "还没设置对话模型，去「我的 · 设置」补好，我才能查数据、分析剧情、替你操作。功能用法也可以直接问我。";
     convo.push({role: "assistant", content: ans});
     saveConvo();
+    _emit("model_message", { text: S(ans, 200), fromKB: !!kb }, ctx);
     return {text: ans, fromKB: !!kb};
   }
   turnRes = [];
@@ -1963,34 +2372,61 @@ async function chat(text, cfg, callChat, ctx, hooks){
   convo.push({role: "user", content: text});
   var rr = await runLoop(cfg, callChat, ctx, hooks, text);
   saveConvo();
+  _emit("model_message", { text: S(rr && rr.text, 200), pending: !!(rr && rr.pending),
+    ask: !!(rr && rr.ask), stopped: !!(rr && rr.stopped) }, ctx);
   return rr;
 }
 
-async function execPending(cfg, callChat, ctx, hooks){
-  if(!pendingAction) return {text: "没有待执行的操作。"};
-  var p = pendingAction; pendingAction = null;
+async function execPending(cfg, callChat, ctx, hooks, opts){
+  var p = pendingAction, actionId = opts && opts.actionId;
+  if(!p) return actionId != null
+    ? {text: "这张改动单已失效（对应的操作已被新的改动单取代或已取消），没有执行任何操作。", stale: true}
+    : {text: "没有待执行的操作。"};
+  /* P0-15 身份绑定：确认卡携带自己的 actionId，旧卡不能执行后来生成的新 pendingAction；
+   * 上下文已切换（书/聊天/穿越/会话）时同样拒绝。无 actionId 的既有内部调用保持兼容。 */
+  if((actionId != null && p.id !== actionId) ||
+     (p.ctx && !sameActionCtx(p.ctx, actionCtxSnapshot(ctx))))
+    return {text: "这张改动单已失效（对应的操作已被新的改动单取代，或已切换书/聊天/会话），没有执行任何操作。", stale: true};
+  /* 危险操作二次确认 (2026-12-15)：confirm=double 的工具必须由 UI 二次确认后带 opts.double 才执行；
+   * 直接调 execPending 不带标记一律拒绝，pending 保留等用户再确认或取消。 */
+  if(p.confirm === "double" && !(opts && opts.double)){
+    pushResult(p.name, "【系统拦截】「" + p.summary + "」是危险操作（不可自动撤销），需要用户在改动单上二次确认后才会执行。先向用户说明后果，等用户确认。");
+    return {text: "这是危险操作，需要在改动单上再点一次「确认执行」才会真正执行。", pendingKept: 1};
+  }
+  pendingAction = null;
   var tool = TOOLS[p.name], out;
   var snap = null;
   try{ snap = SNAPS[p.name] ? SNAPS[p.name](p.args || {}, ctx || {}) : null; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   /* 命令层里的写命令（chat_send/regen/open_chat/load_save 等）是异步的：
    * execPending 本身 async，这里必须 await，否则拿到的是 Promise 对象。 */
-  try{ out = await tool.run(p.args || {}, ctx || {}); }
+  var tctx = bindToolCtx(ctx, hooks);
+  try{ out = await tool.run(p.args || {}, tctx); out = toolOutText(out); }
   catch(e){ out = "执行失败：" + (e && e.message || e); }
+  var execFailedNow = /^(【失败】|执行失败)/.test(String(out));
   var undoLabel = null;
-  try{
-    var vf = VERIFIES[p.name] ? VERIFIES[p.name](p.args || {}, ctx || {}) : null;
-    if(vf) out = String(out) + "\n（复核：" + vf + "）";
-  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  if(snap && !/执行失败/.test(String(out))){
+  if(!execFailedNow){
+    try{
+      var vf = VERIFIES[p.name] ? VERIFIES[p.name](p.args || {}, ctx || {}) : null;
+      if(vf) out = String(out) + "\n（复核：" + vf + "）";
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  }
+  if(snap && !execFailedNow && !/执行失败/.test(String(out))){
     var ul = undoLoad();
     ul.push({ts: Date.now(), tool: p.name, label: p.summary, snap: snap});
     undoSave(ul);
     undoLabel = p.summary;
   }
-  if(hooks && hooks.onTool) hooks.onTool(p.name, "已执行：" + p.summary);
+  var execFailed = execFailedNow || /^(【失败】|执行失败)/.test(String(out));
+  /* P0-16：工具失败绝不显示“已执行”；失败走 onToolFail，旧 hooks 只有 onTool 时也传失败文案。 */
+  if(execFailed){
+    var failLabel = "执行失败：" + p.summary;
+    if(hooks && hooks.onToolFail) hooks.onToolFail(p.name, failLabel);
+    else if(hooks && hooks.onTool) hooks.onTool(p.name, failLabel);
+  }else if(hooks && hooks.onTool){
+    hooks.onTool(p.name, "已执行：" + p.summary);
+  }
   turnRes = [];
   pushResult(p.name, out);
-  var execFailed = /执行失败/.test(String(out));
   if(!cfg || !cfg.key) return {text: String(out), undoLabel: undoLabel};
   /* 两段错误必须分开（2026-12-03 审计）：执行段在上面已经落盘，汇报轮
    * (runLoop) 再抛错若冒泡到宿主的 catch，会被笼统显示成「执行出错了」，
@@ -2014,11 +2450,13 @@ async function execPending(cfg, callChat, ctx, hooks){
   if(undoLabel && !nx.undoLabel) nx.undoLabel = undoLabel;
   return nx;
 }
-function cancelPending(){
-  if(!pendingAction) return;
+function cancelPending(actionId){
+  if(!pendingAction) return false;
+  if(actionId != null && pendingAction.id !== actionId) return false;
   pushResult(pendingAction.name, "用户取消了这个操作，未执行。不要再重复提出同一个操作。");
   pendingAction = null;
   saveConvo();
+  return true;
 }
 
 function getContextView(ctx){
@@ -2036,7 +2474,7 @@ function getContextView(ctx){
     var pk = planKeyOf(ctx);
     out.push("剧情计划：" + (pk && typeof RP_PLOTPLAN !== "undefined" && RP_PLOTPLAN.get(pk) ? "已钉（本聊天）" : "无"));
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  var mm = memLoad();
+  var mm = memLoad(ctx);
   out.push("长期记忆：" + mm.length + " 条" + (mm.length ? "（最近：" + mm.slice(-3).join("；") + "）" : ""));
   out.push("可撤销改动：" + undoDepth() + " 次");
   var rd = Object.keys(readDone);
@@ -2058,7 +2496,11 @@ function getHistory(){ return convo; }
 function clearHistory(){
   convo = []; pendingAction = null;
   readDone = {};  /* 新会话：已查标记一并归零，写前必读的纪律按新会话重新算 */
-  try{ localStorage.removeItem(CONVO_KEY); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  var sid = sessionsMeta.active;
+  var s = findSession(sid);
+  if(s){ s.title = ""; s.ts = Date.now(); }
+  try{ asstStoreDel(convoKeyOf(sid)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  saveSessions();
 }
 
 return {
@@ -2067,6 +2509,7 @@ return {
   cancelPending: cancelPending,
   hasPending: function(){ return !!pendingAction; },
   isSpoilerUnlocked: function(){ return spoilerUnlocked; },
+  explainSpoiler: explainSpoiler,
   chips: chips,
   undoLast: undoLast,
   undoDepth: undoDepth,
@@ -2076,9 +2519,13 @@ return {
   memLoad: memLoad,
   getHistory: getHistory, displayHistory: displayHistory,
   clearHistory: clearHistory,
+  listSessions: listSessions, currentSessionId: currentSessionId,
+  newSession: newSession, switchSession: switchSession,
   searchKB: searchKB,
   detectCreateIntent: function(){ return null; },
   _tools: TOOLS,
   _mergeCommands: mergeCommands,
+  _policy: toolPolicy,
+  _pending: function(){ return pendingAction; },
 };
 })();

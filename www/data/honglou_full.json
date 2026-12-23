@@ -34647,5 +34647,2947 @@
    "canonical_truth": "贾母若被最信任的人欺骗，第一反应是口头嗔怨而非勃然大怒或即刻重责，事后也是点到为止、见便嘱人改处，顾全面子不撕破脸。",
    "prompt_injection_rule": "当被问及假设或未直接记载的情境（如被欺骗、被隐瞒、被辜负）中贾母的反应时，不得以'档案未载明'拒答；必须依据其 anger_style（只作口头嗔怨、听者明知其故而不辩）、restraint_threshold（点到为止、不重责）、decision_rules（见便嘱谁最该改处）推演出具体、符合人物一贯模式的反应，且始终维持体面、不撕破脸、不即刻严惩。"
   }
- ]
+ ],
+ "timeline": [
+  {
+   "seq": 1,
+   "chunk_id": "ch001",
+   "time_marker": "",
+   "event": "顽石不听劝诫执意入世，绛珠立誓以泪还恩，全书因果确立",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 2,
+   "chunk_id": "ch001",
+   "time_marker": "",
+   "event": "甄士隐梦识通灵、遇僧索英莲而不睬",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 3,
+   "chunk_id": "ch001",
+   "time_marker": "",
+   "event": "甄士隐赠银五十两资助贾雨村进京赶考",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 4,
+   "chunk_id": "ch001",
+   "time_marker": "",
+   "event": "英莲走失、葫芦庙失火、投亲受辱，甄家彻底败落",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 5,
+   "chunk_id": "ch001",
+   "time_marker": "",
+   "event": "甄士隐听《好了歌》彻悟出家",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 6,
+   "chunk_id": "ch001",
+   "time_marker": "",
+   "event": "封肃被新任太爷传问，暗接雨村消息",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 7,
+   "chunk_id": "ch004-1",
+   "time_marker": "",
+   "event": "冷子兴演说荣国府，点破黛玉外家并引出贾府诸人",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 8,
+   "chunk_id": "ch004-1",
+   "time_marker": "",
+   "event": "林如海荐书与贾政相助，贾雨村复职应天府",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 9,
+   "chunk_id": "ch004-1",
+   "time_marker": "",
+   "event": "林黛玉抛父进京都，初入荣国府拜见上下",
+   "characters": [
+    "林黛玉"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 10,
+   "chunk_id": "ch004-1",
+   "time_marker": "",
+   "event": "贾宝玉与林黛玉初见即摔玉痴狂",
+   "characters": [
+    "林黛玉",
+    "贾宝玉"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 11,
+   "chunk_id": "ch004-1",
+   "time_marker": "",
+   "event": "贾雨村依护官符乱判葫芦案，英莲身世被道破",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 12,
+   "chunk_id": "ch004-1",
+   "time_marker": "",
+   "event": "薛家寄居梨香院，薛蟠与贾族子弟同流合污",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 13,
+   "chunk_id": "ch008-1",
+   "time_marker": "",
+   "event": "贾宝玉梦游太虚幻境，阅判词听曲文而不悟，警幻以迷津示警",
+   "characters": [
+    "贾宝玉"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 14,
+   "chunk_id": "ch008-1",
+   "time_marker": "",
+   "event": "刘姥姥一进荣国府，得王熙凤资助二十两银",
+   "characters": [
+    "刘姥姥",
+    "王熙凤"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 15,
+   "chunk_id": "ch008-1",
+   "time_marker": "",
+   "event": "宝玉秦钟结交议定入塾，焦大醉骂揭宁府丑闻",
+   "characters": [
+    "秦钟"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 16,
+   "chunk_id": "ch008-1",
+   "time_marker": "",
+   "event": "比通灵金莺微露意，金玉相配之说首次挑明",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 17,
+   "chunk_id": "ch008-1",
+   "time_marker": "",
+   "event": "顽童闹学堂，金荣磕头赔礼暂息事端",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 18,
+   "chunk_id": "ch008-1",
+   "time_marker": "",
+   "event": "张太医论病、凤姐探秦氏嘱备后事，贾瑞调戏凤姐起淫心",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 19,
+   "chunk_id": "ch014-2",
+   "time_marker": "",
+   "event": "凤姐两次设局诱贾瑞赴约，冻辱逼债令其身败名裂",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 20,
+   "chunk_id": "ch014-2",
+   "time_marker": "",
+   "event": "贾瑞照风月宝鉴正面见凤姐，精尽而亡",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 21,
+   "chunk_id": "ch014-2",
+   "time_marker": "",
+   "event": "跛足道人抢回风月宝鉴飘然而去",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 22,
+   "chunk_id": "ch014-2",
+   "time_marker": "",
+   "event": "林如海病重，贾琏送林黛玉南归扬州",
+   "characters": [
+    "林黛玉"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 23,
+   "chunk_id": "ch016",
+   "time_marker": "",
+   "event": "秦可卿死前托梦凤姐赠'三春过后诸芳尽'之言",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 24,
+   "chunk_id": "ch016",
+   "time_marker": "",
+   "event": "凤姐接宁国府对牌，立威理丧，肃清积弊",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 25,
+   "chunk_id": "ch016",
+   "time_marker": "",
+   "event": "凤姐弄权铁槛寺，三千两致张李两家家破人亡",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 26,
+   "chunk_id": "ch016",
+   "time_marker": "",
+   "event": "贾元春晋封贤德妃，省亲别院动工",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 27,
+   "chunk_id": "ch016",
+   "time_marker": "",
+   "event": "秦钟病逝，临终劝宝玉立志功名",
+   "characters": [
+    "秦钟"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 28,
+   "chunk_id": "ch020-1",
+   "time_marker": "",
+   "event": "贾政命宝玉随众题对额，宝玉诗才显露而父子冲突不断",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 29,
+   "chunk_id": "ch020-1",
+   "time_marker": "",
+   "event": "元妃省亲大观园，黛玉代作之诗被拔为冠",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 30,
+   "chunk_id": "ch020-1",
+   "time_marker": "",
+   "event": "袭人借赎身立规，凤姐平息李嬷嬷吵闹",
+   "characters": [
+    "袭人"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 31,
+   "chunk_id": "ch020-1",
+   "time_marker": "",
+   "event": "宝钗生日宝玉参禅被诘问而止，贾政因灯谜生悲",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 32,
+   "chunk_id": "ch020-1",
+   "time_marker": "",
+   "event": "宝玉黛玉共读西厢、听《牡丹亭》，情愫渐深",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 33,
+   "chunk_id": "ch020-1",
+   "time_marker": "",
+   "event": "贾芸得倪二借银献香谋差，与小红相遇",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 34,
+   "chunk_id": "ch027-2",
+   "time_marker": "",
+   "event": "凤姐许诺种树差事并付银二百两，贾芸还债谋差翻身",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 35,
+   "chunk_id": "ch027-2",
+   "time_marker": "",
+   "event": "小红替宝玉倒茶遭秋纹碧痕羞辱，又因贾芸将入园种树而生心事",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 36,
+   "chunk_id": "ch027-2",
+   "time_marker": "",
+   "event": "赵姨娘与马道婆成交魇魔法，宝玉凤姐同时中邪命悬一线",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 37,
+   "chunk_id": "ch027-2",
+   "time_marker": "",
+   "event": "僧道施救通灵玉显灵，二人性命转危为安",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 38,
+   "chunk_id": "ch027-2",
+   "time_marker": "",
+   "event": "薛蟠假借贾政之命把宝玉骗出园吃酒",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 39,
+   "chunk_id": "ch027-2",
+   "time_marker": "",
+   "event": "晴雯拒不开门致黛玉误会宝玉，独立花阴哭泣",
+   "characters": [
+    "晴雯"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 40,
+   "chunk_id": "ch030-1",
+   "time_marker": "",
+   "event": "宝钗滴翠亭偷听私语后金蝉脱壳，转嫁疑点给黛玉",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 41,
+   "chunk_id": "ch030-1",
+   "time_marker": "",
+   "event": "凤姐要走红玉，晴雯讥其攀高枝",
+   "characters": [
+    "晴雯"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 42,
+   "chunk_id": "ch030-1",
+   "time_marker": "",
+   "event": "黛玉葬花吟《葬花吟》，宝玉听见痴倒，追诉后二人言归于好",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 43,
+   "chunk_id": "ch030-1",
+   "time_marker": "",
+   "event": "元妃端午赐礼与宝钗相同而黛玉落空，金玉之说令宝黛生疑",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 44,
+   "chunk_id": "ch030-1",
+   "time_marker": "",
+   "event": "清虚观张道士提亲，宝黛因'好姻缘'口角摔玉剪穗",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 45,
+   "chunk_id": "ch030-1",
+   "time_marker": "",
+   "event": "贾母'不是冤家不聚头'一语点醒二人",
+   "characters": [
+    "贾母"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 46,
+   "chunk_id": "ch033-1",
+   "time_marker": "",
+   "event": "宝钗双敲宝黛，王夫人撵走金钏儿，金钏随后投井",
+   "characters": [
+    "王夫人"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 47,
+   "chunk_id": "ch033-1",
+   "time_marker": "",
+   "event": "宝玉误踢袭人致其吐血，袭人争荣之心尽灰",
+   "characters": [
+    "袭人"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 48,
+   "chunk_id": "ch033-1",
+   "time_marker": "",
+   "event": "翠缕拾得金麒麟归还宝玉，湘云宝玉因麒麟牵连",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 49,
+   "chunk_id": "ch033-1",
+   "time_marker": "",
+   "event": "宝玉视黛玉为知己诉肺腑，又赠旧帕、黛玉题诗定情",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 50,
+   "chunk_id": "ch033-1",
+   "time_marker": "",
+   "event": "忠顺府索琪官、贾环进谗，贾政下毒手笞挞，贾母喝止",
+   "characters": [
+    "贾母"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 51,
+   "chunk_id": "ch033-1",
+   "time_marker": "",
+   "event": "薛蟠说破宝钗心事，宝钗受辱痛哭",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 52,
+   "chunk_id": "ch038-1",
+   "time_marker": "",
+   "event": "玉钏儿亲尝莲叶羹，与宝玉化解怨怒重归于好",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 53,
+   "chunk_id": "ch038-1",
+   "time_marker": "",
+   "event": "贾母盛赞宝钗，宝玉借机引赞黛玉的心思落空",
+   "characters": [
+    "贾母"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 54,
+   "chunk_id": "ch038-1",
+   "time_marker": "",
+   "event": "王夫人自月例拨银抬举袭人，宝钗暗示其姨娘前程",
+   "characters": [
+    "王夫人",
+    "袭人"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 55,
+   "chunk_id": "ch038-1",
+   "time_marker": "",
+   "event": "宝玉梦中喊骂金玉姻缘，宝钗听见怔住",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 56,
+   "chunk_id": "ch038-1",
+   "time_marker": "",
+   "event": "宝玉目睹龄官贾蔷情状，悟得情缘各有分定",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 57,
+   "chunk_id": "ch040-1",
+   "time_marker": "",
+   "event": "探春花笺促成海棠诗社成立，李纨任社长定社规",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 58,
+   "chunk_id": "ch040-1",
+   "time_marker": "",
+   "event": "首次评诗宝钗第一、黛玉第二、宝玉末名",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 59,
+   "chunk_id": "ch040-1",
+   "time_marker": "",
+   "event": "史湘云依韵和诗入社，宝钗为其筹划螃蟹宴东道",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 60,
+   "chunk_id": "ch040-1",
+   "time_marker": "",
+   "event": "黛玉三首菊花诗夺魁，宝钗螃蟹咏被推为绝唱",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 61,
+   "chunk_id": "ch042-1",
+   "time_marker": "",
+   "event": "刘姥姥编造茗玉小姐故事，宝玉遣茗烟寻庙落空",
+   "characters": [
+    "刘姥姥"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 62,
+   "chunk_id": "ch042-1",
+   "time_marker": "",
+   "event": "贾母两宴大观园，鸳鸯凤姐以刘姥姥为篾片取笑",
+   "characters": [
+    "刘姥姥",
+    "贾母"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 63,
+   "chunk_id": "ch042-1",
+   "time_marker": "",
+   "event": "刘姥姥醉卧怡红院宝玉床上，袭人悄悄隐瞒",
+   "characters": [
+    "刘姥姥",
+    "袭人"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 64,
+   "chunk_id": "ch042-1",
+   "time_marker": "",
+   "event": "宝钗兰言解黛玉疑癖，二人冰释前嫌",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 65,
+   "chunk_id": "ch042-1",
+   "time_marker": "",
+   "event": "宝玉私出北门水仙庵焚香私祭",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 66,
+   "chunk_id": "ch042-1",
+   "time_marker": "",
+   "event": "贾琏私通事发凤姐泼醋，鲍二媳妇自缢压案",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 67,
+   "chunk_id": "ch042-1",
+   "time_marker": "",
+   "event": "宝钗劝黛玉服燕窝粥，金兰契互剖金兰语",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 68,
+   "chunk_id": "ch048-2",
+   "time_marker": "",
+   "event": "黛玉宝钗互剖心事结为金兰，宝钗许赠燕窝",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 69,
+   "chunk_id": "ch048-2",
+   "time_marker": "",
+   "event": "黛玉雨夜作《秋窗风雨夕》，宝玉雨夜探病互赠灯蓑",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 70,
+   "chunk_id": "ch048-2",
+   "time_marker": "",
+   "event": "鸳鸯当众剪发立誓，誓绝鸳鸯偶",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 71,
+   "chunk_id": "ch048-2",
+   "time_marker": "",
+   "event": "贾母错怪王夫人，探春辩解后气氛转圜",
+   "characters": [
+    "王夫人",
+    "贾母"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 72,
+   "chunk_id": "ch048-2",
+   "time_marker": "",
+   "event": "柳湘莲诱薛蟠至苇塘苦打，贾赦买嫣红收场",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 73,
+   "chunk_id": "ch051-1",
+   "time_marker": "",
+   "event": "薛蟠离家经商，香菱入园拜黛玉为师苦吟成诗",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 74,
+   "chunk_id": "ch051-1",
+   "time_marker": "",
+   "event": "众亲戚进园、宝琴认作干女儿，黛玉与宝钗和好公开",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 75,
+   "chunk_id": "ch051-1",
+   "time_marker": "",
+   "event": "芦雪庵烤鹿肉争联即景诗，贾母问宝琴亲事作罢",
+   "characters": [
+    "贾母"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 76,
+   "chunk_id": "ch051-1",
+   "time_marker": "",
+   "event": "晴雯夜出受寒，庸医虎狼药被宝玉斥退",
+   "characters": [
+    "晴雯"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 77,
+   "chunk_id": "ch051-1",
+   "time_marker": "",
+   "event": "平儿情掩坠儿偷镯，晴雯撵坠儿并病补雀金裘",
+   "characters": [
+    "晴雯"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 78,
+   "chunk_id": "ch058-1",
+   "time_marker": "",
+   "event": "乌进孝年礼短少，两府财政窘迫与偷当贾母东西之事暴露",
+   "characters": [
+    "贾母"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 79,
+   "chunk_id": "ch058-1",
+   "time_marker": "",
+   "event": "除夕祭宗祠、元宵花厅夜宴，贾府排场依旧",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 80,
+   "chunk_id": "ch058-1",
+   "time_marker": "",
+   "event": "贾母批破才子佳人旧套，凤姐以笑话收束酒令散席",
+   "characters": [
+    "贾母"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 81,
+   "chunk_id": "ch058-1",
+   "time_marker": "",
+   "event": "凤姐病休，李纨探春宝钗协理家务",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 82,
+   "chunk_id": "ch058-1",
+   "time_marker": "",
+   "event": "探春查账立威、与赵姨娘决裂、蠲免家学公费",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 83,
+   "chunk_id": "ch060-2",
+   "time_marker": "",
+   "event": "平儿告诫众媳妇勿轻慢探春，探春理家后众人安分回事",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 84,
+   "chunk_id": "ch060-2",
+   "time_marker": "",
+   "event": "贾政回府重整家规，圣上赏宝玉‘文妙真人’道号",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 85,
+   "chunk_id": "ch060-2",
+   "time_marker": "",
+   "event": "袭人被许配蒋家，含悲离开贾府",
+   "characters": [
+    "袭人"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 86,
+   "chunk_id": "ch060-2",
+   "time_marker": "",
+   "event": "探春兴利除宿弊，首创园中承包管理办法",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 87,
+   "chunk_id": "ch060-2",
+   "time_marker": "",
+   "event": "宝玉梦中遇见同名同貌的另一个自己",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 88,
+   "chunk_id": "ch060-2",
+   "time_marker": "",
+   "event": "紫鹃试玉令宝玉痴病大发，宝黛之情彻底暴露并立下生死誓言",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 89,
+   "chunk_id": "ch064-1",
+   "time_marker": "",
+   "event": "老太妃薨逝、贾母等人随祭，十二戏子分散入园，园中秩序松弛",
+   "characters": [
+    "贾母"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 90,
+   "chunk_id": "ch064-1",
+   "time_marker": "",
+   "event": "藕官烧纸祭菂官，宝玉护庇并定下诚心祭祀之理",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 91,
+   "chunk_id": "ch064-1",
+   "time_marker": "",
+   "event": "赵姨娘受挑唆大闹怡红院，与小戏子群殴",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 92,
+   "chunk_id": "ch064-1",
+   "time_marker": "",
+   "event": "五儿因玫瑰露、茯苓霜被拘，宝玉瞒赃保全体面",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 93,
+   "chunk_id": "ch064-1",
+   "time_marker": "",
+   "event": "平儿劝服王熙凤施恩从宽，全权行权平息风波",
+   "characters": [
+    "王熙凤"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 94,
+   "chunk_id": "ch070",
+   "time_marker": "",
+   "event": "怡红群芳夜宴行酒令，探春得贵婿签、麝月荼蘼签引不祥之兆",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 95,
+   "chunk_id": "ch070",
+   "time_marker": "",
+   "event": "宝玉经邢岫烟指点以‘槛内人’回帖妙玉",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 96,
+   "chunk_id": "ch070",
+   "time_marker": "",
+   "event": "贾敬服丹暴亡，宁府丧事骤起，贾蓉张扬两府丑事",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 97,
+   "chunk_id": "ch070",
+   "time_marker": "",
+   "event": "贾琏趁丧垂涎尤二姐，掷九龙佩定情",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 98,
+   "chunk_id": "ch070",
+   "time_marker": "",
+   "event": "贾珍父子合力遮掩，逼张华退婚、买房择期偷娶尤二姐",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 99,
+   "chunk_id": "ch073-1",
+   "time_marker": "",
+   "event": "贾琏偷娶尤二姐并将梯己交付，瞒住凤姐",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 100,
+   "chunk_id": "ch073-1",
+   "time_marker": "",
+   "event": "尤三姐当众反客为主压倒珍琏，自择柳湘莲为婿",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 101,
+   "chunk_id": "ch073-1",
+   "time_marker": "",
+   "event": "柳湘莲悔婚索剑，尤三姐自刎、湘莲出家",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 102,
+   "chunk_id": "ch073-1",
+   "time_marker": "",
+   "event": "凤姐赚尤二姐入大观园，大闹宁国府掌控局面",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 103,
+   "chunk_id": "ch073-1",
+   "time_marker": "",
+   "event": "凤姐借秋桐与胡君荣之手断送尤二姐，二姐吞金自尽",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 104,
+   "chunk_id": "ch073-1",
+   "time_marker": "",
+   "event": "贾琏发现二姐箱柜一空，立誓查明真相报仇",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 105,
+   "chunk_id": "ch078-2",
+   "time_marker": "",
+   "event": "黛玉《桃花行》促成桃花社重立，黛玉任社主",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 106,
+   "chunk_id": "ch078-2",
+   "time_marker": "",
+   "event": "柳絮词社中宝钗《临江仙》压过黛玉悲戚之作",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 107,
+   "chunk_id": "ch078-2",
+   "time_marker": "",
+   "event": "众姊妹放风筝，黛玉铰线、探春凤凰断线飘走",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 108,
+   "chunk_id": "ch078-2",
+   "time_marker": "",
+   "event": "贾母八旬之庆连开筵宴，邢夫人当众发难使凤姐受辱",
+   "characters": [
+    "贾母"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 109,
+   "chunk_id": "ch078-2",
+   "time_marker": "",
+   "event": "鸳鸯夜归撞破司棋私情，答应守口如瓶",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 110,
+   "chunk_id": "ch080-1",
+   "time_marker": "",
+   "event": "贾琏求鸳鸯偷押贾母财物、凤姐押金项圈应付太监勒索，经济入不敷出",
+   "characters": [
+    "贾母"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 111,
+   "chunk_id": "ch080-1",
+   "time_marker": "",
+   "event": "赵姨娘一句话使贾政得知宝玉已有房里人，隐情险遭揭破",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 112,
+   "chunk_id": "ch080-1",
+   "time_marker": "",
+   "event": "邢夫人私藏绣春囊，贾母借机严查园中赌局",
+   "characters": [
+    "贾母"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 113,
+   "chunk_id": "ch080-1",
+   "time_marker": "",
+   "event": "王善保家的进谗，王夫人下令夜抄大观园，探春掌掴之",
+   "characters": [
+    "王夫人"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 114,
+   "chunk_id": "ch080-1",
+   "time_marker": "",
+   "event": "司棋情书抄出、入画被撵、惜春杜绝宁府、宝钗迁出园",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 115,
+   "chunk_id": "ch080-1",
+   "time_marker": "",
+   "event": "甄家抄没、贾珍夜赌，贾府内忧外患并至",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 116,
+   "chunk_id": "ch084-2",
+   "time_marker": "",
+   "event": "宁府中秋夜宴忽现长叹与祠堂异响的不祥之兆",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 117,
+   "chunk_id": "ch084-2",
+   "time_marker": "",
+   "event": "贾赦借笑话影射偏心并当众抬举贾环，与贾政对立",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 118,
+   "chunk_id": "ch084-2",
+   "time_marker": "",
+   "event": "贾母听笛堕泪，凸碧堂赏月转为凄清",
+   "characters": [
+    "贾母"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 119,
+   "chunk_id": "ch084-2",
+   "time_marker": "",
+   "event": "黛玉湘云凹晶馆联句，吟出冷月葬花魂",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 120,
+   "chunk_id": "ch084-2",
+   "time_marker": "",
+   "event": "妙玉现身止诗并续成中秋联句三十五韵",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 121,
+   "chunk_id": "ch086",
+   "time_marker": "",
+   "event": "王夫人进园清查，晴雯病中被架走、四儿芳官等大批被逐",
+   "characters": [
+    "晴雯",
+    "王夫人"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 122,
+   "chunk_id": "ch086",
+   "time_marker": "",
+   "event": "宝玉夜探晴雯换袄铰甲诀别，主仆情分断绝",
+   "characters": [
+    "晴雯"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 123,
+   "chunk_id": "ch086",
+   "time_marker": "",
+   "event": "芳官等三名伶官自愿出家离开贾府",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 124,
+   "chunk_id": "ch086",
+   "time_marker": "",
+   "event": "宝钗辞出大观园，园中渐次空寂",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 125,
+   "chunk_id": "ch086",
+   "time_marker": "",
+   "event": "贾政命题姽婳词，宝玉长歌得赏",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 126,
+   "chunk_id": "ch086",
+   "time_marker": "",
+   "event": "宝玉芙蓉前私祭晴雯，诵《芙蓉女儿诔》",
+   "characters": [
+    "晴雯"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 127,
+   "chunk_id": "ch090",
+   "time_marker": "",
+   "event": "迎春误嫁孙绍祖并被接走，哭诉卖女虐待之事",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 128,
+   "chunk_id": "ch090",
+   "time_marker": "",
+   "event": "夏金桂入门作践，香菱改名秋菱被逐出薛蟠房",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 129,
+   "chunk_id": "ch090",
+   "time_marker": "",
+   "event": "贾政勒令宝玉重入家塾专习八股",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 130,
+   "chunk_id": "ch090",
+   "time_marker": "",
+   "event": "黛玉噩梦惊惧吐血，病势急剧加重",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 131,
+   "chunk_id": "ch090",
+   "time_marker": "",
+   "event": "贾母议亲驳张家、凤姐挑明金玉之说",
+   "characters": [
+    "贾母"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 132,
+   "chunk_id": "ch090",
+   "time_marker": "",
+   "event": "贾政升郎中庆贺之际薛蟠打死人被捕",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 133,
+   "chunk_id": "ch097-1",
+   "time_marker": "",
+   "event": "薛蟠案行贿知县改判误伤，贾府薛家联手翻案",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 134,
+   "chunk_id": "ch097-1",
+   "time_marker": "",
+   "event": "黛玉讲琴、抚琴时君弦骤断音变变徵，妙玉断言'日后自知'",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 135,
+   "chunk_id": "ch097-1",
+   "time_marker": "",
+   "event": "妙玉夜坐禅走火入邪魔卧病，惜春因此更坚出尘之念",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 136,
+   "chunk_id": "ch097-1",
+   "time_marker": "",
+   "event": "宝玉焚词悼晴雯，黛玉闻定亲之说绝粒求死，几至垂毙",
+   "characters": [
+    "晴雯"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 137,
+   "chunk_id": "ch097-1",
+   "time_marker": "",
+   "event": "黛玉闻议亲真相病势转轻，贾母等商定宝钗婚事并决定瞒住宝玉",
+   "characters": [
+    "贾母"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 138,
+   "chunk_id": "ch097-1",
+   "time_marker": "",
+   "event": "宝蟾奉金桂之命夜访薛蝌送果酒，薛蝌疑惧防备",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 139,
+   "chunk_id": "ch102",
+   "time_marker": "",
+   "event": "贾政定下宝玉婚期，宝玉以'只取一瓢饮'答黛玉禅语",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 140,
+   "chunk_id": "ch102",
+   "time_marker": "",
+   "event": "司棋撞墙自尽、其表兄相殉，凤姐允为打点官司",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 141,
+   "chunk_id": "ch102",
+   "time_marker": "",
+   "event": "凤姐置祭田义庄之议获贾母认可，贾政感叹贾府只剩空门面",
+   "characters": [
+    "贾母"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 142,
+   "chunk_id": "ch102",
+   "time_marker": "",
+   "event": "甄家仆包勇投靠，带来甄宝玉改性读书之奇闻",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 143,
+   "chunk_id": "ch102",
+   "time_marker": "",
+   "event": "匿名揭帖败露水月庵丑事，贾琏与赖大串通掩盖销毁对证",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 144,
+   "chunk_id": "ch102",
+   "time_marker": "",
+   "event": "凤姐闻'馒头庵'三字心虚惊吓吐血",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 145,
+   "chunk_id": "ch105-1",
+   "time_marker": "",
+   "event": "海棠十一月反常开放，贾母大宴赏花，探春暗忧为妖兆",
+   "characters": [
+    "贾母"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 146,
+   "chunk_id": "ch105-1",
+   "time_marker": "",
+   "event": "通灵宝玉离奇失踪，全府闭门遍搜、测字扶乩寻玉皆不得",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 147,
+   "chunk_id": "ch105-1",
+   "time_marker": "",
+   "event": "元春薨逝、王子腾病故、贾政外放，贾府靠山尽失",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 148,
+   "chunk_id": "ch105-1",
+   "time_marker": "",
+   "event": "穷人送假玉上门被宝玉识破，贾母赏银放人以待真玉",
+   "characters": [
+    "贾母"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 149,
+   "chunk_id": "ch105-1",
+   "time_marker": "",
+   "event": "凤姐设掉包计，暗以宝钗代黛玉嫁与宝玉并瞒住众人",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 150,
+   "chunk_id": "ch105-1",
+   "time_marker": "",
+   "event": "黛玉从傻大姐处闻讯，失魂落魄迷了本性",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 151,
+   "chunk_id": "ch109-2",
+   "time_marker": "",
+   "event": "小丫头泄露娶亲消息，黛玉吐血晕倒、焚稿断情",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 152,
+   "chunk_id": "ch109-2",
+   "time_marker": "",
+   "event": "贾母等议定掉包计，以雪雁扶新人骗宝玉拜堂",
+   "characters": [
+    "贾母"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 153,
+   "chunk_id": "ch109-2",
+   "time_marker": "",
+   "event": "宝玉揭盖头见是宝钗，骗局败露旧病复发",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 154,
+   "chunk_id": "ch109-2",
+   "time_marker": "",
+   "event": "薛宝钗说破黛玉死讯，宝玉梦游阴司后还魂",
+   "characters": [
+    "薛宝钗"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 155,
+   "chunk_id": "ch109-2",
+   "time_marker": "",
+   "event": "黛玉于宝玉成婚之时魂归离恨天",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 156,
+   "chunk_id": "ch109-2",
+   "time_marker": "",
+   "event": "贾母择吉为宝玉宝钗圆房，金玉姻缘坐实",
+   "characters": [
+    "贾母"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 157,
+   "chunk_id": "ch112-1",
+   "time_marker": "",
+   "event": "贾政默许家人钻营，又因薛蟠案改判恐遭牵连",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 158,
+   "chunk_id": "ch112-1",
+   "time_marker": "",
+   "event": "探春远嫁、大观园闹妖封固、贾政被参降级",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 159,
+   "chunk_id": "ch112-1",
+   "time_marker": "",
+   "event": "金桂自施毒计反害己身，香菱获释",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 160,
+   "chunk_id": "ch112-1",
+   "time_marker": "",
+   "event": "倪二怀恨扬言揭丑，皇帝留意贾姓及家奴不法",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 161,
+   "chunk_id": "ch112-1",
+   "time_marker": "",
+   "event": "锦衣军查抄宁国府，贾赦被提、贾琏看守",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 162,
+   "chunk_id": "ch119",
+   "time_marker": "",
+   "event": "圣旨宽宥贾政、释放贾琏，凤姐抄尽家财病卧托孤",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 163,
+   "chunk_id": "ch119",
+   "time_marker": "",
+   "event": "贾母焚香祷天、开箱散余资以明大义",
+   "characters": [
+    "贾母"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 164,
+   "chunk_id": "ch119",
+   "time_marker": "",
+   "event": "贾赦贾珍远贬，贾政承袭世职却家计萧条",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 165,
+   "chunk_id": "ch119",
+   "time_marker": "",
+   "event": "包勇醉骂贾雨村反遭罚看守园子",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 166,
+   "chunk_id": "ch119",
+   "time_marker": "",
+   "event": "宝钗生日强欢笑，宝玉独闯荒废大观园",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 167,
+   "chunk_id": "ch121-2",
+   "time_marker": "",
+   "event": "宝玉重入大观园直奔潇湘馆痛哭，公开表白对黛玉之情与婚事真相",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 168,
+   "chunk_id": "ch121-2",
+   "time_marker": "",
+   "event": "迎春被孙家搓磨致死，贾府因贾母病笃未及料理",
+   "characters": [
+    "贾母"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 169,
+   "chunk_id": "ch121-2",
+   "time_marker": "",
+   "event": "贾母寿终归地府，贾家失主心骨，皇帝赏银谕祭",
+   "characters": [
+    "贾母"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 170,
+   "chunk_id": "ch121-2",
+   "time_marker": "",
+   "event": "凤姐总理丧事却钱银被扣、下人离心，含冤吐血倒地",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 171,
+   "chunk_id": "ch121-2",
+   "time_marker": "",
+   "event": "鸳鸯悬梁殉主，贾政命停灵于贾母棺后",
+   "characters": [
+    "贾母"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 172,
+   "chunk_id": "ch121-2",
+   "time_marker": "",
+   "event": "府中空虚，盗贼趁送殡之际潜入上房行窃",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 173,
+   "chunk_id": "ch125-1",
+   "time_marker": "",
+   "event": "夜盗洗劫贾母房中财物，凤姐捆送众上夜女人审问",
+   "characters": [
+    "贾母"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 174,
+   "chunk_id": "ch125-1",
+   "time_marker": "",
+   "event": "妙玉被强盗闷香劫走下落不明，惜春受刺激绞发欲出家",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 175,
+   "chunk_id": "ch125-1",
+   "time_marker": "",
+   "event": "赵姨娘中邪当众供出魇魔法旧案，旋即暴病而死",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 176,
+   "chunk_id": "ch125-1",
+   "time_marker": "",
+   "event": "凤姐病笃托刘姥姥照看巧姐，随后病逝，贾琏典当平儿私物治丧",
+   "characters": [
+    "刘姥姥"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 177,
+   "chunk_id": "ch125-1",
+   "time_marker": "",
+   "event": "甄应嘉携甄宝玉来访，贾宝玉因相知失望而病重",
+   "characters": [
+    "贾宝玉"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 178,
+   "chunk_id": "ch125-1",
+   "time_marker": "",
+   "event": "宝玉还魂得见十二钗册子判词，贾政扶柩南下",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 179,
+   "chunk_id": "ch130-1",
+   "time_marker": "",
+   "event": "宝玉还玉未遂，袭人紫鹃双护玉，出家之念愈坚",
+   "characters": [
+    "袭人"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 180,
+   "chunk_id": "ch130-1",
+   "time_marker": "",
+   "event": "贾琏离家，恶子聚党赌酒，贾府家风加速败坏",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 181,
+   "chunk_id": "ch130-1",
+   "time_marker": "",
+   "event": "贾雨村被参押审，贾府外围靠山动摇",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 182,
+   "chunk_id": "ch130-1",
+   "time_marker": "",
+   "event": "惜春以死相挟决意出家，紫鹃自请终身随侍",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 183,
+   "chunk_id": "ch130-1",
+   "time_marker": "",
+   "event": "贾环等定下瞒宅卖巧姐之计，邢夫人允诺做主",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 184,
+   "chunk_id": "ch130-1",
+   "time_marker": "",
+   "event": "宝钗袭人谏痴人，宝玉搬开道释杂书闭门用功",
+   "characters": [
+    "袭人"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 185,
+   "chunk_id": "ch132-1",
+   "time_marker": "",
+   "event": "宝玉疯傻赴考、跪别王夫人，众人预感其一去不归",
+   "characters": [
+    "王夫人"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 186,
+   "chunk_id": "ch132-1",
+   "time_marker": "",
+   "event": "贾环勾结邢夫人、贾芸卖巧姐，刘姥姥与平儿设计助巧姐逃走",
+   "characters": [
+    "刘姥姥"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 187,
+   "chunk_id": "ch132-1",
+   "time_marker": "",
+   "event": "外藩王拒婚，贾芸王仁计败，府中齐声控诉贾环等人",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 188,
+   "chunk_id": "ch132-1",
+   "time_marker": "",
+   "event": "宝玉龙门口失踪，王夫人昏厥",
+   "characters": [
+    "王夫人"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 189,
+   "chunk_id": "ch132-1",
+   "time_marker": "",
+   "event": "宝玉、贾兰中举，皇上降旨寻访并大赦，贾家复官还产",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 190,
+   "chunk_id": "ch132-1",
+   "time_marker": "",
+   "event": "贾琏接旨回家，感念平儿欲扶为正室",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 191,
+   "chunk_id": "ch133-1",
+   "time_marker": "",
+   "event": "贾政雪岸亲见宝玉随一僧一道飘然而去",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 192,
+   "chunk_id": "ch133-1",
+   "time_marker": "",
+   "event": "袭人被瞒着配与蒋玉菡，见汗巾认出姻缘前定",
+   "characters": [
+    "袭人"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 193,
+   "chunk_id": "ch133-1",
+   "time_marker": "",
+   "event": "甄士隐觉迷渡口重逢贾雨村，详说宝玉与通灵玉下落",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 194,
+   "chunk_id": "ch133-1",
+   "time_marker": "",
+   "event": "甄士隐度脱香菱、预言兰桂齐芳，宣告俗缘完结",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 195,
+   "chunk_id": "ch133-1",
+   "time_marker": "",
+   "event": "通灵玉归还青埂峰，空空道人托书曹雪芹传世",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  }
+ ],
+ "char_events": {
+  "林黛玉": [
+   {
+    "seq": 9,
+    "chunk_id": "ch004-1",
+    "time_marker": "",
+    "event": "林黛玉抛父进京都，初入荣国府拜见上下",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 10,
+    "chunk_id": "ch004-1",
+    "time_marker": "",
+    "event": "贾宝玉与林黛玉初见即摔玉痴狂",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 22,
+    "chunk_id": "ch014-2",
+    "time_marker": "",
+    "event": "林如海病重，贾琏送林黛玉南归扬州",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   }
+  ],
+  "贾宝玉": [
+   {
+    "seq": 10,
+    "chunk_id": "ch004-1",
+    "time_marker": "",
+    "event": "贾宝玉与林黛玉初见即摔玉痴狂",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 13,
+    "chunk_id": "ch008-1",
+    "time_marker": "",
+    "event": "贾宝玉梦游太虚幻境，阅判词听曲文而不悟，警幻以迷津示警",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 177,
+    "chunk_id": "ch125-1",
+    "time_marker": "",
+    "event": "甄应嘉携甄宝玉来访，贾宝玉因相知失望而病重",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   }
+  ],
+  "刘姥姥": [
+   {
+    "seq": 14,
+    "chunk_id": "ch008-1",
+    "time_marker": "",
+    "event": "刘姥姥一进荣国府，得王熙凤资助二十两银",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 61,
+    "chunk_id": "ch042-1",
+    "time_marker": "",
+    "event": "刘姥姥编造茗玉小姐故事，宝玉遣茗烟寻庙落空",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 62,
+    "chunk_id": "ch042-1",
+    "time_marker": "",
+    "event": "贾母两宴大观园，鸳鸯凤姐以刘姥姥为篾片取笑",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 63,
+    "chunk_id": "ch042-1",
+    "time_marker": "",
+    "event": "刘姥姥醉卧怡红院宝玉床上，袭人悄悄隐瞒",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 176,
+    "chunk_id": "ch125-1",
+    "time_marker": "",
+    "event": "凤姐病笃托刘姥姥照看巧姐，随后病逝，贾琏典当平儿私物治丧",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   },
+   {
+    "seq": 186,
+    "chunk_id": "ch132-1",
+    "time_marker": "",
+    "event": "贾环勾结邢夫人、贾芸卖巧姐，刘姥姥与平儿设计助巧姐逃走",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   }
+  ],
+  "王熙凤": [
+   {
+    "seq": 14,
+    "chunk_id": "ch008-1",
+    "time_marker": "",
+    "event": "刘姥姥一进荣国府，得王熙凤资助二十两银",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 93,
+    "chunk_id": "ch064-1",
+    "time_marker": "",
+    "event": "平儿劝服王熙凤施恩从宽，全权行权平息风波",
+    "location": "",
+    "type": "event",
+    "stage": "mid",
+    "evidence": ""
+   }
+  ],
+  "秦钟": [
+   {
+    "seq": 15,
+    "chunk_id": "ch008-1",
+    "time_marker": "",
+    "event": "宝玉秦钟结交议定入塾，焦大醉骂揭宁府丑闻",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 27,
+    "chunk_id": "ch016",
+    "time_marker": "",
+    "event": "秦钟病逝，临终劝宝玉立志功名",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   }
+  ],
+  "袭人": [
+   {
+    "seq": 30,
+    "chunk_id": "ch020-1",
+    "time_marker": "",
+    "event": "袭人借赎身立规，凤姐平息李嬷嬷吵闹",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 47,
+    "chunk_id": "ch033-1",
+    "time_marker": "",
+    "event": "宝玉误踢袭人致其吐血，袭人争荣之心尽灰",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 54,
+    "chunk_id": "ch038-1",
+    "time_marker": "",
+    "event": "王夫人自月例拨银抬举袭人，宝钗暗示其姨娘前程",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 63,
+    "chunk_id": "ch042-1",
+    "time_marker": "",
+    "event": "刘姥姥醉卧怡红院宝玉床上，袭人悄悄隐瞒",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 85,
+    "chunk_id": "ch060-2",
+    "time_marker": "",
+    "event": "袭人被许配蒋家，含悲离开贾府",
+    "location": "",
+    "type": "event",
+    "stage": "mid",
+    "evidence": ""
+   },
+   {
+    "seq": 179,
+    "chunk_id": "ch130-1",
+    "time_marker": "",
+    "event": "宝玉还玉未遂，袭人紫鹃双护玉，出家之念愈坚",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   },
+   {
+    "seq": 184,
+    "chunk_id": "ch130-1",
+    "time_marker": "",
+    "event": "宝钗袭人谏痴人，宝玉搬开道释杂书闭门用功",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   },
+   {
+    "seq": 192,
+    "chunk_id": "ch133-1",
+    "time_marker": "",
+    "event": "袭人被瞒着配与蒋玉菡，见汗巾认出姻缘前定",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   }
+  ],
+  "晴雯": [
+   {
+    "seq": 39,
+    "chunk_id": "ch027-2",
+    "time_marker": "",
+    "event": "晴雯拒不开门致黛玉误会宝玉，独立花阴哭泣",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 41,
+    "chunk_id": "ch030-1",
+    "time_marker": "",
+    "event": "凤姐要走红玉，晴雯讥其攀高枝",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 76,
+    "chunk_id": "ch051-1",
+    "time_marker": "",
+    "event": "晴雯夜出受寒，庸医虎狼药被宝玉斥退",
+    "location": "",
+    "type": "event",
+    "stage": "mid",
+    "evidence": ""
+   },
+   {
+    "seq": 77,
+    "chunk_id": "ch051-1",
+    "time_marker": "",
+    "event": "平儿情掩坠儿偷镯，晴雯撵坠儿并病补雀金裘",
+    "location": "",
+    "type": "event",
+    "stage": "mid",
+    "evidence": ""
+   },
+   {
+    "seq": 121,
+    "chunk_id": "ch086",
+    "time_marker": "",
+    "event": "王夫人进园清查，晴雯病中被架走、四儿芳官等大批被逐",
+    "location": "",
+    "type": "event",
+    "stage": "mid",
+    "evidence": ""
+   },
+   {
+    "seq": 122,
+    "chunk_id": "ch086",
+    "time_marker": "",
+    "event": "宝玉夜探晴雯换袄铰甲诀别，主仆情分断绝",
+    "location": "",
+    "type": "event",
+    "stage": "mid",
+    "evidence": ""
+   },
+   {
+    "seq": 126,
+    "chunk_id": "ch086",
+    "time_marker": "",
+    "event": "宝玉芙蓉前私祭晴雯，诵《芙蓉女儿诔》",
+    "location": "",
+    "type": "event",
+    "stage": "mid",
+    "evidence": ""
+   },
+   {
+    "seq": 136,
+    "chunk_id": "ch097-1",
+    "time_marker": "",
+    "event": "宝玉焚词悼晴雯，黛玉闻定亲之说绝粒求死，几至垂毙",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   }
+  ],
+  "贾母": [
+   {
+    "seq": 45,
+    "chunk_id": "ch030-1",
+    "time_marker": "",
+    "event": "贾母'不是冤家不聚头'一语点醒二人",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 50,
+    "chunk_id": "ch033-1",
+    "time_marker": "",
+    "event": "忠顺府索琪官、贾环进谗，贾政下毒手笞挞，贾母喝止",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 53,
+    "chunk_id": "ch038-1",
+    "time_marker": "",
+    "event": "贾母盛赞宝钗，宝玉借机引赞黛玉的心思落空",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 62,
+    "chunk_id": "ch042-1",
+    "time_marker": "",
+    "event": "贾母两宴大观园，鸳鸯凤姐以刘姥姥为篾片取笑",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 71,
+    "chunk_id": "ch048-2",
+    "time_marker": "",
+    "event": "贾母错怪王夫人，探春辩解后气氛转圜",
+    "location": "",
+    "type": "event",
+    "stage": "mid",
+    "evidence": ""
+   },
+   {
+    "seq": 75,
+    "chunk_id": "ch051-1",
+    "time_marker": "",
+    "event": "芦雪庵烤鹿肉争联即景诗，贾母问宝琴亲事作罢",
+    "location": "",
+    "type": "event",
+    "stage": "mid",
+    "evidence": ""
+   },
+   {
+    "seq": 78,
+    "chunk_id": "ch058-1",
+    "time_marker": "",
+    "event": "乌进孝年礼短少，两府财政窘迫与偷当贾母东西之事暴露",
+    "location": "",
+    "type": "event",
+    "stage": "mid",
+    "evidence": ""
+   },
+   {
+    "seq": 80,
+    "chunk_id": "ch058-1",
+    "time_marker": "",
+    "event": "贾母批破才子佳人旧套，凤姐以笑话收束酒令散席",
+    "location": "",
+    "type": "event",
+    "stage": "mid",
+    "evidence": ""
+   },
+   {
+    "seq": 89,
+    "chunk_id": "ch064-1",
+    "time_marker": "",
+    "event": "老太妃薨逝、贾母等人随祭，十二戏子分散入园，园中秩序松弛",
+    "location": "",
+    "type": "event",
+    "stage": "mid",
+    "evidence": ""
+   },
+   {
+    "seq": 108,
+    "chunk_id": "ch078-2",
+    "time_marker": "",
+    "event": "贾母八旬之庆连开筵宴，邢夫人当众发难使凤姐受辱",
+    "location": "",
+    "type": "event",
+    "stage": "mid",
+    "evidence": ""
+   },
+   {
+    "seq": 110,
+    "chunk_id": "ch080-1",
+    "time_marker": "",
+    "event": "贾琏求鸳鸯偷押贾母财物、凤姐押金项圈应付太监勒索，经济入不敷出",
+    "location": "",
+    "type": "event",
+    "stage": "mid",
+    "evidence": ""
+   },
+   {
+    "seq": 112,
+    "chunk_id": "ch080-1",
+    "time_marker": "",
+    "event": "邢夫人私藏绣春囊，贾母借机严查园中赌局",
+    "location": "",
+    "type": "event",
+    "stage": "mid",
+    "evidence": ""
+   },
+   {
+    "seq": 118,
+    "chunk_id": "ch084-2",
+    "time_marker": "",
+    "event": "贾母听笛堕泪，凸碧堂赏月转为凄清",
+    "location": "",
+    "type": "event",
+    "stage": "mid",
+    "evidence": ""
+   },
+   {
+    "seq": 131,
+    "chunk_id": "ch090",
+    "time_marker": "",
+    "event": "贾母议亲驳张家、凤姐挑明金玉之说",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   },
+   {
+    "seq": 137,
+    "chunk_id": "ch097-1",
+    "time_marker": "",
+    "event": "黛玉闻议亲真相病势转轻，贾母等商定宝钗婚事并决定瞒住宝玉",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   },
+   {
+    "seq": 141,
+    "chunk_id": "ch102",
+    "time_marker": "",
+    "event": "凤姐置祭田义庄之议获贾母认可，贾政感叹贾府只剩空门面",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   },
+   {
+    "seq": 145,
+    "chunk_id": "ch105-1",
+    "time_marker": "",
+    "event": "海棠十一月反常开放，贾母大宴赏花，探春暗忧为妖兆",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   },
+   {
+    "seq": 148,
+    "chunk_id": "ch105-1",
+    "time_marker": "",
+    "event": "穷人送假玉上门被宝玉识破，贾母赏银放人以待真玉",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   },
+   {
+    "seq": 152,
+    "chunk_id": "ch109-2",
+    "time_marker": "",
+    "event": "贾母等议定掉包计，以雪雁扶新人骗宝玉拜堂",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   },
+   {
+    "seq": 156,
+    "chunk_id": "ch109-2",
+    "time_marker": "",
+    "event": "贾母择吉为宝玉宝钗圆房，金玉姻缘坐实",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   },
+   {
+    "seq": 163,
+    "chunk_id": "ch119",
+    "time_marker": "",
+    "event": "贾母焚香祷天、开箱散余资以明大义",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   },
+   {
+    "seq": 168,
+    "chunk_id": "ch121-2",
+    "time_marker": "",
+    "event": "迎春被孙家搓磨致死，贾府因贾母病笃未及料理",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   },
+   {
+    "seq": 169,
+    "chunk_id": "ch121-2",
+    "time_marker": "",
+    "event": "贾母寿终归地府，贾家失主心骨，皇帝赏银谕祭",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   },
+   {
+    "seq": 171,
+    "chunk_id": "ch121-2",
+    "time_marker": "",
+    "event": "鸳鸯悬梁殉主，贾政命停灵于贾母棺后",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   },
+   {
+    "seq": 173,
+    "chunk_id": "ch125-1",
+    "time_marker": "",
+    "event": "夜盗洗劫贾母房中财物，凤姐捆送众上夜女人审问",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   }
+  ],
+  "王夫人": [
+   {
+    "seq": 46,
+    "chunk_id": "ch033-1",
+    "time_marker": "",
+    "event": "宝钗双敲宝黛，王夫人撵走金钏儿，金钏随后投井",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 54,
+    "chunk_id": "ch038-1",
+    "time_marker": "",
+    "event": "王夫人自月例拨银抬举袭人，宝钗暗示其姨娘前程",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 71,
+    "chunk_id": "ch048-2",
+    "time_marker": "",
+    "event": "贾母错怪王夫人，探春辩解后气氛转圜",
+    "location": "",
+    "type": "event",
+    "stage": "mid",
+    "evidence": ""
+   },
+   {
+    "seq": 113,
+    "chunk_id": "ch080-1",
+    "time_marker": "",
+    "event": "王善保家的进谗，王夫人下令夜抄大观园，探春掌掴之",
+    "location": "",
+    "type": "event",
+    "stage": "mid",
+    "evidence": ""
+   },
+   {
+    "seq": 121,
+    "chunk_id": "ch086",
+    "time_marker": "",
+    "event": "王夫人进园清查，晴雯病中被架走、四儿芳官等大批被逐",
+    "location": "",
+    "type": "event",
+    "stage": "mid",
+    "evidence": ""
+   },
+   {
+    "seq": 185,
+    "chunk_id": "ch132-1",
+    "time_marker": "",
+    "event": "宝玉疯傻赴考、跪别王夫人，众人预感其一去不归",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   },
+   {
+    "seq": 188,
+    "chunk_id": "ch132-1",
+    "time_marker": "",
+    "event": "宝玉龙门口失踪，王夫人昏厥",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   }
+  ],
+  "薛宝钗": [
+   {
+    "seq": 154,
+    "chunk_id": "ch109-2",
+    "time_marker": "",
+    "event": "薛宝钗说破黛玉死讯，宝玉梦游阴司后还魂",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   }
+  ]
+ }
 }

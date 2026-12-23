@@ -162,7 +162,15 @@ function validateManifest(m, opts){
   else if(SPOILER_POLICIES.indexOf(m.spoiler_policy) < 0) warn("unknown_enum", "spoiler_policy", "未知防剧透策略，按 sealed 处理");
 
   if(m.created_at === undefined) err("missing", "created_at", "created_at 缺失");
-  else if(typeof m.created_at !== "string" || !ISO8601_RE.test(m.created_at) || isNaN(Date.parse(m.created_at)))
+  else if(typeof m.created_at !== "string" || !ISO8601_RE.test(m.created_at) || isNaN(Date.parse(m.created_at)) ||
+      (function(s){
+        var y = Number(s.slice(0, 4)), mo = Number(s.slice(5, 7)), d = Number(s.slice(8, 10));
+        var hh = Number(s.slice(11, 13)), mm = Number(s.slice(14, 16));
+        var ss = s.length > 16 && s.charAt(16) === ":" ? Number(s.slice(17, 19)) : 0;
+        var leap = y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0);
+        var max = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][mo - 1];
+        return mo < 1 || mo > 12 || d < 1 || d > max || hh > 23 || mm > 59 || ss > 59;
+      })(m.created_at))
     err("bad_date", "created_at", "created_at 须为 ISO8601 时间（含时区）");
 
   if(!Array.isArray(m.files)) err(m.files === undefined ? "missing" : "bad_type", "files", "files 须为数组");
@@ -272,7 +280,13 @@ function canonicalFilesString(files){
 }
 function packSha256(files){ return sha256Hex(canonicalFilesString(files)); }
 function verifyPackSha256(m){
-  return packSha256((m && m.files) || []).then(function(h){ return !!m && h === m.pack_sha256; });
+  if(!m || !Array.isArray(m.files) || typeof m.pack_sha256 !== "string") return Promise.resolve(false);
+  for(var i = 0; i < m.files.length; i++){
+    var f = m.files[i];
+    if(!isPlainObj(f) || typeof f.path !== "string" || !isInt(f.size) || f.size < 0 ||
+       typeof f.sha256 !== "string") return Promise.resolve(false);
+  }
+  return packSha256(m.files).then(function(h){ return h === m.pack_sha256; });
 }
 
 function packFileName(id){ return String(id) + PACK_EXT; }

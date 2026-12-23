@@ -28,7 +28,7 @@ const t = (name, cond, extra) => {
   console.log(`  ${cond ? "ok" : "FAIL"}: ${name}${cond ? "" : " " + JSON.stringify(extra ?? "")}`);
 };
 
-/* 四栏各自的落点标记：title 与正文片段。home=0 固定旧书架，标题不随新首页名字变化。 */
+/* 四栏各自的落点标记；首页使用固定世界记录，避免随最近聊天变更标题。 */
 const ROUTES = {
   product: { title: "浮生", text: "书架" },
   chat: { title: "选个角色开聊", text: "全部角色" },
@@ -48,7 +48,7 @@ async function newPage(browser, { delayRuns, delayLazy, delayOriginal, viewport,
   page.on("pageerror", (e) => errors.push(e.message));
   await page.addInitScript(() => {
     localStorage.setItem("nd_onboarded", "1");
-    localStorage.setItem("nd_home_v11", "0");
+    localStorage.setItem("nd_world_v1", JSON.stringify({runId: "honglou_full", name: "浮生"}));
     localStorage.setItem("nd_api_cfg_v1", JSON.stringify({ base: "https://llm.test/v1", key: "sk-test", model: "test-model" }));
   });
   if (delayRuns) {
@@ -98,10 +98,11 @@ async function tapNav(page, nav) {
   const r = await page.locator(`#mainnav button[data-nav="${nav}"]`).boundingBox();
   await page.touchscreen.tap(r.x + r.width / 2, r.y + r.height / 2);
 }
-/* 真实触摸点按页内元素（先滚入视口，模拟用户看到再点） */
+/* 真实触摸点按页内元素（居中滚入可视区，避开固定底栏 #mainnav 遮挡） */
 async function tapText(page, sel, text) {
   const loc = page.locator(sel).filter({ hasText: text }).first();
-  await loc.scrollIntoViewIfNeeded();
+  await loc.waitFor({ state: "visible" });
+  await loc.evaluate((el) => el.scrollIntoView({ block: "center", behavior: "instant" }));
   const box = await loc.boundingBox();
   if (!box) throw new Error(`找不到可点元素: ${sel} ${text}`);
   await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
@@ -290,6 +291,7 @@ try {
    *    书架 → 共读 → 读取中立刻点「我的」→ 终态必须仍是「我的」。 */
   {
     const { ctx, page, errors } = await newPage(browser, { delayOriginal: true });
+    await page.locator('.wh-seg-b').filter({hasText: '书架'}).tap();
     const btn = page.locator(".bw-coread").first();
     await btn.scrollIntoViewIfNeeded();
     const box = await btn.boundingBox();

@@ -53,4 +53,27 @@ t("getOrder 默认natural", G.getOrder("r1", "k") === "natural");
 t("MAX_SPEAKERS 为3", G.MAX_SPEAKERS === 3);
 
 console.log(`\ngroup v2: ${pass} pass, ${fail} fail`);
-process.exit(fail ? 1 : 0);
+
+// app_group.js: setTalkVal must be callable without an implicit browser `event`.
+const appGroupSrc = fs.readFileSync(WWW+"/js/app_group.js", "utf8");
+const appCtx = {console, window: {}, CHAT: {}, RP_GROUP: {
+  setTalk: (runId, name, value)=> { appCtx._setTalk = [runId, name, value]; }
+}};
+vm.createContext(appCtx);
+vm.runInContext(appGroupSrc, appCtx);
+let noEventOk = true;
+try { appCtx.window.setTalkVal("贾宝玉", "55"); } catch (e) { noEventOk = false; }
+t("setTalkVal 无 event 不崩溃", noEventOk && appCtx._setTalk && appCtx._setTalk[2] === "55");
+
+console.log(`app_group safety: ${noEventOk ? 1 : 0} pass, ${noEventOk ? 0 : 1} fail`);
+
+// A greeting resolves after navigation; it must not write into the old chat.
+const greetingStart = appGroupSrc.indexOf("RP.greeting(CHAT.runId, sp, cfg");
+const greetingEnd = appGroupSrc.indexOf("});\n}\nwindow.forceSpeaker", greetingStart);
+const greetingBody = appGroupSrc.slice(greetingStart, greetingEnd < 0 ? appGroupSrc.length : greetingEnd);
+const guardAt = greetingBody.indexOf("if(__navGone()) return;");
+const writeAt = greetingBody.indexOf("saveHist(k,");
+t("greeting 写入前检查导航", greetingStart >= 0 && guardAt >= 0 && writeAt >= 0 && guardAt < writeAt);
+
+const safetyFail = !noEventOk || !(greetingStart >= 0 && guardAt >= 0 && writeAt >= 0 && guardAt < writeAt);
+process.exit(fail || safetyFail ? 1 : 0);

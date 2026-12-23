@@ -14,6 +14,36 @@ window.openAssistant = ()=>{
   }
   openAssistantNow();
 };
+/* ---------- 主题包十件套⑦（2026-12-19 一期）：抽屉头部主题立绘欢迎横幅 ----------
+ * 仅包主题且跟随主题开、未自设经典人设时渲染（ND_CLASSICS.themeAsst），自设人设绝不覆盖；
+ * standee.webp 右侧叠入羽化溶入卡底，可折叠（记 localStorage），资产缺失时 onerror 整条隐藏。 */
+const ASST_BANNER_FOLD_KEY = "nd_asst_banner_fold_v1";
+function asstStandeeHTML(){
+  try{
+    if(typeof RP_THEME === "undefined" || typeof ND_CLASSICS === "undefined") return "";
+    const tid = RP_THEME.get();
+    const pk = RP_THEME.THEME_PACKS && RP_THEME.THEME_PACKS[tid];
+    if(!pk || !pk.standee) return "";
+    const asst = ND_CLASSICS.themeAsst ? ND_CLASSICS.themeAsst() : null;
+    if(!asst || asst.theme !== tid) return "";
+    const short = (ND_CLASSICS.THEME_ASST[tid] && ND_CLASSICS.THEME_ASST[tid].card) || asst.greeting;
+    let folded = false;
+    try{ folded = localStorage.getItem(ASST_BANNER_FOLD_KEY) === "1"; }catch(e){}
+    return `<button type="button" class="asst-standee${folded ? " fold" : ""}" onclick="asstToggleBanner()" aria-label="收起或展开欢迎横幅">`
+      + `<span class="asst-standee-tx"><b>AI · ${esc(asst.name)}</b><span>${esc(short)}</span></span>`
+      + `<img src="${esc(pk.standee)}" alt="" loading="lazy" decoding="async" onerror="this.parentNode.classList.add('off')">`
+      + `</button>`;
+  }catch(e){ return ""; }
+}
+window.asstToggleBanner = function(){
+  let folded = false;
+  try{
+    folded = localStorage.getItem(ASST_BANNER_FOLD_KEY) === "1";
+    localStorage.setItem(ASST_BANNER_FOLD_KEY, folded ? "0" : "1");
+  }catch(e){}
+  const el = document.querySelector(".asst-standee");
+  if(el) el.classList.toggle("fold", !folded);
+};
 function openAssistantNow(){
   if(document.getElementById("asst_win")) return;
   /* P0-3：抽屉原先只有自己一层，右侧 12px 亮缝直接露出底层页面，观感像错位。
@@ -27,14 +57,18 @@ function openAssistantNow(){
   w.id = "asst_win";
   w.setAttribute("role","dialog");
   w.setAttribute("aria-modal","true");
-  w.setAttribute("aria-label","浮生小助手");
-  w.innerHTML = `<div class="asst_head"><span class="asst_brand"><span id="asst_brand_logo" class="asst_brand_logo" data-al="idle" aria-hidden="true">${icon("asst-logo",22)}</span>浮生小助手</span>
+  w.setAttribute("aria-label", asstCurName());
+const standee = asstStandeeHTML();
+  w.innerHTML = `<div class="asst_head"><span class="asst_brand"><span id="asst_brand_logo" class="asst_brand_logo" data-al="idle" aria-hidden="true">${icon("asst-logo",22)}</span>${esc(asstCurName())}</span>
     <span><button class="btn ghost" style="padding:4px 10px" onclick="asstToggleCtx()"
       aria-label="查看助手上下文">👁 上下文</button>
     <button class="btn ghost" style="padding:4px 10px" onclick="asstClearHistory()"
       aria-label="清空助手对话">🗑 清空</button>
     <button class="btn ghost" style="padding:4px 10px" onclick="closeAssistant()"
       aria-label="关闭小助手">✕</button></span></div>
+    <div class="asst_tools"><button type="button" class="asst_tool" onclick="closeAssistant();if(typeof openBgmPanel==='function')openBgmPanel()">🎵 背景音乐</button><button type="button" class="asst_tool" onclick="asstOpenPComments()">💬 段评设置</button><button type="button" class="asst_tool" onclick="asstOpenTheater()">🎭 小剧场</button><button type="button" class="asst_tool" id="asst_tool_theaterlight">🎬 轻量剧场</button><button type="button" class="asst_tool" onclick="asstOpenAdult()">🎫 成人票</button></div>
+    <div id="asst_bgm_slot" class="asst_bgm_slot"></div>
+    <div class="asst_sessions" id="asst_sessions"></div>
     <div class="asst_ctx" id="asst_ctx" style="display:none"></div>
     <div class="asst_msgs" id="asst_msgs"></div>
     <div class="asst_chips" id="asst_chips"></div>
@@ -44,21 +78,89 @@ function openAssistantNow(){
       <button id="asst_stop" style="display:none" onclick="asstStopRun()">停止</button>
       <button onclick="sendAssistant()">发送</button>
     </div>`;
+  try{ const head = w.querySelector(".asst_head"); if(head && standee) head.insertAdjacentHTML("afterend", standee); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   w.__motionClose = ()=>closeAssistant();
   document.body.appendChild(w); mountModal(w);
   asstImmAttach();
+  try{ if(typeof window.bgmAssistantMount === "function") window.bgmAssistantMount(); }catch(e){}
+  try{
+    var tlb = document.getElementById("asst_tool_theaterlight");
+    if(tlb) tlb.addEventListener("click", function(){ closeAssistant(); if(window.TheaterLightUI) TheaterLightUI.open(); });
+  }catch(e){}
   renderAsstChips();
   try{ if(window.asstLogoBind) asstLogoBind(); if(window.asstLogoState) asstLogoState("idle"); }catch(e){}
+  /* 重开面板回放当前会话历史（2026-12-03 修「记录没了」）：有旧对话先回放，空的才打招呼 */
+  asstRenderHistory();
+  setTimeout(function(){ var i = document.getElementById("asst_in"); if(i && w.classList.contains("on")) i.focus(); }, 100);
+};
+/* 旁聊多会话（2026-12-15）：会话栏 + 当前会话历史回放。
+ * 引擎负责会话表与各自落盘（ASSISTANT.listSessions/newSession/switchSession），
+ * 这里只做 UI：切换/新建后清空消息区并按当前会话 displayHistory 重放。 */
+var ASST_GREETING = "你好！我是浮生小助手。现在我能查数据、分析剧情走向、替你操作 App：问我这幕还剩什么、哪条伏笔没收，或者让我切导演风格、加世界书、建角色卡——写操作都会先出改动单等你确认。";
+/* 主题小助手（M4）：名字/问候语按当前主题包解析，用户自设经典人设时由 classics.themeAsst() 返回 null 回落原版。
+ * 所有调用点都有 typeof 守卫，老页/测试桩无 classics.js 也不报错。 */
+function asstCurName(){
+  try{ if(typeof ND_CLASSICS !== "undefined" && ND_CLASSICS.displayName) return ND_CLASSICS.displayName(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return "浮生小助手";
+}
+function asstCurGreeting(){
   try{
-    var _pl = ASSISTANT.getPlan();
-    if(_pl && _pl.steps.some(function(x){ return x.status !== "done" && x.status !== "skip"; })) asstPlanRender(_pl);
+    if(typeof ND_CLASSICS !== "undefined" && ND_CLASSICS.themeAsst){
+      var a = ND_CLASSICS.themeAsst();
+      if(a && a.greeting) return a.greeting;
+    }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  /* 重开面板回放历史（2026-12-03 修「记录没了」）：有旧对话先回放，空的才打招呼 */
+  return ASST_GREETING;
+}
+function refreshAsstIdentity(){
+  var w = document.getElementById("asst_win"); if(!w) return;
+  try{
+    w.setAttribute("aria-label", asstCurName());
+    var b = w.querySelector(".asst_brand");
+    if(b && b.lastChild){ /* 保留 logo span，只换文字节点 */ }
+    if(b){
+      var lg = b.querySelector("#asst_brand_logo");
+      b.innerHTML = (lg ? lg.outerHTML : "") + esc(asstCurName());
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
+try{ if(typeof document !== "undefined" && document.addEventListener) document.addEventListener("themepackchange", refreshAsstIdentity); }catch(e){}
+function asstRenderSessions(){
+  var box = document.getElementById("asst_sessions"); if(!box) return;
+  if(typeof ASSISTANT === "undefined" || typeof ASSISTANT.listSessions !== "function"){ box.innerHTML = ""; return; }
+  var escT = (typeof escH === "function") ? escH : function(x){ return String(x == null ? "" : x).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); };
+  var jqT = (typeof jq === "function") ? jq : function(x){ return String(x == null ? "" : x).replace(/\\/g, "\\\\").replace(/'/g, "\\'").replace(/"/g, "&quot;"); };
+  var list = [];
+  try{ list = ASSISTANT.listSessions() || []; }catch(e){ list = []; }
+  box.innerHTML = list.map(function(s){
+    return '<button class="asst_sess' + (s.active ? ' on' : '') + '" onclick="asstSwitchSession(\'' + jqT(s.id) + '\')" title="' + escT(s.title || "") + '">' + escT(s.title || "新会话") + '</button>';
+  }).join("") + '<button class="asst_sess asst_sess_new" onclick="asstNewSession()" aria-label="新建旁聊会话">＋ 新会话</button>';
+}
+function asstRenderHistory(){
+  var box = document.getElementById("asst_msgs"); if(box) box.innerHTML = "";
+  var pc = document.getElementById("asst_plan_card"); if(pc) pc.remove();
+  var cp = document.getElementById("asst_ctx"); if(cp){ cp.style.display = "none"; cp.innerHTML = ""; }
+  __asstQueue = [];
   var dh = [];
   try{ dh = ASSISTANT.displayHistory(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   if(dh.length) dh.forEach(function(x){ asstSay(x.text, !!x.me); });
-  else asstSay("你好！我是浮生小助手。现在我能查数据、分析剧情走向、替你操作 App：问我这幕还剩什么、哪条伏笔没收，或者让我切导演风格、加世界书、建角色卡——写操作都会先出改动单等你确认。", false);
-  setTimeout(function(){ var i = document.getElementById("asst_in"); if(i && w.classList.contains("on")) i.focus(); }, 100);
+  else asstSay(asstCurGreeting(), false);
+  try{
+    var pl = ASSISTANT.getPlan();
+    if(pl && pl.steps.some(function(x){ return x.status !== "done" && x.status !== "skip"; })) asstPlanRender(pl);
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  asstRenderSessions();
+}
+window.asstNewSession = ()=>{
+  if(__asstBusy){ try{ asstSay("上一条还在处理中，等它回复完再新建会话。", false); }catch(e){ console.warn('[fusheng]', e && e.message || e); } return; }
+  try{ ASSISTANT.newSession(); }catch(e){ console.warn('[fusheng]', e && e.message || e); return; }
+  asstRenderHistory();
+};
+window.asstSwitchSession = (id)=>{
+  if(__asstBusy){ try{ asstSay("上一条还在处理中，等它回复完再切换会话。", false); }catch(e){ console.warn('[fusheng]', e && e.message || e); } return; }
+  var ok = false;
+  try{ ok = ASSISTANT.switchSession(id); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  if(ok) asstRenderHistory();
 };
 window.closeAssistant = ()=>{
   __asstImm = null;
@@ -66,6 +168,112 @@ window.closeAssistant = ()=>{
   var w = document.getElementById("asst_win"); if(w) unmountModal(w);
   var s = document.getElementById("asst_scrim"); if(s) unmountModal(s);
   var f = document.getElementById("asst_fab"); if(f){ f.style.pointerEvents = ""; }
+};
+/* 小助手内直达段评配置：先关助手，再走现有档案页定位（无聊天时退回 imported） */
+window.asstOpenPComments = ()=>{
+  var rid = (typeof CHAT !== "undefined" && CHAT && CHAT.runId) ? CHAT.runId : "imported";
+  var nm = (typeof CHAT !== "undefined" && CHAT && CHAT.name) ? CHAT.name : "";
+  try{ closeAssistant(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  if(typeof window.openPCommentsQuick === "function") window.openPCommentsQuick(rid, nm);
+};
+/* 小助手直达成人票设置：打开当前角色档案页并滚到成人票面板。 */
+window.asstOpenAdult = ()=>{
+  var rid = (typeof CHAT !== "undefined" && CHAT && CHAT.runId) ? CHAT.runId : "";
+  var nm = (typeof CHAT !== "undefined" && CHAT && CHAT.name) ? CHAT.name : "";
+  if(!nm && typeof CHAT !== "undefined" && CHAT && CHAT.mode === "group" && Array.isArray(CHAT.members) && CHAT.members.length) nm = CHAT.members[0];
+  try{ closeAssistant(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  if(!nm || !rid || rid === "imported"){
+    try{ if(typeof rpToast === "function") rpToast("请先进入一个角色聊天，或到角色档案页设置成人票"); }catch(e){}
+    return;
+  }
+  var go = function(){
+    try{
+      if(typeof openCardArchive === "function") openCardArchive(rid, nm);
+      setTimeout(function(){
+        try{ var el = document.getElementById("adultPanel"); if(el && el.scrollIntoView) el.scrollIntoView({behavior:"smooth", block:"start"}); }catch(e){}
+      }, 220);
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  };
+  try{
+    if(typeof isRealRun === "function" && isRealRun(rid) && typeof runReady === "function" && !runReady(rid)
+       && typeof RP_LAZY !== "undefined" && RP_LAZY && typeof RP_LAZY.ensureRun === "function"){
+      RP_LAZY.ensureRun(rid).then(go, go);
+      return;
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  go();
+};
+/* 小助手直达小剧场：当前聊天直接开角色档案页；不在聊天里/群聊时给角色选择器。 */
+window.asstOpenTheater = ()=>{
+  var rid = (typeof CHAT !== "undefined" && CHAT && CHAT.runId) ? CHAT.runId : "";
+  var nm = (typeof CHAT !== "undefined" && CHAT && CHAT.name) ? CHAT.name : "";
+  if(!nm && typeof CHAT !== "undefined" && CHAT && CHAT.mode === "group" && Array.isArray(CHAT.members) && CHAT.members.length) nm = CHAT.members[0];
+  try{ closeAssistant(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  if(nm && rid && rid !== "imported"){
+    window.__theaterOpenFor(rid, nm);
+    return;
+  }
+  window.__theaterChooser();
+};
+window.__theaterScroll = ()=>{
+  setTimeout(function(){
+    try{
+      var el = document.getElementById("theaterPanel");
+      if(el && el.scrollIntoView) el.scrollIntoView({behavior:"smooth", block:"start"});
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  }, 180);
+};
+window.__theaterOpenFor = (rid, nm)=>{
+  var go = function(){
+    try{
+      if(typeof openCardArchive === "function") openCardArchive(rid, nm);
+      window.__theaterScroll();
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  };
+  try{
+    if(typeof isRealRun === "function" && isRealRun(rid) && typeof runReady === "function" && !runReady(rid)
+       && typeof RP_LAZY !== "undefined" && RP_LAZY && typeof RP_LAZY.ensureRun === "function"){
+      RP_LAZY.ensureRun(rid).then(go, go);
+      return;
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  go();
+};
+window.__theaterChooser = ()=>{
+  try{
+    var old = document.getElementById("theaterPick");
+    if(old && old.parentNode) old.parentNode.removeChild(old);
+    var ov = document.createElement("div"); ov.id = "theaterPick"; ov.className = "pcs-overlay";
+    var scrim = document.createElement("div"); scrim.className = "pcs-scrim";
+    var sheet = document.createElement("div"); sheet.className = "pcs-sheet";
+    sheet.setAttribute("role", "dialog"); sheet.setAttribute("aria-modal", "true"); sheet.setAttribute("aria-label", "选择小剧场角色");
+    var top = document.createElement("div"); top.className = "pcs-top";
+    var tt = document.createElement("strong"); tt.textContent = "🎭 小剧场 · 选择角色";
+    var x = document.createElement("button"); x.type = "button"; x.className = "pcs-x"; x.textContent = "✕"; x.setAttribute("aria-label", "关闭");
+    top.appendChild(tt); top.appendChild(x);
+    var body = document.createElement("div"); body.className = "pcs-body";
+    var close = ()=>{ if(ov.parentNode) ov.parentNode.removeChild(ov); };
+    x.addEventListener("click", close); scrim.addEventListener("click", close);
+    var idx = (window.__DATA__ && Array.isArray(window.__DATA__.index)) ? window.__DATA__.index : [];
+    if(!idx.length){
+      var em = document.createElement("div"); em.className = "hint"; em.textContent = "还没有角色卡，先导入或创建一本书。"; body.appendChild(em);
+    }
+    idx.forEach(function(run){
+      if(!run || !Array.isArray(run.characters) || !run.characters.length) return;
+      var h = document.createElement("h3"); h.className = "bgm-h3"; h.textContent = run.novel || run.run_id || "未命名";
+      body.appendChild(h);
+      var wrap = document.createElement("div"); wrap.className = "btnrow"; wrap.style.flexWrap = "wrap";
+      run.characters.forEach(function(ch){
+        if(!ch) return;
+        var b = document.createElement("button"); b.type = "button"; b.className = "btn ghost sm"; b.textContent = String(ch);
+        b.addEventListener("click", function(){ close(); window.__theaterOpenFor(run.run_id, String(ch)); });
+        wrap.appendChild(b);
+      });
+      body.appendChild(wrap);
+    });
+    sheet.appendChild(top); sheet.appendChild(body); ov.appendChild(scrim); ov.appendChild(sheet);
+    document.body.appendChild(ov);
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 };
 /* Escape 关抽屉：guard 一下 document（部分内嵌环境/测试桩没有 addEventListener） */
 try{
@@ -154,12 +362,32 @@ function asstCtx(){
         if(t){
           ctx.travId = t.id; ctx.travMode = t.mode; ctx.worldName = t.worldName || "";
           ctx.plotrunId = t.plotrunId || null;
+          if(t.worldKind) ctx.worldKind = t.worldKind;
+          if(t.worldId) ctx.worldId = t.worldId;
           if(t.charName) ctx.charName = t.charName;
           if(t.worldKind === "book" && t.worldId) ctx.runId = t.worldId;
         }
       }
+      if(CHAT.mode !== "traverse" && CHAT.runId && !ctx.worldKind){
+        if(CHAT.runId === "imported"){
+          ctx.worldKind = "card";
+          var wid = "";
+          if(CHAT.name && typeof RP_CARDIMPORT !== "undefined" && RP_CARDIMPORT.find){
+            var ic = RP_CARDIMPORT.find(CHAT.name);
+            if(ic && ic.id != null) wid = String(ic.id);
+          }
+          if(!wid && Array.isArray(CHAT.members)) wid = CHAT.members.slice().sort().join("|");
+          ctx.worldId = wid || CHAT.name || "imported";
+          if(typeof chatKey === "function" && CHAT.name)
+            ctx.chatId = chatKey(CHAT.runId, CHAT.name);
+        }else{
+          ctx.worldKind = "book";
+          ctx.worldId = String(CHAT.runId);
+        }
+      }
       if(ctx.runId && CHAT.mode !== "traverse" && typeof chatKey === "function")
-        ctx.chatId = chatKey(ctx.runId, CHAT.name);
+        ctx.chatId = (CHAT.mode === "group" && typeof soulChatId === "function")
+          ? soulChatId() : chatKey(ctx.runId, CHAT.name);
       if(ctx.runId && typeof RP_PLOTRUN !== "undefined"){
         var st = ctx.plotrunId ? RP_PLOTRUN.load(ctx.plotrunId) : null;
         var stages = [];
@@ -199,7 +427,10 @@ function asstInjectNote(text){
   if(!k) throw new Error("当前不在聊天里");
   var h = getHist(k) || [];
   h.push({role: "assistant", content: "【导演】" + text, ts: Date.now()});
-  saveHist(k, h);
+  var saved = saveHist(k, h);
+  if(saved && (saved.ok === false || saved.durableSaved === false)){
+    throw new Error("聊天记录保存失败" + (saved.error ? "：" + saved.error : ""));
+  }
   if(typeof renderChat === "function") renderChat();
 }
 function asstUndoInject(text){
@@ -209,7 +440,11 @@ function asstUndoInject(text){
   for(var i = h.length - 1; i >= 0; i--){
     var c = String(h[i].content || "");
     if(c.indexOf("【导演】") === 0 && (!text || c.slice(4) === text)){
-      h.splice(i, 1); saveHist(k, h);
+      h.splice(i, 1);
+      var saved = saveHist(k, h);
+      if(saved && (saved.ok === false || saved.durableSaved === false)){
+        throw new Error("聊天记录保存失败" + (saved.error ? "：" + saved.error : ""));
+      }
       if(typeof renderChat === "function") renderChat();
       return;
     }
@@ -228,20 +463,40 @@ function asstNavigate(a){
     closeAssistant();
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
-function asstToolLine(name, summary){
+function asstToolLine(name, summary, isFail){
   var box = document.getElementById("asst_msgs"); if(!box) return;
   var d = document.createElement("div");
-  d.className = "asst_tool";
+  d.className = "asst_tool" + (isFail ? " fail" : "");
   d.textContent = "🔧 " + name + (summary && summary !== name ? " · " + summary : "");
   box.appendChild(d); box.scrollTop = box.scrollHeight;
 }
+/* 确认策略 (2026-12-15 feat/assistant-cli-all)：
+ *   confirm（普通写操作）：改动单点一次「执行」。
+ *   double（危险操作：删除/清空类，不可自动撤销）：第一次点变成「⚠ 再次确认执行」，
+ *   第二次点才真正执行；引擎 execPending 只认带 double 标记的调用，UI 之外的路径一律拒绝。 */
+function asstIsDanger(p){ return !!(p && p.confirm === "double"); }
 function asstConfirmCard(p){
   var box = document.getElementById("asst_msgs"); if(!box) return;
+  /* P0-15 清理残留卡：新提案出现后只保留当前确认卡；引擎仍按 actionId 拒绝旧回调。 */
+  try{
+    var olds = box.querySelectorAll ? box.querySelectorAll(".asst_confirm") : [];
+    for(var oi = 0; oi < olds.length; oi++){
+      var oc = olds[oi];
+      if(typeof oc.remove === "function") oc.remove();
+      else if(oc.parentNode) oc.parentNode.removeChild(oc);
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var d = document.createElement("div");
-  d.className = "asst_confirm";
+  d.className = "asst_confirm" + (asstIsDanger(p) ? " danger" : "");
   var t = document.createElement("div");
   t.className = "asst_confirm_t";
-  t.textContent = "改动单 · " + p.summary;
+  t.textContent = (asstIsDanger(p) ? "⚠ 危险操作 · " : "改动单 · ") + p.summary;
+  if(asstIsDanger(p)){
+    var warn = document.createElement("div");
+    warn.className = "asst_confirm_warn";
+    warn.textContent = "这一步不可自动撤销（删除/清空的数据找不回来）。需要再点一次确认才会执行。";
+    d.appendChild(warn);
+  }
   (p.diffs || []).forEach(function(df){
     var dr = document.createElement("div");
     dr.className = "asst_diff";
@@ -255,11 +510,25 @@ function asstConfirmCard(p){
   var row = document.createElement("div");
   row.className = "asst_confirm_row";
   var ok = document.createElement("button");
-  ok.className = "btn"; ok.textContent = "执行";
-  ok.onclick = function(){ asstExecPending(d); };
+  ok.className = "btn" + (asstIsDanger(p) ? " danger" : ""); ok.textContent = asstIsDanger(p) ? "执行…" : "执行";
+  var doubleOk = false;
+  ok.onclick = function(){
+    if(asstIsDanger(p) && !doubleOk){
+      doubleOk = true;
+      ok.textContent = "⚠ 再次确认执行";
+      ok.classList.add("danger");
+      return;
+    }
+    asstExecPending(d, doubleOk, p.id);
+  };
   var no = document.createElement("button");
   no.className = "btn ghost"; no.textContent = "取消";
-  no.onclick = function(){ ASSISTANT.cancelPending(); d.remove(); asstSay("已取消，没动它。", false); };
+  no.onclick = function(){
+    var cancelRet = (ASSISTANT && typeof ASSISTANT.cancelPending === "function") ? ASSISTANT.cancelPending(p.id) : false;
+    d.remove();
+    if(cancelRet === false) asstSay("这张改动单已失效，未改动当前待办。", false);
+    else asstSay("已取消，没动它。", false);
+  };
   row.appendChild(ok); row.appendChild(no);
   d.appendChild(t); d.appendChild(row);
   box.appendChild(d); box.scrollTop = box.scrollHeight;
@@ -377,10 +646,12 @@ window.asstToggleCtx = ()=>{
 window.asstClearHistory = async ()=>{
   if(!(await uiConfirm("清空助手对话", "清空小助手的全部对话记录？（已执行过的改动和撤销记录不受影响）", "清空"))) return;
   try{ ASSISTANT.clearHistory(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  __asstQueue = [];
   var box = document.getElementById("asst_msgs"); if(box) box.innerHTML = "";
   var pc = document.getElementById("asst_plan_card"); if(pc) pc.remove();
   var cp = document.getElementById("asst_ctx"); if(cp){ cp.style.display = "none"; cp.innerHTML = ""; }
   if(typeof rpToast === "function") rpToast("已清空助手对话");
+  asstRenderSessions();
   asstSay("对话已清空，咱们重新开始。想问什么直接说。", false);
 };
 /* 小助手模型主备（2026-12-03 第一档③）：设置页可给助手单独配主模型（asstModel，
@@ -403,12 +674,15 @@ function asstSetStopVisible(v){
  * - 恢复只有两条路: 真滑到底, 或点按正文; 停滑绝不自恢复 —— 点按呼出在
  *   决策时刻看最近一次 scroll 事件 (<600ms 视为止滑, 不呼出), 不用触摸快照;
  * - 生成中不收起 (停止键随时可达); 一轮开始若正沉浸先恢复 (asstSetStopVisible);
- * - 收起仅改变 chrome 的 opacity/transform，保留占位，不扩大 msgs 阅读区。 */
+ * - 收起让 chrome 退出 flex 布局（display:none，即时切换），msgs 阅读区扩大；
+ *   切换后同步做滚动锚点补偿，并把程序化滚动与用户滚动区分开，避免补偿触发的
+ *   scroll 事件被当成上滑而反复进出沉浸（2026-12-15 滑到底闪烁修复）。 */
 var __asstImm = null;
 function asstImmEls(){
   var w = document.getElementById("asst_win"); if(!w) return null;
   var els = [];
   var hd = w.querySelector(".asst_head"); if(hd) els.push(hd);
+  var ss = document.getElementById("asst_sessions"); if(ss) els.push(ss);
   var cx = document.getElementById("asst_ctx");
   if(cx && cx.style.display !== "none") els.push(cx);
   var ch = document.getElementById("asst_chips"); if(ch) els.push(ch);
@@ -418,21 +692,38 @@ function asstImmEls(){
 function asstImmSet(on){
   var S = __asstImm; if(!S || S.on === on) return;
   var info = asstImmEls(); if(!info || !info.msgs) return;
-  /* chrome 收起会改变消息区的 top。记住当前视口锚点，切换后把 scrollTop
-   * 抵消掉这段 top 位移，避免正文突然上跳/下坠造成截字和大片空白。 */
+  /* chrome 收起/展开会改变消息区的 top 与可见高度。切换前记下视口锚点，
+   * 切换后同步补偿 scrollTop：收起/展开时保持当前首行在屏幕上的位置不跳；
+   * 从沉浸滑到底恢复 chrome 时则贴底，避免底部正文被新露出的输入区挡住。 */
   var beforeTop = info.msgs.getBoundingClientRect().top;
   var beforeST = info.msgs.scrollTop;
+  var beforeDist = Math.max(0, info.msgs.scrollHeight - info.msgs.clientHeight - beforeST);
   S.on = on;
   info.els.forEach(function(el){
     el.classList.toggle("asst-chrome-away", on);
     el.inert = on;
   });
-  /* display:none 立即回流；读一次布局后才能得到新的消息区 top。 */
+  /* display:none 即时回流（无 display 过渡延迟）；读一次布局后得到新 top。 */
   info.msgs.offsetHeight;
   var afterTop = info.msgs.getBoundingClientRect().top;
-  var targetST = beforeST + beforeTop - afterTop;
-  if(Math.abs(info.msgs.scrollTop - targetST) > 1) info.msgs.scrollTop = targetST;
-  S.lastST = targetST;
+  var maxST = Math.max(0, info.msgs.scrollHeight - info.msgs.clientHeight);
+  var targetST = (!on && beforeDist < 24)
+    ? maxST
+    : beforeST + afterTop - beforeTop;
+  if(targetST < 0) targetST = 0;
+  if(targetST > maxST) targetST = maxST;
+  if(Math.abs(info.msgs.scrollTop - targetST) > 1){
+    /* 标记这次滚动是程序化补偿：紧随其后的 scroll 事件只同步 lastST，
+     * 不计入 upAcc，否则会被误判成用户上滑，立刻再次收起造成闪烁。 */
+    S.progST = targetST;
+    info.msgs.scrollTop = targetST;
+    S.progST = info.msgs.scrollTop;
+    S.lastST = info.msgs.scrollTop;
+  }else{
+    S.progST = null;
+    S.lastST = info.msgs.scrollTop;
+  }
+  S.upAcc = 0;
 }
 function asstImmInteractive(t){
   var box = document.getElementById("asst_msgs");
@@ -449,17 +740,29 @@ function asstImmInteractive(t){
 function asstImmAttach(){
   var box = document.getElementById("asst_msgs"); if(!box) return;
   var S = __asstImm = { on: false, armed: false, lastST: box.scrollTop, lastEvtAt: 0,
-                        upAcc: 0, tX: 0, tY: 0, tAt: 0, tMoved: 0, tST: 0 };
+                        upAcc: 0, tX: 0, tY: 0, tAt: 0, tMoved: 0, tST: 0, progST: null };
   box.addEventListener("scroll", function(){
     var st = box.scrollTop;
     var dist = Math.max(0, box.scrollHeight - box.clientHeight - st);
     S.lastEvtAt = Date.now();
-    if(st < S.lastST) S.upAcc += (S.lastST - st); else if(st > S.lastST) S.upAcc = 0;
+    /* 沉浸切换的锚点补偿会改 scrollTop；对应 scroll 事件只认账 lastST，
+     * 不参与上滑累计/进出沉浸判定。 */
+    if(S.progST !== null){
+      if(Math.abs(st - S.progST) <= 1){
+        S.progST = null;
+        S.lastST = st;
+        return;
+      }
+      S.progST = null;
+    }
+    var prevST = S.lastST;
+    if(st < prevST) S.upAcc += (prevST - st); else if(st > prevST) S.upAcc = 0;
     if(S.armed && !__asstBusy){
       if(!S.on && S.upAcc > 24 && dist > 140) asstImmSet(true);
-      else if(S.on && dist < 24 && st > S.lastST) asstImmSet(false);
+      else if(S.on && dist < 24 && st > prevST) asstImmSet(false);
     }
-    S.lastST = st;
+    /* asstImmSet 内部可能已经写入补偿后的 lastST，别用旧事件的 st 覆盖。 */
+    if(S.progST === null) S.lastST = st;
   }, { passive: true });
   box.addEventListener("wheel", function(){ S.armed = true; }, { passive: true });
   box.addEventListener("touchstart", function(e){
@@ -486,7 +789,20 @@ function asstHooks(think){
   var down = false;  /* 本轮已切备用 */
   var ctrl = (typeof AbortController === "function") ? new AbortController() : null;
   var stopped = false;
-  __asstStopFn = function(){ stopped = true; if(ctrl) try{ ctrl.abort(); }catch(e){ console.warn('[fusheng]', e && e.message || e); } };
+  var stopFns = [];
+  __asstStopFn = function(){
+    if(stopped) return;
+    stopped = true;
+    if(ctrl) try{ ctrl.abort(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    /* 长任务工具（如蒸馏）靠 onStop 收到停止信号；复制后清空，保证每个回调只触发一次 */
+    var fs = stopFns.slice(); stopFns.length = 0;
+    fs.forEach(function(fn){ try{ fn(); }catch(e){ console.warn('[fusheng]', e && e.message || e); } });
+  };
+  function onStop(fn){
+    if(typeof fn !== "function") return;
+    if(stopped){ try{ fn(); }catch(e){ console.warn('[fusheng]', e && e.message || e); } return; }
+    stopFns.push(fn);
+  }
   function sig(){ return ctrl ? {signal: ctrl.signal} : undefined; }
   function withModel(c, m){ var cc = {}; for(var k in c) cc[k] = c[k]; if(typeof LLM !== "undefined") Object.assign(cc,LLM.resolve(down ? "assistBackup" : "assist")); cc.model = m; return cc; }
   function primaryOf(c){ if(typeof LLM !== "undefined") return LLM.resolve("assist").model; return (c && c.asstModel) || (c && c.model) || ""; }
@@ -609,9 +925,11 @@ function asstHooks(think){
   }
   return {onSay: function(t){ asstSay(t, false); },
     onTool: function(name, label){ asstToolLine(name, label); if(think) think.textContent = "正在查证…"; },
+    onToolFail: function(name, label){ asstToolLine(name, label, true); if(think) think.textContent = "执行失败"; },
     onStep: function(n, cap){ if(think) think.textContent = "正在查证（第 " + n + " 步）…"; },
     onToken: function(txt){ if(think && txt) think.textContent = txt; if(txt){ try{ if(window.asstLogoState) asstLogoState("speak"); }catch(e){} } },
     shouldStop: function(){ return stopped; },
+    onStop: onStop,
     onPlan: asstPlanRender, callChat: callChat,
     callChatStream: (typeof RP_NET !== "undefined" && RP_NET.stream) ? callChatStream : null,
     callChatEx: (typeof RP_NET !== "undefined" && RP_NET.completeTools) ? callChatEx : null};
@@ -619,38 +937,41 @@ function asstHooks(think){
 /* 在飞守卫（2026-12-03 晚）：引擎的 convo/pendingAction 是模块级单例，
  * 两轮并发会互相踩状态、__asstStopFn 也会被后一轮覆盖。一轮没结束时
  * 再发送/再执行一律忽略并给一句轻提示；结束（成功/失败/停止）后在
- * finally 里可靠释放。sendAssistant 与 asstExecPending 共用同一把锁。 */
+ * finally 里可靠释放。sendAssistant 与 asstExecPending 共用同一把锁。
+ * 2026-12-15：执行中允许继续输入——消息进排队队列（带 queued 气泡），
+ * 本轮结束/停止后按 FIFO 自动发出，不再丢弃也不提示「等它说完再发」。 */
 var __asstBusy = false;
-window.asstExecPending = async (cardEl)=>{
-  if(__asstBusy){ try{ asstSay("上一条还在处理中，等它回复完再执行。", false); }catch(e){ console.warn('[fusheng]', e && e.message || e); } return; }
-  if(cardEl) cardEl.remove();
-  __asstBusy = true;
-  try{ if(window.asstLogoState) asstLogoState("think"); }catch(e){}
-  var think = asstSay("执行中…", false);
-  var cfg = (typeof getCfg !== "undefined") ? getCfg() : {};
-  asstSetStopVisible(true);
-  try{
-    var hk = asstHooks(think);
-    var r = await ASSISTANT.execPending(cfg, hk.callChat, asstCtx(), hk);
-    if(think) think.remove();
-    asstRun(r);
-  }catch(e){
-    if(think) think.remove();
-    asstSay("执行出错了：" + e.message, false);
-  }finally{
-    __asstBusy = false;
-    asstSetStopVisible(false);
-    try{ if(window.asstLogoState) asstLogoState("done"); }catch(e){}
+var __asstQueue = [];
+function asstQueueAdd(text, inp){
+  var el = null;
+  var box = document.getElementById("asst_msgs");
+  if(box){
+    el = document.createElement("div");
+    el.className = "asst_msg user queued";
+    el.textContent = text;
+    box.appendChild(el);
+    box.scrollTop = box.scrollHeight;
   }
-};
-window.sendAssistant = async ()=>{
-  if(__asstBusy){ try{ asstSay("上一条还在回复中，等它说完再发。", false); }catch(e){ console.warn('[fusheng]', e && e.message || e); } return; }
-  var inp = document.getElementById("asst_in"); if(!inp) return;
-  var text = inp.value.trim(); if(!text) return;
+  __asstQueue.push({text: text, el: el});
+  if(inp) inp.value = "";
+}
+function asstDrainQueue(){
+  if(__asstBusy || !__asstQueue.length) return;
+  var item = __asstQueue.shift();
+  if(!item) return;
+  if(item.el && item.el.classList) item.el.classList.remove("queued");
+  asstSendText(item.text, null, item.el).catch(function(e){ console.warn('[fusheng]', e && e.message || e); });
+}
+async function asstSendText(text, inp, existingEl){
+  if(__asstBusy){ asstQueueAdd(text, inp); return; }
   __asstBusy = true;
   try{ if(window.asstLogoState) asstLogoState("think"); }catch(e){}
-  inp.value = "";
-  asstSay(text, true);
+  if(inp) inp.value = "";
+  if(existingEl){
+    if(existingEl.classList) existingEl.classList.remove("queued");
+  }else{
+    asstSay(text, true);
+  }
   var think = asstSay("想一想…", false);
   var cfg = (typeof getCfg !== "undefined") ? getCfg() : {};
   var ctx = asstCtx();
@@ -671,13 +992,50 @@ window.sendAssistant = async ()=>{
     __asstBusy = false;
     asstSetStopVisible(false);
     try{ if(window.asstLogoState) asstLogoState("done"); }catch(e){}
+    try{ asstRenderSessions(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    asstDrainQueue();
   }
+}
+window.asstExecPending = async (cardEl, doubleOk, actionId)=>{
+  if(__asstBusy){ try{ asstSay("上一条还在处理中，等它回复完再执行。", false); }catch(e){ console.warn('[fusheng]', e && e.message || e); } return; }
+  if(cardEl) cardEl.remove();
+  __asstBusy = true;
+  try{ if(window.asstLogoState) asstLogoState("think"); }catch(e){}
+  var think = asstSay("执行中…", false);
+  var cfg = (typeof getCfg !== "undefined") ? getCfg() : {};
+  asstSetStopVisible(true);
+  try{
+    var hk = asstHooks(think);
+    var r = await ASSISTANT.execPending(cfg, hk.callChat, asstCtx(), hk, {double: !!doubleOk, actionId: actionId});
+    if(think) think.remove();
+    asstRun(r);
+    if(r && r.pendingKept) asstConfirmCard(ASSISTANT._pending());   /* 没带二次确认：改动单重画，仍需二次确认 */
+  }catch(e){
+    if(think) think.remove();
+    asstSay("执行出错了：" + e.message, false);
+  }finally{
+    __asstBusy = false;
+    asstSetStopVisible(false);
+    try{ if(window.asstLogoState) asstLogoState("done"); }catch(e){}
+    try{ asstRenderSessions(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    asstDrainQueue();
+  }
+};
+window.sendAssistant = async ()=>{
+  var inp = document.getElementById("asst_in"); if(!inp) return;
+  var text = inp.value.trim(); if(!text) return;
+  if(__asstBusy){ asstQueueAdd(text, inp); return; }
+  return asstSendText(text, inp, null);
 };
 /* ===== 统一聊天设置面板 (2026-10-07, 借鉴 Marinara Chat Settings) =====
  * 单聊天的所有主要配置一处搞定：Agent 开关、生成参数、世界状态 */
 window.showChatSettings = ()=>{
   var runId = CHAT.runId, name = CHAT.name;
-  var chatId = (typeof chatKey !== "undefined") ? chatKey(runId, name) : (runId + "|" + name);
+  /* 群聊用 chatKey(runId, members.join(","))，与 saveChatParams/saveChatSoulProfile/
+   * stPresetChatId/SOUL 门禁同口径；旧实现用 chatKey(runId, CHAT.name)（群聊 name=null），
+   * 导致面板看不到刚保存的温度/Soul 覆盖。 */
+  var chatId = soulChatId();
+  var wsChatId = (typeof simChatKey === "function") ? simChatKey() : chatId;
   var v = document.getElementById("view");
 
   // Agent 开关状态
@@ -723,7 +1081,7 @@ window.showChatSettings = ()=>{
   var wsHtml = "";
   try{
     if(typeof RP_WORLDSIM !== "undefined" && RP_WORLDSIM.enabled()){
-      var st = RP_WORLDSIM.ensure(chatId, {novel: (((window.__DATA__||{}).runs||{})[runId]||{}).novel});
+      var st = RP_WORLDSIM.ensure(wsChatId, {novel: (((window.__DATA__||{}).runs||{})[runId]||{}).novel});
       var p = RP_WORLDSIM.curPlace(st);
       wsHtml = `<div class="card" style="margin-bottom:8px"><div style="font-weight:600;font-size:calc(13px * var(--fs));margin-bottom:8px">🌍 世界状态</div>
         <div style="font-size:calc(13px * var(--fs));margin-bottom:4px">时间：${esc(RP_WORLDSIM.fmtTime(st))}</div>
@@ -771,6 +1129,32 @@ window.showChatSettings = ()=>{
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 
+  // Soul 模型覆盖：已存覆盖但对应 profile 已不存在时也要回显，不能让面板假装"不覆盖"
+  var soulOptsHtml = "";
+  if(typeof RP_SOUL_CFG !== "undefined"){
+    try{
+      var soulOv = RP_SOUL_CFG.getChatOverride(chatId) || "";
+      var soulList = RP_SOUL_CFG.list() || [];
+      soulOptsHtml = soulList.map(function(p){
+        return `<option value="${esc(p.name)}" ${soulOv===p.name?"selected":""}>${esc(p.name)} · ${esc(p.model||"")}</option>`;
+      }).join("");
+      if(soulOv && !soulList.some(function(p){ return p.name === soulOv; })){
+        soulOptsHtml += `<option value="${esc(soulOv)}" selected>${esc(soulOv)} · （配置已不存在）</option>`;
+      }
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  }
+
+  /* Soul 调试/性能卡片各自容错，任何一个抛错都不能拖垮整个设置面板 */
+  var soulDebugHtml = "", soulPerfHtml = "", soulFallbackHtml = "";
+  if(typeof RP_SOUL_CFG !== "undefined"){
+    try{ soulDebugHtml = `<div id="soul_debug_wrap" style="margin-bottom:8px">${RP_SOUL_CFG.debugHTML()}</div>`; }
+    catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    try{ soulPerfHtml = `<div id="soul_perf_wrap" style="margin-bottom:8px">${RP_SOUL_CFG.perfHTML()}${RP_SOUL_CFG.costHTML()}</div>`; }
+    catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    try{ soulFallbackHtml = `<div style="margin-bottom:8px">${RP_SOUL_CFG.fallbackHTML()}${RP_SOUL_CFG.promptPreviewHTML()}</div>`; }
+    catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  }
+
   var html = `<h2 class="sec">🎛️ 聊天设置</h2>
     <div style="font-size:calc(12px * var(--fs));color:var(--ink-faint);margin-bottom:12px">本次聊天的专属配置，不影响其他聊天</div>
 
@@ -789,7 +1173,7 @@ window.showChatSettings = ()=>{
       </div>
     </div>
 
-    <div class="card" style="margin-bottom:8px"><div style="font-weight:600;font-size:calc(13px * var(--fs));margin-bottom:8px">🎚️ 生成参数（本次聊天）</div>
+    <div class="card" style="margin-bottom:8px"><div style="font-weight:600;font-size:calc(13px * var(--fs));margin-bottom:8px">${icon("settings", 14)} 生成参数（本次聊天）</div>
       <div style="display:flex;gap:8px;align-items:center;margin-bottom:8px">
         <span style="font-size:calc(13px * var(--fs))">温度</span>
         <input id="cs_temp" type="number" step="0.1" min="0" max="2" value="${esc(tp)}" placeholder="默认"
@@ -809,7 +1193,7 @@ window.showChatSettings = ()=>{
       <div style="display:flex;gap:8px;align-items:center">
         <select id="cs_soul_profile" class="soulctl" style="flex:1;padding:6px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:inherit">
           <option value="">不覆盖（用角色绑定）</option>
-          ${RP_SOUL_CFG.list().map(p=>`<option value="${esc(p.name)}" ${RP_SOUL_CFG.getChatOverride(chatId)===p.name?"selected":""}>${esc(p.name)} · ${esc(p.model||"")}</option>`).join("")}
+          ${soulOptsHtml}
         </select>
         <button class="btn soulctl" onclick="saveChatSoulProfile()">保存</button>
       </div></div>` : ""}
@@ -818,15 +1202,18 @@ window.showChatSettings = ()=>{
 
     ${stageHtml}
 
-    ${typeof RP_SOUL_CFG!=="undefined" ? `<div id="soul_debug_wrap" style="margin-bottom:8px">${RP_SOUL_CFG.debugHTML()}</div>` : ""}
-    ${typeof RP_SOUL_CFG!=="undefined" ? `<div id="soul_perf_wrap" style="margin-bottom:8px">${RP_SOUL_CFG.perfHTML()}${RP_SOUL_CFG.costHTML()}</div>` : ""}
-    ${typeof RP_SOUL_CFG!=="undefined" ? `<div style="margin-bottom:8px">${RP_SOUL_CFG.fallbackHTML()}${RP_SOUL_CFG.promptPreviewHTML()}</div>` : ""}
+    ${soulDebugHtml}
+    ${soulPerfHtml}
+    ${soulFallbackHtml}
 
     <div class="card" style="margin-bottom:8px"><div style="font-weight:600;font-size:calc(13px * var(--fs));margin-bottom:8px">🔗 快捷入口</div>
       <div class="btnrow">
         <button class="btn" style="font-size:calc(12px * var(--fs))" onclick="showRelManager()">关系管理</button>
+        ${CHAT.mode!=="group" && typeof RP_EMOTION!=="undefined"?`<button class="btn" onclick="RP_EMOTION.show()">当前情绪</button>`:""}
+        ${CHAT.mode!=="group" && typeof RP_EPISTEMIC!=="undefined"?`<button class="btn" onclick="RP_EPISTEMIC.show()">认知图</button>`:""}
         <button class="btn" style="font-size:calc(12px * var(--fs))" onclick="showCardEvo()">卡更新建议</button>
         <button class="btn" style="font-size:calc(12px * var(--fs))" onclick="loreEditor('${jq(CHAT.runId)}','chat')">世界书</button>
+        <button class="btn" style="font-size:calc(12px * var(--fs))" onclick="openBgmPanel()">🎵 背景音乐</button>
       </div>
     </div>
 
@@ -870,11 +1257,23 @@ window.toggleSoulMode = ()=>{
 };
 window.saveChatParams = ()=>{
   var chatId = soulChatId();
-  var tp = document.getElementById("cs_temp").value, mt = document.getElementById("cs_maxtok").value;
+  var tpEl = document.getElementById("cs_temp"), mtEl = document.getElementById("cs_maxtok");
+  if(!tpEl && !mtEl) return;
+  var ok = true, err = null;
   try{
-    if(tp) localStorage.setItem("nd_temp_" + chatId, tp); else localStorage.removeItem("nd_temp_" + chatId);
-    if(mt) localStorage.setItem("nd_maxtok_" + chatId, mt); else localStorage.removeItem("nd_maxtok_" + chatId);
-  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    if(tpEl){
+      var tp = tpEl.value;
+      if(tp) localStorage.setItem("nd_temp_" + chatId, tp); else localStorage.removeItem("nd_temp_" + chatId);
+    }
+    if(mtEl){
+      var mt = mtEl.value;
+      if(mt) localStorage.setItem("nd_maxtok_" + chatId, mt); else localStorage.removeItem("nd_maxtok_" + chatId);
+    }
+  }catch(e){ ok = false; err = e; console.warn('[fusheng]', e && e.message || e); }
+  if(!ok){
+    rpToast((typeof isQuotaErr === "function" && isQuotaErr(err)) ? "存储空间已满，聊天参数未保存" : "聊天参数保存失败");
+    return;
+  }
   rpToast("已保存");
 };
 /* 2026-12-06 第一步: 本聊天 ST 预设绑定。空值 = 删除覆盖、跟随全局。 */
@@ -884,10 +1283,15 @@ window.saveChatStPreset = ()=>{
   var id = sel.value || "";
   var cid = (typeof stPresetChatId === "function") ? stPresetChatId() : null;
   if(!cid){ rpToast("当前不在可绑定的聊天中，无法保存本聊天预设。"); return; }
+  var ok = true, err = null;
   try{
     if(id) localStorage.setItem("nd_stpreset_" + cid, id);
     else localStorage.removeItem("nd_stpreset_" + cid);
-  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  }catch(e){ ok = false; err = e; console.warn('[fusheng]', e && e.message || e); }
+  if(!ok){
+    rpToast((typeof isQuotaErr === "function" && isQuotaErr(err)) ? "存储空间已满，本聊天预设未保存" : "本聊天预设保存失败");
+    return;
+  }
   var nm = "";
   try{ var p = (typeof RP_PRESET !== "undefined" && id) ? RP_PRESET.get(id) : null; nm = p ? p.name : ""; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   rpToast(id ? "本聊天预设已设为「" + (nm || id) + "」" : "已恢复跟随全局预设");
@@ -895,23 +1299,34 @@ window.saveChatStPreset = ()=>{
 };
 window.saveChatSoulProfile = ()=>{
   var chatId = soulChatId();
-  var v = document.getElementById("cs_soul_profile").value;
+  var sel = document.getElementById("cs_soul_profile");
+  if(!sel) return;
+  var v = sel.value;
+  var ok = true, err = null;
   try{
     if(typeof RP_SOUL_CFG !== "undefined") RP_SOUL_CFG.setChatOverride(chatId, v);
-  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    var now = "";
+    try{ now = localStorage.getItem("nd_soul_profile_" + chatId) || ""; }
+    catch(e){ ok = false; err = e; }
+    if(ok && now !== v){ ok = false; err = new Error("write verify failed"); }
+  }catch(e){ ok = false; err = e; console.warn('[fusheng]', e && e.message || e); }
+  if(!ok){
+    rpToast((typeof isQuotaErr === "function" && isQuotaErr(err)) ? "存储空间已满，Soul 模型覆盖未保存" : "Soul 模型覆盖保存失败");
+    return;
+  }
   rpToast(v ? "已覆盖为「" + v + "」" : "已清除覆盖");
 };
 window.wsAdjustTimePrompt = async ()=>{
   var m = await uiPrompt("推进时间", "推进多少分钟？（如 30）", "30");
   if(!m) return;
-  var chatId = (typeof chatKey !== "undefined") ? chatKey(CHAT.runId, CHAT.name) : (CHAT.runId + "|" + CHAT.name);
+  var chatId = (typeof simChatKey === "function") ? simChatKey() : ((typeof chatKey !== "undefined") ? chatKey(CHAT.runId, CHAT.name) : (CHAT.runId + "|" + CHAT.name));
   try{ RP_WORLDSIM.adjustTime(chatId, parseInt(m) || 0, {}); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   showChatSettings();
 };
 window.wsSetPlacePrompt = async ()=>{
   var p = await uiPrompt("移动地点", "去哪里？", "");
   if(!p) return;
-  var chatId = (typeof chatKey !== "undefined") ? chatKey(CHAT.runId, CHAT.name) : (CHAT.runId + "|" + CHAT.name);
+  var chatId = (typeof simChatKey === "function") ? simChatKey() : ((typeof chatKey !== "undefined") ? chatKey(CHAT.runId, CHAT.name) : (CHAT.runId + "|" + CHAT.name));
   try{ RP_WORLDSIM.moveTo(chatId, p, {}); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   showChatSettings();
 };
@@ -925,16 +1340,28 @@ window.scrollTo(0,0);
 };
 
 /* ============ P0-5 Prompt 诊断 (简洁版: 分段条 + 列表, 非极客面板) ============ */
+function promptDiagAssembly(){
+try{
+const lp = window.__LAST_PROMPT__;
+if(lp && lp.assembly && typeof lp.assembly === "object") return lp.assembly;
+if(typeof RP_PROMPT !== "undefined" && RP_PROMPT){
+if(typeof RP_PROMPT.getLastAssembly === "function") return RP_PROMPT.getLastAssembly();
+if(RP_PROMPT.lastAssembly) return RP_PROMPT.lastAssembly;
+}
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
+return null;
+}
 function recordLastPrompt(stats){
 window.__LAST_PROMPT__ = {stats: stats || null,
 hasWorldsim: !!(stats && stats.hasWorldsim), hasDirector: !!(stats && stats.hasDirector),
-memPools: (stats && stats.memPools) || null};
+memPools: (stats && stats.memPools) || null,
+assembly: promptDiagAssembly()};
 }
 const DIAG_SEG_LABELS = {identity:"身份", persona:"玩家人设", narrator:"叙事者模式", core:"核心人设",
 memory:"长期记忆", speech:"说话方式", appearance:"外貌与举止", examples:"对话示例", background:"背景", relations:"人物关系", lore:"世界书",
 charDesc:"角色描述(ST)", charPers:"叙事者+说话方式(ST)", scenario:"背景(ST)", loreBefore:"世界书(前)", scene:"当前场景",
 ooc:"OOC 纠错", tags:"行为标签", sysprompt:"卡片系统提示", flair:"文风档"};
-const DIAG_POOL_LABELS = {important:"重要池（铁律/置顶/画像库/心境）", recent:"近期池（事件库）", similar:"长远池（记录库/往事）"};
+const DIAG_POOL_LABELS = {important:"重要池（铁律/置顶/画像库/心境）", recent:"近期池（事件库）", similar:"长远池（记录库/往事）", memory:"记忆正文", legacy:"旧版记忆"};
 /* 人设保真行 (Persistent Personas? 方法论落地): 只展示机制状态, 不编造偏离度分数。
  * 铁律/弧光 = 本轮 prompt 是否真实注入了对应段; 末尾纠偏恒为 ✓ (prompt 末位 system 必有);
  * 二遍对齐 = 上次对齐距今轮数与是否改动 (localStorage 记录, 如实呈现)。 */
@@ -959,10 +1386,183 @@ promptDiag();
 window.promptBpRestore = (i)=>{
 if(RP_PROMPT.restoreBlueprint(i)){ rpToast("已恢复该版本蓝图"); promptDiag(); }
 };
-window.promptDiag = ()=>{
+/* AIRP A2: 本轮请求装配下钻面板（A1 lastAssembly 只读消费） */
+const DIAG_WB_REASONS = {matched:"命中",disabled:"已停用","condition-failed":"条件未满足",
+"no-primary-hit":"主词未命中","secondary-failed":"辅词不符","budget-exceeded":"超预算",
+"hit-limit":"命中上限","probability-rejected":"概率未中","group-filtered":"分组过滤"};
+const DIAG_MEM_REASONS = {selected:"入选","budget-exceeded":"超预算","perspective-filtered":"视角隔离",deleted:"已删除",pending:"待确认"};
+const DIAG_HIST_REASONS = {"pair-kept":"成对保留",kept:"保留","pair-over-budget":"成对超预算",
+"over-budget":"超预算","budget-exhausted":"预算耗尽"};
+const DIAG_SEG_REASONS = {"over-budget":"超预算"};
+function promptDiagReason(map, code){
+const c = String(code == null ? "" : code);
+return (map && map[c] ? map[c] + " " : "") + "<code>" + esc(c || "—") + "</code>";
+}
+function promptDiagEmpty(msg){
+return `<div class="card"><div class="empty">${esc(msg)}</div></div>`;
+}
+function promptDiagPlotDecision(asm){
+const d = asm && asm.plotDecision;
+if(!d) return `<div class="card"><div class="name" style="font-size:calc(14px * var(--fs))">剧情判定</div><div class="empty">本轮暂无剧情节点判定</div></div>`;
+const status = d.ok ? (d.status === "forced" ? "死锁保险放行" : "允许推进") : "等待玩家行动";
+const missing = Array.isArray(d.missing) && d.missing.length
+  ? d.missing.map(x=>esc(x)).join("；") : "—";
+let evidence = "—";
+try{ evidence = esc(JSON.stringify(d.evidence || {}, null, 2)); }catch(e){ evidence = "—"; }
+return `<div class="card"><div class="name" style="font-size:calc(14px * var(--fs))">剧情判定</div>`
++ `<div class="storow"><span>结果</span><span>${esc(status)}</span></div>`
++ `<div class="storow"><span>理由</span><span>${promptDiagReason({}, d.reason)}</span></div>`
++ `<div class="kv">缺失条件：${missing}</div>`
++ `<pre style="white-space:pre-wrap;font-size:calc(12px * var(--fs));background:var(--card2);color:var(--ink-dim);border:1px solid var(--line);border-radius:8px;padding:8px;margin:6px 0 0">证据：${evidence}</pre></div>`;
+}
+function promptDiagOverview(asm, s, lp){
+const segs = (asm && Array.isArray(asm.segments)) ? asm.segments : [];
+const wbRows = (asm && Array.isArray(asm.worldbookDiagnostics)) ? asm.worldbookDiagnostics : [];
+const memRows = (asm && Array.isArray(asm.memoryRows)) ? asm.memoryRows : [];
+const b = (asm && asm.budget) || {};
+const t = (asm && asm.totals) || {};
+const maxCtx = b.maxCtx != null ? b.maxCtx : (s.maxCtx != null ? s.maxCtx : "—");
+const response = b.response != null ? b.response : "—";
+const priming = b.priming != null ? b.priming : "—";
+const avail = b.avail != null ? b.avail : (s.avail != null ? s.avail : "—");
+const sysTok = b.sysTokens != null ? b.sysTokens : s.sysTokens;
+const histTok = b.histTokens != null ? b.histTokens : s.histTokens;
+const hKeep = (asm && Array.isArray(asm.historyKeep)) ? asm.historyKeep : [];
+const hDrop = (asm && Array.isArray(asm.historyDrop)) ? asm.historyDrop : [];
+const segRows = asm ? segs.map(sg=>{
+const inc = sg && sg.included !== false;
+const reason = (sg && sg.reason) ? ` · ${promptDiagReason(DIAG_SEG_REASONS, sg.reason)}` : "";
+return `<div class="storow"><span>${esc(DIAG_SEG_LABELS[sg.kind] || sg.kind || "?")} <span class="meta">${esc(sg.sourcePath || "")}</span></span>`
++ `<span>${Number(sg.tokens) || 0} tok · ${inc ? "已注入" : "已裁剪"}${reason}</span></div>`;
+}).join("") : "";
+const dropRows = hDrop.map(h=>
+`<div class="storow"><span>history#${esc(h.index)} · ${esc(h.role || "")}</span>`
++ `<span>${Number(h.tokens) || 0} tok · ${promptDiagReason(DIAG_HIST_REASONS, h.reason)}${h.pairProtected ? " · 成对保护" : ""}</span></div>`
+).join("");
+const nav = `<div class="btnrow">`
++ `<button class="btn ghost" onclick="promptDiag('segments')">逐条正文（${segs.length}）</button>`
++ `<button class="btn ghost" onclick="promptDiag('worldbook')">世界书诊断（${wbRows.length}）</button>`
++ `<button class="btn ghost" onclick="promptDiag('memory')">记忆诊断（${memRows.length}）</button>`
++ `<button class="btn ghost" onclick="promptDiag('history')">历史裁剪（${hDrop.length}）</button></div>`;
+if(!asm){
+return `<div class="card"><div class="name" style="font-size:calc(14px * var(--fs))">本轮请求装配 · 总览</div>`
++ `<div class="meta">输入上限 ${esc(maxCtx)} · 可用预算 ${esc(avail)} tokens</div>`
++ `<div class="empty">本轮暂无请求装配快照（发送一条消息后重试）</div>${nav}</div>`
++ promptDiagPlotDecision(asm);
+}
+return `<div class="card"><div class="name" style="font-size:calc(14px * var(--fs))">本轮请求装配 · 总览</div>`
++ `<div class="meta">输入上限 ${esc(maxCtx)} · 输出预留 ${esc(response)} · 引导预留 ${esc(priming)} · 可用预算 ${esc(avail)} tokens</div>`
++ promptDiagPlotDecision(asm)
++ `<div class="storow"><span>系统段合计</span><span>${esc(sysTok)} tok</span></div>`
++ `<div class="storow"><span>聊天历史</span><span>${esc(histTok)} tok · 保留 ${hKeep.length} 条 · 裁剪 ${hDrop.length} 条</span></div>`
++ `<div class="storow"><span>出站消息</span><span>${esc(t.messageCount != null ? t.messageCount : "—")} 条 · ${esc(t.messagesTokens != null ? t.messagesTokens : "—")} tok</span></div>`
++ `<div class="storow"><span>预设 / ST 预设</span><span>${esc((asm.preset || s.preset || "—"))}${asm.stPreset ? " / " + esc(asm.stPreset) : ""}</span></div>`
++ nav
++ `<div class="name" style="font-size:calc(12px * var(--fs));margin-top:8px">各段 token / 裁剪</div>`
++ (segRows || `<div class="empty">本轮无分段装配数据</div>`)
++ `<div class="name" style="font-size:calc(12px * var(--fs));margin-top:8px">历史裁剪</div>`
++ (hDrop.length ? dropRows : `<div class="empty">本轮无历史裁剪</div>`)
++ `</div>`;
+}
+function promptDiagSegments(asm){
+if(!asm) return promptDiagEmpty("本轮暂无请求装配快照（发送一条消息后重试）");
+const segs = Array.isArray(asm.segments) ? asm.segments : [];
+if(!segs.length) return promptDiagEmpty("本轮无分段装配数据");
+const rows = segs.map(sg=>{
+const inc = sg && sg.included !== false;
+const reason = (sg && sg.reason) ? ` · 原因码 ${promptDiagReason(DIAG_SEG_REASONS, sg.reason)}` : "";
+return `<div class="card"><div class="storow"><span>${esc(DIAG_SEG_LABELS[sg.kind] || sg.kind || "?")} · 来源 <span class="meta">${esc(sg.sourcePath || "（无来源路径）")}</span></span>`
++ `<span>${Number(sg.tokens) || 0} tok · ${inc ? "已注入" : "已裁剪"}${reason}</span></div>`
++ `<pre style="white-space:pre-wrap;font-size:calc(12px * var(--fs));background:var(--card2);color:var(--ink-dim);border:1px solid var(--line);border-radius:8px;padding:8px;margin:6px 0 0">${esc(sg.text == null ? "" : sg.text)}</pre></div>`;
+}).join("");
+return `<div class="card"><div class="name" style="font-size:calc(14px * var(--fs))">逐条原始正文与来源路径</div>`
++ `<div class="meta">共 ${segs.length} 段 · 已注入 ${segs.filter(x=>x.included !== false).length} 段 · 已裁剪 ${segs.filter(x=>x.included === false).length} 段</div></div>`
++ rows;
+}
+function promptDiagWorldbook(asm){
+if(!asm) return promptDiagEmpty("本轮暂无请求装配快照（发送一条消息后重试）");
+const rows = Array.isArray(asm.worldbookDiagnostics) ? asm.worldbookDiagnostics : [];
+if(!rows.length) return promptDiagEmpty("本轮无世界书诊断数据（未配置世界书或没有条目）");
+const items = rows.map(d=>{
+const hits = Array.isArray(d.hits) && d.hits.length ? d.hits : []
+.concat(Array.isArray(d.primaryHits) ? d.primaryHits : []);
+const detail = d.reasonDetail ? `（${esc(d.reasonDetail)}）` : "";
+const label = d.name || d.title || d.id || "条目";
+return `<div class="storow"><span>${esc(label)} <span class="meta">来源 ${esc(d.sourcePath || ("lorebook#" + (d.id != null ? d.id : "?")))}</span></span>`
++ `<span>${promptDiagReason(DIAG_WB_REASONS, d.reason)}${detail} · ${d.selected ? "入选" : "未入选"} · ${Number(d.tokens) || 0} tok</span></div>`
++ (hits.length ? `<div class="kv">命中词：${esc([...new Set(hits)].join("、"))}</div>` : "");
+}).join("");
+return `<div class="card"><div class="name" style="font-size:calc(14px * var(--fs))">世界书诊断表</div>`
++ `<div class="meta">共 ${rows.length} 条 · 入选 ${rows.filter(x=>x.selected).length} 条</div>`
++ (typeof loreDryRun === "function" && CHAT && CHAT.runId
+  ? `<div class="meta">真假不符时，拿本轮输入直接试跑同一套触发内核：<button class="btn ghost" style="padding:2px 10px;font-size:calc(12px * var(--fs))" onclick="promptDiagToDryRun()">去试跑</button></div>`
+  : "")
++ items + `</div>`;
+}
+/* AIRP C: 从诊断页跳到世界书试跑，拿本轮最后一条 user 消息当样例。 */
+window.promptDiagToDryRun = ()=>{
+const lp = window.__LAST_PROMPT__;
+if(!lp || !lp.stats){ rpToast("先发一句话，引擎组装好 prompt 后这里才能试跑。"); return; }
+let sample = "";
+try{
+const h = getHistSafe(chatHistKey());
+for(let i = h.length - 1; i >= 0; i--){
+if(h[i] && h[i].role === "user" && String(h[i].content || "").trim()){ sample = String(h[i].content); break; }
+}
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
+if(typeof loreDryRun !== "function"){ rpToast("世界书模块未加载"); return; }
+loreDryRun(CHAT.runId, sample);
+};
+function promptDiagMemory(asm){
+if(!asm) return promptDiagEmpty("本轮暂无请求装配快照（发送一条消息后重试）");
+const rows = Array.isArray(asm.memoryRows) ? asm.memoryRows : [];
+if(!rows.length) return promptDiagEmpty("本轮无记忆诊断数据（本轮未注入记忆）");
+const items = rows.map((r, ix)=>{
+const pool = DIAG_POOL_LABELS[r.pool] || r.pool || "记忆";
+const src = r.sourcePath || (r.id != null ? ("memory#" + (r.pool || "row") + ":" + r.id) : ("memory#row" + ix));
+return `<div class="card"><div class="storow"><span>${esc(pool)} <span class="meta">来源 ${esc(src)}</span></span>`
++ `<span>${promptDiagReason(DIAG_MEM_REASONS, r.reason)} · ${r.selected ? "入选" : "淘汰"} · ${Number(r.tokens) || 0} tok</span></div>`
++ `<div class="kv" style="white-space:pre-wrap">${esc(r.text == null ? "" : r.text)}</div></div>`;
+}).join("");
+return `<div class="card"><div class="name" style="font-size:calc(14px * var(--fs))">记忆诊断表</div>`
++ `<div class="meta">共 ${rows.length} 条 · 入选 ${rows.filter(x=>x.selected).length} 条 · 淘汰 ${rows.filter(x=>!x.selected).length} 条</div></div>`
++ items;
+}
+function promptDiagHistory(asm){
+if(!asm) return promptDiagEmpty("本轮暂无请求装配快照（发送一条消息后重试）");
+const keep = Array.isArray(asm.historyKeep) ? asm.historyKeep : [];
+const drop = Array.isArray(asm.historyDrop) ? asm.historyDrop : [];
+if(!keep.length && !drop.length) return promptDiagEmpty("本轮无历史装配数据（没有聊天历史）");
+const row = (h, kept)=>
+`<div class="storow"><span>history#${esc(h.index)} · ${esc(h.role || "")} <span class="meta">${esc(kept ? "已保留" : "已裁剪")}</span></span>`
++ `<span>${Number(h.tokens) || 0} tok · ${promptDiagReason(DIAG_HIST_REASONS, h.reason)}${h.pairProtected ? " · 成对保护" : ""}</span></div>`;
+return `<div class="card"><div class="name" style="font-size:calc(14px * var(--fs))">历史裁剪</div>`
++ `<div class="meta">保留 ${keep.length} 条 · 裁剪 ${drop.length} 条</div>`
++ keep.map(h=>row(h, true)).join("")
++ drop.map(h=>row(h, false)).join("")
++ `</div>`;
+}
+window.promptDiag = (sub)=>{
 const lp = window.__LAST_PROMPT__;
 if(!lp || !lp.stats){ rpToast("先发一句话，引擎组装好 prompt 后这里才能诊断。"); return; }
 const s = lp.stats;
+const asm = promptDiagAssembly();
+const mode = (typeof sub === "string" && sub) ? sub : "overview";
+if(mode === "segments" || mode === "worldbook" || mode === "memory" || mode === "history"){
+const titles = {segments:"逐条正文", worldbook:"世界书诊断", memory:"记忆诊断", history:"历史裁剪"};
+__backAction = ()=>promptDiag();
+titleEl.innerHTML = icon("chart") + " Prompt 诊断 · " + esc(titles[mode] || mode);
+subEl.textContent = CHAT.name || "";
+/* body 由已审安全 HTML 出口 promptDiag* 构建（内部字段全 esc），直接内联分派便于扫描器识别为 B 类 */
+view.innerHTML = `<button class="back" onclick="promptDiag()">${icon("back")} 返回总览</button>`
++ (mode === "segments" ? promptDiagSegments(asm)
+  : mode === "worldbook" ? promptDiagWorldbook(asm)
+  : mode === "memory" ? promptDiagMemory(asm)
+  : promptDiagHistory(asm))
++ `<div style="height:40px"></div>`;
+window.scrollTo(0,0);
+return;
+}
 const sysPct = Math.min(100, (s.sysTokens || 0) / Math.max(1, s.avail || 1) * 100);
 const histPct = Math.min(100, (s.histTokens || 0) / Math.max(1, s.avail || 1) * 100);
 const segRows = Object.keys(s.segTokens || {}).map(k=>
@@ -1003,6 +1603,7 @@ const fidelityRows =
 __backAction = ()=>showChat();
 titleEl.innerHTML = icon("chart") + " Prompt 诊断"; subEl.textContent = CHAT.name || "";
 view.innerHTML = `<button class="back" onclick="showChat()">${icon("back")} 返回聊天</button>
+` + promptDiagOverview(asm, s, lp) + `
 <div class="card"><div class="name" style="font-size:calc(14px * var(--fs))">预设：${esc(s.preset || "")}</div>
 <div class="meta">上下文 ${s.maxCtx ?? "—"} · 可用预算 ${s.avail ?? "—"} tokens</div>
 <div class="storbar"><div class="storbar-fg" style="transform:scaleX(${(sysPct.toFixed(1))/100})"></div></div>
@@ -1025,12 +1626,21 @@ window.scrollTo(0,0);
  * __onAppResumed，或冷启动）且距上次聊天超过 X 小时，发一条本地通知。
  * 真发动作走原生 JsBridge.notifyLocal；浏览器预览时无桥接，不真发。 */
 const NOTIFY_KEY = "nd_notify_cfg";
-const getNotifyCfg = ()=> Object.assign(
-{on:false, hours:6, template:"{{npc_name}}：你回来了，{{username}}！", lastFired:0},
-JSON.parse(localStorage.getItem(NOTIFY_KEY)||"{}"));
+const getNotifyCfg = ()=>{
+const base = {on:false, hours:6, template:"{{npc_name}}：你回来了，{{username}}！", lastFired:0};
+let raw = null;
+try{ raw = JSON.parse(localStorage.getItem(NOTIFY_KEY)||"null"); }catch(e){ raw = null; }
+if(!raw || typeof raw !== "object" || Array.isArray(raw)) return base;
+const c = Object.assign(base, raw);
+if(typeof c.on !== "boolean") c.on = !!c.on;
+if(!(typeof c.hours === "number" && isFinite(c.hours) && c.hours >= 1)) c.hours = 6;
+if(typeof c.template !== "string") c.template = base.template;
+if(!(typeof c.lastFired === "number" && isFinite(c.lastFired))) c.lastFired = 0;
+return c;
+};
 /* P2-14: 写入失败不能让"保存设置"流程抛异常跑到一半（配额满很常见） */
-const saveNotifyCfg = (c)=>{ try{ localStorage.setItem(NOTIFY_KEY, JSON.stringify(c)); }
-catch(e){ rpToastOnce(isQuotaErr(e) ? "存储空间已满，通知设置未保存" : "通知设置保存失败"); } };
+const saveNotifyCfg = (c)=>{ try{ localStorage.setItem(NOTIFY_KEY, JSON.stringify(c)); return true; }
+catch(e){ rpToastOnce(isQuotaErr(e) ? "存储空间已满，通知设置未保存" : "通知设置保存失败"); return false; } };
 /* 模板渲染：{{npc_name}} / {{username}}（参考 Talkie：{{npc_name}}: You're back, {{username}}!） */
 function renderNotifyText(tpl, npcName, username){
 return String(tpl||"")
@@ -1126,12 +1736,13 @@ return true;
 window.__onAppResumed = ()=>{ maybeRecallNotify(); };
 window.saveNotifyUI = ()=>{
 const c = getNotifyCfg();
-c.on = !!document.getElementById("r_notify_on").checked;
+const onEl = document.getElementById("r_notify_on");
+if(onEl) c.on = !!onEl.checked;
 const hh = parseInt(((document.getElementById("r_notify_hours")||{}).value||""), 10);
 c.hours = (hh>=1 && hh<=168) ? hh : 6;
 const t = ((document.getElementById("r_notify_tpl")||{}).value||"").trim();
 if(t) c.template = t;
-saveNotifyCfg(c);
+if(saveNotifyCfg(c) === false) return;
 /* UI-⑦: 保存成功统一清脏标记 + 轻提示（不再用 alert 打断） */
 if(typeof settingsClearDirty === "function") settingsClearDirty("btn_save_notify");
 if(typeof settingsToast === "function") settingsToast("已保存"); else rpToast("已保存");
@@ -1171,6 +1782,10 @@ function hbHeartbeatMaterial(key, runId, name){
 function hbDeliver(target, r){
   try{
     if(!target || !target.key || !r || !r.ok || !r.need || !r.message) return false;
+    /* P0-13: 目标会话正在流式生成时不投递，避免流末整段 saveHist 把心跳消息覆盖掉 */
+    var __sameChat = (typeof chatHistKey === "function" && chatHistKey() === target.key);
+    if(__sameChat && ((typeof STREAMING !== "undefined" && STREAMING)
+      || (typeof document !== "undefined" && document.getElementById && document.getElementById("live")))) return false;
     var h = getHistSafe(target.key);
     if(!Array.isArray(h)) h = [];
     var text = String(r.message).slice(0, 300);
@@ -1241,7 +1856,8 @@ box.innerHTML = (rows ? `<div class="kv" style="margin:8px 0 4px">最近心跳�
 window.saveHbUI = ()=>{
 if(typeof RP_HB==="undefined"){ rpToast("心跳模块未加载"); return; }
 const c = RP_HB.getCfg();
-c.enabled = !!document.getElementById("r_hb_on").checked;
+const onEl = document.getElementById("r_hb_on");
+if(onEl) c.enabled = !!onEl.checked;
 c.freq = ((document.getElementById("r_hb_freq")||{}).value)||"mid";
 if(!RP_HB.FREQS[c.freq]) c.freq = "mid";
 c.model = (((document.getElementById("r_hb_model")||{}).value)||"").trim();
@@ -1271,6 +1887,10 @@ if(!target || !target.key){ rpToast("还没有任何聊天记录，先去聊几�
 const model = hbCheapModel() || cfg.model;
 if(!(await uiConfirm("掷一次骰子", "先掷 d10：1-3 这次不打扰；掷中才用「" + esc(model||"默认模型") + "」生成一条主动消息并放回「" + esc(target.name) + "」的聊天里。", "掷骰子"))) return;
 try{
+const __hbLockMap = (typeof window !== "undefined") ? (window.__hbInFlight || (window.__hbInFlight = {})) : {};
+if(__hbLockMap[target.key]){ rpToast("该会话心跳检查进行中，请稍候"); return; }
+__hbLockMap[target.key] = 1;
+try{
 const mat = hbHeartbeatMaterial(target.key, target.runId, target.name);
 const r = await RP_HB.runCheck({charName: target.name, roleName: target.name, hist: getHistSafe(target.key), model: model,
 dice: true, material: mat, sceneText: mat.scene,
@@ -1284,6 +1904,7 @@ if(!r.send){
 const ok = hbDeliver(target, r);
 rpToast("骰子 " + (parseInt(r.die,10)||0) + "/10 · " + esc((RP_HB.TYPE_NAMES[r.type]||"问候"))
   + (ok ? "：消息已放回「" + esc(target.name) + "」的聊天里，打开就能看到。" : "：这条没能写回聊天（存储可能已满）。"));
+}finally{ try{ delete __hbLockMap[target.key]; }catch(e){} }
 }catch(e){ rpToast("掷骰失败：" + e.message); }
 };
 /* 每轮用户消息后调用：轮次到达则在前台掷一次骰子（fire-and-forget，不阻塞聊天）。
@@ -1301,17 +1922,34 @@ if(!cfg.key || !cfg.base || !cfg.model || typeof RP_NET==="undefined") return;
 const target = hbTargetChat();
 if(!target || !target.key) return;
 const model = hbCheapModel() || cfg.model;
+const __hbLockMap = (typeof window !== "undefined") ? (window.__hbInFlight || (window.__hbInFlight = {})) : {};
+if(__hbLockMap[target.key]) return;
+__hbLockMap[target.key] = 1;
+const __hbRelease = ()=>{ try{ delete __hbLockMap[target.key]; }catch(e){} };
 const mat = hbHeartbeatMaterial(target.key, target.runId, target.name);
-RP_HB.runCheck({charName: target.name, roleName: target.name, hist: getHistSafe(target.key), model: model,
+let __hbP = null;
+try{
+__hbP = RP_HB.runCheck({charName: target.name, roleName: target.name, hist: getHistSafe(target.key), model: model,
 dice: true, material: mat, sceneText: mat.scene,
-complete: (c2, ms, t)=> RP_NET.complete(Object.assign({}, cfg, c2 || {}, {model:(c2&&c2.model)||model}), ms, t)})
-.then(r=>{
+complete: (c2, ms, t)=> RP_NET.complete(Object.assign({}, cfg, c2 || {}, {model:(c2&&c2.model)||model}), ms, t)});
+}catch(e){ __hbRelease(); throw e; }
+__hbP.then(r=>{
+__hbRelease();
 if(!r || !r.ok || !r.send) return;
 const ok = hbDeliver(target, r);
 if(ok && typeof chatHistKey === "function" && chatHistKey() !== target.key)
   hbToast("💓 骰子 " + (parseInt(r.die,10)||0) + "/10：已把一条主动消息放回「" + esc(target.name) + "」的聊天里");
 })
-.catch(()=>{});
+.catch(()=>{ __hbRelease(); });
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 
+/* 场景自动配图设置卡（2026-12-15）：设置页 RP 引擎基础段插入，入口由 app.js 调这里拼 HTML；
+ * 初始化/保存字段仍在 app.js 与既有 RP 设置保存流程同口径。 */
+function sceneAutoSettingsHTML(){
+return `<div class="field"><label><input id="r_sceneauto" type="checkbox" style="width:auto"> 场景自动配图（AI 正文落定后自动为场景卡生成配图，生成中显示占位，失败静默重试；来源见上方「生图来源」）</label></div>
+<div class="field"><label>场景自动配图频率</label>
+<select id="r_sceneautomode"><option value="scene">每幕（出现场景卡就配）</option><option value="turns">每 N 轮配一次</option></select></div>
+<div class="field"><label>每 N 轮配一次（频率选「每 N 轮」时生效，1-50）</label>
+<input id="r_sceneautoevery" type="number" min="1" max="50" step="1" value="3"></div>`;
+}

@@ -219,6 +219,15 @@ var RP_WIRING = (function () {
         }
       });
       if (ctx.favorChanges.length) persistFavor(key);
+      /* ⑦ 好感大幅变动（|Δ|≥5）同步成坊间传闻（只记最近 3 条，文案优先） */
+      var _rep = (typeof globalThis !== "undefined" && globalThis.RP_REPUTATION) || null;
+      if (_rep && typeof _rep.syncFavorRumor === "function" && ctx.favorChanges.length) {
+        var _repKey = _rep.chatKeyOf(ctx.runId || "", ctx.name || "");
+        ctx.favorChanges.forEach(function (ch) {
+          try { _rep.syncFavorRumor(_repKey, ch.name, ch.delta, ch.total); }
+          catch (e) { console.warn('[fusheng]', e && e.message || e); }
+        });
+      }
       return ctx.favorChanges.length;
     });
 
@@ -373,12 +382,172 @@ var RP_WIRING = (function () {
     return Object.keys(card).length ? card : null;
   }
 
+  function _rules() {
+    try { return (typeof RP_RULES !== "undefined") ? RP_RULES : null; } catch (e) { return null; }
+  }
+  function _emitStateCommit(opts, payload) {
+    var R = _rules();
+    if (!R || typeof R.emit !== "function") return;
+    try { R.emit("state_commit", payload, (opts && (opts.chatId || opts.runId)) || "wiring"); }
+    catch (e) { console.warn('[fusheng]', e && e.message || e); }
+  }
+
+  /* ---------- RP_SELFCHECK 写作前自检（默认关闭） ----------
+   * inline 模式：从最终回复剥离完整闭合的 <rp_check> 块并记录最近解析到
+   * nd_rp_selfcheck_last_v1；未闭合/格式错误/无标签一律保留正文原样，只记失败状态。
+   * separate 模式走发送入口独立调用，主回复不含 <rp_check>，这里明确不剥离
+   * （selfcheckModeInline 仅认 mode==="inline"）。
+   * off/缺失/配置损坏时不调用解析、不写 last，行为与接入前完全一致。 */
+  function selfcheckModeInline() {
+    try {
+      if (typeof RP_PROMPT !== "undefined" && RP_PROMPT &&
+          typeof RP_PROMPT.loadSelfcheckCfg === "function") {
+        var c = RP_PROMPT.loadSelfcheckCfg();
+        return !!(c && c.mode === "inline");
+      }
+    } catch (e) { console.warn("[fusheng]", e && e.message || e); }
+    try {
+      if (typeof localStorage === "undefined") return false;
+      var raw = localStorage.getItem("nd_rp_selfcheck_cfg_v1");
+      if (!raw) return false;
+      var cfg = JSON.parse(raw);
+      return !!(cfg && typeof cfg === "object" && !Array.isArray(cfg) &&
+        cfg.mode === "inline" && cfg.preset && typeof cfg.preset === "object" &&
+        !Array.isArray(cfg.preset) && Array.isArray(cfg.preset.questions));
+    } catch (e) { return false; }
+  }
+  function cleanSelfcheckReply(rawText) {
+    if (typeof rawText !== "string" || !selfcheckModeInline())
+      return { text: rawText, changed: false };
+    var SC = null;
+    try {
+      SC = (typeof globalThis !== "undefined" && globalThis.RP_SELFCHECK) ||
+        (typeof RP_SELFCHECK !== "undefined" ? RP_SELFCHECK : null);
+    } catch (e) { SC = null; }
+    if (!SC || typeof SC.parseCheckBlock !== "function" ||
+        typeof SC.stripCheckBlock !== "function")
+      return { text: rawText, changed: false };
+    var at = Date.now();
+    var last = null;
+    var out = rawText;
+    try {
+      var stripped = SC.stripCheckBlock(rawText);
+      var parsed = SC.parseCheckBlock(rawText);
+      var perrs = (parsed && Array.isArray(parsed.errors)) ? parsed.errors : [];
+      var ok = !!(stripped && stripped.error === "" && stripped.removed > 0 &&
+        parsed && perrs.length === 0);
+      if (ok) {
+        out = stripped.text;
+        last = { ok: true, items: Array.isArray(parsed.items) ? parsed.items : [], at: at };
+      } else {
+        var err = (stripped && stripped.error) ||
+          (perrs.length ? perrs.join(";") : (parsed ? "parse-failed" : "missing-rp-check"));
+        last = { ok: false, error: String(err), items: [], at: at };
+      }
+    } catch (e) {
+      last = { ok: false, error: String((e && e.message) || "selfcheck-error"), items: [], at: at };
+    }
+    try {
+      if (typeof localStorage !== "undefined")
+        localStorage.setItem("nd_rp_selfcheck_last_v1", JSON.stringify(last));
+    } catch (e) { console.warn("[fusheng]", e && e.message || e); }
+    return { text: out, changed: out !== rawText, last: last };
+  }
+
   function settleReply(rawText, opts) {
     opts = opts || {};
+    /* 可选写作前自检：只在 inline 模式剥离；关闭模式零变化。剥离后正文继续走
+     * 原有区块/标签/变量/OOC 等逻辑，返回值 cleanText 与落盘历史都不含 <rp_check>。 */
+    try {
+      var __scRes = cleanSelfcheckReply(rawText);
+      if (__scRes && __scRes.changed) rawText = __scRes.text;
+    } catch (e) { console.warn("[fusheng]", e && e.message || e); }
+    /* 背景音乐自适应选曲隐藏块：只剥离完整闭合的 <fsbgm-data>…</fsbgm-data>，
+     * 不写聊天正文、不把块落历史；选曲作为返回值 bgmChoice 交给 chat.js 派发事件。
+     * 模块/函数缺失或回复里没有块时零变化。 */
+    var __bgmChanged = false;
+    var __bgmChoice = null;
+    try {
+      var __BA = null;
+      try {
+        __BA = (typeof globalThis !== "undefined" && globalThis.RP_BGM_AUTO) ||
+          (typeof RP_BGM_AUTO !== "undefined" ? RP_BGM_AUTO : null);
+      } catch (_ba) { __BA = null; }
+      if (__BA && typeof __BA.stripBlock === "function" && typeof rawText === "string") {
+        var __bgmRaw = rawText;
+        var __bgmStripped = __BA.stripBlock(__bgmRaw);
+        if (__bgmStripped && __bgmStripped.changed) {
+          __bgmChanged = true;
+          rawText = __bgmStripped.text;
+          if (typeof __BA.parseBlock === "function") {
+            var __bgmParsed = __BA.parseBlock(__bgmRaw);
+            var __bgmSel = __bgmParsed && __bgmParsed.selection;
+            if (__bgmSel && __bgmSel.title) {
+              __bgmChoice = {
+                title: String(__bgmSel.title),
+                artist: String(__bgmSel.artist || "")
+              };
+              var __bgmScope = "";
+              try {
+                var __ck = (typeof chatKey === "function") ? chatKey : null;
+                if (__ck) __bgmScope = String(__ck(opts.runId || "", opts.name || "") || "");
+                else __bgmScope = String(opts.runId || "") + "|" + String(opts.name || "");
+              } catch (_bs) {
+                __bgmScope = String(opts.runId || "") + "|" + String(opts.name || "");
+              }
+              if (__bgmScope) {
+                saveJSON("nd_rp_bgm_choice_v1::" + __bgmScope, {
+                  title: __bgmChoice.title,
+                  artist: __bgmChoice.artist,
+                  at: Date.now()
+                });
+              }
+            }
+          }
+        }
+      }
+    } catch (e) { console.warn("[fusheng]", e && e.message || e); }
+    /* 2026-12-17 酒馆卡变量: <UpdateVariable><JSONPatch> 落盘（独立于结构化状态开关，
+       失败静默不打断回复；不含 UpdateVariable 时开销只是一次 regex 未命中）。 */
+    var __varNotice = null;
+    var __card = null;
+    try {
+      if (typeof RP !== "undefined" && RP && typeof RP.findCard === "function") __card = RP.findCard(opts.runId || "", opts.name || "");
+    } catch (_ec) {}
+    var __varSchema = (__card && __card.tavernStructure && __card.tavernStructure.varSchema) || null;
+    var __varScope = opts.varScope || "";
+    try {
+      if (!__varScope && typeof RP_VARS !== "undefined" && RP_VARS && typeof RP_VARS.scopeFor === "function") {
+        __varScope = RP_VARS.scopeFor(__card, {runId: opts.runId || "", name: opts.name || "",
+          chatMode: opts.chatMode || "", members: opts.members, travId: opts.travId || ""});
+      }
+    } catch (_es) {}
+    try {
+      if (typeof RP_VARS !== "undefined" && RP_VARS && typeof RP_VARS.applyReply === "function" && typeof rawText === "string") {
+        var __ar = RP_VARS.applyReply(rawText, { runId: opts.runId || "", name: opts.name || "", scope: __varScope, schema: __varSchema });
+        if (__ar && __ar.scope) __varScope = __ar.scope;
+        if (__ar && __ar.changed && typeof RP_VARS.routeNotice === "function") {
+          var __wb = (__card && __card.worldbook) || null;
+          if (__wb) __varNotice = RP_VARS.routeNotice(__ar.vars, __wb, __varScope, opts.runId || "", __varSchema);
+        }
+      }
+    } catch (e) { console.warn("[fusheng]", e && e.message || e); }
+    function __withVar(p) {
+      if (__varNotice && p) { p.notices = (p.notices || []).concat([__varNotice]); }
+      return p;
+    }
+    function __withBgm(p) {
+      if (p) {
+        p.bgmChanged = !!__bgmChanged;
+        p.bgmChoice = __bgmChoice;
+      }
+      return p;
+    }
     if (!isEnabled() || !orchestrator || typeof rawText !== "string" || !ZONE_HINT.test(rawText)) {
       var p0 = passthrough(rawText);
       p0.sceneCard = markersCard(rawText);
-      return Promise.resolve(p0);
+      _emitStateCommit(opts, { runId: opts.runId || "", committed: false, favorChanges: 0, notices: 0 });
+      return Promise.resolve(__withBgm(__withVar(p0)));
     }
     var ctx = {
       runId: opts.runId || "", name: opts.name || "", rawText: rawText,
@@ -386,8 +555,25 @@ var RP_WIRING = (function () {
       revertFavor: Array.isArray(opts.revertFavor) ? opts.revertFavor : []
     };
     return orchestrator.settle(ctx).then(function (report) {
-      if (!report) { var p1 = passthrough(rawText); p1.sceneCard = markersCard(rawText); return p1; }
-      return {
+      if (!report) {
+        var p1 = passthrough(rawText); p1.sceneCard = markersCard(rawText);
+        _emitStateCommit(opts, { runId: opts.runId || "", committed: false, favorChanges: 0, notices: 0 });
+        return __withBgm(__withVar(p1));
+      }
+      try {
+        if (typeof RP_VARS !== "undefined" && RP_VARS && typeof RP_VARS.mirrorFavor === "function" && ctx.favorChanges && ctx.favorChanges.length) {
+          RP_VARS.mirrorFavor(__varScope || RP_VARS.scopeKey(opts.runId || "", opts.name || ""), ctx.favorChanges);
+        }
+      } catch (_e) {}
+      /* 蒸馏/无 UpdateVariable 的回复也检查一次路线：plotRoute 由当前剧情幕变化触发。 */
+      try {
+        if (!__varNotice && typeof RP_VARS !== "undefined" && RP_VARS && typeof RP_VARS.routeNotice === "function") {
+          var __scope2 = __varScope || RP_VARS.scopeKey(opts.runId || "", opts.name || "");
+          var __wb2 = (__card && __card.worldbook) || null;
+          if (__wb2) __varNotice = RP_VARS.routeNotice(RP_VARS.load(__scope2), __wb2, __scope2, opts.runId || "", __varSchema);
+        }
+      } catch (_e3) {}
+      var result = {
         cleanText: typeof ctx.cleanText === "string" ? ctx.cleanText : rawText,
         report: report,
         favorChanges: ctx.favorChanges || [],
@@ -398,6 +584,10 @@ var RP_WIRING = (function () {
         stageSnapshot: ctx.stageSnapshot || null,
         sceneCard: sceneCardFrom(ctx)
       };
+      _emitStateCommit(opts, { runId: opts.runId || "", committed: true,
+        favorChanges: result.favorChanges.length, notices: result.notices.length,
+        hasScene: !!result.sceneState, hasCheck: !!result.checkResult });
+      return __withBgm(__withVar(result));
     });
   }
 
@@ -416,6 +606,8 @@ var RP_WIRING = (function () {
 
   return {
     settleReply: settleReply,
+    cleanSelfcheckReply: cleanSelfcheckReply,
+    selfcheckModeInline: selfcheckModeInline,
     instruction: instruction,
     isEnabled: isEnabled,
     setEnabled: setEnabled,

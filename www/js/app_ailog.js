@@ -7,6 +7,9 @@
 /* 分析对象勾选与类别过滤（2026-11-27）：勾选集跨重渲染保留 */
 var __aiLogSel = new Set();
 var __aiLogFilter = "all";
+/* 分析在途防重入（2026-12 打磨）：分析要十几秒，期间用户返回再进入，
+ * 重新渲染出的按钮不再带 disabled，能再发一次调用（双份计费/结果互覆） */
+var __aiLogAnalyzing = false;
 window.aiLogSelToggle = (el)=>{
   const id = el && el.dataset ? el.dataset.lid : "";
   if(!id) return;
@@ -92,14 +95,14 @@ const __kp = __scrollKeepBegin("ailog");
   const dirN = (typeof RP_AILOG !== "undefined" && RP_AILOG.directives) ? RP_AILOG.directives().length : 0;
   const analyses = (typeof RP_AILOG !== "undefined") ? RP_AILOG.loadAnalyses() : [];
   let h = `<button class="back" onclick="showSettings()">${icon("back")} 返回设置</button>`
-    + `<div class="card"><div class="kv">每一次调用 AI 的<b>完整提示词、思考过程、答复</b>都记在这里（主聊天、导演、世界模拟、摘要等全覆盖），只存本机。上限 ${st.maxN || 40} 条 / 约 ${Math.round((st.maxChars || 1200000) / 10000)} 万字，超限自动淘汰最旧的。</div>`
+    + `<div class="card"><div class="kv">每一次调用 AI 的<b>完整提示词、思考过程、答复</b>都记在这里（主聊天、导演、世界模拟、摘要等全覆盖），只存本机。上限 ${st.maxN || 40} 条 / 约 ${Math.round((st.maxChars || 300000) / 10000)} 万字，超限自动淘汰最旧的。</div>`
     + `<div class="kv" style="margin-top:6px">当前 ${st.n} 条 · 共 ${st.chars} 字 · 自动记录 <b>${st.enabled ? "开" : "关"}</b></div>`
     + `<div class="kv" style="margin-top:2px">分环：聊天类 ${st.chatN || 0}/${st.maxChat || 30} 条 · 蒸馏类 ${st.distillN || 0}/${st.maxDistill || 15} 条（互不冲走）</div>`
     + (()=>{ const hint = (typeof RP_AILOG !== "undefined" && RP_AILOG.diagHint) ? RP_AILOG.diagHint() : null;
         return (hint && (hint.unseen >= 8 || hint.openHigh > 0))
           ? `<div class="kv" style="margin-top:2px;color:var(--gold,#d4a24e)">🩺 新增 ${hint.unseen} 条还没诊断${hint.open ? " · 台账 " + hint.open + " 条未闭环" : ""}${hint.openHigh ? "（高危 " + hint.openHigh + "）" : ""}，建议跑一次 AI 分析</div>` : ""; })()
     + `<div class="btnrow" style="margin-top:8px">`
-    + `<button class="btn" onclick="aiLogAnalyze(this)">AI 分析最近 10 条</button>`
+    + `<button class="btn" ${__aiLogAnalyzing ? "disabled" : ""} onclick="aiLogAnalyze(this)">AI 分析最近 10 条</button>`
     + `<div class="kv" style="margin-top:4px">注意：AI 分析会把所选记录的聊天原文再发给当前模型一次。</div>`
     + `<button class="btn ghost" onclick="aiLogExport()">导出诊断包</button>`
     + `<button class="btn ghost" onclick="document.getElementById('ailog_file').click()">导入诊断包</button>`
@@ -149,10 +152,14 @@ window.showAiLogDetail = (id)=>{
   const pre = (label, text)=>`<h2 class="sec">${label}</h2><div class="card"><pre class="ailog-pre">${esc(text || "（无）")}</pre></div>`;
   const msgs = (e.messages || []).map(m=>`【${m.role || "?"}】\n${m.content || ""}`).join("\n\n");
   const paramTxt = e.params ? Object.keys(e.params).map(k=>k + "=" + e.params[k]).join(" · ") : "";
+  const assembly = e.assemblyId && RP_AILOG.getAssembly ? RP_AILOG.getAssembly(e.assemblyId) : null;
+  const assemblyTxt = assembly ? JSON.stringify(assembly, null, 2) : "";
   view.innerHTML = `<button class="back" onclick="showAiLog()">${icon("back")} 返回日志</button>`
     + (e.error ? `<div class="card"><div class="kv">⚠️ 本次调用出错：${esc(e.error)}</div></div>` : "")
     + ((paramTxt || e.partial) ? `<div class="card"><div class="kv">${paramTxt ? "参数：" + esc(paramTxt) : ""}${e.partial ? " · ⚠️ 流式中断，下面是中断前已生成的半截答复" : ""}</div></div>` : "")
     + pre("提示词（实际发送的全部内容）", msgs)
+    + (assembly ? `<div class="card"><div class="kv">本轮请求装配 · ${esc(assembly.id)} · ${assembly.segments ? assembly.segments.length : 0} 段</div><pre class="ailog-pre">${esc(assemblyTxt)}</pre></div>`
+      : `<div class="card"><div class="kv">暂无关联的请求装配快照</div></div>`)
     + pre("AI 的思考", e.thinking)
     + pre("AI 的答复", e.reply)
     + `<div style="height:40px"></div>`;
@@ -170,7 +177,8 @@ window.showAiAnalysis = (i)=>{
   try{ window.scrollTo(0, 0); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 };
 window.aiLogAnalyze = async (btn)=>{
-  const box = document.getElementById("ailog_result");
+  if(__aiLogAnalyzing){ rpToast("分析进行中，请稍候…"); return; }
+  let box = document.getElementById("ailog_result");
   /* 勾选优先：先把已不存在的勾选清掉 */
   let selIds = [];
   try{
@@ -181,6 +189,8 @@ window.aiLogAnalyze = async (btn)=>{
   const scopeTxt = selIds.length ? ("勾选的 " + selIds.length + " 条") : "最近 10 条";
   if(box) box.innerHTML = "<div class=\"kv\" style=\"margin-top:8px\">诊断中…（把" + scopeTxt + "的提示词/思考/答复交给审核模型分析，约十几秒）</div>";
   if(btn) btn.disabled = true;
+  __aiLogAnalyzing = true;
+  let doneHtml = null;
   try{
     const cfg = getCfg();
     if(!cfg.base || !cfg.model) throw new Error(llmNeedCfg("diag"));
@@ -190,11 +200,21 @@ window.aiLogAnalyze = async (btn)=>{
     const lr = (typeof RP_AILOG !== "undefined" && RP_AILOG.getLastReview) ? RP_AILOG.getLastReview() : null;
     const lrTxt = (lr && lr.missing) ? " 注意：本次审核未给出结构化复查结论，台账没有自动推进，请到台账里手动核对。"
       : ((lr && lr.closed) ? (" 台账自动闭环 " + lr.closed + " 条（复查确认已消失）" + (lr.still ? "，" + lr.still + " 条仍存在" : "") + "。") : "");
-    if(box) box.innerHTML = `<div class="kv" style="margin-top:8px"><b>诊断完成</b>（已存入历次分析）${esc(lrTxt)}</div><pre class="ailog-pre">${esc(text)}</pre>`;
+    doneHtml = `<div class="kv" style="margin-top:8px"><b>诊断完成</b>（已存入历次分析）${esc(lrTxt)}</div><pre class="ailog-pre">${esc(text)}</pre>`;
   }catch(e){
-    if(box) box.innerHTML = `<div class="kv" style="margin-top:8px">分析失败：${esc(e.message || String(e))}</div>`;
+    if(box) box.innerHTML = `<div class="kv" style="margin-top:8px">分析失败：${esc((e && (e.message || String(e))) || "未知错误")}</div>`;
   }
+  __aiLogAnalyzing = false;
   if(btn) btn.disabled = false;
+  /* 成功后重渲染（2026-12 打磨）：analyze 会落台账/存分析/推进复查判定，
+   * 不刷新建台与列表全是旧的；且历次分析按数组下标寻址，超 5 条上限后
+   * 旧下标错位。若用户已离开诊断页则不抢页面（数据已落库，下次进入自然
+   * 是新的），在页内则把结论写进重渲染后的新结果框。 */
+  if(doneHtml && titleEl.textContent === "AI 诊断日志"){
+    showAiLog();
+    box = document.getElementById("ailog_result");
+    if(box) box.innerHTML = doneHtml;
+  }
 };
 window.aiLogSetModel = (v)=>{
   RP_AILOG.setDiagModel((v || "").trim());

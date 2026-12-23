@@ -28,7 +28,6 @@ async function newPage(browser) {
   page.on("pageerror", (e) => errors.push(e.message));
   await page.addInitScript(() => {
     localStorage.setItem("nd_onboarded", "1");
-    localStorage.setItem("nd_home_v11", "0");
     localStorage.setItem("nd_api_cfg_v1", JSON.stringify({ base: "https://llm.test/v1", key: "sk-test", model: "test-model" }));
   });
   await page.goto(BASE, { waitUntil: "load" });
@@ -68,6 +67,10 @@ try {
 
   await page.evaluate(() => setNav("settings"));
   await page.waitForTimeout(250);
+  const advFold = page.locator('.settings-fold[data-fold="advanced"]');
+  if ((await advFold.count()) === 1 && !(await advFold.evaluate((el) => el.classList.contains("open")))) {
+    await advFold.locator(".settings-fold-toggle").click();
+  }
   const toggle = page.locator("#diag_log_toggle");
   t("设置页出现诊断日志开关", (await toggle.count()) === 1);
   t("设置页开关默认未勾选", !(await toggle.isChecked()));
@@ -77,7 +80,7 @@ try {
   await page.waitForFunction(() => RP_DIAG.enabled() === true, null, { timeout: 5000 });
   await page.waitForTimeout(300);
   await page.locator("#diag_log_toggle").waitFor({ state: "attached" });
-  t("点按开关后开启", true);
+  t("点按开关后开启", await page.evaluate(() => RP_DIAG.enabled() === true));
   t("开启状态持久化", await page.evaluate(() => localStorage.getItem("nd_diag_log_v1") === "1"));
 
   const blank2 = await blankPoint(page);

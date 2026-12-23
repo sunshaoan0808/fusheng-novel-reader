@@ -17,7 +17,7 @@
   var PROTECTED = { "nd_api_cfg_v1": "obj", "nd_distill_llm": "obj", "nd_api_profiles": "arr", "nd_llm_providers_v1": "arr",
     "nd_llm_v2": "v2", "nd_llm_v2_bak": "v2bak" };
   /* F-K1: obj 类逐字段保护（生图/TTS Key 同样不落明文）；未列出的 obj 默认只保护 .key */
-  var FIELDS = { "nd_api_cfg_v1": ["key", "imgKey", "ttsKey"] };
+  var FIELDS = { "nd_api_cfg_v1": ["key", "imgKey", "ttsKey", "asrKey"] };
   function fieldsOf(k){ return FIELDS[k] || ["key"]; }
   var state = { enabled: false, reason: "init", migrated: 0 };
   var api = {

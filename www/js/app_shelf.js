@@ -44,8 +44,8 @@ const _fspkDel = _fspk && window.FSPK_BOOK
   ? `<button type="button" class="bw-ren bw-del" data-fspk-del="${esc(r.pack_id || "")}" title="删除剧本包及其聊天/存档">删除</button>`
   : "";
 const coverHtml = cover
-  ? `<img class="bw-cover" src="${esc(cover)}" alt="${esc(_disp)}封面" loading="lazy" onerror="this.src='bg/book_cover_default.jpg'">`
-  : `<div class="bw-cover-default"><img src="bg/book_cover_default.jpg" alt=""><span>${esc(_disp)}</span></div>`;
+  ? `<img class="bw-cover" src="${esc(cover)}" alt="${esc(_disp)}封面" width="300" height="400" loading="lazy" onerror="this.onerror=null;this.src='bg/book_cover_default.jpg'">`
+  : `<div class="bw-cover-default"><img src="bg/book_cover_default.jpg" alt="" width="300" height="400" loading="lazy"><span>${esc(_disp)}</span></div>`;
 const _ops = `<div class="bw-ops">`
   + `<button type="button" class="bw-ren" onclick="event.stopPropagation();bookRenameAsk('${jq(r.run_id)}','${jq(r.novel)}')">改名</button>`
   + (bookNameIsCustom(r.run_id) ? `<button type="button" class="bw-ren" onclick="event.stopPropagation();bookRenameResetAsk('${jq(r.run_id)}','${jq(r.novel)}')">恢复原名</button>` : "")
@@ -76,7 +76,10 @@ ${_ops}
  * 所有展示点统一走 bookDisplayName(id, fallback)，id 可传 run_id / distill_<pkgId> / <pkgId>。 */
 var BOOKNAME_KEY = "nd_book_names_v1";
 function bookNameOverrides(){
-  try{ var m = JSON.parse(localStorage.getItem(BOOKNAME_KEY) || "{}"); return (m && typeof m === "object") ? m : {}; }
+  try{ var m = JSON.parse(localStorage.getItem(BOOKNAME_KEY) || "{}");
+    /* P5 打磨：数组也是 typeof object —— 毒数据直通会让 bookNameSave
+     * 把挂在数组上的覆盖属性 JSON.stringify 掉，改名谎报成功、重载即丢 */
+    return (m && typeof m === "object" && !Array.isArray(m)) ? m : {}; }
   catch(e){ return {}; }
 }
 function bookNameSave(m){
@@ -190,7 +193,9 @@ function bookRenameReset(id, fallback){
       return {ok:true, name: String(pkg.novel || fallback || "")};
     }
     var m = bookNameOverrides();
-    if(m[key]){ delete m[key]; bookNameSave(m); }
+    /* P2 打磨：写失败（配额/异常）不能谎报恢复成功——之前删了内存副本就 return ok，
+     * 库里覆盖还在，重载后名字回弹，与 bookRenameApply 的检查口径(:176)不一致 */
+    if(m[key]){ delete m[key]; if(!bookNameSave(m)) return {ok:false, msg:"恢复失败：本地存储写入出错，请重试"}; }
     return {ok:true, name: bookNameOriginal(id, fallback)};
   }catch(e){ return {ok:false, msg:"恢复失败：" + (e && e.message || e)}; }
 }
@@ -291,7 +296,7 @@ const cover = (window.BOOKCOVER||{})[RUN.novel];
 if(!cover || !view) return;
 if(view.firstElementChild && view.firstElementChild.classList.contains("runbanner")) return;
 view.insertAdjacentHTML("afterbegin",
-`<div class="runbanner"><img src="${esc(cover)}" alt="${esc(bookDisplayName(RUN.run_id, RUN.novel))}封面" loading="lazy" onerror="this.closest('.runbanner').remove()"></div>`);
+`<div class="runbanner"><img src="${esc(cover)}" alt="${esc(bookDisplayName(RUN.run_id, RUN.novel))}封面" width="1600" height="700" fetchpriority="high" decoding="async" onerror="this.onerror=null;this.src='bg/book_cover_default.jpg'"></div>`);
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 tabs.querySelectorAll("button").forEach(b=>
@@ -318,15 +323,19 @@ function bindEdgeFade(el, snap){
 window.bindEdgeFade = bindEdgeFade;
 window.refreshEdgeFades = (root)=>{
   (root||document).querySelectorAll("[data-xfade]").forEach(el=>{
-    if(el.__edgeFadeUpdate) el.__edgeFadeUpdate();
+    if(!el.__edgeFadeBound) bindEdgeFade(el, false);
+    else if(el.__edgeFadeUpdate) el.__edgeFadeUpdate();
   });
 };
 bindEdgeFade(tabs, true);   /* #tabs：6 个标签在 360px 下放不下，"更多"被硬切 */
 
 function tagline(p){
-/* 兼容两种档案格式: 红楼 `- **core_identity**: ...` / 水浒 `- core_identity: ...` */
-const m = p.md.match(/(?:\*\*)?core_identity(?:\*\*)?:\s*([^\n]+)/)
-|| p.md.match(/(?:\*\*)?core_traits(?:\*\*)?:\s*([^\n]+)/);
+/* 兼容两种档案格式: 红楼 `- **core_identity**: ...` / 水浒 `- core_identity: ...`
+ * P1 打磨：坏档案（md 缺失/非字符串）返空串。charList 里裸调本函数，
+ * 一个坏条目就能炸掉整面人物墙，这里收口。 */
+const src = (p && typeof p.md === "string") ? p.md : "";
+const m = src.match(/(?:\*\*)?core_identity(?:\*\*)?:\s*([^\n]+)/)
+|| src.match(/(?:\*\*)?core_traits(?:\*\*)?:\s*([^\n]+)/);
 if(!m) return "";
 const s = m[1].trim();
 if(s.length <= 46) return s;
@@ -348,7 +357,7 @@ return `<div class="charcard">`
 + (o.oncard?`<button type="button" class="charcard-hit" aria-label="${esc(o.name)}" onclick="${o.oncard}"></button>`:"")
 + `<div class="charcover ${charCoverCls(o.name)}">`
 + (o.tag?`<div class="tag">${esc(o.tag)}</div>`:"")
- + (o.img?`<img class="charimg" src="${esc(o.img)}" alt="${esc(o.name)}的画像" width="360" height="540" loading="lazy" decoding="async" onerror="this.src='bg/avatar_default.jpg'">`
+ + (o.img?`<img class="charimg" src="${esc(o.img)}" alt="${esc(o.name)}的画像" width="360" height="540" loading="lazy" decoding="async" onerror="this.onerror=null;this.src='bg/avatar_default.jpg'">`
         :`<img class="charimg" src="bg/avatar_default.jpg" alt="" aria-hidden="true" width="360" height="540" loading="lazy" decoding="async">`)
 + `<div class="covermeta"><div class="n">${esc(o.name)}</div>`
 + (o.stat?`<div class="statline">${esc(o.stat)}</div>`:"")
@@ -445,7 +454,8 @@ if(sel.length < 2){ rpToast("至少选 2 个人才能群聊"); return; }
 if(ok.length !== sel.length){ rpToast("选中的成员已失效，请重新进入选择"); return; }
 if(!GROUP_CTX.runId){ rpToast("群聊成员来源已失效，请重新进入"); return; }
 /* runId 取自 GROUP_CTX（蒸馏 run 的 RUN.run_id, 或导入卡组的 "imported"），不再硬置 */
-CHAT = {mode:"group", runId: GROUP_CTX.runId, name:null, members: ok, forcedSpeaker:null};
+CHAT = {mode:"group", runId: GROUP_CTX.runId, name:null, members: ok, forcedSpeaker:null,
+  hostEnabled:true, hostState:null};
 /* v13：建群即登记，课后复盘可找到这本书的群。 */
 try{ if(typeof ND_STUDY !== "undefined" && typeof ND_STUDY.registerGroupChat === "function") ND_STUDY.registerGroupChat(CHAT.runId, ok); }
 catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -463,7 +473,7 @@ loadPov();
 setNav("chat");
 };
 function charList(ps){
-if(!ps.length) return `<div class="empty"><span class="big">${icon("masks",44)}</span>暂无人物卡</div>`;
+if(!ps.length) return uiEmptyState({title:"暂无人物卡", reason:"这本书还没有可开聊的人物档案。", primaryLabel:"去写一张角色卡", primaryAction:"setNav('writer')", secondaryLabel:"回到书架", secondaryAction:"setNav('product')", icon:"人"});
 return `<div class="chargrid">` + ps.map(p=>{let _st2="";
 try{
 if(typeof RP_STATS !== "undefined"){
@@ -491,16 +501,23 @@ function debounce(fn, ms){
   };
 }
 window.filterChars = debounce((kw)=>{
-const items = RUN.profiles.filter(p=>p.name.includes(kw));
-$("#clist").innerHTML = charList(items);
+/* P3 打磨：debounce 迟到 150ms，期间切页后 $("#clist") 已不在 →
+ * null.innerHTML 会在 timer 里抛 TypeError；RUN 未就绪、条目缺 name
+ *（坏数据）同口位一并守卫，守卫不住宁可这一帧不刷新。 */
+const el = $("#clist");
+if(!el || !RUN || !Array.isArray(RUN.profiles)) return;
+const items = RUN.profiles.filter(p=>p && String(p.name==null?"":p.name).includes(kw));
+el.innerHTML = charList(items);
 }, 150);
 window.openChar = (name)=>{
+/* P4 打磨：查无此人（坏数据/迟到 onclick）回落人物页，不再 p.name 白屏 */
+const p = (RUN && Array.isArray(RUN.profiles) ? RUN.profiles : []).find(x=>x && x.name===name);
+if(!p){ try{ setTab("chars"); }catch(e){ console.warn('[fusheng]', e && e.message || e); } return; }
 __backAction = ()=>setTab("chars");
-const p = RUN.profiles.find(x=>x.name===name);
 titleEl.textContent = p.name; subEl.textContent = RUN.novel;
 const cimg = charImg(RUN.novel, p.name);
 view.innerHTML = `<button class="back" onclick="setTab('chars')">${icon("back")} 返回人物</button>
-${cimg?`<img class="charhero" src="${esc(cimg)}" alt="${esc(p.name)}画像" onerror="this.remove()">`:""}
+${cimg?`<a class="charhero-link" href="${esc(cimg)}" target="_blank" rel="noopener noreferrer" aria-label="查看${esc(p.name)}画像原图"><img class="charhero" src="${esc(cimg)}" alt="${esc(p.name)}画像" width="600" height="800" fetchpriority="high" decoding="async" onerror="this.onerror=null;this.src='bg/avatar_default.jpg'"><span>查看原图</span></a>`:""}
 <div class="btnrow" style="margin-bottom:10px"><button class="btn ghost" onclick="genPortrait('${jq(RUN.run_id)}','${jq(p.name)}')">${icon("palette")} 生成立绘</button></div>
 <div class="card md">${md(p.md)}</div>
 ${charForetell(p.name)}
@@ -631,6 +648,7 @@ return `<h2 class="sec">判词·红楼梦曲</h2>` + mine.map(it=>
 /* 2026-10-07: 因果事件 DAG 剧情线 (蒸馏管线 event_dag.json, 启发式)。
  * 懒加载 www/data/event_dag_<run_id>.js, 主干路径渲染为时间线。 */
 let _dagCache = {};
+let _dagWait = {}; /* P6: runId → 等待同一份在途 script 的渲染回调 */
 function showStoryline(){
   const runId = RUN.run_id;
   view.innerHTML = skeletonHTML(3);
@@ -673,34 +691,44 @@ function showStoryline(){
    * 导航代次 + 仍在本 tab 双条件；数据照旧入缓存，回到本 tab 直接命中缓存。 */
   var navTok = (typeof __navToken === "function") ? __navToken() : 0;
   var stillHere = function(){ return TAB === "storyline" && RUN && RUN.run_id === runId && !(typeof __navStale === "function" && __navStale(navTok)); };
+  /* P6 打磨：同 run 在途时不重插 script（重插=重复拉同一文件+多组悬挂节点），
+   * 本次调用的 render 排队等在途回调统一触发；失败/成功都要清在途登记，
+   * 否则「重试」会被永久卡死。 */
+  var waiter = function(dag, failed){ if(stillHere()) render(dag, failed); };
+  if(_dagWait[runId]){ _dagWait[runId].push(waiter); return; }
+  var waiters = _dagWait[runId] = [waiter];
   var s = document.createElement("script");
   s.src = "data/event_dag_" + encodeURIComponent(runId) + ".js";
-  s.onload = function(){ var dag = window[gk] || null; _dagCache[runId] = dag; if(stillHere()) render(dag); };
-  s.onerror = function(){ if(stillHere()) render(null, true); };
+  s.onload = function(){ var dag = window[gk] || null; _dagCache[runId] = dag; delete _dagWait[runId]; waiters.forEach(function(f){ f(dag, false); }); };
+  s.onerror = function(){ delete _dagWait[runId]; waiters.forEach(function(f){ f(null, true); }); };
   document.head.appendChild(s);
 }
 
 /* 事件日历懒加载（file:// 下用 script 标签），穿越事件选择器用 */
 let _calCache = {};
 let _calFailed = {}; /* P2-5: 加载失败标记——区分"加载失败"与"确实没有日历" */
+let _calPending = {}; /* P6: 在途 promise，同 run 并发只插一条 script */
 function loadEventCal(runId){
   if(!runId) return Promise.resolve(null);
   if(_calCache[runId]) return Promise.resolve(_calCache[runId]);
   var gk = "__EVENTCAL_" + runId;
   if(window[gk]){ _calCache[runId] = window[gk]; return Promise.resolve(window[gk]); }
-  return new Promise(function(resolve){
-    var s = document.createElement("script");
-    s.src = "data/event_calendar_" + encodeURIComponent(runId) + ".js";
-    s.onload = function(){ var cal = window[gk] || null; _calCache[runId] = cal; _calFailed[runId] = false; resolve(cal); };
-    s.onerror = function(){ _calFailed[runId] = true; resolve(null); };
-    document.head.appendChild(s);
-  });
+  if(_calPending[runId]) return _calPending[runId];
+  var resolve, pr = new Promise(function(r){ resolve = r; });
+  _calPending[runId] = pr;
+  var s = document.createElement("script");
+  s.src = "data/event_calendar_" + encodeURIComponent(runId) + ".js";
+  s.onload = function(){ delete _calPending[runId]; var cal = window[gk] || null; _calCache[runId] = cal; _calFailed[runId] = false; resolve(cal); };
+  s.onerror = function(){ delete _calPending[runId]; _calFailed[runId] = true; resolve(null); };
+  document.head.appendChild(s);
+  return pr;
 }
 /* 2026-10-07: 世界卡 (蒸馏管线 worldcard.json)。
  * 懒加载 www/data/worldcard_<run_id>.js, 渲染世界概览/导演蓝图/世界书检索/次要人物/道具。 */
 let _wcCache = {};
 let _wcData = null;
 let _wcFailed = {}; /* P2-5: 加载失败标记——区分"加载失败"与"确实没有世界卡" */
+let _wcPending = {}; /* P6: 在途 promise，同 run 并发只插一条 script */
 /* 世界卡懒加载（file:// 下用 script 标签），世界 tab 与导演系统共用 */
 function loadWorldcard(runId){
   if(!runId) return Promise.resolve(null);
@@ -708,17 +736,33 @@ function loadWorldcard(runId){
      这里发请求必然 404。导演与世界 tab 已经走"无蓝图"分支(rp/director.js worldcardBrief),
      短路掉这一次注定失败的 script 加载; 调用点(聊天预热/世界 tab/魂穿开局)一并覆盖。 */
   if(runId === "imported") return Promise.resolve(null);
+  /* 剧本包不生成 worldcard：走原著线由 RP_PLOTRUN 直接调用 RP_DISTILL_BUILTIN.director()
+     读 plot.sections / characters 原生生成 stages/nodes。这里只保证 distillpkg 组和
+     轻量 run（worldbook / 人物简报）就绪，然后返回 null（无世界卡，不是加载失败）。 */
+  if(String(runId).indexOf("distill_") === 0){
+    var finishDistill = function(){
+      try{ if(typeof RP_DISTILL_BUILTIN !== "undefined"){ RP_DISTILL_BUILTIN.seed(); RP_DISTILL_BUILTIN.ensureBooks(); } }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+      try{ if(typeof _wcFailed !== "undefined") delete _wcFailed[runId]; }catch(e){}
+      return null;
+    };
+    if(typeof RP_DISTILL_BUILTIN === "undefined" && typeof RP_LAZY !== "undefined" && RP_LAZY.ensureGroup && !RP_LAZY.groupReady("distillpkg")){
+      return RP_LAZY.ensureGroup("distillpkg").then(finishDistill).catch(function(){ return null; });
+    }
+    return Promise.resolve(finishDistill());
+  }
   try{ if(typeof RP_SCHEME !== "undefined") RP_SCHEME.ensure(runId); }catch(e){ console.warn('[fusheng]', e && e.message || e); } /* 四期目标线数据预热 */
   try{ if(typeof RP_AUDIT !== "undefined") RP_AUDIT.ensure(runId); }catch(e){ console.warn('[fusheng]', e && e.message || e); } /* 自洽审计数据预热 */
   var gk = "__WORLDCARD_" + runId;
-  if(window[gk]){ _wcCache[runId] = window[gk]; return Promise.resolve(window[gk]); }
-  return new Promise(function(res){
-    var s = document.createElement("script");
-    s.src = "data/worldcard_" + encodeURIComponent(runId) + ".js";
-    s.onload = function(){ var wc = window[gk] || null; _wcCache[runId] = wc; res(wc); };
-    s.onerror = function(){ _wcFailed[runId] = true; res(null); };
-    document.head.appendChild(s);
-  });
+  if(window[gk]){ _wcCache[runId] = window[gk]; try{ if(typeof _wcFailed!=="undefined") delete _wcFailed[runId]; }catch(e){} return Promise.resolve(window[gk]); }
+  if(_wcPending[runId]) return _wcPending[runId];
+  var res, pr = new Promise(function(r){ res = r; });
+  _wcPending[runId] = pr;
+  var s = document.createElement("script");
+  s.src = "data/worldcard_" + encodeURIComponent(runId) + ".js";
+  s.onload = function(){ delete _wcPending[runId]; var wc = window[gk] || null; _wcCache[runId] = wc; res(wc); };
+  s.onerror = function(){ delete _wcPending[runId]; _wcFailed[runId] = true; res(null); };
+  document.head.appendChild(s);
+  return pr;
 }
 /* P2-5: 世界卡加载失败后的重试——清失败标记与缓存，重新拉一遍 */
 window.retryWorldcard = ()=>{
@@ -758,3 +802,140 @@ window.travWorldCompleteGen = async (kind, id)=>{
   }catch(e){ rpToast("补完失败："+e.message); }
   finally{ window.__wbGenBusy = false; }
 };
+
+/* 穿越入口与导入卡摘要：从 app.js 迁出以守住 3000 行闸。 */
+function travPlayerName(){
+  if(CHAT.mode === "traverse"){
+    const trav = RP_TRAVERSE.get(CHAT.travId);
+    if(trav) return RP_TRAVERSE.playerNameOf(trav);
+  }
+  return "我";
+}
+function travWorlds(){
+  const out = [];
+  (INDEX || []).forEach(r=>out.push({kind:"book", id:r.run_id,
+    name:"《"+r.novel+"》", sub:"蒸馏世界 · "+((r.characters||[]).length)+" 位角色"}));
+  try{ RP_CARDIMPORT.list().forEach(c=>out.push({kind:"card", id:c.id,
+    name:"《"+c.name+"》的世界", sub:"导入角色卡"})); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return out;
+}
+function showTraverse(){
+/* 穿越家族（魂穿/走原著线/黄金路径/组团）都会读 runs：进穿越页先拉全量 */
+if(guardAllRuns(function(){ showTraverse(); })) return;
+try{ if(typeof window.RP_LAZY !== "undefined" && window.RP_LAZY && !window.RP_LAZY.groupReady("distillpkg")) window.RP_LAZY.ensureGroup("distillpkg").catch(function(){}); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+__backAction = null;
+  document.body.classList.remove("chatmode","immersive"); /* P2-1: 切页同时清 immersive, 不留残 */
+  titleEl.innerHTML = icon("book-open")+" 穿越"; subEl.textContent = "进入书里活";
+  const hintTimeline = `<div class="hint" style="margin:0 0 10px">🕰️ 穿越是独立的时间线：这里发生的事，不会影响「聊天」里的对话和记忆。</div>`;
+  const modes = [
+    {id:"plotline", ic:"clapperboard", name:"走原著线", desc:"沿导演因果蓝图推进剧情，在决策点做选择", ok:true},
+    {id:"soul", ic:"user", name:"魂穿", desc:"成为TA：扮演原著角色，走进TA的人生", ok:true},
+    {id:"body", ic:"users", name:"肉身穿越", desc:"成为自己：现代人直穿，或捏一个古代身份", ok:true},
+    {id:"isekai", ic:"repeat", name:"异世界穿越", desc:"把角色送进另一部作品（林黛玉去水浒）", ok:true},
+    {id:"party", ic:"chat", name:"组团穿越", desc:"和多名角色组队一起穿", ok:true},
+  ];
+  const recents = RP_TRAVERSE.recent();
+  view.innerHTML = `
+  <div class="golden-hero" onclick="goldenPickBook()">
+    <div><div class="gh-title">✨ 一键魂穿开局</div>
+    <div class="gh-desc">选书 → 选人 → 选开场，3 步直入原著因果线</div></div>
+    <div class="tm-go">›</div>
+  </div>
+  ${hintTimeline}
+  <div class="travmodes travmodes-noseal">${modes.map(m=>`
+    <div class="travmode${m.ok?"":" locked"}" ${m.ok?`onclick="travMode('${jq(m.id)}')"`:""}>
+      <div class="tm-icon">${icon(m.ic,24)}</div>
+      <div class="tm-body"><div class="tm-name">${m.name}</div>
+      <div class="tm-desc">${m.desc}</div></div>
+      ${m.ok?`<div class="tm-go">›</div>`:`<div class="tm-desc">即将到来</div>`}
+    </div>`).join("")}</div>
+  <h2 class="sec">酒馆角色卡</h2>
+  <div class="card"><div class="kv">把 SillyTavern 角色卡（PNG/JSON）导进来，也能穿进 TA 的世界</div>
+  <div class="btnrow" style="margin-top:8px"><button class="btn" onclick="travImport()">${icon("upload")} 导入角色卡</button>
+  <button class="btn ghost" onclick="travVisionPick()">🖼️ 看图写卡</button></div>
+  <div class="hint">看图写卡：选一张没有内嵌卡片数据的图片，AI 识别图中人物并写成角色卡（一图多人会自动拆成多张）。需要 vision 模型。</div>
+  <div id="impList" style="margin-top:8px">${importedListHTML()}</div></div>
+  <h2 class="sec">最近穿越</h2>
+  <div>${recents.length ? recents.map(travRecentHTML).join("") : uiEmptyState({title:"还没有穿越记录", reason:"第一次穿越还没开始，选一本书就能进入角色和开场。", primaryLabel:"一键魂穿开局", primaryAction:"goldenPickBook()", secondaryLabel:"导入角色卡", secondaryAction:"travImport()", icon:"穿"})}</div>
+  <input type="file" id="travFile" accept=".png,.json" style="display:none" onchange="travImportFile(this)">
+  <input type="file" id="travVisionFile" accept="image/*" style="display:none" onchange="travVisionFile(this)">`;
+  window.scrollTo(0,0);
+}
+function importedCardReportHTML(card){
+  const r = card && card.conversionReport, ir = card && card.inputReport;
+  if(!r && !ir) return "";
+  /* path/source/reason 均由 RP_CARDREPORT 统一导出，逐项可定位输入路径 */
+  if(typeof RP_CARDREPORT !== "undefined" && RP_CARDREPORT && typeof RP_CARDREPORT.buildCardReport === "function"){
+    const rep = RP_CARDREPORT.buildCardReport(card), sum = RP_CARDREPORT.summarize(rep);
+    const text = RP_CARDREPORT.exportReport(rep, {format:"text"});
+    const cid = card.id || "";
+    return `<details style="margin-top:8px"><summary class="meta">${esc(sum.text)}</summary><pre class="meta" style="white-space:pre-wrap;margin:8px 0 0">${esc(text)}</pre><div class="btnrow"><button class="btn ghost sm" onclick="event.stopPropagation();cardReportCopy('${jq(cid)}','json')">复制 JSON 报告</button><button class="btn ghost sm" onclick="event.stopPropagation();cardReportCopy('${jq(cid)}','markdown')">复制 Markdown 报告</button></div></details>`;
+  }
+  if(!r || typeof RP_CARDIMPORT === "undefined" || typeof RP_CARDIMPORT.conversionReportText !== "function") return "";
+  const converted = Array.isArray(r.converted) ? r.converted.length : 0;
+  const discarded = Array.isArray(r.discarded) ? r.discarded.length : 0;
+  const warnings = Array.isArray(r.warnings) ? r.warnings.length : 0;
+  const stripped = Array.isArray(r.templateStrips) ? r.templateStrips.length : 0;
+  const missing = Array.isArray(r.missing) ? r.missing.filter(x=>!x.resolved).length : 0;
+  const summary = `转换报告 · 已转 ${converted} · 已丢弃 ${discarded} · 警告 ${warnings} · 模板 ${stripped}${missing ? ` · 缺失 ${missing}` : ""}`;
+  /* sapiB: 内容转换（世界书/提示槽位/多开场/宏/QuickReply）单独一行汇总, 明细同屏可查。 */
+  let contentHTML = "";
+  try{
+    if(card && card.contentReport && typeof RP_CARDIMPORT.contentReportText === "function"){
+      const cc = card.contentReport.counts || {};
+      const contentSummary = `内容转换 · 已转 ${cc.converted || 0} · 降级 ${cc.degraded || 0} · 剥离 ${cc.stripped || 0} · 待人工 ${cc.manual || 0}`;
+      contentHTML = `<details style="margin-top:6px"><summary class="meta">${esc(contentSummary)}</summary><pre class="meta" style="white-space:pre-wrap;margin:8px 0 0">${esc(RP_CARDIMPORT.contentReportText(card))}</pre></details>`;
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return `<details style="margin-top:8px"><summary class="meta">${esc(summary)}</summary><pre class="meta" style="white-space:pre-wrap;margin:8px 0 0">${esc(RP_CARDIMPORT.conversionReportText(card))}</pre></details>` + contentHTML;
+}
+window.cardReportCopy = function(id, format){
+  try{
+    const card = RP_CARDIMPORT.findById(id);
+    if(!card || typeof RP_CARDREPORT === "undefined"){ rpToast("未找到转换报告"); return; }
+    const out = RP_CARDREPORT.exportReport(RP_CARDREPORT.buildCardReport(card), {format: format || "json"});
+    if(typeof copyText === "function") copyText(out, format === "markdown" ? "Markdown 报告已复制" : "JSON 报告已复制");
+  }catch(e){ rpToast("导出失败：" + (e && e.message || e)); }
+};
+function importedListHTML(){
+  let list = [];
+  try{ list = RP_CARDIMPORT.list(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  if(!list.length) return `<div class="meta">还没有导入过角色卡</div>`;
+  /* 续玩口径统一（aibox P1）: 导入卡在 hub 原只有编辑/删除, 玩要去别处且穿越恒起新会话——
+     现在单聊续玩（与书架同一 chatWith）与已有穿越会话的续玩（travResume）都在原地可达。 */
+  let recents = [];
+  try{ recents = RP_TRAVERSE.recent() || []; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return list.map(c=>{
+  const lastTrav = recents.find(t=>t.worldKind === "card" && t.worldId === c.id);
+  return `<div style="margin-bottom:10px"><div class="kvline" style="display:flex;align-items:center;gap:8px"><span>${esc(c.name)}</span>
+  <span class="meta"> ${esc(c.novel)}</span><span style="flex:1"></span>
+  <button class="btn ghost sm" onclick="event.stopPropagation();chatWith('imported','${jq(c.name)}')">聊天</button>
+  ${lastTrav ? `<button class="btn ghost sm" onclick="event.stopPropagation();travResume('${jq(lastTrav.id)}')">继续穿越</button>` : ""}
+  <button class="btn ghost sm" onclick="event.stopPropagation();importFlowPanel('${jq(c.id)}')">导入流水线</button>
+  <button class="btn ghost sm" onclick="event.stopPropagation();editCard('imported','${jq(c.id)}')">编辑</button>
+  <button class="btn ghost sm" onclick="event.stopPropagation();travDelImport('${jq(c.id)}')">删除</button></div>${importFlowSummaryHTML(c)}${importedCardReportHTML(c)}</div>`; }).join("");
+}
+/* 导入卡列表的单行摘要：链路状态 + 已登记脚本数 + 变量条数，未跑过链路的老卡返回空。 */
+function importFlowSummaryHTML(card){
+  const f = card && card.importFlow;
+  if(!f || !f.report) return "";
+  const c = f.report.counts || {};
+  const stages = Array.isArray(f.stages) ? f.stages.length : 0;
+  const plugins = (f.script && Array.isArray(f.script.manifests)) ? f.script.manifests.length : 0;
+  const vars = countVars(f.vars && f.vars.initial);
+  const text = `导入流水线 · ${stages} 段 · 状态 ${f.report.status} · 已转换 ${c.converted || 0} · 剥离 ${c.stripped || 0}` +
+    (plugins ? ` · 脚本 ${plugins}` : "") + (vars ? ` · 变量 ${vars}` : "");
+  return `<div class="meta" style="margin-top:4px">${esc(text)}</div>`;
+}
+function countVars(obj){
+  if(!obj || typeof obj !== "object") return 0;
+  let n = 0;
+  Object.keys(obj).forEach(k=>{
+    const v = obj[k];
+    n += (v && typeof v === "object" && !Array.isArray(v)) ? countVars(v) : 1;
+  });
+  return n;
+}
+/* 导入流水线面板：报告全文 + 脚本授权（只渲染能力白名单，不执行自由 JS）+ 变量初值。
+ * 授权只影响本次面板里的运行时，卡片本身不含可执行脚本入口。 */
+/* 能力中文名。键就是白名单本身（RP_IMPORTFLOW.CAPABILITIES），渲染时只认这六项。 */

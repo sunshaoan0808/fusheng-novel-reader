@@ -35,6 +35,8 @@ function exportPreset(p){
   var params = p.params || {};
   if(params.temperature != null && isFinite(+params.temperature)) d.temperature = +params.temperature;
   if(params.top_p != null && isFinite(+params.top_p)) d.top_p = +params.top_p;
+  if(params.maxTokens != null && isFinite(+params.maxTokens)) d.openai_max_tokens = +params.maxTokens;
+  if(params.maxContext != null && isFinite(+params.maxContext)) d.openai_max_context = +params.maxContext;
   return d;
 }
 

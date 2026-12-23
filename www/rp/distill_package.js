@@ -48,7 +48,8 @@ function _storeDel(key){
 /* 剧本包内的固定数据分区 (saveData 用到的 key)，删除时要逐个点名，
  * 不能只依赖 localStorage 枚举 —— 大包的数据根本不在 localStorage 里。 */
 var DATA_KEYS = ["relations", "plot", "worldbook", "provenance", "audits", "probes",
-  "openings", "unanchored", "change_log", "char_backups", "ledger", "cast"];
+  "openings", "unanchored", "change_log", "char_backups", "ledger", "cast",
+  "timeline", "char_events"];
 
 /* F-I2（安全审计 P2）: 角色名来自导入包/外部文件，既是存储键的一部分，又被当
  * 对象键用。统一做「名字规整」，校验不过返回 ""（调用方跳过该角色）：
@@ -100,6 +101,7 @@ function sanitizeImportCharacter(c){
   out.count = (isFinite(cnt) && cnt > 0) ? Math.min(1000000, Math.floor(cnt)) : 0;
   if(typeof c.reason === "string") out.reason = c.reason.slice(0, 200);
   if(c.tier === "supporting" || c.tier === "lead") out.tier = c.tier;
+  if(c.manualFine === true) out.manualFine = true;
   return out;
 }
 /* F-I2: 限角色数（默认 200，硬上限同值）；重名去重。 */
@@ -145,9 +147,12 @@ function saveIndex(idx){
   _storeSet(INDEX_KEY, JSON.stringify(idx));
 }
 
-function createPackage(novelName){
-  // 加随机后缀: 同毫秒内连续创建(批量导入/快速重跑)原来会撞 id，后一个覆盖前一个
-  var id = "pkg_" + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2, 6);
+function createPackage(novelName, opts){
+  /* opts.id: 内置剧本包用固定 id，保证每次升级重新 seed 时幂等、不重复建包。 */
+  var o = (opts && typeof opts === "object") ? opts : {};
+  var id = (o.id && /^pkg_[A-Za-z0-9_]{1,80}$/.test(String(o.id))) ? String(o.id)
+    : "pkg_" + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2, 6);
+  if(o.id && getPackage(id)) return getPackage(id);
   var pkg = {
     id: id,
     novel: novelName,
@@ -155,6 +160,7 @@ function createPackage(novelName){
     characters: [],  // [{name, aliases, importance, count}]
     // 角色卡、关系、剧情存分开的 key
   };
+  if(o.builtin) pkg.builtin = true;
   var idx = listPackages();
   idx.push({id: id, novel: novelName, created: pkg.created, charCount: 0});
   saveIndex(idx);

@@ -855,7 +855,6 @@ async function possessSoul(runId, soulName){
   try{
     if(typeof showChat === "function"){
       /* 保存群聊位置以便返回 */
-      try{ localStorage.setItem("nd_possess_return", JSON.stringify({runId: runId})); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
       showChat(runId, soulName);
     }
   }catch(e){ show("切换失败", escHtml(String(e.message || e))); }

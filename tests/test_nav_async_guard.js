@@ -24,8 +24,8 @@ const msgmenu = read("js/app_msgmenu.js");
 /* ---------- 1. 源码契约 ---------- */
 t("导航代次状态存在", /let __navSeq = 0;/.test(core) && /function __navToken\(\)/.test(core) && /function __navStale\(tok\)/.test(core));
 t("setNav 每次自增代次", /function setNav\(n, opt\)\{\s*__navSeq\+\+;/.test(core));
-t("guardRun 记录并校验代次", /function guardRun\([\s\S]{0,700}var navTok = \(typeof __navToken === "function"\)[\s\S]{0,900}if\(stale\(\)\) return;/.test(rundata));
-t("guardAllRuns 记录并校验代次", /function guardAllRuns\([\s\S]{0,400}var navTok = \(typeof __navToken === "function"\)[\s\S]{0,900}if\(stale\(\)\) return;/.test(rundata));
+t("guardRun 记录并校验代次", /function guardRun\([\s\S]{0,700}var navTok = \(typeof __navToken === "function"\)[\s\S]{0,900}if\(stale\(\) \|\| !loading\.current\(\)\)/.test(rundata));
+t("guardAllRuns 记录并校验代次", /function guardAllRuns\([\s\S]{0,400}var navTok = \(typeof __navToken === "function"\)[\s\S]{0,900}if\(stale\(\) \|\| !loading\.current\(\)\)/.test(rundata));
 t("showChat 在 await 后校验代次", /async function showChat\(\)\{[\s\S]{0,400}__navToken[\s\S]{0,900}if\(__navGone\(\)\) return;/.test(chatcore)
   && /if\(__navGone\(\)\) return;\s*await warmFonts/.test(chatcore)
   && /if\(__navGone\(\)\)\{ try\{ if\(NAV !== "chat"\) document\.body\.classList\.remove\("chatmode"\)/.test(chatcore));

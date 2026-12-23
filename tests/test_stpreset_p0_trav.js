@@ -121,5 +121,15 @@ t("穿越 ST 路径两个槽都没有时合成前置槽，世界书不丢", () =
   assert.strictEqual(count(all, LORE), 1, "世界书重复");
 });
 
+t("穿越 ST parts 超预算时裁剪大段并保留预算空间", () => {
+  const ctx = setup();
+  ctx.__P = NONE;
+  const result = vm.runInContext(`RP_TRAVERSE.buildMessages(__TRAV, {
+    history: [], memory: "穿越长期记忆".repeat(900), worldbook: []
+  }, {maxContext: 2048, response: 512, priming: 200, stPreset: __P})`, ctx);
+  assert(result.stats.sysTokens <= result.stats.avail, "穿越 ST system 超预算: " + result.stats.sysTokens + "/" + result.stats.avail);
+  assert(result.messages.map(m => m.content).join("\\n").length < 8000, "超长 ST parts 未裁剪");
+});
+
 console.log(`stpreset_p0_trav: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);

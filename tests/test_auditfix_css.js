@@ -13,8 +13,8 @@ t("浅色气泡文字阴影覆盖在位", css.includes('html[data-theme="qiuxian
 t("#live 渐隐已弱化(无 55% 全淡)", !css.includes("#live{\n  -webkit-mask-image:linear-gradient(to bottom,#000 55%,transparent 100%);") && css.includes("rgba(0,0,0,.8) 100%)"));
 t("foldbody mask 按固定距离", css.includes("#000 116px,transparent 210px"));
 t("foldtxt mask 按行距", css.includes("calc(1.75em * 5),transparent calc(1.75em * 6)"));
-t("#tobottom bottom 走 --chatbar-h", css.includes("bottom:calc(var(--chatbar-h, 116px) + 12px)"));
-t("ensureToBottom 写 --chatbar-h", picker.includes('setProperty("--chatbar-h"'));
+t("#tobottom bottom 走 --chatbar-fixed-h (P1-8)", css.includes("bottom:calc(var(--chatbar-fixed-h,116px) + env(safe-area-inset-bottom) + 12px)"));
+t("ResizeObserver 写 --chatbar-fixed-h (P1-8)", picker.includes('setProperty("--chatbar-fixed-h"'));
 t("ctxwarn 走主题混色", css.includes(".ctxwarn{font-size:calc(12px * var(--fs));color:color-mix(in srgb, var(--gold) 75%, var(--ink))"));
 t("memstatus 三态走主题混色", css.includes(".memstatus.fail{color:color-mix(in srgb,var(--danger) 75%,var(--ink))"));
 t("golden-hero 遮罩随 --bg", css.includes("color-mix(in srgb,var(--bg) 58%,transparent)"));

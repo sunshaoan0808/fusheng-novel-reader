@@ -1,5 +1,6 @@
 /* P1-04：导入/共读开放题无模型时可换点、待补、补齐后结算一次。 */
 const fs = require("fs"), vm = require("vm"), assert = require("assert");
+const { loadStudyFiles } = require("./study_files");
 const WWW = fs.existsSync("assets/www") ? "assets/www" : "www";
 function loadEngine(o){
   o = o || {};
@@ -11,7 +12,7 @@ function loadEngine(o){
   if(o.role) ctx.LLM_ROLES = { resolve: () => o.role };
   ctx.window = ctx; ctx.globalThis = ctx;
   vm.createContext(ctx);
-  vm.runInContext(fs.readFileSync(WWW + "/rp/study.js", "utf8"), ctx, { filename: "rp/study.js" });
+  loadStudyFiles(ctx, WWW);
   return { E: vm.runInContext("ND_STUDY", ctx), store };
 }
 function twoKpCourse(E){

@@ -85,6 +85,7 @@ function renderSimBar(){
   if(!bar){
     bar = document.createElement("div");
     bar.id = "simbar"; bar.className = "simbar";
+    bar.setAttribute("data-xfade", "");
     bar.title = "世界模拟：点我调整时间/天气/地点";
     bar.addEventListener("click", ()=>simEditor());
     head.parentNode.insertBefore(bar, head.nextSibling);
@@ -107,7 +108,10 @@ function renderSimBar(){
   /* Tier1 接线：立绘舞台 chips（在场角色+当前表情，随世界模拟条一起沉浸显隐） */
   var stageChip = "";
   try{ if(typeof RP_WIRING!=="undefined" && RP_WIRING.stageHTML) stageChip = RP_WIRING.stageHTML(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  bar.innerHTML = RP_WORLDSIM.briefHTML(simChatKey(), simHint()) + dirChip + portChip + stageChip + `<span class="simgo">›</span>`;
+  /* ⑦ 世界如何看你：声望/传闻 chip（挂现有世界状态条，点开 repEditor） */
+  var repChip = "";
+  try{ if(typeof RP_REPUTATION!=="undefined" && RP_REPUTATION.briefHTML) repChip = RP_REPUTATION.briefHTML(simChatKey(), simHint()); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  bar.innerHTML = RP_WORLDSIM.briefHTML(simChatKey(), simHint()) + dirChip + portChip + stageChip + repChip + `<span class="simgo">›</span>`;
 }
 /* 入戏横幅（2026-11-25 ScenePlay 打包）：开启时在模拟条下方挂一条
  * 场景横幅（当前场景 brief + 模式说明）。迟创建元素自管显隐：
@@ -225,6 +229,31 @@ window.wsAddPlace = ()=>{
   const el = document.getElementById("ws_newplace");
   const name = (el.value||"").trim(); if(!name) return;
   RP_WORLDSIM.addPlace(simChatKey(), name, "", "", simHint()); simEditor();
+};
+/* ============ ⑦ 世界如何看你（声望/传闻面板，世界状态条噪声 chip 入口） ============ */
+window.repEditor = ()=>{
+  if(typeof RP_REPUTATION==="undefined"){ rpToast("声望模块未加载"); return; }
+  const key = simChatKey();
+  const st = RP_REPUTATION.ensure(key);
+  const tier = RP_REPUTATION.tierOf(st.rep);
+  __backAction = ()=>showChat();
+  document.body.classList.remove("chatmode","immersive"); /* 与 simEditor 同口径：切页清 immersive 不留残 */
+  titleEl.innerHTML = icon("star") + " 名声与传闻"; subEl.textContent = "";
+  view.innerHTML = `<button class="back" onclick="showChat()">${icon("back")} 返回</button>
+  <div class="card"><h3>${icon("star",16)} 世界如何看你</h3>
+    <div class="kv" style="font-size:calc(17px * var(--fs));margin-bottom:8px">当前档位：${esc(tier.name)}</div>
+    <div class="btnrow">
+      <button class="btn ghost" style="white-space:nowrap" onclick="repAdjust(1)">+1 名声</button>
+      <button class="btn ghost" style="white-space:nowrap" onclick="repAdjust(-1)">-1 名声</button>
+    </div>
+    <div class="hint">底账数值不外显：给 AI 的摘要优先展示档位与最近传闻文案。AI 也可在回复中用 ⟦声望+1⟧ / ⟦传闻=一句话⟧ 标记调整（单轮限幅）。</div></div>
+  <div class="card"><h3>最近传闻（最多 3 条）</h3>
+    ${(st.rumors||[]).slice().reverse().map(function(r){ return '<div class="kvline">「' + esc(r.text) + '」</div>'; }).join("") || '<div class="meta">尚无传闻。好感大幅变动或 AI 标记会在这里留下坊间流言。</div>'}
+  </div>`;
+};
+window.repAdjust = (d)=>{
+  try{ RP_REPUTATION.applyDelta(simChatKey(), parseInt(d,10) || 0, {manual:true}); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  repEditor();
 };
 /* ============ 单条消息评分 (对标 Talkie RatingFeedback, 本地存档) ============ */
 window.rateMsg = (idx, v)=>{
@@ -415,8 +444,85 @@ function parsePlainOptCard(text){
   var full = s.slice(off);
   return {intro: intro, options: items, tips: tips, full: full};
 }
+/* 2026-12-17 酒馆「可点击的选择框」协议:
+ * <roleplay_options> ``` 标题: 内容  ``` </roleplay_options>
+ * 返回 {options:[内容...], titles:[标题...]}；点击仍发送 content，标题仅展示。 */
+function parseRoleplayCard(text){
+  var str = String(text || "");
+  var m = str.match(/<roleplay_options\b[^>]*>([\s\S]*?)(?:<\/roleplay_options>|$)/i);
+  if(!m) return null;
+  var block = String(m[1]);
+  var lines = block.split(/\r?\n/);
+  var opts = [], titles = [], fences = 0, cursor = 0, blockEnd = block.length, evilCount = 0;
+  for(var i = 0; i < lines.length; i++){
+    var rawLine = lines[i], lineStart = cursor;
+    cursor += rawLine.length + 1;
+    var ln = String(rawLine).trim();
+    if(!ln || /^---+$/.test(ln)) continue;
+    if(/^```/.test(ln)){ fences++; if(fences >= 2){ blockEnd = Math.min(cursor, block.length); break; } continue; }
+    /* 未闭合时模型常把 <摘要>/<p> 接在代码块后, 遇到任何标签行立即止步, 不把摘要当选项 */
+    if(/^</.test(ln)){ blockEnd = lineStart; break; }
+    var mm = ln.match(/^(.+?)[:：]\s*(.+)$/);
+    if(!mm) continue;
+    var rawTitle = String(mm[1] || "").replace(/\*\*/g, "").trim();
+    if(/^(?:【邪恶】|【邪恶响应】|😈)/.test(rawTitle)) evilCount++;
+    var title = rawTitle.replace(/^(?:【[^】]+】\s*)+/, "").replace(/^😈\s*/, "").replace(/<user>/gi, "我").trim();
+    if(!title) title = "邪恶响应";
+    var content = String(mm[2] || "").replace(/\*\*/g, "").trim()
+      .replace(/^\$\{([\s\S]*)\}$/, "$1")
+      .replace(/^「([\s\S]*)」$/, "$1")
+      .replace(/<user>/gi, "我");
+    if(!title || !content) continue;
+    titles.push(title); opts.push(content);
+    if(opts.length >= 6){ blockEnd = Math.min(cursor, block.length); break; }
+  }
+  if(opts.length < 2) return null;
+  var full = /<\/roleplay_options>/i.test(m[0]) ? m[0]
+    : str.slice(m.index, m.index + (m[0].length - block.length) + blockEnd);
+  return {intro: "", options: opts, titles: titles, tips: "", full: full, evilCount: evilCount};
+}
+/* 酒馆卡原生快速回复：<options>选项1|选项2|...</options>（可带一行引导语）。
+ * 2026-12-17 十二年的冬夏「快速回复」条目要求这种协议；未识别时会被卡正则替换成
+ * 外部 H5 占位。这里解析成统一 optcard（最多 8 项，自动去编号/引号包装）。 */
+function parseOptionsCard(text){
+  var str = String(text || "");
+  var m = str.match(/<options\b[^>]*>([\s\S]*?)(?:<\/options>|$)/i);
+  if(!m) return null;
+  var block = String(m[1]).replace(/```/g, "").replace(/<br\s*\/?>/gi, "\n");
+  var lines = block.split(/\r?\n/).map(function(x){ return x.trim(); }).filter(Boolean);
+  var intro = "";
+  if(lines.length > 1 && !/[|｜]/.test(lines[0]) && lines.slice(1).some(function(l){ return /[|｜]/.test(l); })){
+    intro = lines.shift();
+  }
+  var opts = [];
+  lines.forEach(function(ln){
+    ln.split(/[|｜]/).forEach(function(part){
+      var p = String(part || "").replace(/^\s*(?:\d+\s*[.、)）]|[①-⑧]|[-*•]\s*)\s*/, "")
+        .replace(/^\*\*(.*)\*\*$/, "$1").replace(/^「([\s\S]*)」$/, "$1").trim();
+      if(p) opts.push(p);
+    });
+  });
+  opts = opts.slice(0, 8);
+  if(opts.length < 2) return null;
+  var full = /<\/options>/i.test(m[0]) ? m[0] : str.slice(m.index, m.index + m[0].length);
+  return {intro: intro, options: opts, titles: [], tips: "", full: full, evilCount: 0};
+}
+
+/* roleplay 包选项质量门：缺失/数量/字数/邪恶标记任一不合格 → 返回原因码，后台补生成或重写一次。 */
+function roleplayOptIssue(card){
+  if(!card || !card.options || !card.options.length) return "missing";
+  var n = card.options.length;
+  if(n < 4 || n > 6) return "count";
+  var sum = 0;
+  for(var i = 0; i < n; i++) sum += String(card.options[i] || "").length;
+  if(sum < 100 || sum > 200) return "length";
+  if((card.evilCount || 0) !== 1) return "evil";
+  return "";
+}
 function parseAnyOptCard(text){
   return parseOptCard(text) || parseSuotCard(text)
+    || ((typeof parseOptionsCard === "function") ? parseOptionsCard(text) : null)
+    || ((typeof parseRoleplayCard === "function") ? parseRoleplayCard(text) : null)
     || ((typeof parsePlainOptCard === "function") ? parsePlainOptCard(text) : null);
 }
 /* 换一批的结果回灌：只替换同一条消息里的选项块，正文原样保留。
@@ -429,11 +535,13 @@ function optShuffleApplyContent(content, newFull){
   return body ? body + "\n\n" + block : block;
 }
 function optCardHTML(card, active, idx){
-  var nums = ["壹","贰","叁","肆","伍","陆"];
+  var nums = ["壹","贰","叁","肆","伍","陆","柒","捌"];
   var btns = card.options.map(function(o, i){
+    var tt = (card.titles && card.titles[i]) ? `<strong class="opttitle">${esc(card.titles[i])}</strong>` : "";
+    var lab = `<span class="optmain">${tt}<span class="optbody">${esc(o)}</span></span>`;
     return active
-      ? `<button class="optbtn" onclick="event.stopPropagation();pickOption(${jq(idx)},${jq(i)})"><span class="onum">${nums[i]||""}</span><span>${esc(o)}</span></button>`
-      : `<div class="optbtn off"><span class="onum">${nums[i]||""}</span><span>${esc(o)}</span></div>`;
+      ? `<button class="optbtn" onclick="event.stopPropagation();pickOption(${jq(idx)},${jq(i)})"><span class="onum">${nums[i]||""}</span>${lab}</button>`
+      : `<div class="optbtn off"><span class="onum">${nums[i]||""}</span>${lab}</div>`;
   }).join("");
   /* 换一批只在「当前决策点」的活动卡片上出现（历史卡片点了也接不上剧情）。
    * 生成中按钮保持禁用：重渲染时也按同一个锁状态画，防止连点。 */
@@ -468,15 +576,17 @@ window.shuffleOpts = async function(idx, btn){
   var rcfg = {};
   try{ rcfg = getRpCfg() || {}; }catch(e){ rcfg = {}; }
   var mid = m.mid || m.id || "";
+  var originalContent = String(m.content || "");
   var count = Math.min(6, Math.max(2, oc.options.length));
-  var body = String(m.content || "").replace(oc.full, "").trim();
+  var body = originalContent.replace(oc.full, "").trim();
   __optShuffleBusy = {key: k, mid: mid, idx: idx};
   if(btn){ btn.disabled = true; btn.textContent = "换一批中…"; }
   try{
     if(typeof RP_NET === "undefined" || !RP_NET.complete) throw new Error("RP_NET missing");
     var r = await RP_NET.complete(cfg,
-      optShuffleMessages(body, count, rcfg.optMood || "none", oc.options),
-      Math.max(0.7, Number(rcfg.temperature) || 0.9), null, {maxTokens: 400, tag: "optshuffle"});
+      optShuffleMessages(body, count, rcfg.optMood || "none", oc.options, rcfg.optPack || "native", !!rcfg.optEvilAdult),
+      Math.max(0.7, Number(rcfg.temperature) || 0.9), null,
+      {maxTokens: 400, tag: "optshuffle", reasoningEffort: rcfg.reasoningEffort || ""});
     var nc = parseAnyOptCard(r);
     if(!nc) throw new Error("no option card");
     var h2 = getHist(k);
@@ -487,6 +597,9 @@ window.shuffleOpts = async function(idx, btn){
       if(mid ? (row.mid === mid || row.id === mid) : i === idx){ mm = row; break; }
     }
     if(!mm) throw new Error("message gone");
+    /* The request is asynchronous: do not resurrect an option block after edit/delete
+       changed this exact message while the model was generating. */
+    if(String(mm.content || "") !== originalContent) throw new Error("message changed");
     mm.content = optShuffleApplyContent(mm.content, nc.full);
     saveHist(k, h2);
     /* 先释放锁再重绘：否则新卡片会按“生成中”画成禁用按钮，等 finally 清锁时

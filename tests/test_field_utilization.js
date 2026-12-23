@@ -35,6 +35,7 @@ const CONSUMERS = {
   faction_position: [PROMPT], world_belong: [PROMPT], stance_stability: [PROMPT],
   stress_response: [PROMPT, PORTRAIT], fear_triggers: [PROMPT, PORTRAIT],
   taboo_topics: [PROMPT, PORTRAIT],
+  anger_triggers: ["www/rp/emotion.js"],   // 2026-12-16: 分类器 grudge 命中 + 行为档红线事件
   // 情境包
   decision_rules: [PORTRAIT], restraint_threshold: [PORTRAIT], emotion_model: [PORTRAIT],
   grievance_style: [PORTRAIT], joy_style: [PORTRAIT], anger_style: [PORTRAIT],

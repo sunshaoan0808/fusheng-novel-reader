@@ -52,6 +52,18 @@ const d = D.parseOutput('{"pacing":"continue","beat":"保持","delayed":{"after"
 assert.strictEqual(d.delayed.after, 3); assert.strictEqual(d.delayed.beat, "三日后贾母寿宴");
 assert.deepStrictEqual(d.ban, ["不许剧透"]);
 });
+await t("主权规则：越界延迟事件不进入事件卡", ()=>{
+const d = D.parseOutput('{"pacing":"continue","delayed":{"after":1,"beat":"你决定跟宝玉离开"}}');
+assert.strictEqual(d, null, "只有越界延迟事件时应整体丢弃");
+const mixed = D.parseOutput('{"pacing":"continue","beat":"远处传来脚步声","delayed":{"after":1,"beat":"你决定跟宝玉离开"}}');
+assert.strictEqual(mixed.beat, "远处传来脚步声");
+assert.strictEqual(mixed.delayed, null, "越界延迟字段剥离，不影响安全字段");
+});
+await t("主权规则：旧存储里的越界延迟事件到期时丢弃", ()=>{
+const st = {msgCount: 2, delayed:[{fireAt:2, beat:"你决定跟宝玉离开"}]};
+assert.strictEqual(D.fireDue(st).length, 0);
+assert.strictEqual(st.delayed.length, 0, "到期条目消费后不再保留");
+});
 await t("主权规则：替玩家做决定的 beat 被过滤", ()=>{
 assert.strictEqual(D.sovereignOk("你决定跟他走"), false);
 assert.strictEqual(D.sovereignOk("玩家选择留下"), false);
@@ -171,13 +183,14 @@ await t("世界卡蓝图注入：有 worldcard 时进 prompt", ()=>{
 ctx.getWorldcard = ()=>({directorDefinitions:[{coreConflict:"上山之争——被逼上山",
 anchors:["官逼民反","忠义难全"],
 nodes:[{title:"风雪山神庙", execution:"foreground"},{title:"日常闲逛", execution:"background"}]}]});
-const p = D.buildPrompt("c1", D.ensure("c1"), O({runId:"shuihu_full"}));
+const p = D.buildPrompt("c1", D.ensure("c1"), O({runId:"shuihu_full", cardNarrative:"作者侧叙事定位：幕后真相将于终局揭示"}));
 assert.ok(p.indexOf("【原著因果蓝图】") >= 0, "有蓝图标题");
 assert.ok(p.indexOf("上山之争") >= 0, "有核心冲突");
 assert.ok(p.indexOf("官逼民反") >= 0, "有锚点");
-assert.ok(p.indexOf("风雪山神庙") >= 0, "转折点进事件池");
+assert.ok(p.indexOf("风雪山神庙") < 0, "未经当前进度过滤的前台未来节点不能进入导演 prompt");
 assert.ok(p.indexOf("日常闲逛") < 0, "background 不进事件池");
-assert.ok(p.indexOf("绝不剧透") >= 0, "有防剧透约束");
+assert.ok(p.indexOf("作者侧叙事定位") < 0, "作者侧叙事定位不能进入导演 prompt");
+assert.ok(p.indexOf("不许剧透") >= 0, "有防剧透约束");
 delete ctx.getWorldcard;
 });
 await t("世界卡蓝图注入：无 worldcard 时静默跳过", ()=>{

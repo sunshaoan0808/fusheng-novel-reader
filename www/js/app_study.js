@@ -97,6 +97,15 @@ var __studyUI = {
 };
 window.__studyDraft = "";
 window.__studyUI = __studyUI;
+/* 轻量剧场自动触发统一入口：仅在用户可见的最终助手回复确定后调用。 */
+function studyReplyDispatch(text, meta){
+  try{
+    var w = (typeof window !== "undefined" && window) ? window
+      : ((typeof globalThis !== "undefined" && globalThis) ? globalThis : null);
+    if(w && typeof w.__fsTheaterReply === "function") return w.__fsTheaterReply(text, meta || {});
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return false;
+}
 /* P0-05：草稿与忙碌态按 lessonRunId 隔离，切课不会复用或清掉别课草稿。 */
 var __studyDrafts = {};
 function studyRunKey(s){
@@ -772,6 +781,9 @@ function studyCoursesHTML(){
     if(!c.builtin) h += `<button class="study-course-del" type="button" aria-label="删除课程 ${esc(c.title)}" onclick="studyDeleteCourse('${jq(c.id)}')">删除</button>`;
     h += `</div>`;
   });
+  if(!list.length){
+    h += uiEmptyState({title:"还没有同修课程", reason:"先导入一本自己的书，或从本地样课开始学习。", primaryLabel:"从本地样课开始", primaryAction:"openStudy('classroom',{courseId:'doe-interaction'})", secondaryLabel:"导入教材", secondaryAction:"studyImportStart()", icon:"学"});
+  }
   return h + `</div>`;
 }
 
@@ -1523,6 +1535,12 @@ function studyEnsureTutor(s){
     __studyUI.tutorSource = (r && r.source) || "script";
     if(r && r.source === "llm") studyClearNotice("LLM 台词生成失败，已回退脚本台词。");
     if(r && r.fallback) studyNotice("LLM 台词生成失败，已回退脚本台词。");
+    if(__studyUI.tutorText){
+      if(typeof studyReplyDispatch === "function") studyReplyDispatch(__studyUI.tutorText, {
+        speaker: (typeof studyTutorName === "function" ? studyTutorName() : "") || "导师",
+        source: "study-tutor"
+      });
+    }
     renderStudy();
   }).catch(e => {
     __studyUI.busyTutor = false;
@@ -1556,6 +1574,12 @@ function studyEnsureSparring(s, r, answer){
     __studyUI.sparringText = out && out.text ? String(out.text) : "";
     __studyUI.sparringName = (out && out.name) || crew.sparring.name;
     __studyUI.sparringRole = (out && out.role) || crew.sparring.role;
+    if(__studyUI.sparringText){
+      if(typeof studyReplyDispatch === "function") studyReplyDispatch(__studyUI.sparringText, {
+        speaker: __studyUI.sparringName || "陪练",
+        source: "study-sparring"
+      });
+    }
     renderStudy();
   }).catch(() => {
     __studyUI.sparringBusy = false;
@@ -1643,6 +1667,7 @@ function studyReviewCardHTML(c, ui){
 function renderStudyReview(){
   if(studyNavGone()) return;
   studySetLayout(false);
+  studySetReviewLayout(true);
   const ui = __studyReviewUI;
   let h = studyBackBtn("同修");
   if(typeof ND_STUDY === "undefined" || typeof ND_STUDY.dueReviewCards !== "function"){
@@ -1666,14 +1691,18 @@ function renderStudyReview(){
   view.innerHTML = h;
 }
 function studyReviewTakeCards(target){
+  const now = typeof studyRouteNow === "function" ? studyRouteNow() : Date.now();
+  const targetId = target && target.reviewId ? String(target.reviewId) : "";
+  const targetCourse = target && target.courseId ? String(target.courseId) : "";
+  try{
+    if(typeof ND_STUDY !== "undefined" && typeof ND_STUDY.reviewQueue === "function")
+      return ND_STUDY.reviewQueue(now, { reviewId: targetId, courseId: targetCourse });
+  }catch(e){ /* 兼容旧引擎，继续使用只读到期卡回退 */ }
   let due = [];
-  try{ if(typeof ND_STUDY !== "undefined" && typeof ND_STUDY.dueReviewCards === "function") due = ND_STUDY.dueReviewCards(Date.now()) || []; }
+  try{ if(typeof ND_STUDY !== "undefined" && typeof ND_STUDY.dueReviewCards === "function") due = ND_STUDY.dueReviewCards(now) || []; }
   catch(e){ due = []; }
   const budget = (typeof ND_STUDY !== "undefined" && ND_STUDY.REVIEW_DAILY_BUDGET) || 5;
   let picked = due.slice();
-  /* 从今天/消息点进来的「今日一题」：把指定卡排到第一张，预算内优先它。 */
-  let targetId = (target && target.reviewId) ? String(target.reviewId) : "";
-  let targetCourse = (target && target.courseId) ? String(target.courseId) : "";
   if(targetId){
     const i = picked.findIndex(c => c && (String(c.reviewId || c.id) === targetId));
     if(i > 0){ const one = picked.splice(i, 1)[0]; picked.unshift(one); }
@@ -1936,6 +1965,32 @@ window.studyCoReadPick = (index)=>{
     const label = ND_STUDY.originLabel(r.course.origin);
     ui.msg = `已读取${label}：${r.chapter.chars} 字，按 v3 分块口径拆成 ${r.chapter.chunks} 块（每块 ≤ ${ND_STUDY.CHUNK_MAX} 字）。正在抽取知识点…`;
     renderStudyCoRead();
+    try{
+      if(typeof readerAutoBgm === "function"){
+        const autoKey = "study:" + String(ui.bookId || "") + ":" + String(idx);
+        const autoBase = [ui.bookTitle || "", (r.chapter && r.chapter.title) || ""].filter(Boolean).join("\n");
+        let autoBody = "";
+        try{
+          const book = (typeof RP_ORIG !== "undefined" && RP_ORIG && typeof RP_ORIG.getCached === "function")
+            ? RP_ORIG.getCached(ui.bookId) : null;
+          const ach = book && book.chapters && book.chapters[idx];
+          if(ach) autoBody = String(ach.x || "");
+        }catch(e){ autoBody = ""; }
+        if(autoBody){
+          readerAutoBgm(autoBase + "\n" + autoBody.slice(0, 800), autoKey);
+        } else if(typeof RP_ORIG !== "undefined" && RP_ORIG && typeof RP_ORIG.ensure === "function"){
+          const autoMount = ui.mount;
+          RP_ORIG.ensure(ui.bookId).then(function(book2){
+            if(ui.mount !== autoMount || (typeof studyNavGone === "function" && studyNavGone())) return;
+            const ach2 = book2 && book2.chapters && book2.chapters[idx];
+            if(!ach2) return;
+            readerAutoBgm(autoBase + "\n" + String(ach2.x || "").slice(0, 800), autoKey);
+          }).catch(function(){});
+        } else {
+          readerAutoBgm(autoBase, autoKey);
+        }
+      }
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     return ND_STUDY.extractKnowledge(courseId, "all");
   }).then(r => {
     if(ui.mount !== mount || !r || studyNavGone()) return;
@@ -2076,6 +2131,12 @@ function showStudyWeekly(){
     ui.note = (r && r.text) || "";
     ui.source = (r && r.source) || "template";
     if(r && r.fallback) ui.error = "LLM 寄语生成失败，已回退模板。";
+    if(ui.note){
+      if(typeof studyReplyDispatch === "function") studyReplyDispatch(ui.note, {
+        speaker: (typeof studyTutorName === "function" ? studyTutorName() : "") || "导师",
+        source: "study-weekly"
+      });
+    }
     renderStudyWeekly();
   }).catch(e => {
     if(ui.mount !== mount || studyNavGone()) return;
@@ -2186,6 +2247,12 @@ function studyProfileLoadNote(p, mount){
     ui.note = (r && r.text) || "";
     ui.source = (r && r.source) || "template";
     if(r && r.fallback) ui.error = "LLM 寄语生成失败，已回退模板。";
+    if(ui.note){
+      if(typeof studyReplyDispatch === "function") studyReplyDispatch(ui.note, {
+        speaker: (typeof studyTutorName === "function" ? studyTutorName() : "") || "导师",
+        source: "study-profile"
+      });
+    }
     renderStudyProfile();
   }).catch(e => {
     if(ui.mount !== mount || studyNavGone()) return;
@@ -2247,12 +2314,18 @@ function studyProfileClear(){
 window.showStudyProfile = showStudyProfile;
 window.studyProfileClear = studyProfileClear;
 
-/* v17：课堂页整屏布局开关。只在「课堂进行中」打开：body.studymode 让 #view 变成
- * 定高 flex 列，对话区占满剩余高度；课程列表/导入/课后卡等仍走普通整页滚动。 */
+/* v17：课堂/单题复习的整屏布局开关。课堂用 body.studymode，复习用
+ * body.studyreviewmode；两者都隐藏全局顶底栏，普通课程/手札页面仍走整页滚动。 */
 function studySetLayout(on){
   try{
     const cl = (typeof document !== "undefined" && document.body) ? document.body.classList : null;
     if(cl && typeof cl.toggle === "function") cl.toggle("studymode", !!on);
+  }catch(e){ /* 无 DOM / 假环境：布局标记跳过，不影响渲染 */ }
+}
+function studySetReviewLayout(on){
+  try{
+    const cl = (typeof document !== "undefined" && document.body) ? document.body.classList : null;
+    if(cl && typeof cl.toggle === "function") cl.toggle("studyreviewmode", !!on);
   }catch(e){ /* 无 DOM / 假环境：布局标记跳过，不影响渲染 */ }
 }
 /* P0-11：软键盘/视口变矮时，当前问题气泡和底部输入都要留在可见区。
@@ -2527,6 +2600,7 @@ function renderStudy(){
   } else if(compact){
     html += `<div class="study-classbar">`
       + `<button type="button" class="study-classback" onclick="studyLeaveClassroom()" aria-label="返回上一屏">‹ ${esc(L.title || "同修")}</button>`
+      + `<span class="study-classrole">讲解 · 判分</span>`
       + (L.goalType === "habit" ? "" : `<button type="button" class="study-classend" onclick="studyTakeBreak()">下课</button>`)
       + `</div>`;
   } else {
@@ -2738,6 +2812,7 @@ function renderStudy(){
     __studyUI.focus = false;
     try{ const inp = document.getElementById("studyInput"); if(inp) inp.focus(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   }
+  try{ if(typeof studyExamMount === "function") studyExamMount(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 
 function showStudy(){
@@ -2925,6 +3000,12 @@ window.studySubmit = async ()=>{
   }
   __studyUI.feedback = (r && r.feedback) || "";
   __studyUI.hint = (r && r.hint) || "";
+  if(r && !r.stale && __studyUI.feedback){
+    if(typeof studyReplyDispatch === "function") studyReplyDispatch(__studyUI.feedback, {
+      speaker: (typeof studyTutorName === "function" ? studyTutorName() : "") || "导师",
+      source: "study-feedback"
+    });
+  }
   studyDurableNotice(r);
   if(r && r.pendingJudge) studyNotice("原话已保存为待验证；这次不判错、不推进，可稍后重试。");
   if(r && r.llmFallback) studyNotice("LLM 判分暂不可用，已按规则判定。");
@@ -3415,3 +3496,106 @@ window.studyDeleteCourse = async (id)=>{
   if(typeof openStudy === "function"){ openStudy("courses"); return; }
   showStudy();
 };
+
+/* ---------- 同修 · 结业考核（RP_STUDY_EXAM，本地自动判分） ---------- */
+function studyExamMount(){
+  if(typeof RP_STUDY_EXAM === "undefined" || !RP_STUDY_EXAM) return;
+  if(typeof ND_STUDY === "undefined") return;
+  const host = (typeof view !== "undefined" && view) ? view : document.getElementById("view");
+  if(!host || host.querySelector && host.querySelector("#studyExamBar")) return;
+  const L = ND_STUDY.currentLesson();
+  if(!L || !L.kps || !L.kps.length) return;
+  const st = RP_STUDY_EXAM.getStats(L.id) || { best: 0, attempts: 0, passed: false };
+  const bar = document.createElement("div");
+  bar.id = "studyExamBar";
+  bar.style.cssText = "display:flex;align-items:center;gap:10px;margin:8px 12px 4px;flex-wrap:wrap";
+  const b = document.createElement("button");
+  b.id = "studyExamOpen";
+  b.className = "btn";
+  b.textContent = "📝 结业考核";
+  b.style.cssText = "padding:7px 12px;border-radius:10px;border:1px solid var(--gold-soft,#b79a63);background:transparent;color:inherit;font-size:calc(13px * var(--fs));cursor:pointer";
+  const t = document.createElement("span");
+  t.textContent = (st.passed ? "🎖 已结业" : "本地试卷") + (st.attempts ? " · 最好 " + st.best + " 分" : " · 未考");
+  t.style.cssText = "font-size:calc(12px * var(--fs));opacity:.75";
+  b.addEventListener("click", ()=>studyExamOpen(L));
+  bar.appendChild(b); bar.appendChild(t);
+  try{ host.insertBefore(bar, host.firstChild); }catch(e){}
+}
+function studyExamOpen(L){
+  if(typeof RP_STUDY_EXAM === "undefined") return;
+  let old = document.getElementById("studyExamOverlay");
+  if(old && old.parentNode) old.parentNode.removeChild(old);
+  const exam = RP_STUDY_EXAM.buildExam(L, { max: 6 });
+  const ov = document.createElement("div");
+  ov.id = "studyExamOverlay";
+  ov.style.cssText = "position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.45);display:flex;align-items:flex-start;justify-content:center;padding:18px;overflow:auto";
+  const p = document.createElement("div");
+  p.style.cssText = "width:min(680px,100%);max-height:92vh;overflow:auto;background:var(--panel,#faf7f0);color:inherit;border-radius:14px;padding:16px 16px 20px;box-shadow:0 10px 40px rgba(0,0,0,.3)";
+  const h = document.createElement("div");
+  h.textContent = "📝 " + (exam.title || "同修") + " · 结业考核";
+  h.style.cssText = "font-weight:700;font-size:calc(17px * var(--fs));margin-bottom:4px";
+  const sub = document.createElement("div");
+  sub.textContent = "本地试卷 · " + exam.questions.length + " 题 · 60% 及格 · 不联网、不调模型";
+  sub.style.cssText = "font-size:calc(12px * var(--fs));opacity:.7;margin-bottom:10px";
+  p.appendChild(h); p.appendChild(sub);
+  const inputs = [];
+  exam.questions.forEach((q, i)=>{
+    const card = document.createElement("div");
+    card.style.cssText = "margin:10px 0;padding:10px;border-radius:10px;background:rgba(0,0,0,.035)";
+    const qt = document.createElement("div");
+    qt.textContent = (i + 1) + ". " + q.prompt;
+    qt.style.cssText = "white-space:pre-wrap;font-size:calc(14px * var(--fs));margin-bottom:6px";
+    const inp = document.createElement("input");
+    inp.type = "text";
+    inp.dataset.qid = q.id;
+    inp.placeholder = q.kind === "number" ? "填数字（正负号保留）" : "用自己的话回答";
+    inp.style.cssText = "width:100%;box-sizing:border-box;padding:8px;border-radius:8px;border:1px solid rgba(0,0,0,.18);font-size:calc(14px * var(--fs))";
+    card.appendChild(qt); card.appendChild(inp); p.appendChild(card);
+    inputs.push(inp);
+  });
+  const foot = document.createElement("div");
+  foot.style.cssText = "display:flex;gap:8px;align-items:center;margin-top:12px;flex-wrap:wrap";
+  const subBtn = document.createElement("button");
+  subBtn.id = "studyExamSubmit"; subBtn.textContent = "交卷";
+  subBtn.style.cssText = "padding:8px 16px;border-radius:10px;border:1px solid var(--gold-soft,#b79a63);background:var(--gold-soft,#b79a63);color:#222;font-weight:700;cursor:pointer";
+  const closeBtn = document.createElement("button");
+  closeBtn.id = "studyExamClose"; closeBtn.textContent = "关闭";
+  closeBtn.style.cssText = "padding:8px 14px;border-radius:10px;border:1px solid rgba(0,0,0,.2);background:transparent;color:inherit;cursor:pointer";
+  const msg = document.createElement("span");
+  msg.id = "studyExamMsg";
+  msg.style.cssText = "font-size:calc(13px * var(--fs));margin-left:auto";
+  foot.appendChild(subBtn); foot.appendChild(closeBtn); foot.appendChild(msg); p.appendChild(foot);
+  const res = document.createElement("div");
+  res.id = "studyExamResult";
+  res.style.cssText = "margin-top:12px";
+  p.appendChild(res);
+  ov.appendChild(p);
+  document.body.appendChild(ov);
+  const close = ()=>{ if(ov.parentNode) ov.parentNode.removeChild(ov); try{ renderStudy(); }catch(e){} };
+  closeBtn.addEventListener("click", close);
+  ov.addEventListener("click", (e)=>{ if(e.target === ov) close(); });
+  subBtn.addEventListener("click", ()=>{
+    const ans = {}; inputs.forEach(x => ans[x.dataset.qid] = x.value);
+    const r = RP_STUDY_EXAM.grade(exam, ans);
+    if(typeof RP_STUDY_EXAM.recordAttempt === "function") RP_STUDY_EXAM.recordAttempt(exam, r);
+    msg.textContent = r.passed ? "🎖 及格 · " + r.percent + " 分" : r.percent + " 分（未及格）";
+    msg.style.color = r.passed ? "#2e7d32" : "#b23a2e";
+    res.textContent = "";
+    r.details.forEach((d, i)=>{
+      const row = document.createElement("div");
+      row.style.cssText = "margin:8px 0;padding:6px 0;border-top:1px solid rgba(0,0,0,.1);font-size:calc(13px * var(--fs))";
+      const mark = document.createElement("span");
+      mark.textContent = (d.ok ? "✅ " : "❌ ") + (i + 1) + ". ";
+      const txt = document.createElement("span");
+      txt.textContent = (d.ok ? "" : (d.note || "答错")) + (d.ok ? d.prompt : "") ;
+      row.appendChild(mark); row.appendChild(txt);
+      if(!d.ok){
+        const exp = document.createElement("div");
+        exp.textContent = d.correctHint + (d.explain ? "\n解析：" + d.explain : "");
+        exp.style.cssText = "white-space:pre-wrap;opacity:.82;margin:4px 0 0 18px";
+        row.appendChild(exp);
+      }
+      res.appendChild(row);
+    });
+  });
+}

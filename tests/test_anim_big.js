@@ -1,11 +1,11 @@
 /* 动效审计 §4.3 大改 1/2/3 回归（2026-12-12）
- *   大改1: 沉浸栏视觉滑出 + display allow-discrete 延迟塌陷 + #chatlog 同步 padding 补偿；
+ *   大改1: 沉浸栏视觉滑出 + 同任务占位补偿（UI审计P1-1替代离散display过渡）；
  *          位置采样器可停可续；回到底部按钮的几何读取并入 rAF。
  *   大改2: 滚动期间毛玻璃降级（bars-scrolling）+ 精准 will-change；减动效全量降级。
  *   大改3: 路由退场只读影像（clone + 摘 id + inert + aria-hidden），同页不重播、
  *          快速连点可取消、聊天页不做影像、影像与旧页像素对齐（含滚动与 view 内边距）。
- * 说明：大改1 保留既有 display 切换契约（既有单测/e2e 断言 style.display），
- * 用 allow-discrete 延迟真实塌陷，补偿在 transitionend(display) 同帧落地。
+ * 说明：UI审计P1-1保留display同步切换契约，删除离散过渡和事件/定时补偿。
+ * 下面行为测试继续守住真实顶部/底部padding数值，而不是只检查关键词。
  */
 const fs = require("fs"), vm = require("vm"), path = require("path");
 const WWW = fs.existsSync("assets/www") ? "assets/www" : "www";
@@ -30,18 +30,16 @@ t("大改1: setNav 离开聊天页兜底停采样器",
   /previousNav === "chat" && n !== "chat"[\s\S]{0,120}__barSamplerStop/.test(core));
 t("大改1: 回到底部按钮几何读取并入 rAF（同一帧最多一次）",
   /__tbRaf/.test(picker) && /if\(__tbRaf\) return;/.test(picker) && /requestAnimationFrame\(tick\)/.test(picker));
-t("大改1: 补偿在 display 的 transitionend 同帧落地（不是纯定时器）",
-  /propertyName === "display"/.test(picker) && /addEventListener\("transitionend", fn\)/.test(picker));
-t("大改1: 补偿只对「真实塌陷」路径挂监听，且带兜底定时器",
-  /__immPadSchedule\(logEl, pad\.top, pad\.bottom, fadeMs, \(\)=>!barsVisible, allBars\)/.test(picker) &&
-  /setTimeout\(fire, Math\.max\(0, delay \|\| 0\) \+ 80\)/.test(picker));
+t("大改1: 补偿同任务完成不依赖transitionend",
+  /function __immPadSync\(log, update\)/.test(picker) && !/addEventListener\("transitionend", fn\)/.test(picker));
+t("大改1: 同步占位暂停锚定并强制布局",
+  /cls\.add\("noanchor"\)/.test(picker) && /void log\.offsetHeight/.test(picker));
 t("大改1: 先量高度再改 display（顺序不可反）",
   picker.indexOf("__immPadMeasure(allBars)") < picker.indexOf("bars.forEach(el=>{ el.style.display"));
-t("大改1: 减动效/不支持 allow-discrete 时立即补偿（不等不存在的过渡）",
-  /__discreteBars\(\) && fadeMs > 0/.test(picker) && /prefers-reduced-motion: reduce/.test(picker));
+t("大改1: 不使用离散支持判断来延后补偿",
+  !/__discreteBars\(\) && fadeMs > 0/.test(picker) && /__immPadSync\(logEl, function\(\)/.test(picker));
 
-/* CSS 覆盖：setBars 会隐藏的每一个栏位都必须有 display allow-discrete 过渡，
-   否则该栏会瞬塌、transitionend 永不投递，补偿只能等兜底定时器（正文闪一帧）。 */
+/* CSS覆盖：每个栏位仍接线，但过渡只动视觉，不动display。 */
 const unified = (() => {
   const i = css.indexOf("body.chatmode .chathead,");
   if (i < 0) return "";
@@ -53,8 +51,8 @@ const unified = (() => {
  "body.chatmode #chatsearch", "body.chatmode #sw_chead", "body.chatmode #sw_quick"].forEach(sel => {
   t("大改1 CSS 覆盖 " + sel, unified.indexOf(sel) >= 0);
 });
-t("大改1 CSS: 统一过渡含 display allow-discrete 且乘 --anim-mult",
-  /transition:transform calc\(var\(--dur-micro\) \* var\(--anim-mult,1\)\)[\s\S]*?display calc\(var\(--dur-micro\) \* var\(--anim-mult,1\)\) allow-discrete/.test(unified));
+t("大改1 CSS: 统一视觉过渡乘倍率且不动display",
+  /transition:transform calc\(var\(--dur-micro\) \* var\(--anim-mult,1\)\)/.test(unified) && !/allow-discrete/.test(unified));
 t("大改1 CSS: 沉浸态栏位 transform/opacity 视觉滑出（不靠 JS 布局数学）",
   /body\.chatmode\.immersive \.chathead\{ opacity:0; transform:translateY\(-105%\)/.test(css) &&
   /body\.chatmode\.immersive \.chatbar\{ opacity:0; transform:translateY\(110%\)/.test(css));
@@ -64,7 +62,7 @@ t("大改1 CSS: immstrip 保持挂载，只切 opacity + translateY(8px)",
 t("大改1 CSS: 沉浸 #chatlog 用 --imm-pad-* 补偿，未落地时保持基态",
   /body\.chatmode\.immersive #chatlog\{[\s\S]*?--imm-pad-top/.test(css) &&
   /body\.chatmode\.immersive #chatlog:not\(\.imm-padded\)\{[\s\S]*?--imm-pad-top/.test(css) &&
-  /padding-bottom:calc\(28px \+ env\(safe-area-inset-bottom\) \+ var\(--imm-pad-bottom,0px\)\)/.test(css));
+  /padding-bottom:calc\(env\(safe-area-inset-bottom\) \+ var\(--imm-pad-bottom,var\(--chatbar-fixed-h,116px\)\)\)/.test(css));
 t("大改1: motion.js 暴露 motionDuration 供按真实时长兜底", /global\.motionDuration = duration/.test(motion));
 
 /* ---------------- 大改1: 行为（stub DOM） ---------------- */
@@ -93,7 +91,7 @@ function mkEl() {
 }
 const els = {};
 const ls = (function () { const m = {}; return { getItem: k => (k in m ? m[k] : null), setItem: (k, v) => { m[k] = String(v); }, removeItem: k => { delete m[k]; }, key: i => Object.keys(m)[i] || null, get length() { return Object.keys(m).length; } }; })();
-let intervalFn = null, cleared = 0;
+let intervalFn = null, cleared = 0, barObserver = null;
 const document = {
   hidden: false, body: mkEl(), activeElement: null,
   getElementById: id => els[id] || (els[id] = mkEl()),
@@ -105,6 +103,8 @@ const document = {
   querySelectorAll: () => [], createElement: () => mkEl(), addEventListener() {},
 };
 const ctx = {
+  getComputedStyle: () => ({paddingBottom:"10px"}),
+  ResizeObserver: class { constructor(cb) { this.cb = cb; barObserver = this; } observe() {} disconnect() {} },
   localStorage: ls, document, console: { log() {}, warn() {}, error() {}, info() {} },
   alert() {}, confirm() { return true; }, prompt() { return null; },
   setTimeout: () => 0, clearTimeout() {},
@@ -132,7 +132,10 @@ log.style = { setProperty(k, v) { vars[k] = v; }, removeProperty(k) { delete var
 els["chathead"] = head; els["simbar"] = sim; els["ctxbar"] = ctxbar; els["scenbar"] = scen;
 els["wsbar"] = ws; els["__chatbar"] = bar; els["chatlog"] = log;
 scen.id = "scenbar"; sim.id = "simbar"; bar.classList.add("chatbar");
+bar.isConnected = true;
 run("attachHeadHide()");
+/* fixed 底栏不在文档流名单里；RO 实测96px而非无RO时116px兜底。 */
+barObserver.cb([{target:bar, borderBoxSize:[{blockSize:96}]}]);
 t("大改1 行为: attach 后采样器启动", run("window.__barSamplerOn") === true && typeof intervalFn === "function");
 run("window.__setHeadHidden(true)");
 /* 顶部 = chathead 48 + simbar 42 = 90；底部 = chatbar 96 + scenbar 30 = 126 */

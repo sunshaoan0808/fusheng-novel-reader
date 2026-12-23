@@ -26,7 +26,8 @@ const KV = fs.readFileSync(path.join(RP, "soul_kv.js"), "utf8");
 }
 const html = fs.readFileSync(path.join(__dirname, "../www/index.html"), "utf8");
 const users = fs.readdirSync(RP).filter(f => /^soul_.*\.js$/.test(f) && f !== "soul_kv.js" && /RP_SOUL_KV\.bucket\(/.test(fs.readFileSync(path.join(RP, f), "utf8")));
-ok("至少 20 个模块改用共用桶", users.length >= 20);
+const expectedUsers = ["i", "k", "l", "m", "r", "s", "t", "u", "v", "w", "x"].map(s => "soul_" + s + ".js");
+ok("11 个在用扩展模块全部使用共用桶（未加载模块已删除）", JSON.stringify(users.sort()) === JSON.stringify(expectedUsers.sort()));
 const kvAt = html.indexOf('src="rp/soul_kv.js"');
 users.forEach(f => {
   const src = fs.readFileSync(path.join(RP, f), "utf8");

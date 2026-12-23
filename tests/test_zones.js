@@ -1,0 +1,28 @@
+/* RP_ZONES 回归：成对解析/剥离/未闭合保留/XSS 转义/配置/提示词。 */
+"use strict";
+const path = require("path");
+let pass = 0, fail = 0;
+const t = (n, ok, d) => { if(ok) pass++; else { fail++; console.log("FAIL:", n, d ? " :: " + d : ""); } };
+globalThis.localStorage = (()=>{ let m={}; return {getItem:k=>m[k]??null,setItem:(k,v)=>{m[k]=String(v)},removeItem:k=>delete m[k],clear:()=>{m={}}}; })();
+const Z = require(path.join(__dirname, "..", "www", "rp", "zones.js"));
+localStorage.clear();
+const p = Z.parse("开头\n[思考]先算一下[/思考]\n正文\n[推演]他在犹豫[/推演]结尾");
+t("解析两块", p.zones.length === 2 && p.zones[0].kind === "思考" && p.zones[1].kind === "推演");
+t("正文剥离", p.text.includes("开头") && p.text.includes("正文") && p.text.includes("结尾") && !p.text.includes("[思考]") && !p.text.includes("[推演]"));
+t("未闭合保留", Z.parse("正文 [思考]没闭合").text.includes("[思考]没闭合"));
+t("未闭合不产出块", Z.parse("正文 [思考]没闭合").zones.length === 0);
+t("stripForModel 同样剥离", Z.stripForModel("a[推演]b[/推演]c") === "ac");
+t("无块原样", Z.parse("普通正文").text === "普通正文");
+const html = Z.renderHTML([{kind:"推演", text:"<img src=x onerror=alert(1)>"}]);
+t("renderHTML 转义", html.includes("&lt;img") && !html.includes("<img"));
+t("renderHTML details", html.includes("<details") && html.includes("推演"));
+t("默认配置开启", Z.loadCfg().enabled === true && Z.loadCfg().show === true);
+t("关闭后提示词为空", Z.saveCfg({enabled:false}).enabled === false && Z.buildPrompt() === "");
+Z.saveCfg({enabled:true});
+t("开启有提示词", Z.buildPrompt().includes("[推演]") && Z.buildPrompt().includes("[思考]"));
+t("坏 JSON 配置安全回落", (()=>{ localStorage.setItem(Z.CFG_KEY,"{bad"); const c=Z.loadCfg(); return c.enabled===true; })());
+Z.saveCfg({enabled:true});
+t("applyDisplay show=false 不产 HTML", Z.saveCfg({enabled:true,show:false}) && Z.applyDisplay("[推演]x[/推演]").html === "");
+Z.saveCfg({enabled:true,show:true});
+console.log(`zones: ${pass} pass, ${fail} fail`);
+if(fail) process.exit(1);

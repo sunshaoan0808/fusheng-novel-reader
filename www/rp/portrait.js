@@ -106,7 +106,33 @@ function detect(text, history){
  * 传入（RP_WIRING.favorTier）；不传 gates 时不设门（其余调用方行为不变）。 */
 var GATED_FIELDS = {self_cognition:"inner", inner_conflict:"inner",
   private_self:"deep", disguise_switch:"deep"};
-function enrich(card, text, history, budget, gates){
+function gateByCut(text, cut){
+  var s = String(text == null ? "" : text);
+  if(typeof cut !== "number") return s;
+  if(!/ch\d+/.test(s)) return s;
+  var out = [];
+  s.split("\n").forEach(function(line){
+    var ms = line.match(/ch(\d+)/g);
+    if(!ms){ out.push(line); return; }
+    var mx = 0; ms.forEach(function(x){ mx = Math.max(mx, parseInt(x.replace(/[^0-9]/g, ""), 10)); });
+    if(mx <= cut){ out.push(line); return; }
+    /* 列表项/台词样例: 引文晚于cut整行丢(避免只丢带引文的尾句, 留下同一角色的后期台词) */
+    if(/^\s*(?:\d+[.、)]|[-·•]|[“"「『'‘]|\[["'“])\s*/.test(line)) return;
+    var segs = line.replace(/([；;。])/g, "$1\u0001").split("\u0001");
+    var kept = [], seen = false;
+    segs.forEach(function(seg){
+      var m2 = seg.match(/ch(\d+)/g);
+      if(!m2){ if(!seen && seg.trim()) kept.push(seg); return; }
+      seen = true;
+      var mxx = 0; m2.forEach(function(x){ mxx = Math.max(mxx, parseInt(x.replace(/[^0-9]/g, ""), 10)); });
+      if(mxx <= cut) kept.push(seg);
+    });
+    var lo = kept.join("").replace(/[；;、\s]+$/g, "").trim();
+    if(lo) out.push(lo);
+  });
+  return out.join("\n").trim();
+}
+function enrich(card, text, history, budget, gates, cut){
   var out = {text:"", hits:[], banned:[]};
   try{
     if(!(budget > 0)) budget = PROMPT_BUDGET;
@@ -131,6 +157,8 @@ function enrich(card, text, history, budget, gates){
         var v = fields[fn];
         if(v == null) continue;
         v = String(v).replace(/\s+/g, " ").trim();
+        if(typeof cut === "number") v = gateByCut(v, cut);   /* 2026-12-16 章节门 */
+        if(!v) continue;
         if(!v) continue;
         var score = 0;
         for(var q=0;q<kw.length;q++) if(v.indexOf(kw[q]) >= 0) score++;
@@ -147,6 +175,7 @@ function enrich(card, text, history, budget, gates){
     var bans = [];
     if(packs.indexOf("conflict") >= 0){
       var rl = fields["ooc_redline"];
+      if(typeof cut === "number" && rl != null) rl = gateByCut(rl, cut);
       if(rl != null){
         var parts = String(rl).split(/[；;]/);
         for(var b=0;b<parts.length;b++){

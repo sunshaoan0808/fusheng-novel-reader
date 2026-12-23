@@ -24,13 +24,19 @@ out.innerHTML = `<div class="tokbar"><div class="tokbar-fg ${cls}" style="transf
 const loreNameOf = (runId, name)=> name || ((typeof CHAT !== "undefined" && CHAT && CHAT.runId === runId) ? CHAT.name : null);
 const loreKey = (runId, name)=> RP_SCOPE.key("nd_lore_", runId, loreNameOf(runId, name));
 const getLore = (runId, name)=>{
-  try{ return RP_SCOPE.read(loreKey(runId, name), RP_SCOPE.legacyKey("nd_lore_", runId)); }
+  try{
+    /* 坏数据守卫: 存储顶层可能是 JSON 对象/标量(历史脏数据/手改), RP_SCOPE.read
+       只兜解析失败不兜类型, 直接外流会让 arr.map/length 崩整页 */
+    const v = RP_SCOPE.read(loreKey(runId, name), RP_SCOPE.legacyKey("nd_lore_", runId));
+    return Array.isArray(v) ? v : [];
+  }
   catch(e){ return []; }
 };
 const saveLore = (runId, arr)=>{
   /* P1-8: 世界书增删改在 inline onclick 里调 saveLore，原先裸抛无提示且中断 renderLoreList */
-  try{ RP_SCOPE.write(loreKey(runId), arr); }
-  catch(e){ rpToastOnce(isQuotaErr(e) ? "存储空间已满，世界书保存失败" : "世界书保存失败"); }
+  /* 返回写入是否成功: 供 importStLore 等调用方避免失败后谎报成功(签名不变,仅新增返回值) */
+  try{ RP_SCOPE.write(loreKey(runId), arr); return true; }
+  catch(e){ rpToastOnce(isQuotaErr(e) ? "存储空间已满，世界书保存失败" : "世界书保存失败"); return false; }
 };
 const loreBack = {to:null};
 window.loreEditor = (runId, backTo)=>{
@@ -65,15 +71,20 @@ function renderLoreList(runId){
 const __kp = __scrollKeepBegin("lore|" + runId);
 __backAction = ()=>loreGoBack();
 const arr = getLore(runId);
+const __dr = loreDryrunCache[runId] || null;
 view.innerHTML = `<button class="back" onclick="loreGoBack()">${icon("back")} 返回</button>
-<div class="btnrow" style="margin-bottom:10px"><button class="btn" onclick="loreForm('${jq(runId)}')">${icon("plus")} 新增条目</button><button class="btn" onclick="importStLore('${jq(runId)}')">导入 ST 世界书</button><button class="btn ghost" onclick="exportStLore('${jq(runId)}')">导出 ST 世界书</button></div>
+<div class="btnrow" style="margin-bottom:10px"><button class="btn" onclick="loreForm('${jq(runId)}')">${icon("plus")} 新增条目</button><button class="btn ghost" onclick="loreDryRun('${jq(runId)}')">${icon("chart")} 试跑 / 触发诊断</button><button class="btn" onclick="importStLore('${jq(runId)}')">导入 ST 世界书</button><button class="btn ghost" onclick="exportStLore('${jq(runId)}')">导出 ST 世界书</button></div>
 <div class="hint">自建条目和蒸馏产出的世界书一起参与关键词触发（常驻条目每轮必进），存在本机。列表顺序即优先级（越靠上越强），用 ↑↓ 调整。</div>
+${__dr ? `<div class="hint">上次试跑：<b>${esc(__dr.sample.replace(/\s+/g, " ").slice(0, 30) || "（空）")}${__dr.sample.length > 30 ? "…" : ""}</b> · 注入 ${__dr.selected.length}/${__dr.diagnostics.length} 条 · 约 ${__dr.used}/${__dr.budget} tok <button class="btn ghost" style="padding:2px 8px" onclick="loreDryRun('${jq(runId)}')">重跑</button></div>` : ""}
 ${arr.length ? "" : `<div class="empty">还没有世界书条目<br><button class="btn" style="margin-top:10px" onclick="loreForm('${jq(runId)}')">${icon("plus")} 去创建第一条</button></div>`}
 ${arr.map((e,i)=>{
 const n = normLore(e,i);
 const grp = (n.inclusionGroup||[]).join("、");
+/* AIRP C: 试跑结论按条目 id 回显（只读缓存, 不写存储） */
+const __d = __dr && __dr.byId ? __dr.byId[n.id] : null;
+const __dTxt = __d ? `<div class="meta" style="color:var(--warn)">试跑·${esc(LORE_REASON_LABEL[__d.reason] || __d.reason)}${__d.reason === "matched" ? (" · 约" + __d.tokens + " tok") : ""}${__d.primaryHits && __d.primaryHits.length ? " · 命中词：" + esc(__d.primaryHits.concat(__d.secondaryHits || []).join("、")) : ""}</div>` : "";
 return `<div class="card"><div class="row"><div style="flex:1">
-<div class="name">${esc(loreTitle(n,i))} ${n.constant?'<span class="badge warn">常驻</span>':""} ${!n.enabled?'<span class="badge">停用</span>':""}${grp?` <span class="badge">互斥组:${esc(grp)}</span>`:""}</div>
+<div class="name">${esc(loreTitle(n,i))} ${n.constant?'<span class="badge warn">常驻</span>':""} ${!n.enabled?'<span class="badge">停用</span>':""}${grp?` <span class="badge">互斥组:${esc(grp)}</span>`:""}</div>${__dTxt}
 <div class="meta">${(n.knowers&&n.knowers.length)?`🔒 知情：${esc(n.knowers.join("、"))} · `:""}触发词：${esc((n.key||[]).join("、")||"无")} · P${n.priority} · 概率 ${n.probability}%${n.minMessages?` · ${n.minMessages}条后激活`:""}${n.placement!=="default"?` · 锚定:${esc(n.placement)}`:""} · 约 ${RP_PROMPT.estTokens(n.content||"")} tok</div>
 </div></div>
 <div class="btnrow" style="margin-top:8px">
@@ -91,11 +102,11 @@ const a = getLore(runId);
 const j = i + dir;
 if(j < 0 || j >= a.length) return;
 const t = a[i]; a[i] = a[j]; a[j] = t;
-a.forEach((e, k)=>{ e.priority = k + 1; });
+a.forEach((e, k)=>{ if(e) e.priority = k + 1; }); /* null 脏条目不崩 */
 saveLore(runId, a); renderLoreList(runId);
 };
 window.loreGoBack = ()=>{ loreBack.to==="chat" ? showChat() : setTab("more"); };
-window.loreToggle = (runId, i)=>{ const a = getLore(runId); a[i].enabled = a[i].enabled===false ? true : false; saveLore(runId, a); renderLoreList(runId); };
+window.loreToggle = (runId, i)=>{ const a = getLore(runId); const it = a[i]; if(!it) return; it.enabled = it.enabled===false ? true : false; saveLore(runId, a); renderLoreList(runId); };
 /* SillyTavern 世界书(JSON, entries 字典) -> 本机条目 (字段映射见 RP_LOREBOOK.importST, 规格 1.5) */
 /* 老兜底: RP_LOREBOOK 未加载时用 */
 function stLoreToEntries(d){
@@ -124,7 +135,8 @@ const es = (typeof RP_LOREBOOK !== "undefined") ? RP_LOREBOOK.importST(d) : stLo
 if(!es){ rpToast("解析失败: 不是 ST 世界书格式"); return; }
 let a = getLore(runId); es.forEach(function(e){ a.push(e); });
 if(typeof RP_LOREBOOK !== "undefined") a = RP_LOREBOOK.normalizeAll(a);
-saveLore(runId, a); renderLoreList(runId);
+if(!saveLore(runId, a)) return; /* 写失败(配额等)不当报成功, saveLore 已弹失败提示 */
+renderLoreList(runId);
 rpToast("已导入 " + es.length + " 条世界书");
 }catch(e){ rpToast("解析失败: " + e.message); }
 };
@@ -134,7 +146,7 @@ inp.click();
 };
 /* ST 正则导出(JSON 数组): stRuleToScript, 与 stRegexToRules 互逆, 可导回 ST */
 window.exportStRegex = ()=>{
-const a = getRegexUI(RX_CTX.runId, RX_CTX.name);
+const a = getRegexUI(RX_CTX.runId, RX_CTX.name).filter(Boolean); /* 脏 null 条目不导出成假脚本 */
 if(!a.length){ rpToast("没有可导出的正则规则"); return; }
 downloadJson("regex_st.json", a.map(stRuleToScript));
 rpToast(`已导出 ${a.length} 条正则 (ST 格式)`);
@@ -148,6 +160,150 @@ if(!a.length){ rpToast("没有可导出的世界书条目"); return; }
 downloadJson("lorebook_st.json", RP_LOREBOOK.exportST(a));
 rpToast(`已导出 ${a.length} 条世界书 (ST 格式)`);
 };
+/* ================= AIRP C: 世界书试跑 / 触发诊断 =================
+ * 同一个触发内核 (RP_LOREBOOK.dryRun) 跑一遍样例输入, 逐条给出“为什么进/为什么没进”,
+ * 并预览真正会拼进 prompt 的正文与预算用量。纯只读: 不写 localStorage、不改条目。
+ * 结论只缓存在内存 ({runId: result}), 供列表页回显, 关掉页面即失。 */
+const LORE_REASON_LABEL = {
+  matched: "命中注入",
+  disabled: "已停用",
+  "condition-failed": "条件未满足",
+  "knower-filtered": "知情人隔离",
+  "no-primary-hit": "主词未命中",
+  "secondary-failed": "次级词不符",
+  "budget-exceeded": "超预算",
+  "hit-limit": "超单轮上限",
+  "probability-rejected": "概率 0% 不会触发",
+  "group-filtered": "互斥组未选中"
+};
+const loreDryrunCache = {};
+/* 默认预算与 prompt.js 同口径: min(900, 可用预算 * loreRatio)。取不到配置时用 900。 */
+const loreDryrunBudget = ()=>{
+  try{
+    const cfg = (typeof getRpCfg === "function") ? getRpCfg() : {};
+    const maxCtx = (cfg && cfg.maxContext) || 8192;
+    const reserve = (cfg && cfg.respTokens) || 512;
+    const avail = Math.max(1024, maxCtx - reserve - 200);
+    const preset = (typeof RP_PROMPT !== "undefined" && RP_PROMPT.PRESETS &&
+      RP_PROMPT.PRESETS[(cfg && cfg.preset) || "classic"]) || null;
+    const ratio = (preset && preset.loreRatio) || 0.2;
+    return Math.min(900, Math.floor(avail * ratio));
+  }catch(e){ return 900; }
+};
+/* 当前对话里“会参与世界书扫描”的历史。扫描窗口由条目 depth 决定(默认末 4 条)。 */
+const loreDryrunHistory = ()=>{
+  try{
+    const k = (typeof CHAT === "undefined" || !CHAT || !CHAT.runId) ? null
+      : (CHAT.mode === "group" ? (typeof groupKey === "function" ? groupKey(CHAT.runId, CHAT.members || []) : null)
+      : (CHAT.mode === "traverse" ? "nd_travchat_" + CHAT.travId : "nd_chat_" + CHAT.runId + "_" + CHAT.name));
+    if(!k) return [];
+    const h = (typeof getHistSafe === "function") ? getHistSafe(k)
+      : (typeof getHist === "function" ? getHist(k) : []);
+    return (Array.isArray(h) ? h : []).filter(m=>m && m.content).map(m=>({role: m.role, content: String(m.content)}));
+  }catch(e){ return []; }
+};
+/* 标题旁的“真跑会不会擤骰”提示: 试跑不擤骰, 这里让用户知道真实触发还有概率門 */
+const LORE_PROB_NOTE = (d)=>{
+  if(!d || d.reason !== "matched" || d.probability == null || d.probability >= 100) return "";
+  return `<span class="meta">（真跑有 ${d.probability}% 概率抽掷）</span>`;
+};
+window.loreDryRun = (runId, presetSample)=>{
+  __backAction = ()=>renderLoreList(runId);
+  const arr = getLore(runId);
+  titleEl.textContent = "世界书试跑";
+  subEl.textContent = "样例输入 → 逐条触发原因 → 注入预览";
+  const cache = loreDryrunCache[runId] || null;
+  /* presetSample: 从聊天诊断页带过来的本轮输入, 优先于上次试跑样例 */
+  const sample = (presetSample != null && presetSample !== "") ? String(presetSample)
+    : ((cache && cache.sample) || "");
+  const budget = (cache && cache.budget) || loreDryrunBudget();
+  view.innerHTML = `<button class="back" onclick="renderLoreList('${jq(runId)}')">${icon("back")} 返回列表</button>
+<div class="card"><div class="name">样例输入</div>
+<div class="meta">贴一段你可能会说的话，或点下面按钮拿最近聊天。试跑不会真发消息。</div>
+<textarea id="lr_sample" style="width:100%;min-height:96px;margin-top:6px;background:var(--bg2);border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:10px" placeholder="如：我们去大观园逛逛，顺便见见紫鹃">${esc(sample)}</textarea>
+<div class="field" style="margin-top:8px"><label>世界书预算 tokens（真跑取 min(900, 可用预算×预设占比)，这里可临时改）</label><input id="lr_budget" type="number" min="0" step="50" value="${budget}"></div>
+<div class="btnrow"><button class="btn" onclick="loreDryRunRun('${jq(runId)}')">${icon("chart")} 试跑</button><button class="btn ghost" onclick="loreDryRunFill('${jq(runId)}')">用最近聊天填充</button></div>
+<div class="hint">共 ${arr.length} 条世界书条目参与试跑；知情人隔离按当前角色（${esc((typeof CHAT!=="undefined" && CHAT && CHAT.name) || "—")}）判定。</div>
+</div>
+<div id="lr_out">${cache ? loreDryrunResultHTML(cache, arr) : `<div class="empty">上面填好样例后点“试跑”，这里会逐条列出命中/未命中的原因，并预览真正会拼进 prompt 的正文。</div>`}</div>`;
+  window.scrollTo(0,0);
+};
+window.loreDryRunFill = (runId)=>{
+  const h = loreDryrunHistory();
+  const txt = h.slice(-4).map(m=>m.content).join("\n");
+  const el = document.getElementById("lr_sample");
+  if(el){ el.value = txt; }
+  if(!txt) rpToast("这个聊天还没有历史消息，先手动输入样例吧");
+};
+window.loreDryRunRun = (runId)=>{
+  const arr = getLore(runId);
+  const out = document.getElementById("lr_out");
+  if(!out) return;
+  if(!arr.length){ out.innerHTML = `<div class="card"><div class="empty">还没有世界书条目，先去新增几条再来试跑。</div></div>`; return; }
+  if(typeof RP_LOREBOOK === "undefined" || typeof RP_LOREBOOK.dryRun !== "function"){
+    out.innerHTML = `<div class="card"><div class="empty">世界书模块未加载，试跑不可用。</div></div>`; return;
+  }
+  const sampleEl = document.getElementById("lr_sample");
+  const budgetEl = document.getElementById("lr_budget");
+  const sample = sampleEl ? sampleEl.value : "";
+  let budget = parseInt(budgetEl && budgetEl.value);
+  if(!isFinite(budget) || budget < 0) budget = loreDryrunBudget();
+  if(!String(sample).trim()){ rpToast("先填一段样例输入再试跑"); return; }
+  const knower = (typeof CHAT !== "undefined" && CHAT && !CHAT.mode ? CHAT.name : (CHAT && CHAT.name)) || "";
+  const hist = loreDryrunHistory();
+  let res;
+  try{
+    /* 历史非空时用消息数组, 让条目的 depth 扫描窗口生效; 样例文本追加到最后一条 user。 */
+    const msgs = hist.slice().concat([{role: "user", content: String(sample)}]);
+    res = RP_LOREBOOK.dryRun(normalizeLoreAll(arr), msgs, {budget: budget, knower: knower, msgCount: msgs.length});
+  }catch(e){
+    out.innerHTML = `<div class="card"><div class="empty">试跑出错：${esc(e && e.message || e)}</div></div>`;
+    return;
+  }
+  res.sample = String(sample);
+  res.byId = {};
+  res.diagnostics.forEach(d=>{ res.byId[d.id] = d; });
+  loreDryrunCache[runId] = res;
+  out.innerHTML = loreDryrunResultHTML(res, arr);
+};
+/* 条目归一化: 与真跑同一套 (RP_LOREBOOK.normalizeAll), 缺模块时退回 normLore */
+function normalizeLoreAll(arr){
+  if(typeof RP_LOREBOOK !== "undefined" && RP_LOREBOOK.normalizeAll) return RP_LOREBOOK.normalizeAll(arr);
+  return arr.map((e,i)=>normLore(e,i));
+}
+function loreDryrunResultHTML(res, arr){
+  if(!res) return "";
+  /* 条目 id 回退: normalize 会给无 id 条目自动生成新 id, 回显时按标题索引兼容老数据 */
+  const list = res.diagnostics.map((d, ix)=>{
+    const label = d.name || d.title || (arr[ix] && loreTitle(normLore(arr[ix], ix), ix)) || "条目 " + (ix + 1);
+    const hits = (d.primaryHits || []).concat(d.secondaryHits || []);
+    const detail = d.reasonDetail ? `（${esc(d.reasonDetail)}）` : "";
+    const hitTxt = hits.length ? `<div class="kv">命中词：${esc([...new Set(hits)].join("、"))}</div>` : "";
+    return `<div class="storow"><span>${esc(label)}</span>`
+      + `<span>${d.selected ? "✅ " : "⛔ "}${esc(LORE_REASON_LABEL[d.reason] || d.reason || "—")}${detail}`
+      + `${d.selected ? " · 约" + (Number(d.tokens) || 0) + " tok" : ""}${LORE_PROB_NOTE(d)}</span></div>${hitTxt}`;
+  }).join("");
+  const selCount = res.diagnostics.filter(d=>d.selected).length;
+  const segs = res.text ? res.text.split("\n").filter(Boolean) : [];
+  const placedKeys = Object.keys(res.placed || {});
+  const placedHTML = placedKeys.length
+    ? placedKeys.map(k=>`<div class="kv">锚定到「${esc(k)}」段：<pre style="white-space:pre-wrap;margin:4px 0 0">${esc(res.placed[k])}</pre></div>`).join("")
+    : "";
+  const pct = res.budget > 0 ? Math.min(100, Math.round(res.used / res.budget * 100)) : 0;
+  return `<div class="card"><div class="name">试跑结果</div>`
+    + `<div class="meta">样例：${esc((res.sample || "").replace(/\s+/g, " ").slice(0, 60))}${(res.sample || "").length > 60 ? "…" : ""}</div>`
+    + `<div class="storow"><span>注入 ${selCount} / ${res.diagnostics.length} 条（单轮上限 ${res.hitLimit}）</span><span>约 ${res.used} / ${res.budget} tok · ${pct}%</span></div>`
+    + `<div class="tokbar"><div class="tokbar-fg ${pct >= 100 ? "over" : (pct >= 80 ? "warn" : "")}" style="transform:scaleX(${pct / 100})"></div></div>`
+    + `<div class="name" style="font-size:calc(12px * var(--fs));margin-top:8px">逐条触发原因</div>`
+    + (list || `<div class="empty">没有条目参与试跑</div>`)
+    + `<div class="name" style="font-size:calc(12px * var(--fs));margin-top:10px">注入正文预览</div>`
+    + (segs.length
+      ? `<pre style="white-space:pre-wrap;font-size:calc(12px * var(--fs));background:var(--card2);color:var(--ink-dim);border:1px solid var(--line);border-radius:10px;padding:10px;margin:6px 0">${esc(res.text)}</pre>`
+      : `<div class="empty">本轮没有条目进入世界书默认段（可能全部未命中或被预算裁掉）</div>`)
+    + placedHTML
+    + `<div class="meta" style="margin-top:6px">试跑不掷骰、不写存储；真正发送时概率与预算仍以当轮实际值为准。</div></div>`;
+}
+
 window.loreForm = (runId, i)=>{
 __backAction = ()=>renderLoreList(runId);
 const _ll = getLore(runId);
@@ -200,7 +356,10 @@ let minmsg = parseInt($("#l_minmsg").value); if(!isFinite(minmsg) || minmsg < 0)
 let gw = parseInt($("#l_gweight").value); if(!isFinite(gw) || gw < 1) gw = 100;
 let depth = parseInt($("#l_depth").value); if(!isFinite(depth)) depth = null; else depth = Math.min(10, Math.max(1, depth));
 const a = getLore(runId);
-const e = {id: ((i==null || !a[i]) ? "u"+Date.now() : (a[i].id || "u"+Date.now())),
+/* 越界陈旧索引(列表被其他入口改过)按新增处理: 与 loreForm 的 _isNew 口径一致,
+   不再 a[i]=e 写出洞数组(JSON 化后变一串 null 脏条目) */
+const _ix = (i == null || i < 0 || i >= a.length) ? null : i;
+const e = {id: ((_ix==null || !a[_ix]) ? "u"+Date.now() : (a[_ix].id || "u"+Date.now())),
 name: $("#l_title").value.trim()||"无标题", key: keys, content: $("#l_content").value.trim(),
 comment: $("#l_comment").value.trim(), enabled: $("#l_en").checked, constant: $("#l_const").checked,
 probability: prob, minMessages: minmsg, case_sensitive: $("#l_case").checked,
@@ -209,17 +368,17 @@ selectiveLogic: parseInt($("#l_logic").value)||0, inclusionGroup: grp, groupWeig
 knowers: splitKeys($("#l_knowers").value),
 prioritizeInclusion: $("#l_prioin").checked, placement: $("#l_place").value,
 placementPosition: $("#l_placepos").value, depth: depth,
-priority: (i==null ? a.length+1 : i+1)};
+priority: (_ix==null ? a.length+1 : _ix+1)};
 if(!e.content){ rpToast("内容不能为空"); return; }
-if(i==null) a.push(e); else a[i] = e;
+if(_ix==null) a.push(e); else a[_ix] = e;
 saveLore(runId, a); renderLoreList(runId);
 if(i==null) achvUnlock("lore_1");
 };
 
 /* ================= 正则替换 ================= */
 const regexKey = (runId, name)=> `nd_regex_${runId}_${name}`;
-const getRegexUI = (runId, name)=>{ try{return JSON.parse(localStorage.getItem(regexKey(runId,name)))||[]}catch(e){return[]}};
-const saveRegexUI = (runId, name, arr)=>{ try{ localStorage.setItem(regexKey(runId,name), JSON.stringify(arr)); }catch(e){ try{ rpToastOnce(isQuotaErr(e) ? "存储空间已满，正则替换未保存" : "正则替换保存失败"); }catch(_){ console.warn('[fusheng]', _ && _.message || _); } } };
+const getRegexUI = (runId, name)=>{ try{ const v = JSON.parse(localStorage.getItem(regexKey(runId,name)))||[]; return Array.isArray(v)?v:[]; }catch(e){return[]}};
+const saveRegexUI = (runId, name, arr)=>{ try{ localStorage.setItem(regexKey(runId,name), JSON.stringify(arr)); return true; }catch(e){ try{ rpToastOnce(isQuotaErr(e) ? "存储空间已满，正则替换未保存" : "正则替换保存失败"); }catch(_){ console.warn('[fusheng]', _ && _.message || _); } return false; } };
 const regexBack = {to:null};
 window.regexEditor = (runId, name, backTo)=>{
 __backAction = ()=>regexGoBack();
@@ -266,8 +425,8 @@ ${arr.map((r,i)=>`
 __scrollKeepEnd(__kp);
 };
 window.regexGoBack = ()=>{ showChat(); };
-window.regexOffToggle = (on)=>{ try{ localStorage.setItem("nd_regex_off", on?"1":"0"); }catch(e){ rpToast("保存失败"); return; } rpToast(on?"已停用全部正则脚本":"已恢复正则脚本"); };
-window.regexToggle = (runId, name, i)=>{ const a=getRegexUI(runId,name); a[i].enabled = a[i].enabled===false?true:false; saveRegexUI(runId,name,a); renderRegexList(runId,name); };
+window.regexOffToggle = (on)=>{ try{ localStorage.setItem("nd_regex_off", on?"1":"0"); }catch(e){ rpToast("保存失败"); const el=document.getElementById("rx_off_all"); if(el) el.checked = !on; /* 写失败回滚复选框,UI 不谎报 */ return; } rpToast(on?"已停用全部正则脚本":"已恢复正则脚本"); };
+window.regexToggle = (runId, name, i)=>{ const a=getRegexUI(runId,name); const it=a[i]; if(!it) return; it.enabled = it.enabled===false?true:false; saveRegexUI(runId,name,a); renderRegexList(runId,name); };
 window.regexDel = async (runId, name, i)=>{ if(!(await uiConfirm("删除规则", "删除这条规则？", "删除"))) return; const a=getRegexUI(runId,name); a.splice(i,1); saveRegexUI(runId,name,a); renderRegexList(runId,name); };
 let RX_CTX = {runId:null, name:null};
 /* SillyTavern 正则脚本 -> 本机规则。
@@ -330,7 +489,8 @@ if(!rs.length){ rpToast("解析失败: 不是 ST 正则脚本, 或没有作用�
 const purePrompt = rs.filter(r=>r.promptOnly && !r.markdownOnly).length;
 const a = getRegexUI(RX_CTX.runId, RX_CTX.name);
 rs.forEach(function(r){ a.push(r); });
-saveRegexUI(RX_CTX.runId, RX_CTX.name, a); renderRegexList(RX_CTX.runId, RX_CTX.name);
+if(!saveRegexUI(RX_CTX.runId, RX_CTX.name, a)) return; /* 写失败不当报成功, saveRegexUI 已弹失败提示 */
+renderRegexList(RX_CTX.runId, RX_CTX.name);
 rpToast("已导入 " + rs.length + " 条正则" + (purePrompt ? "；其中 " + purePrompt + " 条为纯 promptOnly(只在 prompt 构建时执行)，本机无此路径，已保留但不执行" : ""));
 }catch(e){ rpToast("解析失败: " + e.message); }
 };
@@ -357,12 +517,14 @@ if(!find){ rpToast("查找不能为空"); return; }
 try{ new RegExp(find); }catch(e){ rpToast("正则写错了："+e.message); return; }
 const r = {find, replace: $("#x_rep").value, enabled: $("#x_en").checked};
 const a = getRegexUI(runId, name);
-if(i==null) a.push(r); else a[i] = r;
+/* 越界陈旧索引按新增处理, 与 loreSave 同口径, 不写出洞数组 */
+const _ix = (i == null || i < 0 || i >= a.length) ? null : i;
+if(_ix==null) a.push(r); else a[_ix] = r;
 saveRegexUI(runId, name, a); renderRegexList(runId, name);
 };
 /* ================= 任务管理 ================= */
 const TASKS_KEY = "nd_tasks_v1";
-const getTasks = ()=>{ try{return JSON.parse(localStorage.getItem(TASKS_KEY))||[]}catch(e){return[]}};
+const getTasks = ()=>{ try{ const v = JSON.parse(localStorage.getItem(TASKS_KEY))||[]; return Array.isArray(v)?v:[]; }catch(e){return[]}};
 const saveTasks = (t)=>{ try{ localStorage.setItem(TASKS_KEY, JSON.stringify(t)); }catch(e){ try{ rpToastOnce(isQuotaErr(e) ? "存储空间已满，任务未保存" : "任务保存失败"); }catch(_){ console.warn('[fusheng]', _ && _.message || _); } } };
 
 function showTasks(){
@@ -430,7 +592,8 @@ window.copyTask = (id)=>{
 const t = getTasks().find(x=>x.id===id);
 if(!t) return;
 const lines = [`帮我跑个蒸馏任务:`, `小说: ${t.novel}`];
-if(t.characters.length) lines.push(`人物: ${t.characters.join(",")}`);
+const _chs = Array.isArray(t.characters) ? t.characters : []; /* 老任务/脏数据缺 characters 不崩 */
+if(_chs.length) lines.push(`人物: ${_chs.join(",")}`);
 if(t.scope_chapters) lines.push(`章节范围: ${t.scope_chapters}`);
 if(t.scope_scenes) lines.push(`场景: ${t.scope_scenes}`);
 if(t.note) lines.push(`备注: ${t.note}`);
@@ -450,3 +613,308 @@ try{ document.execCommand("copy"); done();}catch(e){ rpToast("复制失败, 请�
 document.body.removeChild(ta);
 }
 
+/* ================= 预设 ST 正则管理 ================= */
+window.stRegexMgr = ()=>{
+  if(typeof RP_PRESET === "undefined") return;
+  const sel = document.getElementById("r_stpreset");
+  const id = sel ? sel.value : "";
+  if(!id){
+    let card = null;
+    try{ if(typeof RP_CARD_REGEX !== "undefined" && RP_CARD_REGEX.currentCard) card = RP_CARD_REGEX.currentCard(); }
+    catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    if(card){ renderCardRegexOnly(); return; }
+    rpToast("请先在下拉框选择一个预设。"); return;
+  }
+  renderStRegexList(id);
+};
+window.stRegexToggle = (pid, i)=>{
+  const p = RP_PRESET.get(pid);
+  if(!p || !p.regexScripts || !p.regexScripts[i]) return;
+  const cur = p.regexScripts[i].disabled === true;
+  RP_PRESET.regexSetDisabled(pid, i, !cur);
+  renderStRegexList(pid);
+};
+window.stRegexReset = async (pid)=>{
+  if(!(await uiConfirm("恢复默认", "清除这个预设的全部正则开关覆盖，恢复预设原始启用状态？", "恢复"))) return;
+  RP_PRESET.regexResetDisabled(pid);
+  renderStRegexList(pid);
+  rpToast("已恢复预设默认正则开关");
+};
+/* ---- 角色卡局部正则（extensions.regex_scripts）管理 ---- */
+function cardRegexFindCard(cid){
+  try{
+    if(typeof RP_CARDIMPORT !== "undefined" && RP_CARDIMPORT.findById){
+      const c = RP_CARDIMPORT.findById(cid); if(c) return c;
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{
+    if(typeof RP_CARD_REGEX !== "undefined" && RP_CARD_REGEX.currentCard){
+      const cur = RP_CARD_REGEX.currentCard();
+      if(cur && String(cur.id || cur.cardId || "") === String(cid || "")) return cur;
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return null;
+}
+function rerenderStRegexMgrPage(){
+  const sel = document.getElementById("r_stpreset");
+  const pid = sel ? sel.value : "";
+  if(pid && typeof RP_PRESET !== "undefined" && RP_PRESET.get && RP_PRESET.get(pid)){
+    renderStRegexList(pid);
+  }else{
+    renderCardRegexOnly();
+  }
+}
+window.cardRegexToggle = (cid, i)=>{
+  if(typeof RP_CARD_REGEX === "undefined") return;
+  const card = cardRegexFindCard(cid);
+  if(!card) return;
+  const list = RP_CARD_REGEX.scriptsForCard(card) || [];
+  const cur = !!(list[i] && list[i].disabled === true);
+  RP_CARD_REGEX.regexSetDisabled(cid, i, !cur);
+  rerenderStRegexMgrPage();
+};
+window.cardRegexReset = async (cid)=>{
+  if(typeof RP_CARD_REGEX === "undefined") return;
+  if(!(await uiConfirm("恢复默认", "清除这张角色卡的全部局部正则开关覆盖，恢复角色卡原始启用状态？", "恢复"))) return;
+  RP_CARD_REGEX.regexResetDisabled(cid);
+  rerenderStRegexMgrPage();
+  rpToast("已恢复角色卡默认正则开关");
+};
+/* 名称标签展示：去掉标签后的名称用于显示/搜索，标签与自动状态单独用徽标显示。 */
+function regexTagMeta(rawName, overrideMap, i, activeTags){
+  const T = (typeof RP_TAGS !== "undefined" && RP_TAGS) ||
+    (typeof window !== "undefined" && window.RP_TAGS) || null;
+  const raw = String(rawName || "");
+  let parsed = {clean: raw, tags: []};
+  try{ if(T && T.parseName) parsed = T.parseName(raw); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  let active = activeTags;
+  if(!Array.isArray(active)){
+    active = [];
+    try{ if(T && T.resolveActiveTags) active = T.resolveActiveTags(); }catch(e){ active = []; }
+  }
+  let m = null;
+  try{ if(T && T.matchName) m = T.matchName(raw, active); }catch(e){ m = null; }
+  const hasOverride = !!(overrideMap && Object.prototype.hasOwnProperty.call(overrideMap, String(i)));
+  const autoLabel = hasOverride ? "用户覆盖" : (m === null ? "" : (m ? "自动启用" : "自动停用"));
+  return {raw: raw, clean: parsed.clean || raw, tags: parsed.tags || [],
+    autoState: m === null ? "none" : (m ? "on" : "off"), autoLabel: autoLabel,
+    hasOverride: hasOverride};
+}
+function regexTagBadgesHTML(meta){
+  let s = "";
+  if(meta && meta.tags && meta.tags.length){
+    s += meta.tags.map(function(t){ return ' <span class="badge">🏷 ' + esc(t) + '</span>'; }).join("");
+  }
+  if(meta && meta.autoLabel) s += ' <span class="badge">' + esc(meta.autoLabel) + '</span>';
+  return s;
+}
+function cardRegexSectionHTML(){
+  let html = '<h2 class="sec">角色卡局部正则</h2>';
+  let card = null;
+  try{ if(typeof RP_CARD_REGEX !== "undefined" && RP_CARD_REGEX.currentCard) card = RP_CARD_REGEX.currentCard(); }
+  catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  if(!card){
+    return html + '<div class="hint">当前聊天未绑定导入角色卡；角色卡局部正则只在绑定该卡的聊天中生效。</div>';
+  }
+  const cid = String(card.id || card.cardId || "");
+  const cname = String(card.name || "未命名角色卡");
+  let list = [];
+  try{ if(typeof RP_CARD_REGEX !== "undefined" && RP_CARD_REGEX.scriptsForCard) list = RP_CARD_REGEX.scriptsForCard(card) || []; }
+  catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  let activeTags = [];
+  try{
+    const T = (typeof RP_TAGS !== "undefined" && RP_TAGS) ||
+      (typeof window !== "undefined" && window.RP_TAGS) || null;
+    if(T && T.resolveActiveTags) activeTags = T.resolveActiveTags();
+  }catch(e){ activeTags = []; }
+  let ovMap = {};
+  try{ if(typeof RP_CARD_REGEX !== "undefined" && RP_CARD_REGEX._loadOff) ovMap = RP_CARD_REGEX._loadOff(cid) || {}; }
+  catch(e){ ovMap = {}; }
+  let on = 0;
+  list.forEach(function(r){ if(r && !r.disabled) on++; });
+  const off = list.length - on;
+  html += '<div class="card" style="padding:10px;margin-bottom:8px">'
+    + '<div class="name">' + esc(cname) + ' <span class="badge">角色卡局部</span></div>'
+    + '<div class="meta">角色卡 id：' + esc(cid || "（无）") + ' · 共 ' + list.length + ' 条 · 启用 ' + on + ' 条 · 停用 ' + off + ' 条</div>'
+    + '<div class="hint">来源：当前聊天绑定角色卡自带的 regex_scripts。开关以本地覆盖保存，不改原卡；切到其他角色卡/离开聊天后自动失效。</div>'
+    + '<div class="btnrow" style="margin-top:8px"><button class="btn ghost" onclick="cardRegexReset(' + jq(cid) + ')">恢复角色卡默认开关</button></div>'
+    + '</div>';
+  if(!list.length) html += '<div class="empty">这张角色卡没有局部正则脚本</div>';
+  list.forEach(function(r, i){
+    if(!r) return;
+    const rawName = r.scriptName || r.id || ("角色卡脚本" + (i + 1));
+    const tagMeta = regexTagMeta(rawName, ovMap, i, activeTags);
+    const rawFind = r.findRegex == null ? "" : String(r.findRegex);
+    const rawRep = r.replaceString == null ? "" : String(r.replaceString);
+    const prevFind = rawFind.length > 240 ? rawFind.slice(0, 240) + "…" : rawFind;
+    const prevRep = rawRep.length > 240 ? rawRep.slice(0, 240) + "…" : rawRep;
+    const pkRaw = (Array.isArray(r.placement) ? r.placement : [2]).map(function(x){
+      const s = String(x);
+      return s === "1" ? "用户输入" : (s === "2" ? "AI输出" : s);
+    }).join("/");
+    const fl = [];
+    if(r.promptOnly) fl.push("promptOnly");
+    if(r.markdownOnly) fl.push("markdownOnly");
+    if(r.minDepth != null) fl.push("depth≥" + r.minDepth);
+    if(r.maxDepth != null) fl.push("depth≤" + r.maxDepth);
+    html += '<div class="card cardregex-card" data-card-id="' + esc(cid) + '" data-si="' + i + '" data-disabled="' + (r.disabled ? "1" : "0") + '" data-auto="' + esc(tagMeta.autoState) + '" data-override="' + (tagMeta.hasOverride ? "1" : "0") + '" style="padding:10px;margin-bottom:8px">'
+      + '<div style="display:flex;gap:8px;align-items:center;justify-content:space-between">'
+      + '<details style="flex:1;min-width:0">'
+      + '<summary style="cursor:pointer;list-style:none;min-width:0">'
+      + '<div style="font-size:calc(13px * var(--fs));color:var(--gold);word-break:break-all">' + esc(tagMeta.clean) + regexTagBadgesHTML(tagMeta) + ' <span class="badge">来源：角色卡局部</span></div>'
+      + '<div class="meta">' + esc(r.disabled ? "停用" : "启用") + (tagMeta.autoLabel ? ' · ' + esc(tagMeta.autoLabel) : '') + ' · 位置 ' + esc(pkRaw) + (fl.length ? ' · ' + esc(fl.join(" · ")) : '') + ' · 展开/收起</div>'
+      + '</summary>'
+      + '<div class="meta" style="margin-top:8px;line-height:1.6;white-space:pre-wrap;word-break:break-all">'
+      + '来源：角色卡局部（' + esc(cname) + ' / ' + esc(cid || "无 id") + '）<br>'
+      + '状态：' + esc(r.disabled ? "停用" : "启用") + (tagMeta.autoLabel ? ' · ' + esc(tagMeta.autoLabel) : '') + '<br>'
+      + 'placement：' + esc(pkRaw) + '<br>'
+      + 'minDepth / maxDepth：' + esc(r.minDepth == null ? "不限" : String(r.minDepth)) + ' / ' + esc(r.maxDepth == null ? "不限" : String(r.maxDepth)) + '<br>'
+      + 'promptOnly / markdownOnly：' + esc((r.promptOnly ? "是" : "否") + " / " + (r.markdownOnly ? "是" : "否")) + '<br>'
+      + 'findRegex（前 240 字符）：<br>' + esc(prevFind || "（空）") + '<br>'
+      + 'replaceString（前 240 字符）：<br>' + esc(prevRep || "（空）")
+      + '</div></details>'
+      + '<button class="btn ghost" style="flex:none" onclick="cardRegexToggle(' + jq(cid) + ',' + i + ')">' + esc(r.disabled ? "启用" : "停用") + '</button>'
+      + '</div></div>';
+  });
+  return html;
+}
+function renderCardRegexOnly(){
+  __backAction = ()=>setNav("settings");
+  titleEl.textContent = "预设正则管理";
+  subEl.textContent = "角色卡局部正则";
+  const html = '<button class="back" onclick="setNav(\'settings\')">' + icon("back") + ' 返回设置</button>'
+    + '<h2 style="margin:6px 0">角色卡局部正则</h2>'
+    + cardRegexSectionHTML();
+  view.innerHTML = html;
+  window.scrollTo(0, 0);
+}
+window.stRegexFilter = ()=>{
+  const st = window.__stRegFilter || (window.__stRegFilter = {pid:"", q:"", f:"all"});
+  const qEl = document.getElementById("streg_q");
+  const fEl = document.getElementById("streg_filter");
+  if(qEl) st.q = qEl.value || "";
+  if(fEl) st.f = fEl.value || "all";
+  if(st.f !== "on" && st.f !== "off") st.f = "all";
+  const q = String(st.q || "").trim().toLowerCase();
+  const meta = (window.__stRegSearch && window.__stRegSearch.pid === st.pid) ? window.__stRegSearch : null;
+  const texts = meta ? meta.texts : [];
+  const box = document.getElementById("streg_list");
+  const cards = box ? box.querySelectorAll(".streg-card") : [];
+  let shown = 0;
+  for(let c = 0; c < cards.length; c++){
+    const card = cards[c];
+    const si = parseInt(card.getAttribute("data-si"), 10);
+    const text = String(texts[si] || "").toLowerCase();
+    const disabled = card.getAttribute("data-disabled") === "1";
+    const matchQ = !q || text.indexOf(q) >= 0;
+    const matchF = st.f === "all" || (st.f === "on" ? !disabled : disabled);
+    const ok = matchQ && matchF;
+    card.style.display = ok ? "" : "none";
+    if(ok) shown++;
+  }
+  const emptyEl = document.getElementById("streg_empty");
+  if(emptyEl) emptyEl.style.display = shown ? "none" : "";
+  const statsEl = document.getElementById("streg_stats");
+  if(statsEl && meta){
+    const active = !!q || st.f !== "all";
+    statsEl.textContent = "共 " + meta.total + " 条 · 启用 " + meta.on + " 条 · 停用 " + meta.off + " 条"
+      + (active ? " · 匹配 " + shown + " 条" : "");
+  }
+};
+function renderStRegexList(pid){
+  __backAction = ()=>setNav("settings");
+  const p = RP_PRESET.get(pid);
+  if(!p){ setNav("settings"); return; }
+  const list = p.regexScripts || [];
+  let on = 0, md = 0, prompt = 0;
+  list.forEach(function(r){ if(r && !r.disabled) on++; if(r && r.markdownOnly) md++; if(r && r.promptOnly) prompt++; });
+  const off = list.length - on;
+  titleEl.textContent = "预设正则管理";
+  subEl.textContent = (p.name || "") + " · 正则脚本";
+  const nameEsc = esc(p.name || "");
+  const pidKey = String(pid);
+  const prev = window.__stRegFilter || {};
+  let fq = prev.pid === pidKey ? (prev.q || "") : "";
+  let ff = prev.pid === pidKey ? (prev.f || "all") : "all";
+  if(prev.pid === pidKey){
+    const qEl = document.getElementById("streg_q");
+    const fEl = document.getElementById("streg_filter");
+    if(qEl) fq = qEl.value || "";
+    if(fEl) ff = fEl.value || "all";
+  }
+  if(ff !== "on" && ff !== "off") ff = "all";
+  window.__stRegFilter = {pid: pidKey, q: fq, f: ff};
+  const searchTexts = [];
+  let html = '<button class="back" onclick="setNav(\'settings\')">' + icon("back") + ' 返回设置</button>'
+    + '<h2 style="margin:6px 0">' + nameEsc + '</h2>'
+    + '<div class="hint" id="streg_stats">共 ' + list.length + ' 条 · 启用 ' + on + ' 条 · 停用 ' + off + ' 条</div>'
+    + '<div class="hint">点击右侧逐条开关；点击名称展开正则详情。内置预设的开关以本地覆盖保存，不改内置源；markdownOnly 只作用于显示渲染，promptOnly 只作用于发给模型的消息。</div>'
+    + '<div class="btnrow" style="margin-bottom:10px"><button class="btn ghost" onclick="stRegexReset(' + jq(pid) + ')">恢复预设默认开关</button></div>'
+    + '<div class="btnrow" style="margin-bottom:10px;gap:8px;flex-wrap:wrap;align-items:center">'
+    + '<input id="streg_q" type="search" placeholder="搜索名称 / findRegex / replaceString" value="' + esc(fq) + '" style="flex:1;min-width:160px;padding:8px 10px;border-radius:8px;border:1px solid var(--line,#444);background:transparent;color:inherit">'
+    + '<select id="streg_filter" style="padding:8px 10px;border-radius:8px;border:1px solid var(--line,#444);background:transparent;color:inherit">'
+    + '<option value="all"' + (ff === "all" ? ' selected' : '') + '>全部</option>'
+    + '<option value="on"' + (ff === "on" ? ' selected' : '') + '>仅启用</option>'
+    + '<option value="off"' + (ff === "off" ? ' selected' : '') + '>仅停用</option>'
+    + '</select>'
+    + '</div>';
+  if(!list.length) html += '<div class="empty">该预设没有正则脚本</div>';
+  if(list.length) html += '<div id="streg_list">';
+  let activeTags = [];
+  try{
+    const T = (typeof RP_TAGS !== "undefined" && RP_TAGS) ||
+      (typeof window !== "undefined" && window.RP_TAGS) || null;
+    if(T && T.resolveActiveTags) activeTags = T.resolveActiveTags();
+  }catch(e){ activeTags = []; }
+  let ovMap = {};
+  try{
+    if(typeof RP_PRESET !== "undefined" && RP_PRESET.regexOverrides) ovMap = RP_PRESET.regexOverrides(pid) || {};
+    else ovMap = JSON.parse(localStorage.getItem("nd_stregex_off_" + String(pid || "")) || "{}") || {};
+  }catch(e){ ovMap = {}; }
+  list.forEach(function(r, i){
+    if(!r) return;
+    const rawName = r.scriptName || ("脚本" + (i + 1));
+    const tagMeta = regexTagMeta(rawName, ovMap, i, activeTags);
+    const rawFind = r.findRegex == null ? "" : String(r.findRegex);
+    const rawRep = r.replaceString == null ? "" : String(r.replaceString);
+    const prevFind = rawFind.length > 240 ? rawFind.slice(0, 240) + "…" : rawFind;
+    const prevRep = rawRep.length > 240 ? rawRep.slice(0, 240) + "…" : rawRep;
+    searchTexts[i] = (String(tagMeta.clean) + "\n" + rawFind + "\n" + rawRep).toLowerCase();
+    const pkRaw = (Array.isArray(r.placement) ? r.placement : [2]).map(function(x){
+      const s = String(x);
+      return s === "1" ? "用户输入" : (s === "2" ? "AI输出" : s);
+    }).join("/");
+    const fl = [];
+    if(r.promptOnly) fl.push("promptOnly");
+    if(r.markdownOnly) fl.push("markdownOnly");
+    if(r.minDepth != null) fl.push("depth≥" + r.minDepth);
+    if(r.maxDepth != null) fl.push("depth≤" + r.maxDepth);
+    html += '<div class="card streg-card" data-si="' + i + '" data-disabled="' + (r.disabled ? "1" : "0") + '" data-auto="' + esc(tagMeta.autoState) + '" data-override="' + (tagMeta.hasOverride ? "1" : "0") + '" style="padding:10px;margin-bottom:8px">'
+      + '<div style="display:flex;gap:8px;align-items:center;justify-content:space-between">'
+      + '<details style="flex:1;min-width:0">'
+      + '<summary style="cursor:pointer;list-style:none;min-width:0">'
+      + '<div style="font-size:calc(13px * var(--fs));color:var(--gold);word-break:break-all">' + esc(tagMeta.clean) + regexTagBadgesHTML(tagMeta) + '</div>'
+      + '<div class="meta">' + esc(r.disabled ? "停用" : "启用") + (tagMeta.autoLabel ? ' · ' + esc(tagMeta.autoLabel) : '') + ' · 位置 ' + esc(pkRaw) + (fl.length ? ' · ' + esc(fl.join(" · ")) : '') + ' · 展开/收起</div>'
+      + '</summary>'
+      + '<div class="meta" style="margin-top:8px;line-height:1.6;white-space:pre-wrap;word-break:break-all">'
+      + '状态：' + esc(r.disabled ? "停用" : "启用") + (tagMeta.autoLabel ? ' · ' + esc(tagMeta.autoLabel) : '') + '<br>'
+      + 'placement：' + esc(pkRaw) + '<br>'
+      + 'minDepth / maxDepth：' + esc(r.minDepth == null ? "不限" : String(r.minDepth)) + ' / ' + esc(r.maxDepth == null ? "不限" : String(r.maxDepth)) + '<br>'
+      + 'promptOnly / markdownOnly：' + esc((r.promptOnly ? "是" : "否") + " / " + (r.markdownOnly ? "是" : "否")) + '<br>'
+      + 'findRegex（前 240 字符）：<br>' + esc(prevFind || "（空）") + '<br>'
+      + 'replaceString（前 240 字符）：<br>' + esc(prevRep || "（空）")
+      + '</div></details>'
+      + '<button class="btn ghost" style="flex:none" onclick="stRegexToggle(' + jq(pid) + ',' + i + ')">' + esc(r.disabled ? "启用" : "停用") + '</button>'
+      + '</div></div>';
+  });
+  if(list.length) html += '</div><div class="empty" id="streg_empty" style="display:none">没有匹配的正则脚本</div>';
+  html += cardRegexSectionHTML();
+  window.__stRegSearch = {pid: pidKey, texts: searchTexts, total: list.length, on: on, off: off};
+  view.innerHTML = html;
+  const qEl = document.getElementById("streg_q");
+  const fEl = document.getElementById("streg_filter");
+  if(qEl && qEl.addEventListener) qEl.addEventListener("input", window.stRegexFilter);
+  if(fEl && fEl.addEventListener) fEl.addEventListener("change", window.stRegexFilter);
+  window.stRegexFilter();
+  window.scrollTo(0, 0);
+}

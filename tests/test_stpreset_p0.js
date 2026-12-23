@@ -268,5 +268,42 @@ t("蓝图恢复后 ST 路径重新注入", () => {
   assert(on.includes("林家有一枚传了三代的旧铁戒指"), "恢复后 lore 未回来");
 });
 
+/* ---------- 4) P0 prompt 预算回归 ---------- */
+t("预算外 extraPrompt 计入 ST 预算快照且不会无限追加", () => {
+  const ctx = mkCtx();
+  const big = "追加规则".repeat(1800);
+  const c = Object.assign({}, CTX, {extraPrompt: big});
+  ctx.__card = CARD; ctx.__ctx = c; ctx.__p = MIN;
+  const b = vm.runInContext("RP_PROMPT.buildMessages(__card, __ctx, {maxContext:2048, response:512, priming:200, stPreset:__p})", ctx);
+  const extra = b.lastAssembly.segments.find(s => s.kind === "extraPrompt");
+  assert(extra, "装配快照缺 extraPrompt");
+  assert(extra.tokens < 11520, "超预算追加未裁剪/丢弃: " + extra.tokens);
+  assert.strictEqual(extra.tokens, vm.runInContext("RP_PROMPT.estTokens(" + JSON.stringify(extra.text) + ")", ctx), "快照 token 与实际文本不符");
+  assert(b.stats.sysTokens <= b.stats.avail, "extraPrompt 未计入系统预算");
+});
+t("核心人设超预算时保留可用核心字段而非整段丢弃", () => {
+  const ctx = mkCtx();
+  const c = Object.assign({}, CTX, {history: [], memory: "", relations: []});
+  const card = Object.assign({}, CARD, {fields: Object.assign({}, CARD.fields,
+    {core_identity: "核心开头标记" + "核心身份内容".repeat(180) + "核心结尾标记"})});
+  ctx.__card = card; ctx.__ctx = c;
+  const b = vm.runInContext("RP_PROMPT.buildMessages(__card, __ctx, {maxContext:2048, response:512, priming:200})", ctx);
+  const all = allText(b);
+  assert(all.includes("核心开头标记"), "核心段被整段丢弃");
+  assert(all.includes("【核心人设】"), "核心段头丢失");
+});
+t("预算压力下记忆与关系硬约束保持完整", () => {
+  const ctx = mkCtx();
+  const c = Object.assign({}, CTX, {history: [], memory: "记忆事实".repeat(300),
+    epistemicText: "【认知边界】林远未知父亲去向，不得将未知事实当作已知。",
+    relations: [{source_character: "林远", target_character: "林父", relationship_summary: "父子".repeat(300)}]});
+  ctx.__card = CARD; ctx.__ctx = c; ctx.__p = MIN;
+  const b = vm.runInContext("RP_PROMPT.buildMessages(__card, __ctx, {maxContext:2048, response:512, priming:200, stPreset:__p})", ctx);
+  const all = allText(b);
+  assert(all.includes("不得编造未提及的往事细节。"), "记忆约束被截断");
+  assert(all.includes("不得编造上面未列出的人物关系。"), "关系约束被截断");
+  assert(all.includes("不得将未知事实当作已知。"), "认知边界被截断");
+});
+
 console.log(`stpreset_p0: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);

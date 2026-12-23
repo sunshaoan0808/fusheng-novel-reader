@@ -75,7 +75,7 @@ ok("cb-tool 字号 13px", /font-size\s*:\s*calc\(13px\s*\*\s*var\(--fs\)\)/.test
 
 /* ---- ⑥-6 面板内边距与输入行收紧，输入框不低于 40px ---- */
 const bar = ruleBody("body.chatmode .chatbar");
-ok("chatbar 内边距收紧", /padding\s*:\s*6px\s+6px\s+6px\s+14px/.test(bar));
+ok("chatbar 内边距+安全区 (P1-8)", /padding\s*:\s*10px\s+12px\s+calc\(10px \+ env\(safe-area-inset-bottom\)\)/.test(bar));
 const input = ruleBody("body.chatmode .chatbar .cb-inputrow input");
 ok("输入框 min-height 44px", /min-height\s*:\s*44px/.test(input));
 ok("输入框不再被压到 40px", !/min-height\s*:\s*40px/.test(input));

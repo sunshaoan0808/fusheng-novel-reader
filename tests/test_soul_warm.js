@@ -55,7 +55,7 @@ t("好感: 百分比合法", tr.pct >= 0 && tr.pct <= 100);
 t("好感: 有标签", typeof tr.label === "string" && tr.label.length > 0);
 
 W.openSoulProfile("r1", "夜");
-t("档案: root 已挂载", !!ctx.document.body || true); /* mock document 简化, 只验不抛错 */
+t("档案: root 已挂载", (ctx.document.body.children || []).some(c => c && c.id === "sw_profile_root" && /角色档案/.test(c.innerHTML || "")));
 /* P2: 外貌与举止节 —— sheet 是 createElement 出来挂 body 的, 抓最后一个 created */
 function lastSheetHtml() {
   return created.length ? (created[created.length - 1].innerHTML || "") : "";

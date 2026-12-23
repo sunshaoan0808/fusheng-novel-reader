@@ -1,5 +1,6 @@
 /* P1-03：判分三类放水与中文数值回归。 */
 const fs = require("fs"), vm = require("vm"), assert = require("assert");
+const { loadStudyFiles } = require("./study_files");
 const WWW = fs.existsSync("assets/www") ? "assets/www" : "www";
 function loadEngine(){
   const m = {};
@@ -9,7 +10,7 @@ function loadEngine(){
   const ctx = { console, JSON, Math, Date, Promise, setTimeout: () => 0, clearTimeout(){}, localStorage: store };
   ctx.window = ctx; ctx.globalThis = ctx;
   vm.createContext(ctx);
-  vm.runInContext(fs.readFileSync(WWW + "/rp/study.js", "utf8"), ctx, { filename: "rp/study.js" });
+  loadStudyFiles(ctx, WWW);
   return vm.runInContext("ND_STUDY", ctx);
 }
 const tests = []; const t = (n, f) => tests.push([n, f]);

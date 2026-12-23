@@ -17,21 +17,22 @@ var SCHEMA = 1;
 var MARKER_PREFIXES = ["nd_idbidx_", "nd_idbcopied_", "nd_fileidx_"];
 var MARKER_KEYS = { "nd_store_v": 1 };
 var SOULBAK_PREFIX = "nd_soulmem_bak_";
+var BACKUP_STATE_PREFIX = "nd_backup_";
 /* 与 securekey.js 的 PROTECTED 口径一致，另覆盖生图/语音类 Key 字段名 */
 var KEY_FIELD = /^(key|apiKey|api_key|imgKey|ttsKey|asrKey|secret)$/;
 /* 次序即优先级：先匹配更具体的域；raw 永远最后 */
 var DOMAINS = [
-  { id: "chats", label: "聊天历史（单聊/群聊/穿越）", prefixes: ["nd_chat_", "nd_chatarc_", "nd_group_", "nd_travchat_", "nd_travws_", "nd_trav_", "nd_identity_", "nd_lastchat_idx"] },
+  { id: "chats", label: "聊天历史（单聊/群聊/穿越）", prefixes: ["nd_chat_", "nd_chatarc_", "nd_group_", "nd_hoststate_v1_", "nd_travchat_", "nd_travws_", "nd_trav_", "nd_identity_", "nd_lastchat_idx", "chat_pin_", "chat_story_"] },
   { id: "saves", label: "平行存档与分支", prefixes: ["nd_saves_", "nd_branchsrc", "nd_statejournal_"] },
   { id: "memories", label: "长期记忆", prefixes: ["nd_mem2_"] },
   { id: "cards", label: "角色卡（自创/导入/写卡草稿）", prefixes: ["nd_custom_chars", "nd_imported_cards", "nd_cw_"], stripSoul: true },
-  { id: "packages", label: "蒸馏剧本包与断点", prefixes: ["nd_package_", "nd_distill_ckpt_"] },
+  { id: "packages", label: "蒸馏剧本包与断点", prefixes: ["nd_package_", "nd_distill_ckpt_", "distill_"] },
   { id: "lore", label: "世界书", prefixes: ["nd_lore_"] },
   { id: "personas", label: "人设/预设/正则", prefixes: ["nd_persona_", "nd_stpreset_", "nd_regex_", "nd_promptpreset"] },
   { id: "config", label: "接口配置与用途配置", prefixes: ["nd_api_cfg_v1", "nd_llm_providers_v1", "nd_api_profiles", "nd_llm_roles_v1", "nd_distill_llm", "nd_limits_v1", "nd_llm_v2_mode", "nd_llm_v2"], keys: true },
-  { id: "prefs", label: "主题/字体/语言/通知等偏好", prefixes: ["nd_theme_", "nd_fontset_v1", "nd_font_scale", "nd_motion_", "nd_lang", "nd_rp_cfg_v1", "nd_notify", "nd_seg_default_v1", "nd_tshadow", "nd_chatstyle", "nd_private", "nd_onboarded", "nd_limits"] },
+  { id: "prefs", label: "主题/字体/语言/通知等偏好", prefixes: ["nd_theme_", "nd_fontset_v1", "nd_font_scale", "nd_motion_", "nd_lang", "nd_rp_cfg_v1", "nd_notify", "nd_seg_default_v1", "nd_tshadow", "nd_chatstyle", "nd_private", "nd_onboarded", "nd_limits", "rp_wiring_enabled"] },
   { id: "study", label: "学习/同修进度", prefixes: ["nd_study_"] },
-  { id: "assets", label: "事件簿/图鉴/成就/统计", prefixes: ["nd_albums_v1", "nd_cg_art_v1", "nd_achv", "nd_playstats_v1", "nd_checkin_v1", "nd_slopstat", "nd_bagquest", "rp_wire_diary_v1"] },
+  { id: "assets", label: "事件簿/图鉴/成就/统计", prefixes: ["nd_albums_v1", "nd_cg_art_v1", "nd_achv", "nd_playstats_v1", "nd_checkin_v1", "nd_slopstat", "nd_bagquest", "rp_wire_", "rp_adjudicate"] },
   { id: "wallpapers", label: "聊天壁纸", prefixes: ["nd_wallpaper_"] },
   { id: "asst", label: "小助手会话/记忆/撤销/计划", prefixes: ["nd_asst_"] },
   { id: "classics", label: "收录架/助手人设", prefixes: ["nd_classics"] },
@@ -53,6 +54,7 @@ function appVersion(){
   return "";
 }
 function _isMarker(k){ if(MARKER_KEYS[k]) return true; for(var i = 0; i < MARKER_PREFIXES.length; i++){ if(k.indexOf(MARKER_PREFIXES[i]) === 0) return true; } return false; }
+function _isBackupState(k){ return String(k).indexOf(BACKUP_STATE_PREFIX) === 0; }
 /* store 侧键枚举：真实 RP_STORE 不导出全量键（只靠 LS 落盘标记），但允许注入
  * 带 listKeys()/keys()/allKeys() 的 store（Node 测试桩 / 将来 IDB 全量枚举）。 */
 function _storeKeys(store){
@@ -92,7 +94,7 @@ function listKeys(st, store, extraKeys){
   if(extraKeys && typeof extraKeys.length === "number"){
     for(i = 0; i < extraKeys.length; i++){ if(extraKeys[i] != null) out[String(extraKeys[i])] = 1; }
   }
-  var keys = Object.keys(out).filter(function(k){ return !_isMarker(k); });
+  var keys = Object.keys(out).filter(function(k){ return !_isMarker(k) && !_isBackupState(k); });
   return keys;
 }
 function domainOf(key){
@@ -185,9 +187,13 @@ function collect(opts){
     if(d.raw && !include.raw) return;
     domains[d.id] = { id: d.id, label: d.label, keys: {}, count: 0, bytes: 0, meta: null };
   });
-  var dropped = { soulbak: 0, unknown: 0 };
+  var dropped = { soulbak: 0, unknown: 0, packs: 0 };
   var jobs = [];
   keys.forEach(function(k){
+    if(_isBackupState(k)) return; /* 备份系统自身状态不能被旧包恢复覆盖 */
+    /* FSPK 的大型 base64 blob（含 staging/.bak）不进 JSON 备份。
+     * 索引仍由 nd_* 兜底采集；显式计数供 UI/健康提醒另行导出剧本包。 */
+    if(k.indexOf("packs/") === 0){ dropped.packs++; return; }
     var d = domainOf(k);
     if(!d) { dropped.unknown++; return; }
     if(d.raw && !include.raw) return;

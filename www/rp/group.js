@@ -181,12 +181,64 @@ function renderRels(runId, gkey){
   return getRels(runId, gkey).map(function(r){ return r.a + "是" + r.b + "的" + r.rel; }).join("\n");
 }
 
-/* 成员一句话简介（从人设卡字段取） */
+/* 成员一句话简介（兼容旧调用；新路径用 factPackage） */
 function memberBrief(card){
 var f = (card && card.fields) || {};
 var t = f.core_identity || f.soul_goal || "";
 t = String(t).replace(/\s+/g, " ").slice(0, 42);
 return (card? card.name: "?") + "：" + (t || "在场人物");
+}
+
+/* 分层人物事实包：核心身份常驻，场景细节按当前节点/最近对话召回。
+ * 事实包只读角色卡，不把整张蒸馏 md 塞进每轮 prompt。字段名按蒸馏卡
+ * 的稳定 schema 归组，未知字段仍可作为细节参与关键词召回。 */
+var FACT_CORE = [
+  ["身份", "core_identity"], ["角色功能", "story_role"],
+  ["性格核心", "core_traits"], ["身份锚", "identity_anchor"],
+  ["立场", "stance_stability"], ["底线", "moral_bottom_line"],
+  ["说话方式", "speech_style"], ["口头禅", "signature_phrases"]
+];
+var FACT_DETAIL = [
+  ["外貌", "appearance_feature"], ["标志物", "signature_items"],
+  ["行为习惯", "habit_action"], ["经历", "life_experience"],
+  ["时间线", "life_timeline"], ["关系", "key_bonds"],
+  ["喜好", "preference_like"], ["雷区", "dislike_hate"],
+  ["目标", "soul_goal"], ["内在需求", "inner_need"],
+  ["行动模式", "action_pattern"], ["典型台词", "typical_lines"],
+  ["视觉锚", "visual_identity"], ["服饰声音", "voice_dressing"]
+];
+function factValue(v){
+  if(v == null) return "";
+  if(typeof v === "string") return v.replace(/\s+/g, " ").trim();
+  try { return JSON.stringify(v).replace(/\s+/g, " "); } catch(e){ return String(v); }
+}
+function factTerms(query){
+  return String(query || "").replace(/[，。！？、；：,.!?;:\s]+/g, " ").split(" ")
+    .map(function(x){ return x.trim(); }).filter(function(x){ return x.length >= 2; });
+}
+function factScore(text, terms){
+  var s = 0;
+  terms.forEach(function(t){ if(text.indexOf(t) >= 0) s += t.length >= 3 ? 2 : 1; });
+  return s;
+}
+function factPackage(card, query, opts){
+  opts = opts || {};
+  var f = (card && card.fields) || {}, name = (card && card.name) || "未知人物";
+  var core = [], details = [], terms = factTerms(query);
+  FACT_CORE.forEach(function(pair){
+    var v = factValue(f[pair[1]]); if(v) core.push(pair[0] + "：" + v.slice(0, opts.coreFieldLimit || 260));
+  });
+  var ranked = [];
+  FACT_DETAIL.forEach(function(pair, ix){
+    var v = factValue(f[pair[1]]); if(!v) return;
+    ranked.push({ix: ix, label: pair[0], text: v, score: factScore(v, terms)});
+  });
+  ranked.sort(function(a,b){ return b.score - a.score || a.ix - b.ix; });
+  var max = opts.maxDetails == null ? 4 : opts.maxDetails;
+  ranked.slice(0, max).forEach(function(x){ details.push(x.label + "：" + x.text.slice(0, opts.detailLimit || 260)); });
+  var out = [name + "（核心事实）"].concat(core);
+  if(details.length) out.push("场景细节：" + details.join("；"));
+  return out.join("\n");
 }
 
 /* 群聊 post-history 指令：只许以活跃角色身份说话 */
@@ -228,7 +280,8 @@ delRel: delRel,
 renderRels: renderRels,
 parseRelLines: parseRelLines,
 memberBrief: memberBrief,
-groupPostInstructions: groupPostInstructions,
+  factPackage: factPackage,
+  groupPostInstructions: groupPostInstructions,
 MAX_SPEAKERS: MAX_SPEAKERS,
 };
 })();

@@ -1,0 +1,14 @@
+const assert = require('assert'), fs = require('fs'), vm = require('vm');
+let raw = JSON.stringify({'r|A':{s:2,t:6,fav:0}}), parses = 0;
+const ctx = {localStorage:{getItem:()=>raw,setItem:(k,v)=>raw=v},JSON:{parse:s=>{parses++;return JSON.parse(s)},stringify:JSON.stringify},console};
+vm.createContext(ctx);vm.runInContext(fs.readFileSync('www/rp/playstats.js','utf8'),ctx);
+const stats=ctx.RP_STATS;
+for(let i=0;i<100;i++) assert.equal(stats.get('r','A').s,2);
+assert.equal(parses,1,'unchanged statistics parsed once across a picker render');
+stats.get('r','A').s=999;assert.equal(stats.get('r','A').s,2,'returned object must not poison cached data');
+raw=JSON.stringify({'r|A':{s:4,t:8,fav:0}});assert.equal(stats.get('r','A').s,4,'direct write/import invalidates by serialized value');
+stats.toggleFav('r','A');assert.equal(stats.get('r','A').fav,1,'mutator invalidates cache');
+raw=null;assert.equal(stats.get('r','A').s,0,'wipe invalidates cache');
+raw='{';assert.equal(stats.get('r','A').s,0,'bad JSON fails soft');
+raw=JSON.stringify({'r|A':{s:7}});assert.equal(stats.get('r','A').s,7,'recover after corrupt JSON');
+console.log('perf2_stats: 8 pass, 0 fail');

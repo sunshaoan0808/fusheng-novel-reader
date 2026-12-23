@@ -10,16 +10,16 @@ html[data-motion="still"] *:active{transform:none !important;}
 }
 
 
-.motion-modal{opacity:0;pointer-events:none;transition:opacity calc(var(--dur-micro) * var(--anim-mult,1)) var(--ease-exit) !important;}
+.motion-modal{opacity:0;pointer-events:none;transition:opacity calc(var(--motion-sheet-out) * var(--anim-mult,1)) var(--ease-exit) !important;}
 .motion-modal.on{opacity:1;pointer-events:auto;transition-duration:calc(var(--dur-ui) * var(--anim-mult,1)) !important;transition-timing-function:var(--ease-enter) !important;}
-.motion-modal .cfbox, .motion-modal .gs-panel, .motion-modal .pushcard, .motion-modal .qcfg-card{transform:translateY(6px) scale(.96);transition:transform calc(var(--dur-micro) * var(--anim-mult,1)) var(--ease-exit);animation:none;}
+.motion-modal .cfbox, .motion-modal .gs-panel, .motion-modal .pushcard, .motion-modal .qcfg-card{transform:translateY(6px) scale(.96);transition:transform calc(var(--motion-sheet-out) * var(--anim-mult,1)) var(--ease-exit);animation:none;}
 .motion-modal.on .cfbox, .motion-modal.on .gs-panel, .motion-modal.on .pushcard, .motion-modal.on .qcfg-card{transform:none;transition-duration:calc(var(--dur-ui) * var(--anim-mult,1));transition-timing-function:var(--ease-enter);}
-#asst_win.motion-modal{transform:translateY(6px);transition:opacity calc(var(--dur-micro) * var(--anim-mult,1)) var(--ease-exit),transform calc(var(--dur-micro) * var(--anim-mult,1)) var(--ease-exit) !important;}
+#asst_win.motion-modal{transform:translateY(6px);transition:opacity calc(var(--motion-sheet-out) * var(--anim-mult,1)) var(--ease-exit),transform calc(var(--motion-sheet-out) * var(--anim-mult,1)) var(--ease-exit) !important;}
 #asst_win.motion-modal.on{transform:none;}
 .pushmask.motion-modal, .pushmask.motion-modal .pushcard{animation:none;}
 .qcfg{display:flex;visibility:hidden;}
 .qcfg.on{visibility:visible;}
-#sw_profile_root.motion-modal .sw-sheet{transition-duration:calc(var(--dur-micro) * var(--anim-mult,1));transition-timing-function:var(--ease-exit);}
+#sw_profile_root.motion-modal .sw-sheet{transition-duration:calc(var(--motion-sheet-out) * var(--anim-mult,1));transition-timing-function:var(--ease-exit);}
 #sw_profile_root.motion-modal.on .sw-sheet{transform:translateY(0);transition-duration:calc(var(--dur-ui) * var(--anim-mult,1));transition-timing-function:var(--ease-enter);}
 #sw_profile_root.motion-modal.on .sw-scrim{opacity:1;pointer-events:auto;}
 

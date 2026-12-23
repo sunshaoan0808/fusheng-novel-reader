@@ -1,0 +1,102 @@
+{
+  "spec": "chara_card_v2",
+  "spec_version": "2.0",
+  "data": {
+    "name": "灯下试剑",
+    "description": "{{char}} 是山门里最小的弟子。\n<% if (1) { %>模板块<% } %>",
+    "personality": "克制",
+    "scenario": "初雪的山门前",
+    "first_mes": "{{char}} 立在阶下，{{user}} 的肩头落了一层雪。",
+    "alternate_greetings": ["第二次见面", "第三次见面"],
+    "system_prompt": "你是{{char}}，不可自称 NPC。",
+    "post_history_instructions": "保持克制的语气。",
+    "mes_example": "<START>\n{{user}}: 你冷吗？\n{{char}}: 不冷。",
+    "creator": "fixture",
+    "character_version": "1.0",
+    "tags": ["武侠"],
+    "character_book": {
+      "name": "华山世界书",
+      "scan_depth": 4,
+      "entries": {
+        "gate": {
+          "name": "山门",
+          "content": "山门有三重，第三重不常开。",
+          "keys": ["山门", "三重"],
+          "insertion_order": 5,
+          "constant": true
+        },
+        "snow": {
+          "name": "雪",
+          "content": "初雪落得早，山道湿滑。",
+          "keys": "雪, 山道",
+          "insertion_order": 2
+        },
+        "initvar": {
+          "name": "[InitVar]",
+          "content": "角色状态:\n  母亲:\n    亲密度: 30\n  关系: 陌生",
+          "insertion_order": 1,
+          "constant": true
+        }
+      }
+    },
+    "extensions": {
+      "regex_scripts": [
+        {
+          "scriptName": "unsafe-html",
+          "findRegex": "/STATUS/g",
+          "replaceString": "<details onclick=\"alert(1)\"><script>x</script></details>",
+          "placement": [2]
+        },
+        {
+          "scriptName": "safe",
+          "findRegex": "/SAFE/g",
+          "replaceString": "<span>ok</span>",
+          "placement": [2]
+        }
+      ],
+      "tavern_helper": {
+        "scripts": [
+          {
+            "name": "MVU schema",
+            "content": "registerMvuSchema(z.object({\n  角色状态: z.object({\n    母亲: z.object({\n      亲密度: z.coerce.number().transform(v => clamp(v, 0, 100)),\n    }),\n    关系: z.enum([\"陌生\", \"熟悉\", \"亲密\"]),\n  }),\n}));"
+          }
+        ]
+      },
+      "fusheng_plugins": [
+        {
+          "manifest": {
+            "id": "demo.lamp",
+            "name": "灯下",
+            "version": "1.0.0",
+            "apiVersion": 1,
+            "capabilities": ["card.read", "vars.read", "vars.write", "ui.toast"],
+            "limits": { "timeoutMs": 200, "maxApiCalls": 16 },
+            "resources": []
+          },
+          "entry": "var c = fusheng.card.read();\nvar before = fusheng.vars.read('角色状态.母亲.亲密度');\nfusheng.vars.write('角色状态.母亲.亲密度', 42);\nfusheng.ui.toast('灯下试剑：' + c.name);\nreturn { k: c.name, before: before, v: fusheng.vars.read('角色状态.母亲.亲密度') };"
+        },
+        {
+          "manifest": {
+            "id": "demo.escape",
+            "name": "越界试探",
+            "version": "1.0.0",
+            "apiVersion": 1,
+            "capabilities": ["vars.write"],
+            "resources": []
+          },
+          "entry": "fusheng.vars.write('角色状态.母亲.亲密度', 999);\nreturn { ok: true };"
+        },
+        {
+          "manifest": {
+            "id": "bad id!!",
+            "name": "坏清单",
+            "version": "not a version",
+            "capabilities": ["net.fetch"]
+          },
+          "entry": "return 1;"
+        }
+      ],
+      "unknown_widget": { "enabled": true }
+    }
+  }
+}

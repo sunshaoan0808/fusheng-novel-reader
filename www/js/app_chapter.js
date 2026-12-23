@@ -13,12 +13,18 @@ function chapterKey(){
 function getChapterIdx(){
   try{
     var v = localStorage.getItem(chapterKey());
-    return v === null ? -1 : parseInt(v);
+    if(v === null) return -1;
+    /* C1(chapter-polish 2026-12-18): 坏值(空串/"abc"/旧版残留)parseInt 出 NaN 会传染下游——
+       cutPlot Math.max(0,NaN)=NaN → secs.slice(0,NaN)=[] → 原著大纲被滤光;
+       聊天设置渲染"第NaN章"。非数字一律归 -1(默认章),对外语义不变 */
+    var n = parseInt(v, 10);
+    return isNaN(n) ? -1 : n;
   }catch(e){ return -1; }
 }
 function setChapterIdx(i){
   try{
-    if(i < 0) localStorage.removeItem(chapterKey());
+    /* 2026-12-16: -1=默认(按第1章防剧透, 删键); -2=全书综合(显式存 -2); >=0=锁到该章 */
+    if(i === -1) localStorage.removeItem(chapterKey());
     else localStorage.setItem(chapterKey(), String(i));
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   updateChapterBadge();
@@ -33,7 +39,7 @@ function updateChapterBadge(){
   try{
     var idx = getChapterIdx();
     var secs = getSections();
-    var label = idx >= 0 && secs[idx] ? ("第" + (idx+1) + "章") : "";
+    var label = idx === -2 ? "全书" : (idx >= 0 && secs[idx] ? ("第" + (idx+1) + "章") : "");
     ["chapter_badge"].forEach(function(id){
       var el = document.getElementById(id);
       if(el) el.textContent = label;
@@ -41,10 +47,10 @@ function updateChapterBadge(){
     /* 顶栏徽标 */
     var hb = document.getElementById("chapter_hbadge");
     if(hb){
-      if(label && secs[idx]){
+      if(label){
         hb.style.display = "";
         hb.textContent = "📖 " + label;
-        hb.title = secs[idx].title || "";
+        hb.title = (idx >= 0 && secs[idx]) ? (secs[idx].title || "") : "拥有完整原著知识";
       }else hb.style.display = "none";
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -67,12 +73,15 @@ function updateChapterBadge(){
     <h2 class="sec">📖 章节进度</h2>
     <div style="font-size:calc(12px * var(--fs));color:var(--ink-faint);margin-bottom:12px;line-height:1.8">
       选择后，角色只知道该章节及之前发生的事，对之后剧情一无所知。<br>
-      选"全部（无限制）"则角色拥有完整原著知识。<br>
+      不选（默认）= 按第 1 章防剧透；选"全书综合（无限制）"则角色拥有完整原著知识。<br>
       有人生阶段数据的角色（如林远），阶段会随章节自动切换；在聊天设置里手动选段可锁定，不再跟随。
     </div>
-    <div class="card" style="padding:6px">
+    <div class="card" style="padding:6px;display:grid;gap:6px">
       <button class="ditem" onclick="setChapterIdx(-1);chapterPicker()" style="width:100%">
-        ${icon("bookmark")} 全部（无限制） ${cur<0?'<span style="margin-left:auto;color:var(--gold)">✓</span>':""}
+        ${icon("bookmark")} 默认（按第 1 章防剧透） ${cur === -1 ? '<span style="margin-left:auto;color:var(--gold)">✓</span>' : ""}
+      </button>
+      <button class="ditem" onclick="setChapterIdx(-2);chapterPicker()" style="width:100%">
+        ${icon("bookmark")} 全书综合（无限制） ${cur === -2 ? '<span style="margin-left:auto;color:var(--gold)">✓</span>' : ""}
       </button>
     </div>
     <div style="display:grid;gap:8px;margin-top:8px">` +
@@ -128,7 +137,15 @@ window.plotSave = ()=>{
 const g = $("#p_outline").value.trim();
 const pg = getPlot()||{};
 pg.outline = g; pg.updatedAt = Date.now();
-savePlot(pg); plotGoBack();
+savePlot(pg);
+/* C4(chapter-polish 2026-12-18): 真 savePlot(app_plotline.js:10)吞异常只 toast、无返回值,
+   旧版配额满/存储被禁时仍无条件 plotGoBack——编辑页随 showChat 重建,
+   用户刚写的大纲连同 textarea 一起销毁。写后回读校验: outline 与输入不符就留在
+   编辑页(草稿保住, savePlot 已报失败); 回读本身也纳入守卫 */
+let ok = false;
+try{ const chk = getPlot(); ok = !!chk && String(chk.outline) === g; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+if(!ok) return;
+plotGoBack();
 };
 window.plotRestore = ()=>{
 const pg = getPlot()||{};
@@ -137,7 +154,11 @@ savePlot(pg); plotEditor();
 };
 window.plotClearOutline = async ()=>{
 if(!(await uiConfirm("清空大纲", "清空当前剧情大纲？", "清空"))) return;
-savePlot({outline:"", updatedAt: Date.now()}); plotEditor();
+/* C2(chapter-polish): 合并写回,与 plotSave/plotRestore 同款。
+   原整对象覆盖会把存档恢复(app_saves)灌入的 plot 其它字段一并抹掉 */
+const pg = getPlot()||{};
+pg.outline = ""; pg.updatedAt = Date.now();
+savePlot(pg); plotEditor();
 };
 /* ============ 情景预设 (对标星野: 哄睡/专属时光; 点选后成为本轮+后续的情景模式) ============ */
 const SCENARIOS = [
@@ -191,7 +212,14 @@ const label = CHAT.mode==="group" ? "这个群聊" : CHAT.name;
 /* Tier2 #16: 星野 "设置·重启对话会清空记忆和关系，从头来过" — 明确告知后果 */
 if(!(await uiConfirm("清空聊天记录", `清空和${esc(label)}的聊天记录？<br>会清空记忆和关系，从头来过。`, "清空"))) return;
 const hk = chatHistKey();
-localStorage.removeItem(hk);
+/* P0-13: 清空与在飞流互斥，作废旧轮，防止旧流迟到把「（已停止生成）」/旧历史写回 */
+try{ if(typeof cancelInFlightForMutation === "function") cancelInFlightForMutation(); else if(typeof abortStreaming === "function") abortStreaming(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+if(CHAT.mode === "group" && typeof RP_GROUP_HOST !== "undefined"){
+  try{ RP_GROUP_HOST.stop(hk, "聊天记录已清空"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
+/* C3(chapter-polish): removeItem 在隐私模式/禁用存储下会抛;原裸调用把整条清理链炸断
+   （确认框已答应"清空",RP_MEM 和 IDB 却没清）。与下面 RP_STORE 删除同款容错 */
+try{ localStorage.removeItem(hk); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 /* 大历史可能已搬进 IDB/文件层（MEM 镜像也要清，否则清完还显示旧记录） */
 try{ if(typeof RP_STORE!=="undefined" && RP_STORE.removeItemAsync){ RP_STORE.removeItemAsync(hk).catch(()=>{}); } }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 if(CHAT.mode==="single") RP_MEM.clear(CHAT.runId, CHAT.name);
@@ -211,8 +239,12 @@ const povStoreKey = ()=> `nd_pov_${CHAT.runId}_${CHAT.mode==="group"?"__group":C
 function loadPov(){
 let o = {};
 try{ o = JSON.parse(localStorage.getItem(povStoreKey())) || {}; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-CHAT.pov = o.pov || "player";
-CHAT.person = o.person || "second";
+/* C6(chapter-polish 2026-12-18): 旧版把存储里的非法字段直接透传——app_plotline.js:310/327/1172
+   用 `CHAT.pov || "player"` 兼容空缺但兼容不了垃圾值,未知视角/人称原样进 prompt;
+   且设置页两排 chip 全不亮,用户看着"没选"实际存着坏值(状态不一致)。
+   白名单归一:非法回落默认,与缺键时的默认语义完全一致,合法值行为不变 */
+CHAT.pov = POVS.some(p=>p.id===o.pov) ? o.pov : "player";
+CHAT.person = PERSONS.some(p=>p.id===o.person) ? o.person : "second";
 }
 function savePov(){
 try{ localStorage.setItem(povStoreKey(), JSON.stringify({pov: CHAT.pov||"player", person: CHAT.person||"second"})); }catch(e){ console.warn('[fusheng]', e && e.message || e); }

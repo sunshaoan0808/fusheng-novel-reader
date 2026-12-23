@@ -3,6 +3,7 @@
  * 注入条件（有/无状态、同日复习去重、开关关）、prompt 口吻约束、
  * 主动消息里的闪卡/续课入口接线与转义。LLM 全部 mock，不触真实端点。 */
 const fs = require("fs"), vm = require("vm"), assert = require("assert");
+const { STUDY_FILES, readStudyAll } = require("./study_files");
 const WWW = fs.existsSync("assets/www") ? "assets/www" : "www";
 const DAY = 86400000;
 
@@ -17,7 +18,7 @@ function loadFull(){
   const ctx = { console, JSON, Math, Date, Promise, setTimeout: () => 0, clearTimeout(){}, localStorage: store };
   ctx.window = ctx; ctx.globalThis = ctx;
   vm.createContext(ctx);
-  for(const f of ["rp/study.js", "rp/heartbeat.js"])
+  for(const f of [...STUDY_FILES, "rp/heartbeat.js"])
     vm.runInContext(fs.readFileSync(WWW + "/" + f, "utf8"), ctx, { filename: f });
   return { E: ctx.ND_STUDY, V: ctx.ND_STUDY_SVG, HB: ctx.RP_HB, store, ctx };
 }
@@ -292,7 +293,7 @@ t("页面接线：主动消息带 studyEntry，渲染层挂入口", () => {
     .forEach(s => assert(study.includes(s), "app_study 缺：" + s));
   const hb = fs.readFileSync(WWW + "/rp/heartbeat.js", "utf8");
   ["studyInjection", "reminderCandidate", "studyRemind"].forEach(s => assert(hb.includes(s), "heartbeat 缺：" + s));
-  const studySrc = fs.readFileSync(WWW + "/rp/study.js", "utf8");
+  const studySrc = readStudyAll(WWW);
   ["nd_study_reminders", "ackReminder", "reconcileReminders"].forEach(s => assert(studySrc.includes(s), "study 缺：" + s));
   const idx = fs.readFileSync(WWW + "/index.html", "utf8");
   assert(idx.indexOf("rp/study.js") > 0 && idx.indexOf("rp/heartbeat.js") > 0, "加载顺序未变");

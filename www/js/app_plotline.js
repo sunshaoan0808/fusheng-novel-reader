@@ -12,7 +12,9 @@ const savePlot = (p)=>{ try{ localStorage.setItem(plotKey(), JSON.stringify(p||{
 /* 全书结局卡（#15）：完本汇总 + NG+ 入口 */
 function endingHTML(e){
 if(!e) return "";
-const ch = (e.choices || []).map(c =>
+/* 2026-12-16 容错: 字段必须真是数组(存储坏数据/截断 JSON 可能给非数组真值),
+ * 渲染链 app_prefs.js __buildRange 无 try/catch, 这里炸了整屏消息区都出不来 */
+const ch = (Array.isArray(e.choices) ? e.choices : []).map(c =>
 `<div class="kv">《${esc(c.stage)}》你选了「${esc(c.choice)}」</div>`).join("");
 return `<div class="stageend ending"><div class="se-title">🏁 全书走完 · 结局</div>
 <div class="se-sub">共 ${e.totalStages} 幕 · ${e.doneNodes}/${e.totalNodes} 个剧情节点</div>
@@ -31,18 +33,20 @@ plotlineStart(runId, stages[0].id, "");
 
 function stageEndHTML(s){
   if(!s) return "";
-  const ev = (s.keyEvents || []).map(t=>`<li>${esc(t)}</li>`).join("");
-  const ch = (s.choices || []).map(c=>`<div class="stageend-choice"><span class="stageend-cnode">${esc(c.node)}</span> —— 你选择了：${esc(c.choice)}</div>`).join("");
+  /* 2026-12-16 容错: 同 endingHTML, 非数组真值不炸屏 */
+  const ev = (Array.isArray(s.keyEvents) ? s.keyEvents : []).map(t=>`<li>${esc(t)}</li>`).join("");
+  const ch = (Array.isArray(s.choices) ? s.choices : []).map(c=>`<div class="stageend-choice"><span class="stageend-cnode">${esc(c.node)}</span> —— 你选择了：${esc(c.choice)}</div>`).join("");
   let nx = "";
   if(s.next){
     nx = `<div class="stageend-next"><div class="stageend-ntitle">下一幕 · 第 ${s.next.no} 幕《${esc(s.next.title)}》</div>`
       + (s.next.firstTitle ? `<div class="stageend-nmeta">开场事件：${esc(s.next.firstTitle)}${s.next.actors && s.next.actors.length ? ` · 在场：${esc(s.next.actors.join("、"))}` : ""}</div>` : "")
-      + `<button class="btn stageend-go" onclick="plotlineNextStage('${jq(s.runId)}','${jq(s.next.id)}')">进入下一幕 ›</button></div>`;
+      + `<button class="btn stageend-go" onclick="plotlineNextStage('${jq(s.runId)}','${jq(s.next.id)}')">确认进入下一幕 ›</button></div>`;
   }else{
     nx = `<div class="stageend-next"><div class="stageend-ntitle">全书终幕已走完</div><div class="stageend-nmeta">这本书的原著线到此结束，可以自由聊聊，或回选幕重走一幕。</div></div>`;
   }
   return `<div class="stageend"><div class="stageend-head">${icon("clapperboard",16)} 本幕走完 · 《${esc(s.stageTitle)}》</div>`
     + `<div class="stageend-meta">第 ${s.stageNo}/${s.totalStages} 幕 · 完成 ${s.done}/${s.total} 个事件</div>`
+    + (s.goal ? `<div class="stageend-goal">幕目标：${esc(s.goal)}</div>` : "")
     + (ev ? `<div class="stageend-sec">关键事件</div><ul class="stageend-list">${ev}</ul>` : "")
     + (ch ? `<div class="stageend-sec">你的选择</div>${ch}` : "")
     + nx + `</div>`;
@@ -56,17 +60,26 @@ function fateHTML(f){
 }
 /* 离线摘要卡（三期）：离开较久回来时，垫一张「这段时间」的动态卡 */
 function digestHTML(d){
-  if(!d || !d.lines) return "";
+  /* 2026-12-16 容错: lines 必须是数组(旧代码 !d.lines 只拦空值, 非数组真值会在 .map 处炸屏) */
+  if(!d || !Array.isArray(d.lines)) return "";
   return `<div class="stageend digestcard"><div class="stageend-head">🕰️ 你不在的这段时间</div>`
     + d.lines.map(l=>`<div class="stageend-meta">${esc(l)}</div>`).join("") + `</div>`;
 }
 /* NPC 主动消息 + 离线摘要（三期）：单聊打开时触发，全部门控在 RP_AMBIENT。
  * 生成走 RP_HB 心跳（need=false 即不打扰）；摘要是确定性日程速览、不耗 LLM。 */
 window.ambientOnOpen = async function(){
+  let __hbLockMap = null, __hbLockKey = "";
   try{
     if(typeof RP_AMBIENT === "undefined" || !RP_AMBIENT.enabled()) return;
     if(CHAT.mode === "traverse" || CHAT.mode === "group" || !CHAT.name) return;
+    /* P0-13: 心跳与在飞流互斥；并发进聊双调只跑一轮（单飞锁挂在 window，跨调用共享） */
+    if((typeof STREAMING !== "undefined" && STREAMING)
+      || (typeof document !== "undefined" && document.getElementById && document.getElementById("live"))) return;
     const k = chatHistKey();
+    const __hbRoot = (typeof window !== "undefined") ? window : {};
+    __hbLockMap = __hbRoot.__hbInFlight || (__hbRoot.__hbInFlight = {});
+    if(__hbLockMap[k]) return;
+    __hbLockMap[k] = 1; __hbLockKey = k;
     const now = Date.now();
     const absence = RP_AMBIENT.openAbsence(k, now);
     const charKey = CHAT.runId + "|" + CHAT.name;
@@ -88,12 +101,20 @@ window.ambientOnOpen = async function(){
       }catch(e){ console.warn('[fusheng]', e && e.message || e); }
       const h0 = getHist(k) || [];
       h0.push({ role: "assistant", digest: { lines: lines, absenceH: Math.round(absence / 3600000) }, content: "", ts: now });
-      saveHist(k, h0);
-      RP_AMBIENT.markDigest(k, now);
+      /* F3(2026-12-16): 写盘失败(配额满等)不 markDigest —— 否则下次打开不再生成,
+       * 这个时段的离线摘要就永久丢了。与下方主动消息的 P0-10 同口径。 */
+      const __dsaved = saveHist(k, h0);
+      if(!(__dsaved && __dsaved.durableSaved === false)) RP_AMBIENT.markDigest(k, now);
       if(chatHistKey() === k) renderChat();
     }
     /* 主动消息（门控：关系/阶梯/每日上限/静默时段） */
     const favor = (typeof RP_WIRING !== "undefined" && RP_WIRING.favorOf) ? RP_WIRING.favorOf(CHAT.runId, CHAT.name) : 0;
+    /* 离线生活 + 来信信箱（纯规则零 LLM）：门控同 RP_AMBIENT，缺席够档就往信箱落 1-3 条便笺 */
+    try{
+      if(typeof RP_LETTERS !== "undefined" && RP_LETTERS.onOpen){
+        RP_LETTERS.onOpen(k, CHAT.runId, CHAT.name, now, favor, absence);
+      }
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     const el = RP_AMBIENT.eligibility(k, charKey, now, favor, absence);
     if(!el.ok || typeof RP_HB === "undefined" || typeof RP_NET === "undefined") return;
     const cfg = (typeof getCfg === "function") ? getCfg() : {};
@@ -106,6 +127,10 @@ window.ambientOnOpen = async function(){
     const r = await RP_HB.runCheck({ charName: CHAT.name, roleName: CHAT.name, hist: getHist(k) || [],
       model: model, dice: true, material: mat, sceneText: mat.scene,
       complete: (c2, ms, t)=> RP_NET.complete(Object.assign({}, cfg, { model: (c2 && c2.model) || model }), ms, t) });
+    /* P0-13: 等待 LLM 期间若进入流式或切走会话，迟到心跳不得写入当前/旧历史（防覆盖丢消息） */
+    if((typeof STREAMING !== "undefined" && STREAMING)
+      || (typeof document !== "undefined" && document.getElementById && document.getElementById("live"))
+      || chatHistKey() !== k) return;
     if(!r || !r.ok || !r.need || !r.message){ RP_AMBIENT.markSkipped(charKey, Date.now()); return; }
     const rid = String(r.reminderId || "");
     const h = getHist(k) || [];
@@ -140,6 +165,9 @@ window.ambientOnOpen = async function(){
     RP_AMBIENT.markSent(charKey, Date.now());
     if(chatHistKey() === k) renderChat(true);
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  finally{
+    if(__hbLockMap && __hbLockKey){ try{ delete __hbLockMap[__hbLockKey]; }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
+  }
 };
 /* 转场分隔消息（进场时垫在开场白之前）：仅第 2 幕起，带上一幕前情提要 */
 function plotlineDivMsg(trav){
@@ -167,7 +195,27 @@ const bundledPlotFor = (runId, name)=>{
 const bundledPlot = ()=>{
   const names = CHAT.mode==="group" ? (CHAT.members||[]) : [CHAT.name];
   const parts = [];
-  for(const n of names||[]){ const o = bundledPlotFor(CHAT.runId, n); if(o) parts.push(o); }
+  /* 2026-12-16 章节门: 只保留 当前章及之前 section 标题对应的"· 标题：剧情"行(默认第1章) */
+  const cutPlot = (text)=>{
+    try{
+      const run = (window.__DATA__.runs||{})[CHAT.runId] || {};
+      const secs = run.sections || [];
+      if(!secs.length || !text) return text;
+      const ciRaw = (typeof getChapterIdx === "function" ? getChapterIdx() : -1);
+      if(ciRaw === -2) return text;   /* 全书综合 */
+      const ci = Math.max(0, ciRaw);
+      const titles = secs.slice(0, ci + 1).map(s => String((s && s.title) || "").trim()).filter(Boolean);
+      const lines = String(text).split("\n");
+      return lines.filter((ln, i) => {
+        if(i < 2) return true;
+        const m = ln.match(/^·\s*([^：:]+)[：:]/);
+        if(!m) return true;
+        const t = m[1].trim();
+        return titles.some(x => x === t || x.indexOf(t) >= 0 || t.indexOf(x) >= 0);
+      }).join("\n");
+    }catch(e){ return text; }
+  };
+  for(const n of names||[]){ const o = bundledPlotFor(CHAT.runId, n); if(o) parts.push(cutPlot(o)); }
   return parts.join("\n\n");
 };
 const activePlotOutline = ()=>{
@@ -178,6 +226,12 @@ const activePlotOutline = ()=>{
 let pickLock = false;
 window.pickOption = async (idx, oi)=>{
   if(pickLock) return;
+  /* P0-13: 流式中点选项不得开启第二轮发送 */
+  if((typeof STREAMING !== "undefined" && STREAMING)
+    || (typeof document !== "undefined" && document.getElementById && document.getElementById("live"))){
+    rpToast("正在生成中，等这条回复完成再选");
+    return;
+  }
   const h = getHistSafe(chatHistKey());
   const m = h[idx]; if(!m || m.role!=="assistant") return;
   const oc = (typeof parseAnyOptCard === "function") ? parseAnyOptCard(m.content) : parseOptCard(m.content);
@@ -185,11 +239,13 @@ window.pickOption = async (idx, oi)=>{
   /* 本地口味：玩家实际点下的分支是强信号（只写本机偏好，不参与生成）。 */
   try{ if(typeof prefRecordOption === "function") prefRecordOption(oc.options[oi], CHAT.runId, CHAT.name); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   pickLock = true;
+  /* 点选项=明确要跟这条线走：整轮生成期间钉底，后台补选项/重渲也不许回顶。 */
+  try{ window.__forceBottomUntil = Date.now() + 30000; }catch(e){}
   try{ if(typeof RP_WIRING!=="undefined" && RP_WIRING.noteOptionPick) RP_WIRING.noteOptionPick(oc.options, oi); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   /* P0-2: 选项点击是“已决策”的最强信号。给本轮打一个一次性标记，
    * 发送完成后的节点判定（canAdvance）据此直接放行；sendChatText 返回后清除。 */
   try{ window.__plotPick = {text: String(oc.options[oi]).trim(), ts: Date.now()}; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  try{ await sendChatText(oc.options[oi]); }finally{ pickLock = false; try{ window.__plotPick = null; }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
+  try{ await sendChatText(oc.options[oi]); }finally{ pickLock = false; try{ window.__plotPick = null; }catch(e){ console.warn('[fusheng]', e && e.message || e); } try{ if(typeof window.scrollChatToBottom === "function") window.scrollChatToBottom(); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
 };
 /* 后悔药：仅当"决策→你的选择→AI回复"恰好是最后三条消息时可回退 */
 function repickInfo(){
@@ -201,7 +257,7 @@ function repickInfo(){
     if(!aiReply || aiReply.role!=="assistant") return null;
     if(!userPick || userPick.role!=="user") return null;
     if(!decMsg || decMsg.role!=="assistant") return null;
-    const oc = parseOptCard(decMsg.content); if(!oc) return null;
+    const oc = (typeof parseAnyOptCard === "function") ? parseAnyOptCard(decMsg.content) : parseOptCard(decMsg.content); if(!oc) return null;
     const t = String(userPick.content||"").trim();
     if(!oc.options.some(o=>String(o).trim()===t)) return null;
     return { decIdx: h.length-3 };
@@ -226,45 +282,89 @@ window.repickOption = async ()=>{
   renderChat(true);
   rpToast("已回到决策点，重新选吧");
 };
+/* F1(2026-12-16): 历史必须用 chatHistKey()——群聊=群 key、穿越=穿越 key。旧代码
+ * chatKey(CHAT.runId, CHAT.name) 在群聊里(name=null)拼出 nd_chat_<runId>_null,
+ * 读到的恒是空历史 → h[idx] undefined → RP.swipe(undefined) 直接 TypeError,
+ * 群聊的版本切换/删除按钮点击即崩(群聊重生会产生 candidates, chat.js:2544, 按钮会渲染)。
+ * 顺带加 m/role 守卫防陈旧 idx。 */
 window.swipeMsg = (idx, dir)=>{
-const k = chatKey(CHAT.runId, CHAT.name);
+const k = chatHistKey();
 let h = null;
 try{ h = getHist(k); }catch(e){ rpToast("聊天记录读取失败"); return; }
-if(RP.swipe(h[idx], dir)){ saveHist(k, h); renderChat(); achvUnlock("swipe_1"); }
+const m = h[idx];
+if(!m || m.role !== "assistant") return;
+if(RP.swipe(m, dir)){ saveHist(k, h); renderChat(); achvUnlock("swipe_1"); }
 };
 window.delCandidateMsg = (idx)=>{
-const k = chatKey(CHAT.runId, CHAT.name);
+const k = chatHistKey();
 let h = null;
 try{ h = getHist(k); }catch(e){ rpToast("聊天记录读取失败"); return; }
-if(RP.delCandidate(h[idx])){ saveHist(k, h); renderChat(); rpToast("已删除这个版本"); }
+const m = h[idx];
+if(!m || m.role !== "assistant") return;
+if(RP.delCandidate(m)){ saveHist(k, h); renderChat(); rpToast("已删除这个版本"); }
 };
-window.regenMsg = async ()=>{
+window.regenMsg = async (instruction)=>{
+/* 小助手改写思路是本轮独立约束，不写进玩家消息或永久场景。 */
+instruction = typeof instruction === "string" ? instruction.trim() : "";
 /* P2-2: 与在飞流互斥——流式中重生会并发改同一批消息 */
-if(STREAMING || document.getElementById("live")){ rpToast("正在生成中，等这条回复完成再重生"); return; }
+if(STREAMING || document.getElementById("live")){ rpToast("正在生成中，等这条回复完成再重生"); return false; }
 const cfg = getCfg();
 const rcfg = getRpCfg();
 const k = chatHistKey();
 /* P0-3: 历史读失败则拒绝重生（不能拿空历史去覆盖） */
 let h = null;
-try{ h = getHist(k); }catch(e){ rpToast("聊天记录读取失败"); return; }
+try{ h = getHist(k); }catch(e){ rpToast("聊天记录读取失败"); return false; }
 let rname = CHAT.name;
 if(CHAT.mode==="group"){
 for(let i=h.length-1;i>=0;i--){ if(h[i].role==="assistant"&&h[i].speaker){ rname = h[i].speaker; break; } }
+if(!rname && CHAT.members && CHAT.members.length) rname = CHAT.members[0];
 STREAM_SPEAKER = rname;
 }
+if(CHAT.mode === "traverse") STREAM_SPEAKER = "世界";
 setStreaming(true);
 /* P0-4: 本轮独立 signal + 登记在飞代数/会话键 */
+const __repoch0 = (typeof __histEpoch === "number") ? __histEpoch : 0;
 const __rsig = streamSignal();
 __liveGen = __rsig.__gen; __liveKey = k;
+const __regenAlive = ()=> (typeof __streamRoundAlive === "function")
+  ? __streamRoundAlive(__rsig.__gen, k, __repoch0)
+  : (typeof __curGen === "undefined" || __curGen === __rsig.__gen);
 try{
-const r = await RP.regenerate(CHAT.runId, rname, {
-cfg: cfg, history: h, temperature: rcfg.temperature, topP: rcfg.topP,
+let r;
+if(CHAT.mode === "traverse"){
+if(typeof RP.regenerateTraverse !== "function") throw new Error("穿越重生接口不可用");
+r = await RP.regenerateTraverse(CHAT.travId, {
+cfg: cfg, history: h, rewriteInstruction: instruction, temperature: rcfg.temperature, topP: rcfg.topP,
+reasoningEffort: rcfg.reasoningEffort || "",
+maxTokens: rcfg.respTokens,
+budget: {maxContext: rcfg.maxContext, response: rcfg.respTokens, preset: rcfg.preset, stPreset: resolveStPreset()},
+onToken: streamToken, signal: __rsig,
+onSystem: (preview, stats)=>{ LAST_SYSTEM = preview + "\n\n【预算】" + JSON.stringify(stats); LAST_STATS = stats; recordLastPrompt(stats); },
+});
+}else if(CHAT.mode === "group" && typeof RP.regenerateGroup === "function"){
+const __regenPlotOutline = activePlotOutline();
+r = await RP.regenerateGroup(CHAT.runId, CHAT.members || [], rname, {
+cfg: cfg, history: h, rewriteInstruction: instruction, temperature: rcfg.temperature, topP: rcfg.topP,
+reasoningEffort: rcfg.reasoningEffort || "",
+maxTokens: rcfg.respTokens,
+optCards: !!rcfg.optCards, optCount: rcfg.optCount, optMood: rcfg.optMood, optPack: rcfg.optPack || "native", optEvilAdult: !!rcfg.optEvilAdult,
+plotOutline: __regenPlotOutline, scenario: scenarioInstr(),
+sceneText: getSceneText(),
+pov: CHAT.pov || "player", person: CHAT.person || "second",
+budget: {maxContext: rcfg.maxContext, response: rcfg.respTokens, preset: rcfg.preset, stPreset: resolveStPreset()},
+onToken: streamToken, signal: __rsig,
+onSystem: (preview, stats)=>{ LAST_SYSTEM = preview + "\n\n【预算】" + JSON.stringify(stats); LAST_STATS = stats; recordLastPrompt(stats); },
+});
+}else{
+r = await RP.regenerate(CHAT.runId, rname, {
+cfg: cfg, history: h, rewriteInstruction: instruction, temperature: rcfg.temperature, topP: rcfg.topP,
+reasoningEffort: rcfg.reasoningEffort || "",
 concise: CHAT.mode === "single" && getChatOpt(CHAT.runId, CHAT.name).concise,
 maxTokens: CHAT.mode === "single" && getChatOpt(CHAT.runId, CHAT.name).concise ? Math.min(rcfg.respTokens, 300) : rcfg.respTokens,
 chapterIdx: getChapterIdx(),
 extraPrompt: diceInstrFor((h.slice().reverse().find(m => m.role === "user") || {}).content || "",
   typeof RP_WIRING !== "undefined" ? RP_WIRING.favorOf(CHAT.runId, rname) : undefined),
-optCards: !!rcfg.optCards, optCount: rcfg.optCount, optMood: rcfg.optMood,
+optCards: !!rcfg.optCards, optCount: rcfg.optCount, optMood: rcfg.optMood, optPack: rcfg.optPack || "native", optEvilAdult: !!rcfg.optEvilAdult,
 plotOutline: activePlotOutline(), scenario: scenarioInstr(),
 sceneText: getSceneText(), /* S1: 重生补传场景 */
 pov: CHAT.pov || "player", person: CHAT.person || "second",
@@ -273,15 +373,32 @@ onToken: streamToken,
 signal: __rsig,
 onSystem: (preview, stats)=>{ LAST_SYSTEM = preview + "\n\n【预算】" + JSON.stringify(stats); LAST_STATS = stats; recordLastPrompt(stats); },
 });
+}
+/* P0-13: 等待重生期间被读档/回溯/清空/切会话作废则丢弃迟到结果 */
+if(!__regenAlive()) return false;
+saveHist(k, r.history);
+try{ if(typeof syncVarReplayForChat === "function") syncVarReplayForChat(k); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+/* 场景自动配图：重生落定后也走自动配图（不重复计轮） */
+try{
+if(typeof window.autoSceneImgsAfterSend === "function"){
+let _rIdx = -1;
+for(let _i = r.history.length - 1; _i >= 0; _i--){ if(r.history[_i] && r.history[_i].role === "assistant"){ _rIdx = _i; break; } }
+if(_rIdx >= 0) window.autoSceneImgsAfterSend(k, r.history, _rIdx, {countTurn: false});
+}
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 saveHist(k, r.history);
 achvUnlock("swipe_1");
+return true;
 }catch(e){
 /* P0-3: 失败只提示，不拿空历史覆盖 */
 rpToast("重新生成失败：" + (e && e.message ? e.message : e));
+return false;
 }finally{
-STREAM_SPEAKER = null;
-setStreaming(false);
-renderChat();
+if(typeof __curGen === "undefined" || __curGen === __rsig.__gen){
+  STREAM_SPEAKER = null;
+  setStreaming(false);
+  if(typeof chatHistKey === "undefined" || chatHistKey() === k) renderChat();
+}
 }
 };;
 /* 指定位置重生：对任意一条 AI 消息重试。做法是截掉该条及之后的历史，
@@ -303,20 +420,25 @@ if(uidx < 0){ rpToast("找不到对应的用户消息"); return; }
 const after = h.length - 1 - idx;
 if(after > 0){
 if(!(await uiConfirm("重生这条回复？", `会删掉它后面的 ${after} 条消息。`, "重生"))) return;
+/* P0-13: 确认等待期间可能已有流启动/切会话，TOCTOU 复查，不能截断在飞会话 */
+if(STREAMING || document.getElementById("live") || chatHistKey() !== k){ rpToast("正在生成中，等这条回复完成再重生"); return; }
 }
 const userText = h[uidx].content;
 /* U2: 非末尾重生先留内存快照；请求失败时撤销截断，不把 ghost 当作新剧情。 */
 const snapshot = h.slice();
 const rollback = ()=>{
 saveHist(k, snapshot);
-renderChat();
+try{ if(typeof syncVarReplayForChat === "function") syncVarReplayForChat(k); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+renderChat(false, {noAnim:true});
 rpToast("重生失败，已恢复重生前的聊天记录");
 };
 saveHist(k, h.slice(0, idx));
+try{ if(typeof syncVarReplayForChat === "function") syncVarReplayForChat(k); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 renderChat();
 try{
 const ok = await sendChatText(userText);
 if(ok === false) rollback();
+else try{ if(typeof syncVarReplayForChat === "function") syncVarReplayForChat(k); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }catch(e){ rollback(); }
 };
 /* 2026-11-23: 失败提示(ghost)气泡上的「重试」: 截掉那句用户消息及之后的一切
@@ -335,16 +457,20 @@ if(uidx < 0){ rpToast("找不到要重发的那句话"); return; }
 const after = h.length - 1 - idx;
 if(after > 0){
 if(!(await uiConfirm("重试这条？", `会删掉这条提示后面的 ${after} 条消息。`, "重试"))) return;
+/* P0-13: 确认等待后复查流式/会话，防 TOCTOU 截断在飞会话 */
+if(STREAMING || document.getElementById("live") || chatHistKey() !== k){ rpToast("正在生成中，等这条完成再重试"); return; }
 }
 const um = h[uidx];
 /* U2 残留（P1-5）: 截断前留内存快照；重发失败（返回 false / 抛错）恢复原历史，不丢剧情。 */
 const snapshot = h.slice();
 const rollback = ()=>{
 saveHist(k, snapshot);
-renderChat();
+try{ if(typeof syncVarReplayForChat === "function") syncVarReplayForChat(k); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+renderChat(false, {noAnim:true});
 rpToast("重发失败，已恢复重发前的聊天记录");
 };
 saveHist(k, h.slice(0, uidx));
+try{ if(typeof syncVarReplayForChat === "function") syncVarReplayForChat(k); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 renderChat();
 const keepNarr = CHAT.narrMode, keepSpk = CHAT.asSpeaker;
 CHAT.narrMode = (um.mtype === "narr");
@@ -352,6 +478,7 @@ CHAT.asSpeaker = um.speaker || null;
 try{
 const ok = await sendChatText(um.content);
 if(ok === false) rollback();
+else try{ if(typeof syncVarReplayForChat === "function") syncVarReplayForChat(k); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }catch(e){ rollback(); }
 finally{ CHAT.narrMode = keepNarr; CHAT.asSpeaker = keepSpk; }
 };
@@ -363,8 +490,32 @@ const __genAborters = {};
 let STREAMING = false;
 /* streamToken 校验用：在飞轮次的代数 + 会话键。切会话/新轮次后旧 token 直接丢弃，防串台。 */
 let __liveGen = 0, __liveKey = "";
+/* P0-13: 历史代次。读档/回溯/清空/导入/开新聊等破坏性操作推进它并作废在飞轮次，
+ * 旧轮回调/收尾见到代次或轮次不匹配就丢弃，不能再用旧快照覆盖新历史。 */
+let __histEpoch = 0;
+function __streamRoundAlive(gen, key, epoch){
+  try{
+    if(typeof __curGen !== "undefined" && gen !== __curGen) return false;
+    if(epoch !== __histEpoch) return false;
+    if(key && typeof chatHistKey === "function" && chatHistKey() !== key) return false;
+    return true;
+  }catch(e){ return false; }
+}
+/* 破坏性会话操作（读档/回溯/清空/导入/开新聊）前调用：中止在飞请求并让其迟到结果全部失效。 */
+function cancelInFlightForMutation(){
+  try{ __abortGen(__curGen); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  __histEpoch++;
+  __curGen = ++__genSeq;
+  try{ if(typeof STREAMING !== "undefined" && STREAMING && typeof setStreaming === "function") setStreaming(false); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{ STREAM_SPEAKER = null; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
 function streamSignal(){
   const id = ++__genSeq; __curGen = id;
+  /* F4(2026-12-16): 同一时刻只有一轮在飞(各入口 STREAMING/互斥锁把关), 开新轮前
+   * 清掉旧轮残留的 AbortController —— 旧代码只有停止按钮路径会删, 正常完成的
+   * 轮次永远留在 __genAborters 里, 会话级累积泄漏。已完成的 controller 本就不可
+   * 能再被 abort(abortStreaming 只取 __curGen), 清掉不影响任何功能。 */
+  for(const old of Object.keys(__genAborters)){ try{ delete __genAborters[old]; }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
   const c = new AbortController();
   __genAborters[id] = c;
   const sig = c.signal; sig.__gen = id;
@@ -481,7 +632,9 @@ return `<div class="cb-tools" data-xfade>`
 + ((CHAT.mode==="group"||CHAT.mode==="traverse") ? "" : `<button id="spbtn" class="cb-tool${(typeof RP_SCENEPLAY!=="undefined" && RP_SCENEPLAY.isOn(CHAT.runId, CHAT.name))?" on":""}" onclick="toggleScenePlay(event)" title="入戏（ScenePlay）：场景横幅 + 每轮推进选项 + 关键场景自动配图，一次打包开启"><span class="cb-ico">🎬</span><span class="cb-tx">入戏</span></button>`)
 + `</div>`
 + `<div class="cb-inputrow"><input id="chat_in" placeholder="${CHAT.narrMode?"写场景/动作/心理描写…":ph}" onkeydown="if(event.key==='Enter'&&!event.isComposing&&event.keyCode!==229)sendChat()">`
-+ `<button class="cbsend" onclick="sendChat()" title="发送">发送</button></div>`;
+/* 主题包十件套④：发送键四款主题字形（a=纸飞机 nx/sz、b=直角箭头 xc、c=双翼箭簇 tq），
+ * 默认只显示文字，包主题由 theme.css 切换；文字保留作无包回退与可读性兼听读 */
++ `<button class="cbsend" onclick="sendChat()" title="发送" aria-label="发送"><span class="cb-send-ic" aria-hidden="true"><span class="sd-a">${icon("send",17)}</span><span class="sd-b">${icon("arrow-r",17)}</span><span class="sd-c">${icon("arrowhead",17)}</span></span><span class="cb-send-t">发送</span></button></div>`;
 }
 /* 掷骰按钮：掷 1-100 填入输入框（末尾已有骰签则换新签），不直接发送 */
 window.wireDiceRoll = ()=>{
@@ -652,6 +805,9 @@ window.togglePushStory = async (ev)=>{
 /* 推剧情新实现：不删历史、不重生。追加一条推进触发，AI 基于全部剧情生成新的发展。
    触发消息渲染为居中注记（pushNote），不污染对话气泡。 */
 async function pushStoryAdvance(chatId, mode){
+  /* P0-13: 在飞流中不再叠加调用，避免两轮互相覆盖 */
+  if((typeof STREAMING !== "undefined" && STREAMING)
+    || (typeof document !== "undefined" && document.getElementById && document.getElementById("live"))) return;
   if(typeof AGENT_PUSHSTORY !== "undefined") AGENT_PUSHSTORY.arm(chatId, mode);
   CHAT.pushStory = true;
   var b = document.getElementById("pushbtn"); if(b) b.classList.add("on");
@@ -685,7 +841,7 @@ CHAT.narrMode = !CHAT.narrMode;
 const b = document.getElementById("narrbtn");
 if(b) b.classList.toggle("on", !!CHAT.narrMode);
 const inp = document.getElementById("chat_in");
-if(inp && !inp.disabled) inp.placeholder = CHAT.narrMode ? "📜 旁白：写场景/动作/心理描写…" : (CHAT.mode==="group" ? "在群里说点什么…" : `和${CHAT.name||"TA"}说点什么`);
+if(inp && !inp.disabled) inp.placeholder = CHAT.narrMode ? "📜 旁白：写场景/动作/心理描写…" : (CHAT.mode==="group" ? "在群里说点什么…" : `和${esc(CHAT.name||"TA")}说点什么`); /* F6: esc 同 chatbarInner */
 };
 window.setAsSpeaker = (v)=>{ CHAT.asSpeaker = v || null; };
 /* 草稿保护：程序化触发（点选项卡/推剧情/重生/群聊自动接话）的发送不读输入框，
@@ -712,14 +868,21 @@ if(inp && !inp.disabled) inp.value = d.text;
 function setStreaming(on){
 if(on) __captureBarDraft();
 STREAMING = !!on;
+/* P0-1：生成开始只锁定一次跟随意图；本轮结束后销毁，避免沿用上一轮状态。 */
+try{
+  const log = document.getElementById("chatlog");
+  if(on){ if(typeof streamFollowBegin === "function") streamFollowBegin(log); }
+  else if(typeof streamFollowEnd === "function") streamFollowEnd();
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
+/* F5(2026-12-16): 全局类先同步再处理输入栏 —— 聊天页已切走(.chatbar 不在 DOM)时
+ * 流式结束也要把 tw-active 摘掉, 否则背景呼吸冻结状态泄漏到 App 全局。 */
+try{ document.body.classList.toggle("tw-active", !!on); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 const bar = document.querySelector(".chatbar");
 if(!bar) return;
 bar.innerHTML = chatbarInner(STREAMING);
 if(!STREAMING) __restoreBarDraft();
 /* v42-10: 开始等回复 → 「X正在提笔…」；结束（完成/停止/出错都走 finally）→ 移除 */
 if(STREAMING) showPenWait(); else hidePenWait();
-/* 流式期间同样冻结背景呼吸，减少半透明气泡下方的持续重采样（与打字机同因） */
-try{ document.body.classList.toggle("tw-active", !!on); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 /* 当前是否在流式生成中（供页面重建/测试查询） */
 window.__isStreaming = ()=> STREAMING;
@@ -741,7 +904,7 @@ if(!live){
 const log0 = $("#chatlog");
 if(document.getElementById("typing")) document.getElementById("typing").remove();
 if(log0) log0.insertAdjacentHTML("beforeend",
-`<div class="msg"><div class="msgcol">${chatWhoHTML(streamWho())}<div class="bubble segd" id="live"></div></div></div>`); /* v42: 流式气泡也带头像名牌；分排样式从首个 token 起就生效 */
+`<div class="msg msg-new"><div class="msgcol">${chatWhoHTML(streamWho())}<div class="bubble segd" id="live"></div></div></div>`); /* v42: 流式气泡也带头像名牌；分排样式从首个 token 起就生效；P1-6 流式中间态归实时消息 */
 live = document.getElementById("live");
 __liveText = "";
 }
@@ -755,13 +918,16 @@ if(document.hidden || __curGen !== streamGen || chatHistKey() !== streamKey || d
 const el = document.getElementById("live");
 const lg = $("#chatlog");
 if(!el || !lg) return;
-const follow = chatNearBottom();
-/* 流式正文每帧走「markdown + 旁白/对白分排」的增量格式化：已到达的前缀立即
- * 成段成型，不再用 textContent 裸文本等生成完再统一渲染。每帧只格式化当前
- * 前缀（rAF 合帧后调用），token 再多也只是一条随长度增长的字符串。 */
-const liveHTML = md(__liveText);
-el.innerHTML = (typeof chatSegHTML === "function") ? chatSegHTML(liveHTML) : liveHTML;
-if(follow){ markProgScroll(); lg.scrollTop = lg.scrollHeight; }
+const follow = typeof streamFollowCanFollow === "function" ? streamFollowCanFollow(lg) : chatNearBottom(48);
+/* P0-2：完成段落增量落地，尾段保持单一 text node；本帧只更新一次流式 DOM。 */
+if(typeof streamRenderIncremental === "function") streamRenderIncremental(el, __liveText);
+else {
+  el.textContent = __liveText;
+}
+if(follow){
+  if(typeof streamFollowMarkProgrammatic === "function") streamFollowMarkProgrammatic(lg); else markProgScroll();
+  if(typeof lg.scrollTo === "function") lg.scrollTo({top:lg.scrollHeight, behavior:"auto"}); else lg.scrollTop = lg.scrollHeight;
+}
 };
 if(typeof requestAnimationFrame === "function"){ __liveRaf = requestAnimationFrame(flush); }
 else flush();
@@ -770,6 +936,16 @@ window.sendChat = ()=>{
 const inp = $("#chat_in");
 const text = inp.value.trim();
 if(!text) return;
+/* 本地快捷指令（RP_SHORTCUTS）：命中 /help /status /time 等客户端动作，
+ * 不写聊天历史、不进 prompt、不调用模型；未命中按普通消息继续。 */
+try{
+  if(typeof RP_SHORTCUTS !== "undefined" && RP_SHORTCUTS && typeof RP_SHORTCUTS.tryRun === "function"){
+    var __scTrav = null;
+    try{ if(typeof CHAT !== "undefined" && CHAT && CHAT.mode === "traverse" && CHAT.travId && typeof RP_TRAVERSE !== "undefined" && RP_TRAVERSE.get) __scTrav = RP_TRAVERSE.get(CHAT.travId); }catch(e){}
+    var __scCtx = { mode: (typeof CHAT !== "undefined" && CHAT && CHAT.mode) || "", name: (typeof CHAT !== "undefined" && CHAT && CHAT.name) || "", trav: __scTrav };
+    if(RP_SHORTCUTS.tryRun(text, __scCtx, (typeof rpToast === "function" ? rpToast : null))){ inp.value = ""; return; }
+  }
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 /* U3: 配置/历史前置检查必须在清空输入框之前完成；共享管线仍保留同样的检查，
  * 因为编辑、重生及其它调用方会直接进入 sendChatText。 */
 const cfg = getCfg();
@@ -793,6 +969,7 @@ if(!cfg.key || !cfg.base || !cfg.model){
 const k = chatHistKey();
 try{ getHist(k); }catch(e){ rpToast("聊天记录读取失败，发送已取消"); return; }
 inp.value = "";
+window.__chatSendMeta = {eventId: "input-" + (typeof nextMsgId === "function" ? nextMsgId() : (Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 8)))};
 sendChatText(text);
 };
 const AUTO_GROUP_TEXT = "（你们继续聊，我听着）";
@@ -806,7 +983,7 @@ const now = Date.now();
 h.push({mid: (typeof nextMsgId==="function" ? nextMsgId() : "m"+now.toString(36)),
   role:"user", content:text, ts:now, mtype:"player"});
 saveHist(k, h);
-renderChat();
+renderChat(false, {realtime:true});
 setStreaming(true);
 let r = null;
 try{ r = await ND_STUDY.reviewAnswer(thread.lessonId, text, now); }
@@ -820,14 +997,15 @@ if(r && r.handled && r.reply){
 }
 saveHist(k, h);
 setStreaming(false);
-renderChat();
+renderChat(true, {realtime:true});
+try{ if(typeof window.refreshPlotHud === "function") window.refreshPlotHud(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 return true;
 }
 /* 前台决策点补生成（2026-12-12）：决策点回复偶尔仍不带选项块。正文已落盘显示，
  * 这里后台补一轮「只要选项块」的轻量生成，成功则把选项块追加到该条 AI 消息并重渲；
  * 失败静默（不弹错、不阻塞正文）。用 mid 定位消息，期间用户继续聊也不会写错条。 */
-function optSupplementMessages(reply, count, mood){
-  var instr = (typeof optCardsInstr === "function") ? optCardsInstr(count, mood)
+function optSupplementMessages(reply, count, mood, pack, evilAdult){
+  var instr = (typeof optCardsInstr === "function") ? optCardsInstr(count, mood, pack, evilAdult)
     : "在末尾用 <small> 输出 2-6 个行动选项。";
   var tail = String(reply || "");
   if(tail.length > 1500) tail = tail.slice(-1500); /* 轻量：只带上文末尾 */
@@ -838,9 +1016,9 @@ function optSupplementMessages(reply, count, mood){
 }
 /* 换一批（2026-12-13）：重新生成一批选项，不是新回合。带上旧选项明确要求不重复；
  * 【换一批】标记同时便于诊断日志区分普通补生成与用户主动换批。 */
-function optShuffleMessages(reply, count, mood, prevOptions){
+function optShuffleMessages(reply, count, mood, prevOptions, pack, evilAdult){
   var n = Math.min(6, Math.max(2, parseInt(count, 10) || 4));
-  var instr = (typeof optCardsInstr === "function") ? optCardsInstr(n, mood)
+  var instr = (typeof optCardsInstr === "function") ? optCardsInstr(n, mood, pack, evilAdult)
     : "在末尾用 <small> 输出 2-6 个行动选项。";
   var tail = String(reply || "");
   if(tail.length > 1500) tail = tail.slice(-1500); /* 轻量：只带上文末尾 */
@@ -852,13 +1030,14 @@ function optShuffleMessages(reply, count, mood, prevOptions){
       + "【换一批】请重新构思另一批内容不同的选项。\n" + instr + "\n只输出选项块本身。"}
   ];
 }
-async function supplementOptCards(k, mid, replyText, count, mood){
+async function supplementOptCards(k, mid, replyText, count, mood, pack, evilAdult){
   try{
     if(!mid || !replyText) return;
     if(typeof RP_NET === "undefined" || !RP_NET.complete) return;
     var cfg = (typeof getCfg === "function") ? getCfg() : {};
-    var r = await RP_NET.complete(cfg, optSupplementMessages(replyText, count, mood), 0.7, null,
-      {maxTokens: 320, tag: "optfill"});
+    var rcfg = (typeof getRpCfg === "function") ? (getRpCfg() || {}) : {};
+    var r = await RP_NET.complete(cfg, optSupplementMessages(replyText, count, mood, pack, evilAdult), 0.7, null,
+      {maxTokens: 320, tag: "optfill", reasoningEffort: rcfg.reasoningEffort || ""});
     var oc = (typeof parseAnyOptCard === "function") ? parseAnyOptCard(r) : null;
     if(!oc) return;
     var h = (typeof getHistSafe === "function") ? getHistSafe(k) : [];
@@ -872,10 +1051,101 @@ async function supplementOptCards(k, mid, replyText, count, mood){
     if(typeof chatHistKey === "function" && chatHistKey() === k && typeof renderChat === "function") renderChat();
   }catch(e){ /* 静默：补生成失败不影响正文 */ }
 }
+/* 2026-12-17 roleplay 选项质量兜底：缺失/数量/字数/邪恶标记不合格时,
+ * 只让模型重写或补上选项块一次; 成功则替换/追加并重渲, 失败静默保留原文。 */
+function optRepairMessages(reply, oldFull, issue, count, mood, evilAdult){
+  var instr = (typeof optCardsInstr === "function") ? optCardsInstr(count, mood, "roleplay", evilAdult)
+    : "在末尾用 <roleplay_options> 输出 4-6 个选项。";
+  var tail = String(reply || "");
+  if(tail.length > 1500) tail = tail.slice(-1500);
+  var why = {missing: "正文缺少选项块", count: "选项数量不是 4-6 个", length: "选项内容合计不在 100-200 字", evil: "没有恰好 1 个以【邪恶】开头的邪恶响应"}[issue] || issue;
+  return [
+    {role: "system", content: "你只输出合规的剧情选项块，不续写正文，不解释。"},
+    {role: "user", content: "下面是已经写完的剧情：\n\n" + tail + "\n\n"
+      + (oldFull ? "上一版选项块不合规：\n" + oldFull + "\n\n原因：" + why + "。请重写并替换它。" : "上一版没有选项块（" + why + "）。请在末尾补上选项块。")
+      + "\n" + instr + "\n只输出选项块本身。"}
+  ];
+}
+async function repairRoleplayOptCards(k, mid, replyText, count, mood, evilAdult){
+  try{
+    if(!mid || !replyText || typeof RP_NET === "undefined" || !RP_NET.complete) return;
+    var cur = (typeof parseAnyOptCard === "function") ? parseAnyOptCard(replyText) : null;
+    var issue = (typeof roleplayOptIssue === "function") ? roleplayOptIssue(cur) : "";
+    if(!issue) return;
+    var cfg = (typeof getCfg === "function") ? getCfg() : {};
+    var rcfg = (typeof getRpCfg === "function") ? (getRpCfg() || {}) : {};
+    var r = await RP_NET.complete(cfg, optRepairMessages(replyText, cur ? cur.full : "", issue, count, mood, evilAdult), 0.7, null,
+      {maxTokens: 1800, tag: "optfix", reasoningEffort: rcfg.reasoningEffort || ""});
+    var nc = (typeof parseAnyOptCard === "function") ? parseAnyOptCard(r) : null;
+    if(!nc || !nc.options || nc.options.length < 2) return;
+    var h = (typeof getHistSafe === "function") ? getHistSafe(k) : [];
+    var m = null;
+    for(var i = 0; i < h.length; i++) if(h[i] && h[i].mid === mid){ m = h[i]; break; }
+    if(!m || m.role !== "assistant") return;
+    if(cur && cur.full && String(m.content || "").indexOf(cur.full) >= 0){
+      m.content = String(m.content).replace(cur.full, String(nc.full || "").trim());
+    } else {
+      m.content = String(m.content || "").replace(/\s+$/, "") + "\n\n" + String(nc.full || "").trim();
+    }
+    if(typeof saveHist === "function") saveHist(k, h);
+    if(typeof chatHistKey === "function" && chatHistKey() === k && typeof renderChat === "function") renderChat();
+  }catch(e){ console.warn('[fusheng] optfix', e && e.message || e); }
+}
+/* 2026-12-16: 情绪主体对应的角色卡(单聊=CHAT.name; 穿越=该 NPC 的书内卡) */
+function emoSubjectCard(subject){
+  try{
+    if(!subject) return null;
+    if(CHAT.mode === "single") return (typeof RP !== "undefined" && RP.findCard) ? RP.findCard(CHAT.runId, subject) : null;
+    if(CHAT.mode === "traverse"){
+      const tr = RP_TRAVERSE.get(CHAT.travId);
+      return (tr && typeof RP !== "undefined" && RP.findCard) ? RP.findCard(tr.worldId, subject) : null;
+    }
+  }catch(e){}
+  return null;
+}
+/* 2026-12-16 情绪主体(按角色) 选择: 单聊=对话角色; 穿越=最近一条 assistant 回复里
+ * 出现次数最多的在场 NPC 名(排除玩家扮演的角色/队友); 结果缓存供无名的轮次延续。
+ * 之前误把 travCard(玩家角色) 当主体, 情绪全算到玩家头上, NPC 的愤怒/芥末记不住。 */
+function emoPickSubject(histKey, historyArr){
+  try{
+    if(CHAT.mode === "single") return CHAT.name || "";
+    if(CHAT.mode !== "traverse") return "";
+    const trav = RP_TRAVERSE.get(CHAT.travId); if(!trav) return "";
+    const run = ((window.__DATA__||{}).runs||{})[trav.worldId || ""] || {};
+    /* 2026-12-16: 候选 NPC 用该书的全部角色卡名(水浒 run.characters 只有 10 个主角, 但卡有 105 张;
+       只按 run.characters 会把 项充/李衮 这类在场配角漏掉 → subject 空)。 */
+    const __cards = ((window.__DATA__||{}).rp_cards||{})[trav.worldId || ""] || [];
+    let cands = __cards.map(function(c){ return c && c.name; }).filter(function(n){ return n && n !== trav.charName; });
+    if(!cands.length) cands = (run.characters || []).filter(function(n){ return n && n !== trav.charName; });
+    try{
+      const __comps = (typeof RP_TRAVERSE2 !== "undefined" && RP_TRAVERSE2.getCompanions) ? (RP_TRAVERSE2.getCompanions(trav.id) || []) : [];
+      if(__comps.length) cands = cands.filter(function(n){ return !__comps.some(function(c){ return c.name === n; }); });
+    }catch(e){}
+    let pick = "";
+    const h = historyArr || [];
+    for(let i = h.length - 1; i >= 0 && !pick; i--){
+      if(!(h[i] && h[i].role === "assistant" && h[i].content)) continue;
+      let best = 0;
+      cands.forEach(function(nm){
+        const cnt = String(h[i].content).split(nm).length - 1;
+        if(cnt > best){ best = cnt; pick = nm; }
+      });
+    }
+    if(!pick){ try{ pick = localStorage.getItem("nd_emotion_subj_" + histKey) || ""; }catch(e){} }
+    if(pick){ try{ localStorage.setItem("nd_emotion_subj_" + histKey, pick); }catch(e){} }
+    return pick;
+  }catch(e){ return ""; }
+}
 window.sendChatText = async (text)=>{
+const cfg = getCfg();
+const meta = window.__chatSendMeta || {};
+window.__chatSendMeta = null;
 text = String(text||"").trim();
 if(!text) return false;
-const cfg = getCfg();
+/* P0-13: 通用发送入口防重锁（单聊/群聊/穿越一致）：同一时刻只允许一轮在飞，
+ * 流式中再点选项/推剧情/自动接话/连点发送都不能开第二轮，避免互相覆盖与旧轮失联。 */
+if(STREAMING || document.getElementById("live")
+  || (typeof REWRITING !== "undefined" && REWRITING)) return false;
 /* v13：群聊处于复盘线程时，先按复盘回答处理；线程不存在就照常走群聊管线。 */
 if(CHAT.mode === "group" && typeof ND_STUDY !== "undefined" && typeof ND_STUDY.reviewThreadForGroup === "function"){
   let __reviewThread = null;
@@ -900,30 +1170,88 @@ try{ if(CHAT.mode === "single" && typeof captureStateSnapshot === "function") ca
 catch(e){ console.warn('[fusheng]', e && e.message || e); }
 setStreaming(true);
 /* P0-4: 本轮独立 signal + 登记在飞代数/会话键 */
+const __epoch0 = (typeof __histEpoch === "number") ? __histEpoch : 0;
 const __sig = streamSignal();
-__liveGen = __sig.__gen; __liveKey = k;
+const __ownGen = __sig.__gen;
+__liveGen = __ownGen; __liveKey = k;
+const __roundAlive = ()=> (typeof __streamRoundAlive === "function")
+  ? __streamRoundAlive(__ownGen, k, __epoch0)
+  : (typeof __curGen === "undefined" || __curGen === __ownGen);
 const t = $("#typing"); if(t) t.remove();
 const isGroup = CHAT.mode==="group";
 const isTrav = CHAT.mode==="traverse";
 if(!isTrav && !isGroup && typeof RP_AMBIENT !== "undefined")
   RP_AMBIENT.markAnswered(CHAT.runId + "|" + CHAT.name); /* 三期：玩家回复 = 主动消息阶梯清零 */
 let speakers = [];
-if(isGroup){
-let lastSp = null;
-for(let i=h.length-1;i>=0;i--){ if(h[i].role==="assistant"&&h[i].speaker){ lastSp = h[i].speaker; break; } }
-const gkey = CHAT.members.slice().sort().join("_");
-const __mutedMap = RP_GROUP.mutedMapFor(CHAT.runId, CHAT.members);
-if(CHAT.forcedSpeaker){ speakers = [CHAT.forcedSpeaker]; }
-else if(RP_GROUP.getOrder(CHAT.runId, gkey)==="list"){
-  const nx = RP_GROUP.nextInList(CHAT.members, lastSp, __mutedMap);
-  speakers = nx ? [nx] : [];
-}else{
-  speakers = RP_GROUP.planSpeakers(text, CHAT.members,
-    RP_GROUP.talkMapFor(CHAT.runId, CHAT.members), lastSp, {maxSpeakers: RP_GROUP.MAX_SPEAKERS, muted: __mutedMap});
+let __hostAutoNext = null;
+let __travAutoNext = null;
+if(isTrav && window.__travAutoNext){ __travAutoNext = window.__travAutoNext; window.__travAutoNext = null; }
+const isGroupHost = isGroup && CHAT.hostEnabled !== false && typeof RP_GROUP_HOST !== "undefined";
+if(isGroupHost){
+  const hs = RP_GROUP_HOST.ensure(k, CHAT.runId, CHAT.members);
+  const nextActor = hs.nextSpeaker || (CHAT.forcedSpeaker ? "cast:" + CHAT.forcedSpeaker : null);
+  let nextMember = nextActor && hs.members.find(m=>m.actorId === nextActor || m.name === nextActor);
+  let __volunteer = null;
+  /* 2026-12-15 自动接话: __hostAutoPick 是上一轮"接话"调度塞进来的下一位;
+   * 只认成员表里的人 (stale/禁言由 begin 再守一次)。 */
+  const __autoPick = window.__hostAutoPick || null;
+  if(__autoPick) window.__hostAutoPick = null;
+  if(!nextMember && __autoPick && __autoPick.speaker){
+    nextMember = hs.members.find(m=>m.name === __autoPick.speaker || m.actorId === "cast:" + __autoPick.speaker);
+    if(nextMember) __hostAutoNext = __autoPick;
+  }
+  if(!nextMember){
+    /* 2026-12-15: 主持模式允许主动举手 —— 抽屉点头名 / 文本 @名字优先;
+     * 没人被点名时, 自然发言按发言欲(禁言不进池, planSpeakers 内部含"被 @ 者优先"),
+     * 按序轮流则取 list 下一位; 全员禁言才提示没有可发言者。 */
+    try{
+      const gkey = CHAT.members.slice().sort().join("_");
+      const mutedMap = (typeof RP_GROUP.mutedMapFor === "function") ? RP_GROUP.mutedMapFor(CHAT.runId, CHAT.members) : {};
+      let lastSp = null;
+      for(let i=h.length-1;i>=0;i--){ if(h[i] && h[i].role==="assistant" && h[i].speaker){ lastSp = h[i].speaker; break; } }
+      let pick = null;
+      if(RP_GROUP.getOrder(CHAT.runId, gkey) === "list"){
+        pick = RP_GROUP.nextInList(CHAT.members, lastSp, mutedMap);
+      }else{
+        const sp = RP_GROUP.planSpeakers(text, CHAT.members, RP_GROUP.talkMapFor(CHAT.runId, CHAT.members), lastSp, {maxSpeakers:1, muted:mutedMap});
+        pick = sp && sp[0];
+      }
+      if(pick){
+        nextMember = hs.members.find(m=>m.name === pick || m.actorId === "cast:" + pick);
+        if(nextMember) __volunteer = pick;
+      }
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  }
+  if(!nextMember){
+    /* 重试/重复提交同一 eventId 要经过 sendGroupHost 的幂等门，而不是被前置校验吞掉。 */
+    if(meta.eventId && typeof RP_GROUP_HOST.isAccepted === "function" && RP_GROUP_HOST.isAccepted(k, meta.eventId)){
+      const duplicate = await RP.sendGroupHost(CHAT.runId, CHAT.members, null, text,
+        {eventId: meta.eventId, history:h, cfg:cfg,
+         budget: {maxContext: rcfg.maxContext, response: rcfg.respTokens, preset: rcfg.preset, stPreset: resolveStPreset()}});
+      setStreaming(false);
+      return duplicate;
+    }
+    setStreaming(false); rpToast("群里现在没有可发言的角色（可解禁或点名）"); return false;
+  }
+  speakers = [nextMember.name];
+  CHAT.forcedSpeaker = null;
+  STREAM_SPEAKER = speakers[0];
+  if(__volunteer) rpToast("没有点名，" + __volunteer + " 举手发言");
+  else if(__hostAutoNext) rpToast(__hostAutoNext.speaker + " 接话");
 }
-if(!speakers.length && CHAT.members.every(nm => __mutedMap[nm])){ setStreaming(false); rpToast("全员禁言中，先在抽屉里解禁一位"); return false; }
-CHAT.forcedSpeaker = null;
-STREAM_SPEAKER = speakers[0] || null;
+if(isGroup && !isGroupHost){
+  /* 兼容旧入口：没有主持模块时仍走旧单轮选人，但不会影响主持首版。 */
+  let lastSp = null;
+  for(let i=h.length-1;i>=0;i--){ if(h[i].role==="assistant"&&h[i].speaker){ lastSp = h[i].speaker; break; } }
+  const gkey = CHAT.members.slice().sort().join("_");
+  const __mutedMap = RP_GROUP.mutedMapFor(CHAT.runId, CHAT.members);
+  if(CHAT.forcedSpeaker) speakers = [CHAT.forcedSpeaker];
+  else if(RP_GROUP.getOrder(CHAT.runId, gkey)==="list"){
+    const nx = RP_GROUP.nextInList(CHAT.members, lastSp, __mutedMap); speakers = nx ? [nx] : [];
+  }else speakers = RP_GROUP.planSpeakers(text, CHAT.members,
+    RP_GROUP.talkMapFor(CHAT.runId, CHAT.members), lastSp, {maxSpeakers: RP_GROUP.MAX_SPEAKERS, muted: __mutedMap});
+  if(!speakers.length){ setStreaming(false); rpToast("没有可发言的角色"); return false; }
+  CHAT.forcedSpeaker = null; STREAM_SPEAKER = speakers[0] || null;
 }
 if(isTrav) STREAM_SPEAKER = "世界";
 showPenWait(); /* v42-10: 发言者已定，刷新等待态名字 */
@@ -939,21 +1267,23 @@ cfg: Object.assign({}, cfg, {maxContext: rcfg.maxContext, summaryModel: rcfg.sum
 history: h,
 temperature: rcfg.temperature, topP: rcfg.topP,
 maxTokens: conciseOn ? Math.min(rcfg.respTokens, 300) : rcfg.respTokens,
+reasoningEffort: rcfg.reasoningEffort || "",
 concise: conciseOn,
-optCards: !!rcfg.optCards, optCount: rcfg.optCount, optMood: rcfg.optMood,
+optCards: !!rcfg.optCards, optCount: rcfg.optCount, optMood: rcfg.optMood, optPack: rcfg.optPack || "native", optEvilAdult: !!rcfg.optEvilAdult,
 plotOutline: activePlotOutline(), scenario: scenarioInstr(), oocOn: rcfg.ooc,
 extraPrompt: diceInstrFor(text, __diceFavor), /* 掷骰判定指令(带骰签时才有; 行动骰吃好感修正) */
+plotDecision: null,
 sceneText: getSceneText(), /* S-7 高权重场景 */
 chapterIdx: getChapterIdx(), /* 章节进度：角色知识截止 */
 userMtype: CHAT.narrMode ? "narr" : (CHAT.asSpeaker ? "npc" : "player"),
 userSpeaker: CHAT.asSpeaker || null,
 pov: CHAT.pov || "player", person: CHAT.person || "second",
-onUserMsg: ()=>{ renderChat(true); },
+onUserMsg: ()=>{ if(__roundAlive()) renderChat(true, {realtime:true}); },
 budget: {maxContext: rcfg.maxContext, response: rcfg.respTokens, preset: rcfg.preset, stPreset: resolveStPreset()},
 signal: __sig, onToken: streamToken,
-onSpeaker: (sp)=>{ STREAM_SPEAKER = sp; showPenWait(); /* v42-10: 群聊下一位提笔 */ },
-onSpeakerDone: ()=>{ saveHist(k, h); renderChat(); },
-onPush: ()=>{ saveHist(k, h); },
+onSpeaker: (sp)=>{ if(__roundAlive()){ STREAM_SPEAKER = sp; showPenWait(); /* v42-10: 群聊下一位提笔 */ } },
+onSpeakerDone: ()=>{ if(!__roundAlive()) return; saveHist(k, h); const live = document.getElementById("live"); renderChat(false, {realtime:true, streamedMid:live && h.length ? h[h.length-1].mid : null}); },
+onPush: ()=>{ if(__roundAlive()) saveHist(k, h); },
 onSystem: (preview, stats)=>{ LAST_SYSTEM = preview + "\n\n【预算】" + JSON.stringify(stats); LAST_STATS = stats; recordLastPrompt(stats); },
 /* PPA 二遍对齐: 档位/模型经由 opts.ppa 透传; onAligning 在气泡上提示"对齐中…" */
 ppa: {mode: rcfg.ppaMode||"key", model: (rcfg.ppaModel||"").trim(), summaryModel: rcfg.summaryModel||""},
@@ -994,7 +1324,7 @@ try{
   }
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 /* P1: 出戏值检测（穿越模式下每次玩家发言都算一次） */
-if(isTrav) travOocCheck(CHAT.travId, text);
+if(isTrav && !__travAutoNext) travOocCheck(CHAT.travId, text);
 /* 统计型反 slop: 上一轮统计出的文风提醒（口头禅计数/整句复读），一次性压尾 */
 const __slopNote = (typeof RP_SLOPSTAT !== "undefined") ? RP_SLOPSTAT.noteFor(k) : "";
 if(__slopNote) sendOpts.extraPrompt = [sendOpts.extraPrompt, __slopNote].filter(Boolean).join("\n");
@@ -1037,20 +1367,61 @@ const __bqBag = (!isTrav && typeof RP_BAGQ !== "undefined") ? RP_BAGQ.bagLine(k)
 const __ngBlock = (isTrav && typeof RP_PLOTRUN !== "undefined" && RP_PLOTRUN.ngPlusBlock)
 ? (function(){ try{ const __t = RP_TRAVERSE.get(CHAT.travId); const __st = __t && __t.plotrunId ? RP_PLOTRUN.load(__t.plotrunId) : null; return __st ? RP_PLOTRUN.ngPlusBlock(__st.runId) : ""; }catch(e){ return ""; } })() : "";
 if(__bqQuest || __bqBag) sendOpts.extraPrompt = [sendOpts.extraPrompt, __bqQuest, __bqBag].filter(Boolean).join("\n");
-const r = isGroup
+/* 判幕诊断：在组装 prompt 前记录本轮前台节点的纯判定结果，供装配透视展示。
+ * explainAdvance 不写状态；真正推进仍在回复成功后的 canAdvance 路径完成。 */
+try{
+  if(isTrav && CHAT && CHAT.travId && typeof RP_PLOTRUN !== "undefined" && typeof RP_PLOTRUN.explainAdvance === "function"){
+    const _travD = RP_TRAVERSE.get(CHAT.travId);
+    const _stD = _travD && _travD.plotrunId ? RP_PLOTRUN.load(_travD.plotrunId) : null;
+    if(_stD && _stD.currentNodeId){
+      const _pickD = window.__plotPick;
+      const _fromOptD = !!(_pickD && _pickD.text === String(text||"").trim() && (Date.now() - _pickD.ts) < 60000);
+      sendOpts.plotDecision = RP_PLOTRUN.explainAdvance(_stD, _stD.currentNodeId, text, {fromOption:_fromOptD});
+    }
+  }
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
+const __emoSubj = (!isGroup && typeof RP_EMOTION !== "undefined") ? emoPickSubject(k, h) : "";
+let __emotionText = (!isGroup && typeof RP_EMOTION !== "undefined") ? RP_EMOTION.prepare(k, __emoSubj) : "";
+/* 2026-12-16 愤怒行为档: 强度×性格×兵器 → 只冷脸/动手/抄家伙(李逵→板斧砍) */
+if(__emotionText && !isGroup && typeof RP_EMOTION.aggressionGuide === "function"){
+  try{
+    const __emoStNow = RP_EMOTION.load(k, __emoSubj);
+    const __emoG = RP_EMOTION.aggressionGuide(__emoStNow.layers, emoSubjectCard(__emoSubj), __emoStNow.grudge);
+    if(__emoG) __emotionText += "\n" + __emoG;
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
+sendOpts.emotionText = __emotionText;
+sendOpts.epistemicText = (!isGroup && typeof RP_EPISTEMIC !== "undefined") ? RP_EPISTEMIC.prepare(k, h, sendOpts.cfg) : "";
+const __preLen = h.length;
+const r = isGroupHost
+? await RP.sendGroupHost(CHAT.runId, CHAT.members, speakers[0], text, Object.assign({}, sendOpts, {eventId: meta.eventId || ("input-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 8)), autoContinue: !!__hostAutoNext, autoPrevName: __hostAutoNext ? __hostAutoNext.prev : ""}))
+: isGroup
 ? await RP.sendGroup(CHAT.runId, CHAT.members, speakers, text, sendOpts)
 : isTrav
 ? await RP.sendTraverse(CHAT.travId, text, {
-  cfg: sendOpts.cfg, history: h, temperature: sendOpts.temperature,
-  topP: sendOpts.topP, maxTokens: sendOpts.maxTokens, budget: sendOpts.budget,
-  optCards: sendOpts.optCards, optCount: sendOpts.optCount, optMood: sendOpts.optMood,
+  cfg: sendOpts.cfg, history: h, temperature: sendOpts.temperature, emotionText: __emotionText, epistemicText: sendOpts.epistemicText,
+  topP: sendOpts.topP, maxTokens: sendOpts.maxTokens, reasoningEffort: sendOpts.reasoningEffort || "", budget: sendOpts.budget,
+  optCards: sendOpts.optCards, optCount: sendOpts.optCount, optMood: sendOpts.optMood, optPack: sendOpts.optPack, optEvilAdult: !!sendOpts.optEvilAdult,
   signal: sendOpts.signal, onToken: sendOpts.onToken, onPush: sendOpts.onPush,
   onUserMsg: sendOpts.onUserMsg, onSystem: sendOpts.onSystem,
   userMtype: CHAT.narrMode ? "narr" : "player",
   ppa: sendOpts.ppa, onAligning: sendOpts.onAligning,
-  extraPrompt: [travExtraPrompt(CHAT.travId, text), diceInstrFor(text), __slopNote, __vNote, __bNote, __seekNote, __bqQuest, __ngBlock].filter(Boolean).join("\n")})
+  autoContinue: !!__travAutoNext,
+  plotDecision: sendOpts.plotDecision,
+  extraPrompt: [travExtraPrompt(CHAT.travId, text, __travAutoNext), diceInstrFor(text), __slopNote, __vNote, __bNote, __seekNote, __bqQuest, __ngBlock].filter(Boolean).join("\n")})
 : await RP.send(CHAT.runId, CHAT.name, text, sendOpts);
-saveHist(k, r.history);
+/* P0-13: 发送等待期间被读档/回溯/清空/导入/切会话作废的旧轮，丢弃迟到结果，不碰新历史 */
+if(!__roundAlive()) return false;
+/* 主持单人提交已在 RP.sendGroupHost 内按 op/revision 写盘；旧回调不能再用自己的快照覆盖当前历史。 */
+if(!isGroupHost) saveHist(k, r.history);
+/* 主持取消/失败在提交边界结束，不能继续触发配图、心跳、成就、统计或其它轮后动作。 */
+if(isGroupHost && (r.aborted || r.stale || r.failed)) return false;
+/* 场景自动配图：正文已返回即先发起（不 await），与落盘/情绪/任务等后处理并行隐藏延迟；
+ * 内部用传入的 r.history 标记 autoTried 并落盘。 */
+try{ if(typeof window.autoSceneImgsAfterSend === "function") window.autoSceneImgsAfterSend(k, r.history, __preLen); }
+catch(e){ console.warn('[fusheng]', e && e.message || e); }
+/* 主持单人提交已在 RP.sendGroupHost 内按 op/revision 写盘；旧回调不能再用自己的快照覆盖当前历史。 */
+if(!isGroupHost) saveHist(k, r.history);
 /* v13：群聊活跃时登记到书包索引（历史搬去 IDB 后仍能按书找到它）。 */
 if(isGroup){
   try{ if(typeof ND_STUDY !== "undefined" && typeof ND_STUDY.registerGroupChat === "function") ND_STUDY.registerGroupChat(CHAT.runId, CHAT.members); }
@@ -1060,6 +1431,20 @@ if(isGroup){
  * 统一下传给编辑/重生调用方；普通 sendChat 不读取此返回值，ghost 重试路径不变。 */
 const __lastReply = r && r.history && r.history[r.history.length - 1];
 const __requestFailed = !!(r && r.failed) || !!(__lastReply && __lastReply.ghost);
+if(!isGroup && !r.aborted && !r.stale && !__requestFailed && __lastReply && __lastReply.role === "assistant" && typeof RP_EMOTION !== "undefined"){
+  /* 2026-12-16 主体显式化: 穿越里情绪是 NPC(母亲) 的, 不是玩家扮演者的:
+   * subject 取 r.history 里出现最多的在场 NPC, 卡片也取 NPC 卡; 单聊 subject=对话角色。 */
+  let __emoOpt = null;
+  try{
+    const __emoSubjAfter = (typeof emoPickSubject === "function") ? emoPickSubject(k, r.history) : "";
+    const __emoCard = (typeof emoSubjectCard === "function") ? emoSubjectCard(__emoSubjAfter) : null;
+    const __emoCb = (__emoCard && typeof RP_EMOTION.cardBrief === "function") ? RP_EMOTION.cardBrief(__emoCard) : "";
+    __emoOpt = {subject: __emoSubjAfter};
+    if(__emoCb) __emoOpt.cardBrief = __emoCb;
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  RP_EMOTION.afterReply(k, r.history, sendOpts.cfg, __emoOpt);
+}
+if(!isGroup && !r.aborted && !r.stale && !__requestFailed && __lastReply && __lastReply.role === "assistant" && typeof RP_EPISTEMIC !== "undefined") RP_EPISTEMIC.afterReply(k, r.history, sendOpts.cfg);
 /* 本轮生成时所在的前台决策点：推进后再比对，节点没变才补选项（见下方） */
 let __decNodeId = "";
 try{
@@ -1070,29 +1455,27 @@ try{
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 /* 走原著线：本轮结束后推进剧情节点（幂等；发送失败/中断不推进） */
 try{
-  if(!r.aborted && !r.failed && CHAT && CHAT.travId && typeof RP_TRAVERSE!=="undefined"){
+  if(!r.aborted && !r.failed && !__requestFailed && CHAT && CHAT.travId && typeof RP_TRAVERSE!=="undefined"){
     const _ts2 = RP_TRAVERSE.get(CHAT.travId);
     if(_ts2 && _ts2.plotrunId && typeof RP_PLOTRUN!=="undefined"){
       const _st2 = RP_PLOTRUN.load(_ts2.plotrunId);
       if(_st2 && _st2.currentNodeId){
-        /* P0-2: 前台节点先过确定性完成判定（选项点击 / 与节点标题·条件关键词重叠），
-         * 未命中则本轮停留：不 completeNode、不落好感/出场/结算，下一轮导演素材
-         * 会带“仍在等待你的决定”。后台事件与死锁保险在 canAdvance 内处理。 */
-        let _fromOpt = false;
+        /* 导演判幕：前台节点每轮由 LLM 判断，并要求本轮原文引文；
+         * 证据守卫失败则停留，不 completeNode、不落好感/出场/结算。 */
         try{
-          const _pk = window.__plotPick;
-          if(_pk && _pk.text === String(text||"").trim() && (Date.now() - _pk.ts) < 60000) _fromOpt = true;
+          /* 选项标记只用于消费一次，不能绕过本轮导演判定。 */
           window.__plotPick = null;
         }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-        const _adv = RP_PLOTRUN.canAdvance(_st2, _st2.currentNodeId, text, {fromOption:_fromOpt});
+        const _adv = await RP_PLOTRUN.judgeAdvance(_st2, _st2.currentNodeId,
+          (r && r.history) || h, {cfg:cfg, chatId:k});
         if(_adv.ok){
         const _wasFin = RP_PLOTRUN.isFinished(_st2);
         const _doneNodeId = _st2.currentNodeId;
         const _fateRec = (_st2.fate && _st2.fate[_doneNodeId]) || null;
+        const _playerDriven = typeof RP_PLOTRUN.hasPlayerChoice === "function" && RP_PLOTRUN.hasPlayerChoice(_adv);
         RP_PLOTRUN.completeNode(_st2, _st2.currentNodeId, text);
-        /* 一期裁定：好感只认系统事件——节点完成给在场演员落账
-           （背景 +4 / 前台决策 +6 / 命运节点 +8 且可越一阶），走事件通道裁定 */
-        try{
+        /* 关系奖励只在玩家参与推进时入账；后台自动织入与死锁强制推进只推进节点。 */
+        if(_playerDriven) try{
           const _dn = RP_PLOTRUN.nodeById(_st2.runId, _doneNodeId);
           const _isFate = typeof RP_FATE !== "undefined" && !!(_dn && RP_FATE.isFateNode(_dn));
           const _amt = _isFate ? 8 : (_dn && _dn.execution === "foreground" ? 6 : 4);
@@ -1125,7 +1508,7 @@ try{
             const _dn2 = RP_PLOTRUN.nodeById(_st2.runId, _doneNodeId);
             const _kind2 = RP_BONDS.kindForTitle(_dn2 && _dn2.title)
               || ((typeof RP_FATE !== "undefined" && _dn2 && RP_FATE.isFateNode(_dn2)) ? "羁绊" : null);
-            if(_kind2) RP_BONDS.add(_st2.runId, _actors2[0], _actors2[1], _kind2, _dn2.title || "");
+            if(_playerDriven && _kind2) RP_BONDS.add(_st2.runId, _actors2[0], _actors2[1], _kind2, _dn2.title || "");
           }
           /* 故事时间衰减：世界时钟跨天时，缺席者好感缓降（阶段下限由裁定层守） */
           if(typeof RP_BONDS !== "undefined" && typeof RP_WORLDSIM !== "undefined"){
@@ -1173,6 +1556,15 @@ try{
     }
   }
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+/* 2026-12-17 roleplay 选项质量兜底：回复落盘后校验，缺失/不合规时后台重写一次 */
+try{
+  if(sendOpts.optCards && sendOpts.optPack === "roleplay" && r && !r.aborted && !r.failed){
+    const _laRP = r.history && r.history[r.history.length - 1];
+    if(_laRP && _laRP.role === "assistant" && !_laRP.ghost){
+      repairRoleplayOptCards(k, _laRP.mid, _laRP.content, sendOpts.optCount, sendOpts.optMood || "none", !!sendOpts.optEvilAdult);
+    }
+  }
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 /* 前台决策点：节点推进判定之后再查——本轮回复若没带选项块，后台补一轮（失败静默，
  * 不阻塞正文）。只补「生成时那个决策点仍在等待」的轮次：节点已推进说明这条回复是
  * 对玩家选择的收束，选项该等下一轮新节点呈现时再出，避免拿旧节点上下文硬凑。 */
@@ -1182,8 +1574,9 @@ try{
     const _la = r.history && r.history[r.history.length - 1];
     if(_dn1 && _dn1.id === __decNodeId
       && _la && _la.role === "assistant" && !_la.ghost
+      && (sendOpts.optPack || "native") !== "roleplay"
       && !(typeof parseAnyOptCard === "function" && parseAnyOptCard(_la.content))){
-      supplementOptCards(k, _la.mid, _la.content, 3, sendOpts.optMood || "none");
+      supplementOptCards(k, _la.mid, _la.content, 3, sendOpts.optMood || "none", sendOpts.optPack || "native", !!sendOpts.optEvilAdult);
     }
   }
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -1198,7 +1591,7 @@ try{
  * 连演额度 5 轮，手动消息刷新额度；离开会话/关开关即停。 */
 try{
   const AG = window.__autoGroup;
-  if(isGroup && AG && AG.on && !r.aborted && !r.failed){
+  if(isGroup && !isGroupHost && AG && AG.on && !r.aborted && !r.failed){
     if(text !== AUTO_GROUP_TEXT) AG.left = 5;
     if(AG.left > 0){
       AG.left--;
@@ -1213,14 +1606,98 @@ try{
     }
   }
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+/* 群聊主持·接话 (2026-12-15): 本轮说完后, 别的角色可自愿接上一位的话。
+ * - 每人按自己的发言欲(0-100)掷一次: 中了才算举手; 0 永不举手, 禁言不入池
+ * - 连续接话最多 2 轮 (window.__hostAutoState.left); 用户手动发言重置为 2
+ * - 下一轮用 window.__hostAutoPick 传 {speaker, prev}; sendChatText 走 sendGroupHost(autoContinue)
+ *   不插入用户消息; 停止主持(PAUSED)/切会话/流未结束都会让定时器放弃
+ * - 抽屉开关: localStorage nd_ghandraise_<runId>_<gkey> = "0" 关 */
+try{
+  if(isGroupHost && r && !r.aborted && !r.failed && !r.duplicate){
+    if(!__hostAutoNext) window.__hostAutoState = {left: 2};
+    const HS = window.__hostAutoState || (window.__hostAutoState = {left: 2});
+    const gkeyHR = (CHAT.members||[]).slice().sort().join("_");
+    let HRon = true;
+    try{ HRon = localStorage.getItem("nd_ghandraise_" + CHAT.runId + "_" + gkeyHR) !== "0"; }catch(e2){}
+    const meHR = speakers[0];
+    if(HRon && HS.left > 0 && typeof RP_GROUP !== "undefined"){
+      const mutedHR = RP_GROUP.mutedMapFor ? RP_GROUP.mutedMapFor(CHAT.runId, CHAT.members) : {};
+      const candHR = [];
+      (CHAT.members || []).forEach(function(nm2){
+        if(nm2 === meHR || (mutedHR && mutedHR[nm2])) return;
+        let tv2 = RP_GROUP.getTalk ? RP_GROUP.getTalk(CHAT.runId, nm2) : 50;
+        if(tv2 == null || isNaN(tv2)) tv2 = 50;
+        tv2 = Math.max(0, Math.min(100, tv2));
+        if(Math.random() * 100 < tv2) candHR.push(nm2);
+      });
+      if(candHR.length){
+        HS.left--;
+        const nxtHR = candHR[Math.floor(Math.random() * candHR.length)];
+        const keyHR = k, leftHR = HS.left;
+        setTimeout(function(){
+          try{
+            if(CHAT.mode !== "group" || chatHistKey() !== keyHR || STREAMING) return;
+            if(!window.__hostAutoState || window.__hostAutoState.left !== leftHR) return;
+            let snapHR = null;
+            try{ snapHR = RP_GROUP_HOST.snapshot(keyHR, CHAT.runId, CHAT.members); }catch(e3){}
+            if(snapHR && snapHR.scheduler && snapHR.scheduler.phase === "PAUSED") return;
+            window.__hostAutoPick = {speaker: nxtHR, prev: meHR};
+            window.sendChatText(AUTO_GROUP_TEXT);
+          }catch(e3){ console.warn('[fusheng]', e3 && e3.message || e3); }
+        }, 1200);
+      }
+    }
+  }
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
+/* 组团·队友自动接话 (2026-12-15): 一轮说完后, 某位队友可按活跃度主动接上话 (至多 1 次)。
+ * 跟群聊接话同款: 不插 user 气泡; 用 window.__travAutoNext 传 {name, prev};
+ * 用户下一条消息 / 切会话 / 流未结束都会让旧定时器放弃; 不连庄 (上一轮说过的跳过)。 */
+try{
+  if(isTrav && r && !r.aborted && !r.failed && typeof RP_TRAVERSE2 !== "undefined" && CHAT.mode === "traverse"){
+    const lastMsgT = r.history && r.history[r.history.length - 1];
+    if(!(lastMsgT && lastMsgT.ghost)){
+      const compsT = RP_TRAVERSE2.getCompanions(CHAT.travId) || [];
+      if(compsT.length){
+        if(!__travAutoNext) window.__travAutoState = {left: 1};
+        const HT = window.__travAutoState || (window.__travAutoState = {left: 1});
+        const meT = window._travLastSpeaker || "";
+        if(HT.left > 0){
+          const candT = [];
+          compsT.forEach(function(c){
+            if(c.name === meT) return;
+            let tv = (c.talk == null) ? 50 : c.talk;
+            tv = Math.max(0, Math.min(100, tv));
+            if(Math.random() * 100 < tv) candT.push(c.name);
+          });
+          if(candT.length){
+            const nxtT = candT[Math.floor(Math.random() * candT.length)];
+            const keyT = k, leftT = HT.left - 1;
+            HT.left = leftT;
+            setTimeout(function(){
+              try{
+                if(CHAT.mode !== "traverse" || chatHistKey() !== keyT || STREAMING) return;
+                if(!window.__travAutoState || window.__travAutoState.left !== leftT) return;
+                window.__travAutoNext = {name: nxtT, prev: meT};
+                if(typeof rpToast === "function") rpToast(nxtT + " 接话");
+                window.sendChatText(AUTO_GROUP_TEXT);
+              }catch(e3){ console.warn('[fusheng]', e3 && e3.message || e3); }
+            }, 1200);
+          }
+        }
+      }
+    }
+  }
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 achvUnlock("first_chat");
 try{ hbAfterSend(); }catch(e){ console.warn('[fusheng]', e && e.message || e); } /* Tier3-25: 心跳轮次计数（仅前台，不阻塞） */
 if(r.aborted){
-/* P0-3: 读失败时只提示、不写回（不能拿空数组覆盖真实历史） */
-let hh = null;
-try{ hh = getHist(k); }catch(e2){ rpToast("聊天记录读取失败"); }
-if(hh){ hh.push({role:"assistant", content:"（已停止生成）", ts:Date.now()}); saveHist(k, hh); }
-}else if(getRpCfg().ttsAuto){
+/* 主持首版停止只保留已接纳的用户输入；不追加旧任务的停止占位。 */
+if(!isGroupHost){
+  let hh = null;
+  try{ hh = getHist(k); }catch(e2){ rpToast("聊天记录读取失败"); }
+  if(hh){ hh.push({role:"assistant", content:"（已停止生成）", ts:Date.now()}); saveHist(k, hh); }
+}
+}else if(getRpCfg().ttsAuto && !isGroupHost){
 /* P1-1: 自动朗读 AI 回复。2026-11-24 L0：改走静默版 autoTtsMsg
  * （本地优先/分段排队/支持只念对白/失败不弹窗），无此函数时回落 ttsMsg。 */
 const li = r.history.length-1;
@@ -1228,17 +1705,87 @@ if(r.history[li] && r.history[li].role==="assistant"){ try{ if(window.autoTtsMsg
 }
 return !__requestFailed;
 }catch(e){
+/* P0-13: 已作废的旧轮即使抛错也不得再往新历史写 ghost */
+if(typeof __roundAlive === "function" && !__roundAlive()) return false;
 /* P0-3: 读失败时只提示、不写回 */
 let hh = null;
 try{ hh = getHist(k); }catch(e2){ rpToast("聊天记录读取失败"); }
-if(hh){ hh.push({role:"assistant", speaker: (speakers[0]||null), ghost:true, content:(typeof RP!=="undefined" && RP.errText ? RP.errText(e) : `⚠️ 出错了：${e.message}`), ts:Date.now()}); saveHist(k, hh); }
+if(hh && !isGroupHost){ hh.push({role:"assistant", speaker: (speakers[0]||null), ghost:true, content:(typeof RP!=="undefined" && RP.errText ? RP.errText(e) : `⚠️ 出错了：${e.message}`), ts:Date.now()}); saveHist(k, hh); }
 else{ rpToast("发送失败："+e.message); }
 return false;
 }finally{
-/* P0-3: 收尾必须执行——setStreaming(false) 进 finally，任何异常都不能让输入框永久锁死 */
-STREAM_SPEAKER = null;
-setStreaming(false);
-renderChat();
+/* P0-3/P0-13: 只清理自己这轮的锁与渲染；已被新轮/破坏性操作接管的旧轮不得释放新锁 */
+if(typeof __curGen === "undefined" || __curGen === __ownGen){
+  STREAM_SPEAKER = null;
+  setStreaming(false);
+  if(typeof chatHistKey === "undefined" || chatHistKey() === k) renderChat(false, {realtime:true});
+  try{ if(typeof window.refreshPlotHud === "function") window.refreshPlotHud(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
 }
 };
 /* 剧情线编辑器 v27: 原著剧情大纲, 读者可自行编辑 */
+
+/* 幕间承接：进入下一幕时不重新选身份、不丢上一幕聊天记录。
+ * 复用当前穿越会话（同一 travId / 同一历史 key），只把 plotrunId 指到新幕的 state，
+ * 追加上一幕的分隔 + 新幕预生成开场白；魂穿保留 charName，走原著线保留 identityId。 */
+window.__plotlineNextStageImpl = async function(runId, stageId){
+  let prev = null;
+  try{ prev = (typeof CHAT !== "undefined" && CHAT && CHAT.travId) ? RP_TRAVERSE.get(CHAT.travId) : null; }catch(e){ prev = null; }
+  if(!prev || prev.worldKind !== "book" || prev.worldId !== runId || (prev.mode !== "plotline" && prev.mode !== "soul")){
+    try{ plotlineStart(runId, stageId, ""); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    return;
+  }
+  let st = null, title = stageId;
+  try{ st = RP_PLOTRUN.start(runId, stageId); const s0 = RP_PLOTRUN.listStages(runId).find(x=>x.id===stageId); if(s0 && s0.title) title = s0.title; }catch(e){ console.warn('[fusheng]', e && e.message || e); return; }
+  const tr = Object.assign({}, prev, {plotrunId: st.id, anchorTitle: title});
+  try{ RP_TRAVERSE.save(tr); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  const k = chatHistKey();
+  let opening = "";
+  try{
+    const cfg = (typeof getCfg === "function") ? getCfg() : {};
+    const call = (typeof window.travOpeningCall === "function") ? window.travOpeningCall : ((c,m,t)=>RP_NET.complete(c,m,t));
+    opening = await RP_TRAVERSE.genOpening(tr, cfg, call, { budget: { maxContext: (typeof getRpCfg==="function" ? getRpCfg().maxContext : 0), response: (typeof getRpCfg==="function" ? getRpCfg().respTokens : 0), stPreset: (typeof resolveStPreset==="function" ? resolveStPreset() : null) } });
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  if(!opening) opening = RP_TRAVERSE.offlineOpening(tr);
+  const parsed = RP_TRAVERSE.parseWsBlock(opening);
+  try{ if(parsed.patch) RP_TRAVERSE.saveState(tr.id, RP_TRAVERSE.mergeState(RP_TRAVERSE.getState(tr.id), parsed.patch)); }catch(e){}
+  let h; try{ h = getHistSafe(k); }catch(e){ h = []; }
+  if(!Array.isArray(h)) h = [];
+  const div = (typeof plotlineDivMsg === "function") ? plotlineDivMsg(tr) : null;
+  const msg = {mid:(typeof nextMsgId === "function" ? nextMsgId() : "m" + Date.now().toString(36)), role:"assistant", content: parsed.clean || opening, ts: Date.now()};
+  saveHist(k, h.concat(div ? [div, msg] : [msg]));
+  CHAT = {mode:"traverse", travId: tr.id};
+  setNav("chat");
+};
+/* 从选幕列表进入一幕时，若同一本书已有旅人/魂穿会话，直接承接到新幕，不再弹选身份页。 */
+window.__plotlineCarrySession = function(runId, stageId, plotrunId){
+  try{
+    for(const t of RP_TRAVERSE.recent()){
+      if(t && t.mode && (t.mode === "plotline" || t.mode === "soul") && t.worldKind === "book" && t.worldId === runId && (t.identityId || t.charName)){
+        let title = "走原著线";
+        try{ const s0 = RP_PLOTRUN.listStages(runId).find(x=>x.id===stageId); if(s0 && s0.title) title = s0.title; }catch(e){}
+        const base = {worldKind:"book", worldId:runId, worldName:t.worldName || runId, anchorTitle:title, plotrunId:plotrunId, directorMode:t.directorMode || "rewrite"};
+        if(t.mode === "soul") return RP_TRAVERSE.newSession(Object.assign(base, {mode:"soul", charName:t.charName || ""}));
+        return RP_TRAVERSE.newSession(Object.assign(base, {mode:"plotline", charName:"", identityId:t.identityId || ""}));
+      }
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return null;
+};
+
+/* 章节标签（HUD）在幕间自动续接后即时刷新，不用重进聊天 */
+window.refreshPlotHud = function(){
+  try{
+    if(typeof CHAT === "undefined" || !CHAT || CHAT.mode !== "traverse") return;
+    const chip = document.querySelector("#chathead .plotchip");
+    if(!chip) return;
+    const t = RP_TRAVERSE.get(CHAT.travId);
+    if(!t || !t.plotrunId || typeof RP_PLOTRUN === "undefined") return;
+    const st = RP_PLOTRUN.load(t.plotrunId);
+    if(!st) return;
+    const tmp = document.createElement("div");
+    tmp.innerHTML = RP_PLOTRUN.hudHTML(st);
+    const n = tmp.firstElementChild;
+    if(n) chip.replaceWith(n);
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+};

@@ -75,7 +75,7 @@ t("取消宽度远小于面板（非整行大按钮）", sheet.cancelW < sheet.s
 t("取消排在开场之后（底部）", sheet.cancelAfterOps);
 await page.locator("#opensheet.on .opitem").first().tap();
 await page.waitForSelector("#chatlog", { timeout: 15000 });
-t("点 .opitem 仍能进聊", true);
+t("点 .opitem 仍能进聊", await page.evaluate(() => !!document.getElementById("chatlog")));
 
 console.log(`uiclarity e2e: ${pass} pass, ${fail} fail`);
 await browser.close();

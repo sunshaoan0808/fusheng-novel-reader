@@ -328,6 +328,33 @@ const narrowNav = await page.evaluate(() => ({
 t("320px 五栏不横向溢出", narrowNav.docW <= narrowNav.vw + 1);
 t("320px 五项各自 ≥44px 可点", narrowNav.rects.every(r => r.w >= 44));
 
+/* 单题复习也是一屏一事：目标卡直达、隐藏全局栏、退出清除整屏态。 */
+await page.setViewportSize({ width: 360, height: 800 });
+const reviewId = await page.evaluate(() => {
+  const cid = "import-e2e";
+  const L = ND_STUDY.lessonById(cid);
+  let s = ND_STUDY.readSession(cid) || ND_STUDY.startLesson(cid, Date.now() - 86400000);
+  const card = ND_STUDY.ensureReviewCard(s, L, L.kps[0], Date.now() - 86400000);
+  card.due = Date.now() - 1000;
+  card.status = "pending";
+  ND_STUDY.save(s);
+  openStudy("review", { courseId: cid, reviewId: card.id }, "today");
+  return card.id;
+});
+await page.waitForTimeout(350);
+const reviewScreen = await page.evaluate(() => ({
+  route: STUDY_NAV.route,
+  mode: document.body.classList.contains("studyreviewmode"),
+  navHidden: getComputedStyle(document.getElementById("mainnav")).display === "none",
+  target: !!document.querySelector(".study-review-q"),
+  count: __studyReviewUI.total
+}));
+t("目标闪卡直达独立复习屏并隐藏底栏", reviewScreen.route === "review" && reviewScreen.mode
+  && reviewScreen.navHidden && reviewScreen.target && reviewScreen.count >= 1);
+await page.evaluate(() => studyBack());
+await page.waitForTimeout(250);
+t("离开单题复习清除整屏态", !await page.evaluate(() => document.body.classList.contains("studyreviewmode")));
+
 t("无页面脚本异常", errors.length === 0);
 
 /* 12) 冷加载失败可重试；加载中切聊天不被迟到回调盖回 */

@@ -31,7 +31,7 @@ t("开场选择：openSheet 调用排序且仍传原下标",
 t("开场选择：pickOpening 记录明确选择", character.indexOf("prefRecordOpening(runId, name, idx") >= 0);
 t("开场选择：随机开场仍走 -1，不被排序改写",
   character.indexOf("pickOpening('${jq(runId)}','${jq(name)}',-1)") >= 0);
-t("常聊角色：showChat 记录单聊角色", read("js/app_chat_core.js").indexOf("prefRecordChar(CHAT.runId, CHAT.name)") >= 0);
+t("常聊角色：showChat 记录单聊角色", read("js/app_chat_core.js").indexOf("prefRecordChar(__chatRunAfterPaint, __chatNameAfterPaint)") >= 0);
 t("剧情分支：pickOption 记录实际点下的选项", read("js/app_plotline.js").indexOf("prefRecordOption(oc.options[oi]") >= 0);
 const study = read("js/app_study.js");
 t("同修课题：renderStudy 记录课程", study.indexOf("prefRecordStudy(L)") >= 0);

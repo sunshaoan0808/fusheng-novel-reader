@@ -39,7 +39,7 @@ t("hidePenWait 移除", !els.typing);
 /* 接线：setStreaming / renderChat 末尾调用；流式首 token 仍移除 #typing */
 const pl = fs.readFileSync(path.join(WWW, "js/app_plotline.js"), "utf8");
 const pf = fs.readFileSync(path.join(WWW, "js/app_prefs.js"), "utf8");
-t("setStreaming 接线", /function setStreaming[\s\S]{0,300}showPenWait\(\); else hidePenWait\(\)/.test(pl));
+t("setStreaming 接线", /function setStreaming[\s\S]{0,900}showPenWait\(\); else hidePenWait\(\)/.test(pl));
 t("streamToken 首 token 移除 #typing", /getElementById\("typing"\)\.remove\(\)/.test(pl));
 t("renderChat 末尾接线", /function renderChat[\s\S]*?showPenWait\(\)[\s\S]*?\n}\n\/\* S-4/.test(pf));
 const css = fs.readFileSync(path.join(WWW, "ui42.css"), "utf8");

@@ -53,17 +53,33 @@
 }
 .wh-link:active{ opacity:.7; }
 
-/* ---------- 空状态宽卡（现在/书架/日记/选角共用） ---------- */
+/* ---------- 空状态宽卡（现在/书架/日记/选角共用，Top10 #10 收口实线精装卡+主次双列栅格） ---------- */
 .wh-empty-wide{
-  border:1px dashed var(--line); border-radius:var(--r-xl);
-  background:radial-gradient(120% 90% at 50% 0%, var(--gold-a08), transparent 60%), var(--card);
-  padding:24px 20px; margin:6px 0 12px;
+  border:1px solid var(--line); border-radius:var(--r);
+  background:radial-gradient(120% 85% at 50% 0%, var(--gold-a08), transparent 62%),
+             linear-gradient(180deg, var(--card2), var(--card));
+  box-shadow:var(--shadow-s);
+  padding:26px 20px 22px; margin:12px 0 12px;
 }
-.wh-ew-k{ font-size:calc(11px * var(--fs)); color:var(--gold); letter-spacing:.16em; margin-bottom:6px; }
+.wh-ew-ic{
+  width:36px; height:36px; border-radius:10px;
+  display:inline-flex; align-items:center; justify-content:center;
+  background:var(--gold-a08); border:1px solid var(--gold-a30);
+  color:var(--gold); margin-bottom:12px;
+}
+.wh-ew-ic .ic{ vertical-align:0; }
+.wh-ew-k{ font-size:calc(12px * var(--fs)); color:var(--gold); letter-spacing:.16em; margin-bottom:6px; }
 .wh-ew-t{ font-family:var(--serif); font-size:calc(20px * var(--fs)); color:var(--ink); font-weight:600; letter-spacing:.06em; }
 .wh-ew-d{ font-size:calc(12.5px * var(--fs)); color:var(--ink-dim); line-height:1.8; margin-top:8px; }
-.wh-ew-acts{ display:flex; flex-wrap:wrap; gap:8px; margin-top:14px; }
-.wh-ew-acts .btn{ flex:1 1 128px; }
+.wh-ew-acts{ display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:18px; }
+.wh-ew-acts .btn{
+  display:inline-flex; align-items:center; justify-content:center; gap:6px;
+  min-height:44px; padding:0 14px;
+}
+/* 唯一主入口（非 ghost）独占首行宽按钮，下方两个次入口双列对称 */
+.wh-ew-acts .btn:first-child:not(.ghost){ grid-column:1 / -1; }
+.wh-ew-acts .btn.ghost .ic{ color:var(--ink-dim); vertical-align:0; }
+.wh-ew-acts .btn:not(.ghost) .ic{ vertical-align:0; }
 
 /* ---------- 世界卡与角色 ---------- */
 .wh-worldcard{
@@ -118,9 +134,6 @@
 .wh-diary-title{ font-family:var(--serif); font-size:calc(15px * var(--fs)); color:var(--ink); margin-top:6px; }
 .wh-diary-body{ font-size:calc(12.5px * var(--fs)); color:var(--ink-dim); line-height:1.8; margin-top:6px; white-space:pre-wrap; overflow-wrap:anywhere; }
 
-/* ---------- 设置里的首页开关 ---------- */
-.wh-sethome .row{ display:flex; align-items:center; gap:14px; }
-
 /* ---------- 首启仪式 ---------- */
 .worldob{
   position:fixed; inset:0; z-index:var(--z-modal); display:flex; align-items:center; justify-content:center;
@@ -132,8 +145,8 @@
 .wob-card{
   width:100%; max-width:440px; max-height:86vh; overflow:auto; -webkit-overflow-scrolling:touch;
   background:linear-gradient(180deg,var(--card2),var(--card));
-  border:1px solid var(--gold-deep); border-radius:calc(var(--r) + 4px);
-  box-shadow:var(--shadow-l); padding:22px 20px 18px;
+  border:1px solid var(--gold-deep); border-radius:var(--r-xl);
+  box-shadow:var(--shadow-sheet); padding:var(--sp-4);
 }
 .wob-dots{ display:flex; gap:6px; justify-content:center; margin-bottom:16px; }
 .wob-dots span{ width:22px; height:3px; border-radius:2px; background:var(--line); }
@@ -294,7 +307,7 @@
 .qcfg-card{
   position:relative; width:100%; max-width:520px; max-height:88vh; overflow:auto;
   background:var(--bg2); border:1px solid var(--line); border-bottom:0;
-  border-radius:20px 20px 0 0; padding:20px 18px calc(18px + env(safe-area-inset-bottom));
+  border-radius:var(--r-xl) var(--r-xl) 0 0; padding:20px 18px calc(18px + env(safe-area-inset-bottom));
   box-shadow:var(--shadow-sheet);
   animation:qcfgin calc(var(--dur-ui) * var(--anim-mult,1)) var(--ease-enter) both;
 }
@@ -325,5 +338,5 @@
 .qcfg-setcard .btn{ margin-top:8px; }
 @media (min-width:640px){
   .qcfg{ align-items:center; }
-  .qcfg-card{ border-radius:18px; border-bottom:1px solid var(--line); padding-bottom:18px; max-width:460px; }
+  .qcfg-card{ border-radius:var(--r-xl); border-bottom:1px solid var(--line); padding-bottom:18px; max-width:460px; }
 }

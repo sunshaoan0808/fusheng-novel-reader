@@ -1,5 +1,9 @@
-/* 元测试夹具：下列三种恒真形态必须被 tests/test_no_vacuous.js 检出 */
+/* 元测试夹具：下列恒真形态必须被 tests/test_no_vacuous.js 检出 */
 t("夹具：恒真断言", true);
 assert(anyText.includes(""));
 assert(anyText.indexOf("") === 0);
+t("夹具：cond || true", cond || true);
+assert(cond && false);
+assert.ok(true);
+t("夹具：t(..., 1)", 1);
 // 注释里的 .includes("") 与 t("x", true) 不应计入

@@ -229,7 +229,12 @@ function summarySetConfig(a){
 
 /* ================= 聊天消息操作 ================= */
 function inChat(){
-  try{ return !!(typeof CHAT !== "undefined" && CHAT && CHAT.name); }catch(e){ return false; }
+  try{
+    if(typeof CHAT === "undefined" || !CHAT) return false;
+    if(CHAT.mode === "traverse") return !!CHAT.travId;
+    if(CHAT.mode === "group") return !!(CHAT.runId && CHAT.members && CHAT.members.length);
+    return !!CHAT.name;
+  }catch(e){ return false; }
 }
 function histKeyNow(){
   try{ if(typeof chatHistKey === "function") return chatHistKey(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -246,14 +251,17 @@ function cmdChatSend(args){
       .catch(function(e){ return "发送失败：" + (e && e.message || e); });
   return "已把这条用户消息发进当前聊天：" + cut(text, 60);
 }
-function cmdChatRegen(){
+async function cmdChatRegen(args){
   if(!inChat()) return "当前不在聊天里，没有可重生的回复。";
   if(typeof regenMsg !== "function") return "重生函数 regenMsg 不可用。";
-  var p = regenMsg();
-  if(p && typeof p.then === "function")
-    return p.then(function(){ return "已重生最后一条 AI 回复。"; })
-      .catch(function(e){ return "重生失败：" + (e && e.message || e); });
-  return "已重生最后一条 AI 回复。";
+  var instruction = String((args && args.instruction) || "").trim();
+  try{
+    var ok = await regenMsg(instruction);
+    if(ok === false) return "重生未完成，原回复已保留；请查看聊天提示后重试。";
+    var k = histKeyNow(), h = k && typeof getHist === "function" ? getHist(k) : [];
+    var last = h.slice().reverse().find(function(m){ return m && m.role === "assistant"; });
+    return "已重生最后一条 AI 回复。" + (last ? "\n[新回复]\n" + cut(last.content, 2000) : "");
+  }catch(e){ return "重生失败：" + (e && e.message || e); }
 }
 function resolveMsgIndex(args, h){
   args = args || {};
@@ -479,6 +487,23 @@ var DISTILL_FULL_MIN_IMPORTANCE = 7;   // 与 distill_ui.js:570 同一口径
 function lsJSON(k, dft){
   try{ var s = lsGet(k); return s ? JSON.parse(s) : dft; }catch(e){ return dft; }
 }
+/* nd_package_* 兜底读：优先 RP_STORE.getSync（真搬家后 LS 副本已删，读 LS 会空），
+ * 无值再回落 localStorage（范式同 distill_package.js _storeGet）。 */
+function pkgStoreGet(k){
+  var s = null;
+  try{
+    if(typeof RP_STORE !== "undefined" && RP_STORE){
+      s = (RP_STORE.getSync || RP_STORE.cacheGet).call(RP_STORE, k);
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  if(s == null){
+    try{ s = localStorage.getItem(k); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  }
+  return s;
+}
+function pkgJSON(k, dft){
+  try{ var s = pkgStoreGet(k); return s ? JSON.parse(s) : dft; }catch(e){ return dft; }
+}
 function lsSetJSON(k, v){
   try{ localStorage.setItem(k, JSON.stringify(v)); return true; }catch(e){ return false; }
 }
@@ -514,13 +539,13 @@ function ensureDistillDiscover(){
 /* ---- 剧本包读取：优先公开模块，模块未加载时回落 localStorage ---- */
 function distillPkgList(){
   try{ if(distillPkgReady()) return DISTILL_PACKAGE.listPackages() || []; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  var a = lsJSON("nd_package_index", []);
+  var a = pkgJSON("nd_package_index", []);
   return Array.isArray(a) ? a : [];
 }
 function distillPkgGet(id){
   if(!id) return null;
   try{ if(distillPkgReady()){ var p = DISTILL_PACKAGE.getPackage(id); if(p) return p; } }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  return lsJSON("nd_package_" + id + "_meta", null);
+  return pkgJSON("nd_package_" + id + "_meta", null);
 }
 function distillPkgSave(pkg){
   if(!pkg || !pkg.id) return false;
@@ -536,7 +561,7 @@ function distillCardStats(pkgId, pkg){
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var chars = (pkg && pkg.characters) || [], done = 0;
   chars.forEach(function(c){
-    try{ if(localStorage.getItem("nd_package_" + pkgId + "_char_" + c.name)) done++; }catch(e){}
+    try{ if(pkgStoreGet("nd_package_" + pkgId + "_char_" + c.name)) done++; }catch(e){}
   });
   return {done: done, total: chars.length};
 }
@@ -915,18 +940,53 @@ async function cmdDistillDiscover(args){
 }
 
 /* ================= distill_start / distill_upgrade ================= */
-async function cmdDistillStart(){
+/* 助手停止信号 → 中止本轮新起的蒸馏 run：工具 run 里 await 的是整条蒸馏链，
+ * 只掐助手自己的 LLM AbortController 停不了它；这里把停止事件接到
+ * DISTILL_UI.abortRunning。开跑前记下已有 run，只中止新增的，后台原有
+ * 蒸馏不受影响。宿主没有 onStop（旧调用/单测）时保持原样。 */
+function distillStopWatch(ctx){
+  try{
+    if(!ctx || typeof ctx.onStop !== "function") return;
+    if(typeof DISTILL_UI === "undefined" || !DISTILL_UI) return;
+    var before = (typeof DISTILL_UI.runningIds === "function") ? DISTILL_UI.runningIds() : null;
+    ctx.onStop(function(){
+      try{
+        if(typeof DISTILL_UI.abortRunning !== "function") return;
+        if(before && typeof DISTILL_UI.runningIds === "function"){
+          var now = DISTILL_UI.runningIds() || [];
+          var fresh = now.filter(function(id){ return before.indexOf(id) < 0; });
+          if(fresh.length) DISTILL_UI.abortRunning(fresh);
+          return;
+        }
+        DISTILL_UI.abortRunning();
+      }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    });
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
+async function cmdDistillStart(args, ctx){
   if(typeof DISTILL_UI === "undefined" || !DISTILL_UI || typeof DISTILL_UI.startDistill !== "function")
     return {err: "蒸馏启动入口 DISTILL_UI.startDistill 不可用（蒸馏界面模块未加载）。请先打开蒸馏页再试。"};
+  distillStopWatch(ctx);
+  var res = null;
   try{
-    await DISTILL_UI.startDistill();
+    res = await DISTILL_UI.startDistill();
   }catch(e){
     return {err: "启动蒸馏失败：" + ((e && e.message) || e)};
   }
+  if(ctx && typeof ctx.isStopped === "function" && ctx.isStopped())
+    return "蒸馏已中止（已完成的块已保存，回蒸馏页可从断点续蒸）。";
+  /* 入口返回结构化结果时消费它：ok:false 表示本次被界面拒绝/前置不足，
+   * 必须把原因回传给调用方，不能泛化成“已调用入口”。旧入口/桩无返回值时
+   * 保持原回执兼容。 */
+  if(res && res.err) return {err: "蒸馏没有启动：" + String(res.err)};
+  if(res && res.ok === false)
+    return {err: "蒸馏没有启动：" + String(res.reason || "界面入口拒绝了本次启动") + "。"};
+  if(res && res.ok === true && res.running)
+    return "该剧本包已在蒸馏中（" + (res.runId || "") + "），进度用 distill_status 查看。";
   return "已调用蒸馏启动入口（与蒸馏页第 4 步「确认，开始蒸馏」是同一个函数）。进度用 distill_status 查看；" +
     "若界面提示缺少选中角色或剧本包，说明准备流程没走完，请先跑 distill_discover 或回蒸馏页完成前 3 步。";
 }
-async function cmdDistillUpgrade(args){
+async function cmdDistillUpgrade(args, ctx){
   args = args || {};
   var name = String(args.name || "").trim();
   if(!name) return {err: "要给角色名 name。"};
@@ -958,11 +1018,18 @@ async function cmdDistillUpgrade(args){
     return {err: "找不到角色「" + name + "」：它不在剧本包 " + pkg.id + "（《" + (pkg.novel || "未命名") + "》）的名单里。"};
   if(distillPkgMode(pkg, name) !== "batch")
     return {err: "「" + name + "」已经是精蒸档了，不用补蒸（要改内容请用角色页的修订/重蒸）。"};
+  distillStopWatch(ctx);
+  var res = null;
   try{
-    await DISTILL_UI.startUpgrade(pkg.id, name);
+    res = await DISTILL_UI.startUpgrade(pkg.id, name);
   }catch(e){
     return {err: "补蒸失败：" + ((e && e.message) || e)};
   }
+  if(ctx && typeof ctx.isStopped === "function" && ctx.isStopped())
+    return "补蒸已中止（原档未动，仍为粗蒸档；回角色页可重新补蒸）。";
+  if(res && res.err) return {err: "补蒸没有启动：" + String(res.err)};
+  if(res && res.ok === false)
+    return {err: "补蒸没有启动：" + String(res.reason || "界面入口拒绝了本次补蒸") + "。"};
   return "已对「" + name + "」调用精蒸补蒸入口（剧本包 " + pkg.id + "，与角色页「⬆ 精蒸补蒸」是同一个函数）。" +
     "注意：补蒸要读原文，若蒸馏页当前没载入《" + (pkg.novel || "该书") + "》的 .txt，界面会提示先上传，不会真的开跑。";
 }
@@ -981,9 +1048,9 @@ var COMMANDS = [
     args: "{text}", run: cmdChatSend,
     summary: function(a){ return "在当前聊天发送：「" + cut(a && a.text, 60) + "」"; }},
   {id: "chat_regen",
-    desc: "重生最后一条 AI 回复，调现有重生函数 regenMsg",
-    args: "{}", run: cmdChatRegen,
-    summary: function(){ return "重生最后一条 AI 回复"; }},
+    desc: "重新生成当前会话（单聊/群聊/穿越）最后一条 AI 回复；用户要求按其思路改写时，必须把具体思路完整放入 instruction（不是发一条新用户消息，也不是只改助手汇报）",
+    args: "{instruction?: 用户要求的改写思路}", run: cmdChatRegen,
+    summary: function(a){ return "重生最后一条 AI 回复" + (a && a.instruction ? "，按思路：「" + cut(a.instruction, 200) + "」" : ""); }},
   {id: "chat_edit_message",
     desc: "编辑一条聊天消息的文本并写回历史。index 从 0 数；或用 which=last_user|last_ai。只改文本，不触发重生成",
     args: "{index? | which: last_user|last_ai, text}", run: cmdChatEdit,
@@ -1593,7 +1660,7 @@ function list(){
    * 命令仍在 REG 里可用 get()/ids() 访问，只是不并入 TOOLS，保持一期 57 个工具。 */
   var noLazy = !(typeof RP_LAZY !== "undefined" && RP_LAZY && typeof RP_LAZY.ensureGroup === "function");
   return Object.keys(REG).map(function(k){ return REG[k]; }).filter(function(c){
-    return !(noLazy && (c._distill || c._p3));
+    return !(noLazy && (c._distill || c._p3 || c._ext));
   });
 }
 function get(id){ return REG[id] || null; }

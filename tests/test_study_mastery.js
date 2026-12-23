@@ -1,6 +1,7 @@
 /* P0-06 回归：数值矛盾判分 / 援助历史 / 验证阶段求助 / 掌握底线与统计同口径。
  * 先红后绿：实现前应因 masteryOf / aids / 数值矛盾规则缺失失败。 */
 const fs = require("fs"), vm = require("vm"), assert = require("assert");
+const { loadStudyFiles } = require("./study_files");
 const WWW = fs.existsSync("assets/www") ? "assets/www" : "www";
 const DAY = 86400000;
 
@@ -15,7 +16,7 @@ function loadEngine(o){
   const ctx = { console, JSON, Math, Date, Promise, setTimeout: () => 0, clearTimeout(){}, localStorage: o.store || mkStore() };
   ctx.window = ctx; ctx.globalThis = ctx;
   vm.createContext(ctx);
-  vm.runInContext(fs.readFileSync(WWW + "/rp/study.js", "utf8"), ctx, { filename: "rp/study.js" });
+  loadStudyFiles(ctx, WWW);
   return { E: vm.runInContext("ND_STUDY", ctx), store: ctx.localStorage, ctx };
 }
 function loadPage(E, store, V){

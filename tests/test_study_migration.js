@@ -1,6 +1,7 @@
 /* P0-03 回归：幂等迁移 / 影子校验 / 坏 JSON 备份 / 孤儿进度 / 重抽版本 / 重学归档。
  * 先红后绿：实现前应因 manifest / recoverable / archivesFor / lessonRunId 缺失失败。 */
 const fs = require("fs"), vm = require("vm"), assert = require("assert");
+const { loadStudyFiles } = require("./study_files");
 const WWW = fs.existsSync("assets/www") ? "assets/www" : "www";
 
 function mkStore(){
@@ -13,7 +14,7 @@ function loadEngine(store){
   const ctx = { console, JSON, Math, Date, Promise, setTimeout: () => 0, clearTimeout(){}, localStorage: store };
   ctx.window = ctx; ctx.globalThis = ctx;
   vm.createContext(ctx);
-  vm.runInContext(fs.readFileSync(WWW + "/rp/study.js", "utf8"), ctx, { filename: "rp/study.js" });
+  loadStudyFiles(ctx, WWW);
   return vm.runInContext("ND_STUDY", ctx);
 }
 function withStoreGuard(store, predicate){

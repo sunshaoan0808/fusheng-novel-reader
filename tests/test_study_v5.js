@@ -2,6 +2,7 @@
  * 无原著不挂入口 / 原著跳读按钮显隐 / 学习周报聚合与三档分布 / 导师寄语回退 / 空状态。
  * 原著由注入的 loader 提供（等价 RP_ORIG.ensure），LLM 全部 mock，不触真实端点。 */
 const fs = require("fs"), vm = require("vm"), assert = require("assert");
+const { STUDY_FILES } = require("./study_files");
 const WWW = fs.existsSync("assets/www") ? "assets/www" : "www";
 
 const DAY = 86400000;
@@ -37,7 +38,7 @@ function loadEngine(o){
   ctx.window = ctx; ctx.globalThis = ctx;
   vm.createContext(ctx);
   vm.runInContext(fs.readFileSync(WWW + "/rp/llm.js", "utf8"), ctx);
-  for(const f of ["rp/study.js", "rp/study_visual.js"])
+  for(const f of [...STUDY_FILES, "rp/study_visual.js"])
     vm.runInContext(fs.readFileSync(WWW + "/" + f, "utf8"), ctx, { filename: f });
   const E = vm.runInContext("ND_STUDY", ctx);
   if(o.original) E.setOriginalLoader(o.original);

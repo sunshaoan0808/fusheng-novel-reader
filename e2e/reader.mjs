@@ -70,7 +70,7 @@ await page.waitForFunction(() => {
   const el = document.getElementById("d_fileinfo");
   return el && el.textContent.includes("来自书架");
 }, null, { timeout: 30000 });
-t("蒸馏页带入书架文本", true);
+t("蒸馏页带入书架文本", await page.evaluate(() => { const el = document.getElementById("d_fileinfo"); return !!el && el.textContent.includes("来自书架"); }));
 
 await browser.close();
 console.log("reader e2e: " + pass + " pass, " + fail + " fail");

@@ -69,6 +69,7 @@ try {
   await page.waitForTimeout(600);
 
   /* ============ 1. 合法包：导入 ============ */
+  const builtinBefore = await page.evaluate(() => INDEX.filter(x => !x.fspk).length);
   const novel = "回归剧本" + Date.now().toString(36);
   const packBuf = await buildInPage(page, bookFor(novel, ["甲", "乙"]), { id: "e2e.pack" + Date.now().toString(36), author: "E2E作者" });
   await toShelf(page);
@@ -153,7 +154,7 @@ try {
   ok("删包后该包聊天键已删", after.chats === null, after.chats);
   /* 内置书仍在 */
   const builtinN = await page.evaluate(() => INDEX.filter(x => !x.fspk).length);
-  ok("内置 5 本不受影响", builtinN === 5, builtinN);
+  ok("内置书不受影响", builtinN === builtinBefore && builtinN >= 5, { builtinBefore, builtinN });
 
   /* ============ 5. 恶意样本：XSS 零执行 ============ */
   const evilNovel = '<img src=x onerror="window.__xss=1">';

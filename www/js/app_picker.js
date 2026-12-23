@@ -5,27 +5,50 @@
 /* ---- P1 发现页 helpers ---- */
 function shuffle(a){ for(let i=a.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); const t=a[i]; a[i]=a[j]; a[j]=t; } return a; }
 /* P2 专辑轨道（发现页）：专辑横滑 + 新建/导入 */
+/* A1(2026-12-19 打磨): 坏数据防御。nd_albums_v1 里的专辑可能缺 cards/为 null/含
+ * null 条目（旧版残留、写入中断、手改），直取 a.cards.length / cards[0].name /
+ * cards.map 会 TypeError 崩掉整页渲染。渲染路径一律过 acards() 取干净数组;
+ * 只防崩不改盘——坏条目不反写 localStorage（数据修复不属本层职责）。 */
+function acards(a){
+const cs = a && a.cards;
+if(!Array.isArray(cs)) return [];
+return cs.filter(c=>c && typeof c === "object");
+}
 function albumRailHTML(){
 let albums = [];
 try{ albums = RP_ALBUM.list(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-let h = `<h2 class="sec">💿 我的专辑 <button class="btn ghost sm" style="margin-left:4px" onclick="albumCreate()">＋新建</button>`
+const fileIn = `<input type="file" id="albumFile" accept=".json" style="display:none" onchange="albumImportFile(this)">`;
+if(!albums.length){
+return `<div class="album-compact"><span class="album-compact-t">${icon("books",14)} 我的专辑</span>`
++ `<span class="album-compact-acts"><button type="button" class="btn ghost sm" onclick="albumCreate()">＋新建</button>`
++ `<button type="button" class="btn ghost sm" onclick="document.getElementById('albumFile').click()">导入</button></span></div>` + fileIn;
+}
+let h = `<h2 class="sec">${icon("books",15)} 我的专辑 <button class="btn ghost sm" style="margin-left:4px" onclick="albumCreate()">＋新建</button>`
 + `<button class="btn ghost sm" style="margin-left:4px" onclick="document.getElementById('albumFile').click()">导入</button></h2>`;
-h += `<input type="file" id="albumFile" accept=".json" style="display:none" onchange="albumImportFile(this)">`;
-h += `<div class="rail">`;
+h += fileIn;
+h += `<div class="rail" data-xfade>`;
 h += albums.map(a=>{
-const cover = a.cards.length ? esc((a.cards[0].name || "?")[0]) : "💿";
+const cards = acards(a);
+const cover = cards.length ? esc(String(cards[0].name || "?")[0]) : icon("books", 20);
 return `<div class="railcard" onclick="albumPage('${jq(a.id)}')">`
 + `<div class="avatar">${cover}</div><div class="rn">${esc(a.name)}</div>`
-+ `<div class="rk">${a.cards.length} 张</div></div>`;
++ `<div class="rk">${cards.length} 张</div></div>`;
 }).join("");
-h += `<div class="railcard" onclick="albumCreate()"><div class="avatar">＋</div><div class="rn">新建专辑</div><div class="rk"> </div></div>`;
+h += `<div class="railcard" onclick="albumCreate()"><div class="avatar">＋</div><div class="rn">新建专辑</div><div class="rk">&nbsp;</div></div>`;
 return h + `</div>`;
 }
 window.albumCreate = async ()=>{
 const name = await uiPrompt("新建专辑", "给专辑起个名字", "");
 if(name == null) return;
 let alb = null;
-try{ alb = RP_ALBUM.create(name); }catch(e){ return; }
+/* A2(2026-12-19 打磨): 旧版 create 抛错(如存储被禁/配额爆)直接静默 return,
+ * 用户点了「＋新建」无任何反应; create 返回空时 alb.id 又二次 TypeError。
+ * 失败必须可见: 统一 toast + 早退。 */
+try{ alb = RP_ALBUM.create(name); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+if(!alb || !alb.id){
+try{ rpToast("新建专辑失败：本地存储不可用"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+return;
+}
 albumPage(alb.id);
 };
 window.albumPage = (id)=>{
@@ -34,11 +57,16 @@ document.body.classList.remove("chatmode","immersive"); /* P2-1: 切页同时清
 let alb = null;
 try{ alb = RP_ALBUM.get(id); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 if(!alb){ showChatPicker(); return; }
-titleEl.textContent = "💿 " + alb.name;
-subEl.textContent = `共 ${alb.cards.length} 张卡 · 纯本地`;
+/* A4(2026-12-19 打磨): 同页重渲滚动保持——改名/导出后重进同页不再弹回顶部;
+ * 换专辑(键变)仍视同首次进入归零。复用 app_core 的 __scrollKeep* 机制,
+ * 与 showChatPicker("picker") 的页键互斥, 天然不误保。 */
+const __kp = __scrollKeepBegin("album:" + id);
+const cards = acards(alb);
+titleEl.textContent = alb.name;
+subEl.textContent = `共 ${cards.length} 张卡 · 纯本地`;
 let grid = "";
-if(alb.cards.length){
-grid = `<div class="chargrid">` + alb.cards.map(c=>{
+if(cards.length){
+grid = `<div class="chargrid">` + cards.map(c=>{
 let sum = "";
 try{ sum = charSumFor(c.runId, c.name) || ""; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 return charCardHTML({name: c.name, tag: c.novel || "", img: charImg(c.novel, c.name), sum: sum,
@@ -56,7 +84,7 @@ view.innerHTML = `<button class="back" onclick="showChatPicker()">${icon("back")
 + `<button class="btn ghost" onclick="albumRename('${jq(id)}')">改名</button>`
 + `<button class="btn danger" onclick="albumDel('${jq(id)}')">删除</button></div>`
 + grid + `<div style="height:40px"></div>`;
-try{ window.scrollTo(0,0); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+try{ __scrollKeepEnd(__kp); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 };
 window.albumPick = (id)=>{
 __backAction = ()=>albumPage(id);
@@ -64,10 +92,13 @@ document.body.classList.remove("chatmode","immersive"); /* P2-1: 切页同时清
 let alb = null;
 try{ alb = RP_ALBUM.get(id); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 if(!alb){ showChatPicker(); return; }
+/* A4: 加卡页同样同页重渲保持(albumAdd 加完卡重渲不再弹顶); 与专辑页键分离,
+ * 专辑页→加卡页互视为首次进入归零。 */
+const __kp = __scrollKeepBegin("pick:" + id);
 titleEl.textContent = "加卡到专辑"; subEl.textContent = `「${alb.name}」· 点 ＋ 加入`;
 const cs = allChars();
 const inMap = {};
-alb.cards.forEach(c=>{ inMap[c.runId + "|" + c.name] = 1; });
+acards(alb).forEach(c=>{ inMap[c.runId + "|" + c.name] = 1; });
 view.innerHTML = `<button class="back" onclick="albumPage('${jq(id)}')">${icon("back")} 返回专辑</button>`
 + `<div class="chargrid">` + cs.map(c=>{
 const has = inMap[c.runId + "|" + c.name];
@@ -79,12 +110,22 @@ oncard: has ? "" : `albumAdd('${jq(id)}','${jq(c.runId)}','${jq(c.name)}')`,
 ops: has ? `<button disabled>已加入</button>`
 : `<button class="go" onclick="event.stopPropagation();albumAdd('${jq(id)}','${jq(c.runId)}','${jq(c.name)}')">＋ 加入</button>`});
 }).join("") + `</div><div style="height:40px"></div>`;
-try{ window.scrollTo(0,0); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+try{ __scrollKeepEnd(__kp); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 };
 window.albumAdd = (id, runId, name)=>{
-let ok = false;
-try{ ok = RP_ALBUM.addCard(id, runId, name); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-try{ rpToast(ok ? `已加入专辑` : `已经在专辑里了`); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+let ok = false, failed = false;
+/* A6/A7(2026-12-19 打磨): 旧版把「抛错」和「重复卡」混成 ok=false 一律报
+ * 「已经在专辑里了」, 状态误报; 且 addCard 返回 true 只代表内存加成功,
+ * setItem 抛错被 album 层吞掉(配额)时 toast 谎报「已加入」。失败路径逐一
+ * 验盘, toast 与落盘事实一致。 */
+try{ ok = RP_ALBUM.addCard(id, runId, name); }catch(e){ failed = true; console.warn('[fusheng]', e && e.message || e); }
+if(ok){
+try{
+const chk = RP_ALBUM.get(id);
+if(!(chk && acards(chk).some(c=>c.runId===runId && c.name===name))) failed = true;
+}catch(e){ failed = true; console.warn('[fusheng]', e && e.message || e); }
+}
+try{ rpToast(failed ? "加卡失败：本地存储不可用" : (ok ? `已加入专辑` : `已经在专辑里了`)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 albumPick(id);
 };
 window.albumRemoveCard = (id, runId, name)=>{
@@ -108,7 +149,8 @@ showChatPicker();
 window.albumExport = (id)=>{
 let data = null, alb = null;
 try{ alb = RP_ALBUM.get(id); data = RP_ALBUM.exportData(id); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-if(!data) return;
+/* A5(2026-12-19 打磨): get/exportData 抛错(坏 cards)时旧版静默 return, 点「导出」毫无反应。失败必须可见。 */
+if(!data){ try{ rpToast("导出失败：专辑数据不可读"); }catch(e){ console.warn("[fusheng]", e && e.message || e); } return; }
 downloadJson(`专辑-${alb.name}.json`, data);
 try{ rpToast("专辑已导出"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 };
@@ -116,11 +158,22 @@ window.albumImportFile = (input)=>{
 const f = input.files && input.files[0];
 if(!f) return;
 const rd = new FileReader();
+/* A3(2026-12-19 打磨): 旧版只挂 onload。文件读盘失败(权限/拔盘/坏文件)时
+ * onload 永不触发——无提示、input.value 不复位, 同一文件重选不再触发
+ * change, 导入入口直接死掉。补 onerror: 提示 + 复位。 */
+rd.onerror = ()=>{
+try{ rpToast("导入失败：无法读取文件"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+try{ input.value = ""; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+};
 rd.onload = ()=>{
 try{
 const obj = JSON.parse(rd.result);
 const r = RP_ALBUM.importData(obj);
-try{ rpToast(`已导入专辑，收录 ${r.added} 张卡${r.skipped ? `（${r.skipped} 张跳过）` : ""}`); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+/* A7(2026-12-19 打磨): 配额场景 importData 的落盘会被 album 层静默吞掉,
+ * 旧版照样弹「已导入」——验盘后再定 toast。 */
+let landed = false;
+try{ landed = !!RP_ALBUM.get(r.albumId); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+try{ rpToast(landed ? `已导入专辑，收录 ${r.added} 张卡${r.skipped ? `（${r.skipped} 张跳过）` : ""}` : "导入失败：本地存储写入失败"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }catch(e){ rpToast("导入失败：不是有效的专辑文件"); }
 input.value = "";
 showChatPicker();
@@ -137,7 +190,7 @@ return {c:c, last:(st && st.last) || 0, s:(st && st.s) || 0}; })
 }
 /* 横滑轨道 */
 function railHTML(title, cs){
-return `<h2 class="sec">${title}</h2><div class="rail">` + cs.map(c=>{
+return `<h2 class="sec">${title}</h2><div class="rail" data-xfade>` + cs.map(c=>{
 return `<div class="railcard" onclick="chatWith('${jq(c.runId)}','${jq(c.name)}')">`
 + avatarHTML(c.runId, c.name)
 + `<div class="rn">${esc(c.name)}</div>`
@@ -158,7 +211,7 @@ cs.forEach(c=>{ charTagsOf(c.runId, c.name).forEach(t=>{ m[t] = (m[t] || 0) + 1;
 return Object.keys(m).map(k=>({tag:k, n:m[k]})).sort((a,b)=>b.n - a.n).slice(0, 12);
 }
 function chipsHTML(counts, active, total){
-let h = `<div class="chiprow"><button class="pickchip${!active ? " on" : ""}" onclick="pickTag('')">全部 ${total}</button>`;
+let h = `<div class="chiprow" data-xfade><button class="pickchip${!active ? " on" : ""}" onclick="pickTag('')">全部 ${total}</button>`;
 counts.forEach(x=>{
 h += `<button class="pickchip${active === x.tag ? " on" : ""}" onclick="pickTag('${jq(x.tag)}')">${esc(x.tag)} <span class="n">${x.n}</span></button>`;
 });
@@ -170,6 +223,9 @@ window.exitChat = ()=>{
 /* 与 switchChat 同口径：退出前先停在飞的流。否则旧流在后台继续烧 token，
  * 且 STREAMING 残留会让重进任何聊天都看到假「生成中」并锁住输入框。 */
 if(typeof abortStreaming === "function") abortStreaming();
+if(typeof CHAT !== "undefined" && CHAT.mode === "group" && typeof RP_GROUP_HOST !== "undefined"){
+  try{ RP_GROUP_HOST.stop(chatHistKey(), "离开群聊"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
 /* 大改1: 退聊天停位置采样器，别让它退到书架后继续空转 */
 if(typeof stopBarSampler === "function") stopBarSampler();
 SEARCH.active=false; SEARCH.q=""; SEARCH.hits=[]; SEARCH.cur=-1; showChatPicker(); };
@@ -210,6 +266,9 @@ function __barSamplerTick(){
        * __barSampledST 清空、100ms 定时器永远转，退到书架/设置后仍在空跑。 */
       __barSampledST = null; stopBarSampler(); return;
     }
+    /* 转场治理（移植自主仓 feat/chat-transition-work）：进场首帧前 #chatlog 为空，
+     * 此时读 scrollTop 会强制整页同步布局（CPU x6 实测 ~300ms）；空日志无可采样，跳过。 */
+    if(l.children && l.children.length === 0) return;
     const st = l.scrollTop;
     if(__barSampledST === null){ __barSampledST = st; return; }
     if(st !== __barSampledST){ __barSampledST = st; barLastMoveAt = Date.now(); }
@@ -293,57 +352,19 @@ function __immPadClear(log){
     if(log.classList && log.classList.remove) log.classList.remove("imm-padded");
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
-/* 补偿必须与「display 真正塌陷」同帧落地，否则会露出一帧正文上跳（实测 73px）。
- * allow-discrete 下 display 在过渡结束的那一帧才变 none，transitionend 正好在
- * 该帧样式计算之后、绘制之前派发——在回调里写 padding，这一帧就带着补偿绘制。
- * 只用定时器（旧写法 fadeMs+40）会晚 2–3 帧，正文跳一下再被拉回，肉眼可见。
- * 定时器保留为兜底：transitionend 因故不投递时按理论时长+80ms 落地，宁可晚
- * 一点也不能永远不补偿。 */
-let __immPadEnds = [];
-function __immPadUnhook(){
-  const arr = __immPadEnds; __immPadEnds = [];
-  arr.forEach(function(it){
-    try{ it[0].removeEventListener("transitionend", it[1]); }
-    catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  });
-}
-function __immPadSchedule(log, top, bottom, delay, isHidden, els){
-  __immPadCancel();
-  let done = false;
-  const fire = function(){
-    if(done) return; done = true;
-    __immPadUnhook();
-    clearTimeout(__immPadTimer); __immPadTimer = 0;
-    if(!isHidden || isHidden()) __immPadApply(log, top, bottom);
-  };
-  (els || []).forEach(function(el){
-    if(!el || typeof el.addEventListener !== "function") return;
-    const fn = function(e){ if(e && e.propertyName === "display") fire(); };
-    try{ el.addEventListener("transitionend", fn); __immPadEnds.push([el, fn]); }
-    catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  });
-  __immPadTimer = setTimeout(fire, Math.max(0, delay || 0) + 80);
-}
-function __immPadCancel(){ __immPadUnhook(); clearTimeout(__immPadTimer); __immPadTimer = 0; }
-function __discreteBars(){
+/* display、沉浸态和日志安全区在同一任务落地，避免正文先跳后补偿。 */
+function __immPadSync(log, update){
+  if(!log || typeof update !== "function") return;
+  const cls = log.classList;
+  const hadNoAnchor = !!(cls && cls.contains && cls.contains("noanchor"));
   try{
-    if(!window.CSS || !window.CSS.supports || !window.CSS.supports("transition-behavior", "allow-discrete")) return false;
-    if(typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches) return false;
-    if(document.documentElement && document.documentElement.getAttribute && document.documentElement.getAttribute("data-motion") === "still") return false;
-    return true;
-  }catch(e){ return false; }
-}
-function __barFadeMs(els){
-  let ms = 0;
-  try{
-    if(typeof window.motionDuration !== "function") return 0;
-    (els || []).forEach(el=>{
-      if(!el || (el.style && el.style.display === "none")) return;
-      const d = window.motionDuration(el) || 0;
-      if(d > ms) ms = d;
-    });
-  }catch(e){ /* 量不到就按 0（立即补偿） */ }
-  return ms;
+    if(cls && cls.add) cls.add("noanchor");
+    update();
+    /* 强制一次布局，让 display 与 padding 在本任务内成为同一个快照。 */
+    void log.offsetHeight;
+  }finally{
+    if(!hadNoAnchor && cls && cls.remove) cls.remove("noanchor");
+  }
 }
 window.__immPad = {measure:__immPadMeasure, apply:__immPadApply, clear:__immPadClear, flowHeight:__flowHeight, slot:__barSlot};
 /* M3: 回到底部悬浮按钮（Talkie chat_page_with_bg_v2: 44x44dp, 右12/下20） */
@@ -353,14 +374,30 @@ let b = document.getElementById("tobottom");
 if(!b){
 b = document.createElement("button");
 b.id = "tobottom"; b.setAttribute("aria-label","回到底部"); b.textContent = "↓";
-b.onclick = ()=>{ const l = document.getElementById("chatlog"); if(l){ try{ markProgScroll(); }catch(e){ console.warn('[fusheng]', e && e.message || e); } l.scrollTop = l.scrollHeight; } };
+b.onclick = ()=>{ try{ if(typeof window.scrollChatToBottom === "function"){ window.scrollChatToBottom({all:true}); return; } }catch(e){} const l = document.getElementById("chatlog"); if(l){ try{ if(typeof streamFollowResume === "function") streamFollowResume(l); markProgScroll(); }catch(e){} if(typeof l.scrollTo === "function") l.scrollTo({top:l.scrollHeight, behavior:"auto"}); else l.scrollTop = l.scrollHeight; } };
 wrap.appendChild(b);
 }
-/* #tobottom 的 bottom 锚点: 实测 chatbar 高度写入 --chatbar-h（aibox P1, 两层底栏后写死 84px 脱节） */
-try{
-  const cb = document.querySelector(".chatbar");
-  if(cb){ const hh = Math.round(cb.getBoundingClientRect().height); if(hh > 0) document.documentElement.style.setProperty("--chatbar-h", hh + "px"); }
-}catch(e){ console.warn('[fusheng]', e && e.message || e); }
+/* 统一回到底部入口：可选先把整段历史一次性渲染完（不再受首屏 12 条/分批 prepend 影响），
+ * 再在后续布局/历史批次的 2.5s 窗口内持续钉底，确保按钮到的是整段对话的真正末尾。 */
+if(typeof window !== "undefined") window.scrollChatToBottom = function(opts){
+  const l = document.getElementById("chatlog"); if(!l) return;
+  window.__forceBottomUntil = Date.now() + 2500;
+  try{ if(typeof streamFollowResume === "function") streamFollowResume(l); markProgScroll(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{
+    if(opts && opts.all && typeof renderChat === "function"){
+      renderChat(true, {all:true, force:true, noAnim:true});
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  const go = ()=>{
+    const el = document.getElementById("chatlog"); if(!el) return;
+    try{ markProgScroll(); }catch(e){}
+    try{ if(typeof el.scrollTo === "function") el.scrollTo({top:el.scrollHeight, behavior:"auto"}); else el.scrollTop = el.scrollHeight; }catch(e){ try{ el.scrollTop = el.scrollHeight; }catch(e2){} }
+  };
+  go();
+  try{ requestAnimationFrame(go); }catch(e){}
+  setTimeout(go, 60); setTimeout(go, 300); setTimeout(go, 900); setTimeout(go, 1800);
+};
+/* P1-8: 回到底部锚点复用 CSS 高度变量；仅 ResizeObserver 量底栏。 */
 }
 function attachHeadHide(){
 const log = document.getElementById("chatlog");
@@ -368,6 +405,31 @@ if(!log) return;
 ensureBarSampler(); /* 四报：位置采样器随聊天装配启动（单例，重复 attach 不叠加） */
 const head = document.getElementById("chathead");
 const bar = document.querySelector(".chatbar");
+/* 观察器只保留当前聊天一个实例，换页 attach 时断开旧实例。
+ * 高度含底部安全区；变量扣除 safe-area，由 CSS 加回一次。 */
+if(window.__chatbarRO){ window.__chatbarRO.disconnect(); window.__chatbarRO = null; }
+let fixedBarH = 116;
+let __fixedPadTop = 0, __fixedPadBottom = 0;
+const fixedBarScope = log.parentElement || log; /* 日志与 #tobottom 共用 chatwrap 的变量。 */
+if(bar && typeof ResizeObserver === "function"){
+  let lastH = -1;
+  const ro = new ResizeObserver(entries=>{
+    if(!bar.isConnected) { ro.disconnect(); return; }
+    const entry = entries.find(e=>e.target === bar); if(!entry) return;
+    const box = entry.borderBoxSize;
+    const fullH = box && (box[0] || box).blockSize || bar.getBoundingClientRect().height;
+    const cs = getComputedStyle(bar);
+    const safe = Math.max(0, (parseFloat(cs.paddingBottom) || 10) - 10);
+    const h = Math.round(Math.max(0, fullH - safe) * 100) / 100;
+    if(!h || h === lastH) return;
+    lastH = fixedBarH = h;
+    __immPadSync(log, ()=>{
+      fixedBarScope.style.setProperty("--chatbar-fixed-h", h + "px");
+      if(window.__barsVisible === false) __immPadApply(log, __fixedPadTop, __fixedPadBottom + h);
+    });
+  });
+  ro.observe(bar); window.__chatbarRO = ro;
+}
 const sim = document.getElementById("simbar");
 const scen = document.getElementById("scenbar");
 const ctx = document.getElementById("ctxbar");
@@ -428,34 +490,28 @@ function setBars(v){
   });
   /* 大改1: 藏栏前先量被移出文档流的栏位（含 margin）。必须在改 display 之前，
    * 否则量到的是 0。量完在真实塌陷的同一帧折算成 chatlog 的 padding 补偿。 */
-  const allBars = bars.concat(bar ? [bar] : []);
+  const allBars = bars;
   const pad = (wasVisible && !barsVisible) ? __immPadMeasure(allBars) : null;
-  /* 过渡时长必须在改 display 之前量：改完 display:none 后 __barFadeMs 会跳过它们。 */
-  const fadeMs = pad ? __barFadeMs(allBars) : 0;
-  bars.forEach(el=>{ el.style.display = barsVisible ? "" : "none"; });
-  if(bar) bar.style.display = barsVisible ? "" : "none";
-  if(document.body && document.body.classList)
-    document.body.classList.toggle("immersive", !barsVisible);
+  if(pad){ __fixedPadTop = pad.top; __fixedPadBottom = pad.bottom; pad.bottom += fixedBarH; }
+  /* P1-1：display、沉浸态和日志安全区必须在同一任务同步落地。 */
+  const logEl = log || document.getElementById("chatlog");
+  __immPadSync(logEl, function(){
+    bars.forEach(el=>{ el.style.display = barsVisible ? "" : "none"; });
+    /* fixed 底栏永不 display:none，保持观察器高度与输入草稿；视觉由 immersive transform 移出。 */
+    if(bar){ bar.style.transform = barsVisible ? "" : "translateY(110%)"; bar.style.pointerEvents = barsVisible ? "" : "none"; }
+    if(document.body && document.body.classList)
+      document.body.classList.toggle("immersive", !barsVisible);
+    if(logEl){
+      if(pad) __immPadApply(logEl, pad.top, pad.bottom);
+      else if(barsVisible) __immPadClear(logEl);
+    }
+  });
   if(!barsVisible && chatNearBottom(STRIP_BOTTOM_PX)){
     /* 进沉浸且本来就在底部：细条直接可用（别把上一次滑动留下的 .away 带进来） */
     const _strip = document.getElementById("immstrip");
     if(_strip) _strip.classList.remove("away");
   }
   if(barsVisible && document.body && document.body.classList) document.body.classList.remove("bars-scrolling");
-  const logEl = log || document.getElementById("chatlog");
-  if(logEl){
-    if(pad){
-      if(__discreteBars() && fadeMs > 0){
-        /* display 走 allow-discrete：过渡结束那一帧才塌陷，padding 同帧落地 */
-        __immPadSchedule(logEl, pad.top, pad.bottom, fadeMs, ()=>!barsVisible, allBars);
-      }else{
-        __immPadApply(logEl, pad.top, pad.bottom);
-      }
-    }else if(barsVisible){
-      __immPadCancel();
-      __immPadClear(logEl);
-    }
-  }
   /* 对外发布显隐态：P0-1 的键盘恢复要跨会话读它 */
   window.__barsVisible = barsVisible;
   try{ if(window.__immState) window.__immState.visible = barsVisible; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -473,8 +529,23 @@ try{
     st.innerHTML = `<span class="immstrip-ph">说点什么…</span><span class="immstrip-go" aria-hidden="true">${icon("send",16)}</span>`;
     st.addEventListener("click", (e)=>{
       e.stopPropagation();
+      /* P1-r：Android 真机点细条弹键盘但输入不进——旧实现只 setTimeout(0) focus，
+       * 键盘 resize 触发的 scroll 又在 activeElement 还是 button 时把栏重新藏掉。 */
+      window.__immRestoringUntil = Date.now() + 1500;
+      try{ markProgScroll(); }catch(_){}
       setBars(true);
-      setTimeout(()=>{ const i = document.getElementById("chat_in"); if(i && !i.disabled) i.focus(); }, 0);
+      const __focusChatIn = ()=>{
+        try{
+          const i = document.getElementById("chat_in");
+          if(i && !i.disabled){
+            i.focus({preventScroll:true});
+            try{ i.click(); }catch(_2){}
+          }
+        }catch(_){}
+      };
+      setTimeout(__focusChatIn, 60);
+      setTimeout(__focusChatIn, 220);
+      setTimeout(()=>{ window.__immRestoringUntil = 0; }, 1600);
     });
     wrap.appendChild(st);
   }
@@ -483,15 +554,17 @@ try{
  * 旧版进场即 setBars(false) 全屏沉浸，顶栏（含返回按钮）进场即不在屏上，
  * 恢复只靠点中部/细条/键盘等隐性路径，真机实报「点进剧本后没法返回」。 */
 setBars(true);
-/* 动效预设（灵动/绚烂）：进场窗口内给消息挂级联浮现，1.6s 后摘除——
-   只在进场时播一次，之后发消息/重渲染不重播（CSS 侧按 .entering 命中） */
+/* P1-6: 整个历史容器仅一次 120ms opacity，无逐条级联。 */
 try{
-  log.classList.add("entering");
-  /* 摘除时机随速度档缩放：慢档级联总时长更长，固定 1.6s 会把尾段动画掐断 */
-  let _em = 1;
-  try{ if(typeof RP_MOTION !== "undefined") _em = RP_MOTION.speedDef(RP_MOTION.get().speed).mult || 1; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  const _ew = Math.min(4500, Math.max(900, Math.round(1100 * _em)));
-  setTimeout(()=>{ try{ log.classList.remove("entering"); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }, _ew);
+  if(!log.dataset.historyEntered){
+    log.dataset.historyEntered = "1";
+    log.classList.add("entering");
+    /* 仅容器淡入；摘除窗口与现有速度档保持一致。 */
+    let _em = 1;
+    try{ if(typeof RP_MOTION !== "undefined") _em = RP_MOTION.speedDef(RP_MOTION.get().speed).mult || 1; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    const _ew = Math.round(120 * _em);
+    setTimeout(()=>{ try{ log.classList.remove("entering"); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }, _ew);
+  }
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 /* 兼容旧测试钩子：__setHeadHidden(true)=隐藏，(false)=显示 */
 window.__setHeadHidden = (hide)=>setBars(!hide);
@@ -549,6 +622,31 @@ log.addEventListener("touchstart", (e)=>{
  * 不藏栏。点按不解除（点按有自己的切换语义）；桌面滚动条拖拽无手势信号，
  * 栏保持可见直到用户点按——误藏（没法返回）比晚藏代价大，取舍如此。 */
 let barsArmed = false;
+let __lastUserScrollAt = 0;
+/* P1-s：用户真实滑动/滚轮意图时间戳（document 捕获，日志元素重建后也有效）。
+ * 只有真实手势/滚轮才会进入沉浸；程序化吸底、CG 图迟到落图不触发。 */
+try{
+  document.addEventListener("touchmove", function(e){
+    const l = document.getElementById("chatlog");
+    if(!l || !(e.target === l || (l.contains && l.contains(e.target)))) return;
+    __lastUserScrollAt = Date.now();
+  }, {passive:true, capture:true});
+  document.addEventListener("wheel", function(e){
+    const l = document.getElementById("chatlog");
+    if(!l || !(e.target === l || (l.contains && l.contains(e.target)))) return;
+    __lastUserScrollAt = Date.now();
+  }, {passive:true, capture:true});
+}catch(e){}
+/* P1-r：新进聊天/刚重建日志时重置进场宽限；旧聊天里滑过留下的 barsArmed=true
+ * 会让新聊天的 CG 图迟到落图/自动吸底滚动误触发隐藏底栏（只剩细条）。 */
+window.__chatEnterResetBars = function(){
+  try{
+    barsArmed = false;
+    __lastUserScrollAt = 0;
+    markProgScroll();
+    setBars(true);
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+};
 log.addEventListener("touchmove", (e)=>{
   if(barsArmed || armY == null) return;
   const t = e.touches[0];
@@ -662,7 +760,9 @@ log.addEventListener("click", (e)=>{
 }, true);
 /* 滑动隐藏：栏显示时一旦滚动就藏（P2-1: 程序化滚动在抑制窗口内不触发隐藏；
  * 进场宽限未解除时一律不藏，见上方 barsArmed） */
-let lastST = log.scrollTop;
+/* 进聊天时 #chatlog 刚随 view.innerHTML 新建，scrollTop 必为 0；不要在这里读
+ * log.scrollTop —— 读取会强制整页同步布局（手机档 x6 实测 ~294ms，首帧大头）。 */
+let lastST = 0;
 let __awayT = 0, __stripT = 0, __tbRaf = 0;
 /* 细条放回：滚动停稳 400ms（scroll 事件防抖）后再看离底距离。
  * lastScrollEvtAt 复核防「旧的定时器在到达底部后才到点」——它只代表某次旧滚动，
@@ -678,13 +778,15 @@ function __stripSettle(){
   strip.classList.remove("away");
 }
 log.addEventListener("scroll", ()=>{
+  if(typeof streamFollowObserveScroll === "function") streamFollowObserveScroll(log);
   const st = log.scrollTop;
   lastScrollEvtAt = Date.now();
   /* 事件到了就顺手记账（比下个采样 tick 更早）；闸的有效性只建立在采样上，
    * 这行缺席（事件被真机节流吞掉）时采样照样兜底，见 ensureBarSampler。 */
   if(st !== lastST) barLastMoveAt = lastScrollEvtAt;
   const progScroll = (Date.now() - __progScrollAt) < 120;
-  if(barsArmed && !progScroll && Math.abs(st - lastST) > 8 && barsVisible){
+  const userScrolling = barsArmed || (__lastUserScrollAt && (Date.now() - __lastUserScrollAt) < 800);
+  if(userScrolling && !progScroll && !(window.__immRestoringUntil && Date.now() < window.__immRestoringUntil) && Math.abs(st - lastST) > 8 && barsVisible){
     /* 输入框聚焦时不藏底栏（键盘弹起时） */
     const ae = document.activeElement;
     const typing = !!ae && /^(INPUT|TEXTAREA)$/.test(ae.tagName || "");
@@ -735,3 +837,196 @@ const txt = h.map(m=>`${m.role==="user"?"我":(CHAT.mode==="group"?(m.speaker||"
 copyText(txt);
 rpToast(`已复制 ${h.length} 条消息到剪贴板`);
 };
+
+/* ===== 原 app_stream_ui.js（分段 09）并入：流式阅读层（P0-1/P0-2） =====
+ * 只管理本轮跟随意图与流式气泡的增量 DOM。生成开始时锁定一次跟随意图；
+ * 用户真实移动超过 8px 后，本轮永不自动恢复。完成段落才走 markdown，尾段
+ * 保留一个纯文本节点，避免长回复每帧全文重排。
+ */
+(function(global){
+  const STREAM_FOLLOW_BOTTOM_PX = 48;
+  const STREAM_USER_DELTA_PX = 8;
+  let follow = { active:false, intent:false, lastTop:0, userDistance:0, programmatic:false, programmaticTarget:null, raf:0, generation:0, log:null, removeInputGuards:null };
+
+  function streamFollowBegin(log){
+    if(!log) return;
+    if(follow.active) return;
+    const max = Math.max(0, (log.scrollHeight || 0) - (log.clientHeight || 0));
+    const state = {
+      active:true,
+      intent:(max - (log.scrollTop || 0)) <= STREAM_FOLLOW_BOTTOM_PX,
+      lastTop:log.scrollTop || 0,
+      userDistance:0,
+      programmatic:false,
+      programmaticTarget:null,
+      raf:0,
+      generation:follow.generation + 1,
+      log:log,
+      removeInputGuards:null
+    };
+    const lockFromInput = function(){ state.intent = false; };
+    let touchY = null;
+    const touchStart = function(e){
+      const t = e && e.touches && e.touches[0];
+      touchY = t && typeof t.clientY === "number" ? t.clientY : null;
+    };
+    const touchMove = function(e){
+      const t = e && e.touches && e.touches[0];
+      if(touchY != null && t && Math.abs(t.clientY - touchY) > STREAM_USER_DELTA_PX) lockFromInput();
+    };
+    const wheel = function(e){
+      if(e && Math.abs(e.deltaY || 0) > STREAM_USER_DELTA_PX) lockFromInput();
+    };
+    try{
+      if(typeof log.addEventListener === "function"){
+        log.addEventListener("touchstart", touchStart, {passive:true});
+        log.addEventListener("touchmove", touchMove, {passive:true});
+        log.addEventListener("wheel", wheel, {passive:true});
+        state.removeInputGuards = function(){
+          log.removeEventListener("touchstart", touchStart);
+          log.removeEventListener("touchmove", touchMove);
+          log.removeEventListener("wheel", wheel);
+        };
+      }
+    }catch(e){ state.removeInputGuards = null; }
+    follow = state;
+  }
+  function streamFollowEnd(){
+    if(follow.raf) cancelAnimationFrame(follow.raf);
+    if(follow.removeInputGuards) follow.removeInputGuards();
+    follow = {active:false, intent:false, lastTop:0, userDistance:0, programmatic:false, programmaticTarget:null, raf:0, generation:follow.generation, log:null, removeInputGuards:null};
+  }
+  function streamFollowActive(){ return follow.active; }
+  function streamFollowCanFollow(log){
+    return !!(follow.active && follow.intent && log);
+  }
+  function streamFollowObserveScroll(log){
+    if(!follow.active || !log) return;
+    const top = log.scrollTop || 0;
+    const userDelta = Math.abs(top - follow.lastTop);
+    follow.lastTop = top;
+    if(follow.programmatic){
+      /* scrollTo 的事件可能和用户手势同一批次到达。只有事件落在本次
+       * 预期目标上才吞掉；目标不同就按用户滚动处理，不能靠时间窗猜。 */
+      if(follow.programmaticTarget == null || Math.abs(top - follow.programmaticTarget) <= 1){
+        follow.userDistance = 0;
+        follow.programmatic = false;
+        follow.programmaticTarget = null;
+        return;
+      }
+      follow.programmatic = false;
+      follow.programmaticTarget = null;
+    }
+    follow.userDistance += userDelta;
+    if(follow.userDistance > STREAM_USER_DELTA_PX) follow.intent = false;
+  }
+  function streamFollowMarkProgrammatic(log){
+    if(!follow.active) return;
+    const targetLog = log || follow.log;
+    const target = targetLog ? Math.max(0, (targetLog.scrollHeight || 0) - (targetLog.clientHeight || 0)) : null;
+    follow.programmatic = true;
+    follow.programmaticTarget = target;
+    const generation = follow.generation;
+    if(follow.raf) cancelAnimationFrame(follow.raf);
+    const clear = function(){
+      follow.raf = 0;
+      if(follow.generation === generation){
+        follow.programmatic = false;
+        follow.programmaticTarget = null;
+      }
+    };
+    if(typeof requestAnimationFrame === "function") follow.raf = requestAnimationFrame(clear);
+    else setTimeout(clear, 0);
+  }
+  function streamFollowResume(log){
+    if(!log) return;
+    if(!follow.active) streamFollowBegin(log);
+    follow.intent = true;
+    follow.lastTop = log.scrollTop || 0;
+    follow.userDistance = 0;
+    follow.programmatic = false;
+    follow.programmaticTarget = null;
+  }
+  global.streamFollowBegin = streamFollowBegin;
+  global.streamFollowEnd = streamFollowEnd;
+  global.streamFollowActive = streamFollowActive;
+  global.streamFollowCanFollow = streamFollowCanFollow;
+  global.streamFollowObserveScroll = streamFollowObserveScroll;
+  global.streamFollowMarkProgrammatic = streamFollowMarkProgrammatic;
+  global.streamFollowResume = streamFollowResume;
+  global.__streamFollowState = function(){ return Object.assign({}, follow); };
+
+  const streamStates = new WeakMap();
+  function streamFormat(raw){
+    let html = raw;
+    try{
+      if(typeof hlSearchRaw === "function" && typeof hlRestore === "function") html = hlRestore(md(hlSearchRaw(raw)));
+      else if(typeof md === "function") html = md(raw);
+    }catch(e){ html = String(raw || ""); }
+    try{ return typeof chatSegHTML === "function" ? chatSegHTML(html) : html; }
+    catch(e){ return html; }
+  }
+  function streamMetric(name){
+    try{
+      const m = global.__streamMetrics || (global.__streamMetrics = {textWrites:0, markdownCalls:0, htmlAppends:0});
+      if(name === "text") m.textWrites++;
+      if(name === "markdown") m.markdownCalls++;
+      if(name === "html") m.htmlAppends++;
+    }catch(e){ /* metrics are diagnostic only */ }
+  }
+  function streamRenderIncremental(el, raw){
+    if(!el) return;
+    raw = String(raw || "");
+    let state = streamStates.get(el);
+    if(!state && typeof document.createTextNode !== "function"){ el.innerHTML = streamFormat(raw); return; }
+    if(!state){
+      const done = document.createElement("div");
+      done.className = "stream-done";
+      const tail = document.createTextNode("");
+      const cursor = document.createElement("span");
+      cursor.className = "twcur";
+      const fragment = document.createDocumentFragment();
+      fragment.appendChild(done);
+      fragment.appendChild(tail);
+      fragment.appendChild(cursor);
+      if(typeof el.replaceChildren === "function") el.replaceChildren(fragment);
+      else { el.innerHTML = ""; el.appendChild(fragment); }
+      state = {raw:"", renderedAt:0, done:done, tail:tail};
+      streamStates.set(el, state);
+    }
+    if(raw.length < state.raw.length){
+      state = {raw:"", renderedAt:0, done:state.done, tail:state.tail};
+      streamStates.set(el, state);
+    }
+    state.raw = raw;
+    let boundary = -1, match;
+    const re = /\n\s*\n/g;
+    while((match = re.exec(raw))) boundary = match.index + match[0].length;
+    if(boundary > state.renderedAt){
+      const chunk = raw.slice(state.renderedAt, boundary);
+      if(chunk.trim()){
+        /* 已闭合段落才解析；尾段在同一帧同步推进到未闭合部分，避免闭合文案重复显示。 */
+        state.done.insertAdjacentHTML("beforeend", streamFormat(chunk));
+        streamMetric("html");
+        streamMetric("markdown");
+      }
+      state.renderedAt = boundary;
+      state.tail.textContent = raw.slice(boundary);
+      streamMetric("text");
+      return;
+    }
+    state.tail.textContent = raw.slice(state.renderedAt);
+    streamMetric("text");
+  }
+  function streamRenderFinalize(el, raw, suffix){
+    if(!el) return;
+    raw = String(raw || "");
+    let html = streamFormat(raw);
+    el.innerHTML = html + (suffix || "");
+    streamStates.delete(el);
+    streamMetric("html");
+    streamMetric("markdown");
+  }
+  global.streamRenderIncremental = streamRenderIncremental;
+  global.streamRenderFinalize = streamRenderFinalize;
+})(window);

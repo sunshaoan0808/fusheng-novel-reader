@@ -85,7 +85,7 @@ function quickHTML(s){
     + '<div class="field"><label>接口地址</label><input id="lm_quick_base" type="url" inputmode="url" autocomplete="off" placeholder="https://…/v1" value="' + escHtml(c ? c.base : "") + '"></div>'
     + '<div class="field"><label>API Key</label><input id="lm_quick_key" type="password" autocomplete="off" value="" placeholder="' + (hasKey ? '已保存（留空 = 不修改）' : "sk-…") + '"></div>'
     + '<div class="field"><label>对话模型</label><input id="lm_quick_model" placeholder="比如 gpt-4o-mini" value="' + escHtml(cr ? cr.model : "") + '"></div>'
-    + '<div class="btnrow"><button class="btn" onclick="LLM_UI.quickSave()">保存</button>'
+    + '<div class="btnrow"><button class="btn primary" onclick="LLM_UI.quickSave()">保存</button>'
     + '<button class="btn ghost" onclick="LLM_UI.quickFetch()">拉取模型</button></div>'
     + '<div class="hint" id="lm_quick_err" role="alert"></div>';
 }
@@ -195,7 +195,7 @@ async function connRemove(id){
   var s = state(), c = connById(s, id);
   var refs = refsOf(s, id);
   var isChat = chatRole(s) && chatRole(s).conn === id;
-  var msg = "删除连接「" + String(c ? c.name : "") + "」？";
+  var msg = "删除连接「" + escHtml(c ? c.name : "") + "」？";
   if(refs.roles.length) msg += "以下用途会回退成「跟随对话」：" + refs.roles.map(function(r){ return ROLE_NAMES[r] || r; }).join("、") + "。";
   if(refs.chats.length) msg += "有 " + refs.chats.length + " 个聊天覆盖会改回默认。";
   if(isChat) msg += "它正是对话主连接，删除后对话会变成未配置，需要重新填地址和 Key！";
@@ -252,7 +252,7 @@ function roleRow(s, role){
 function rolesHTML(s){
   var rs = s && s.roles ? s.roles : {};
   var n = ROLES.filter(function(r){ return rs[r] && rs[r].conn; }).length;
-  return '<details id="lm_roles"><summary>用途（' + escHtml(String(n)) + ' 个用途单独指定，其余跟随对话）</summary>'
+  return '<details id="lm_roles" open><summary>用途（' + escHtml(String(n)) + ' 个用途单独指定，其余跟随对话）</summary>'
     + '<div class="kv">默认全部跟随对话连接；需要单独模型时在这里改。留空模型名 = 用连接默认。</div>'
     + ROLES.map(function(r){ return roleRow(s, r); }).join("")
     + '</details>';

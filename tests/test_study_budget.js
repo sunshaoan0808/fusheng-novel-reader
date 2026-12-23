@@ -4,6 +4,7 @@
  * 覆盖：chat 回退 / purpose 优先 / 一次提交一次请求 / 判分满额转待判 /
  * 总请求上限回退脚本 / 抽取每章 2 次 / 有 usage 与无 usage 的费用显示。 */
 const fs = require("fs"), vm = require("vm"), assert = require("assert");
+const { loadStudyFiles } = require("./study_files");
 const WWW = fs.existsSync("assets/www") ? "assets/www" : "www";
 const ROLE = { base: "https://llm.test/v1", key: "sk-test", model: "mock-chat", provider: "Mock" };
 const JUDGE_ROLE = { base: "https://llm.test/v1", key: "sk-test", model: "mock-judge", provider: "Mock" };
@@ -28,7 +29,7 @@ function loadEngine(opts) {
   };
   ctx.window = ctx; ctx.globalThis = ctx;
   vm.createContext(ctx);
-  vm.runInContext(fs.readFileSync(WWW + "/rp/study.js", "utf8"), ctx, { filename: "rp/study.js" });
+  loadStudyFiles(ctx, WWW);
   return { E: ctx.ND_STUDY, store: ctx.localStorage, ctx };
 }
 function openCourse(E, title, multi) {

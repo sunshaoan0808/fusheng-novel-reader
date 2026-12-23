@@ -1,5 +1,5 @@
 /* 全套蒸馏移植回归 (2026-11-28): App 端蒸馏与 novel-distill 管线同源的断言。
- * 覆盖: 全套提示词组装标记 / 97 字段口径 / 全格式解析容忍 / 三道门 / 字段仲裁 /
+ * 覆盖: 全套提示词组装标记 / 98 字段口径 / 全格式解析容忍 / 三道门 / 字段仲裁 /
  * 端到端增量链 (existing 回灌 + 门禁重摇 + 冲突落账)。只用 Node vm, 零依赖。 */
 const fs = require("fs");
 const vm = require("vm");
@@ -39,7 +39,7 @@ const load = (ctx, files) => files.forEach(f => vm.runInContext(rp(f), ctx, { fi
     t("含 overlay 不确定留空口径", P.text.includes("不确定") && P.text.includes("留空"));
     const fields = P.groups.reduce((a, g) => a.concat(g.fields), []);
     t("24 组", P.groups.length === 24);
-    t("97 字段", fields.length === 97);
+    t("98 字段", fields.length === 98);
     t("字段无重复", new Set(fields).size === fields.length);
   }
 
@@ -49,7 +49,7 @@ const load = (ctx, files) => files.forEach(f => vm.runInContext(rp(f), ctx, { fi
     load(sb, ["distill_prompt_full.js", "distill_core.js"]);
     const C = sb.DISTILL_CORE;
     t("FULL_MODE 开", C.FULL_MODE === true);
-    t("PROFILE_FIELDS 97", C.PROFILE_FIELDS.length === 97);
+    t("PROFILE_FIELDS 97", C.PROFILE_FIELDS.length === 98);
     t("含 big_five/pressure_truth/ensemble_role",
       ["big_five", "pressure_truth", "ensemble_role"].every(f => C.PROFILE_FIELDS.includes(f)));
     t("CORE_FIELDS 17 (evidence 摘除后)", C.CORE_FIELDS.length === 17 && C.CORE_FIELDS.indexOf("evidence") < 0);
@@ -251,14 +251,14 @@ const load = (ctx, files) => files.forEach(f => vm.runInContext(rp(f), ctx, { fi
     t("数值门: 干瘦保留", f4.build === "干瘦 [ch005-12]");
   }
 
-  /* ── 10. 注释口径与实际字段数一致 (17 核心 / 97 全套, 审计残留 #18) ── */
+  /* ── 10. 注释口径与实际字段数一致 (17 核心 / 98 全套, 审计残留 #18) ── */
   {
     const core = rp("distill_core.js"), qual = rp("distill_quality.js");
     t("核心注释无 18 字段旧口径", !/18 字段/.test(core) && !/\(旧 18\)/.test(core) && !/1\/18/.test(core) && !/18 个/.test(core));
     t("核心注释无 95 字段旧口径", !/95 字段/.test(core));
     t("质量门注释无 18 核心字段旧口径", !/\(18 个/.test(qual) && !/核心字段集 \(18\)/.test(qual));
     t("质量门注释无 95 字段旧口径", !/95 字段/.test(qual));
-    t("注释已写 17/97", /17 字段/.test(core) && /97 字段/.test(core) && /\(17 个/.test(qual) && /97 字段/.test(qual));
+    t("注释已写 17/97", /17 字段/.test(core) && /98 字段/.test(core) && /\(17 个/.test(qual) && /98 字段/.test(qual));
   }
 
   console.log("distill_full_parity: " + pass + " pass, " + fail + " fail");

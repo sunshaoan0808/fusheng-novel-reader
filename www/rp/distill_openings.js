@@ -40,14 +40,16 @@ var r = await DISTILL_LLM.chat([
 "4. 符合人物性格和说话风格\n" +
 "返回 JSON: {\"openings\": [{\"situation\": \"情境标签\", \"text\": \"开场白正文\"}]}"},
 {role: "user", content: "" + charName + "\n\n\n" + md}
-], {stage: "openings"});
+], {maxTokens: 3000, stage: "openings"});
 var m = r.content.match(/\{[\s\S]*\}/);
 if(!m) return [];
-var obj = JSON.parse(m[0]);
+var obj = DISTILL_LLM.parseJsonLoose ? DISTILL_LLM.parseJsonLoose(m[0]) : JSON.parse(m[0]);
+if(!obj) return [];
 return (obj.openings || []).slice(0, n).map(function(o){
 return {situation: o.situation || "", text: o.text || ""};
 }).filter(function(o){ return o.text;});
 }catch(e){
+if(e && e.fatalConfig) throw e;
 onProgress("开场白生成失败: " + e.message);
 return [];
 }
@@ -88,7 +90,8 @@ var s = String(r.content || "");
 var a = s.indexOf("{"), b = s.lastIndexOf("}");
 if(a < 0 || b <= a) return null;
 var obj = null;
-try{ obj = JSON.parse(s.slice(a, b + 1)); }catch(e){ return null; }
+obj = DISTILL_LLM.parseJsonLoose ? DISTILL_LLM.parseJsonLoose(s.slice(a, b + 1)) : (function(){ try{ return JSON.parse(s.slice(a, b + 1)); }catch(e){ return null; } })();
+if(!obj) return null;
 var map = obj && obj.openings;
 if(!map || typeof map !== "object") return null;
 var out = {};
@@ -156,7 +159,7 @@ if(shouldAbort() || !group.length) return;
 onProgress(doneTotal, total, "开场白 " + group.map(function(g){ return g.name; }).join("、"));
 var map = null;
 if(group.length > 1){
-try{ map = await generateBatch(group, n); }catch(e){ map = null; }
+try{ map = await generateBatch(group, n); }catch(e){ if(e && e.fatalConfig) throw e; map = null; }
 }
 var miss = [];
 group.forEach(function(it){
@@ -172,7 +175,10 @@ fallbackCalls++;
 try{
 var one = await generateOpenings(miss[k].name, miss[k].fields, {n: n, shouldPause: shouldPause});
 if(one && one.length) save(miss[k].name, miss[k].card, one);
-}catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}catch(e){
+if(e && e.fatalConfig) throw e;
+console.warn('[fusheng]', e && e.message || e);
+}
 }
 doneTotal += group.length;
 }
@@ -211,9 +217,10 @@ async function generateDynamic(pkgId, name, context){
     var r = await DISTILL_LLM.chat([
       {role: "system", content: "你是" + name + "。\n身份:" + (d.core_identity||"") + "\n性格:" + (d.core_traits||"") + "\n" + (ctxDesc.length ? ctxDesc.join(";") + "\n" : "") + "生成一句开场白，第一人称50字内，只输出本身。"},
       {role: "user", content: "开场白"}
-    ], {stage: "openings"});
+    ], {maxTokens: 4000, stage: "openings"});
     return r.content.trim();
   }catch(e){
+    if(e && e.fatalConfig) throw e;
     var all = {};
     try{ all = DISTILL_PACKAGE.getData(pkgId, "openings") || {}; }catch(e2){ console.warn('[fusheng]', e2 && e2.message || e2); }
     var ops = all[name] || [];
