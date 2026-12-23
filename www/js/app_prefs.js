@@ -898,10 +898,10 @@ __twSeenChats[_k + "|touched"] = 1;
 const h = getHistSafe(_k);
 /* 记录重建前的滚动位置：非贴底场景（后台补选项/用户上滑读历史）重建 DOM 后必须还原，
  * 否则 innerHTML 清空会把 scrollTop 归零，从此 chatNearBottom() 永远为 false → 每条都“回顶”。 */
-let __prevScrollTop = 0, __prevScrollH = 0;
-try{ __prevScrollTop = log.scrollTop; __prevScrollH = log.scrollHeight; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 const log = $("#chatlog");
 if(!log) return;
+let __prevScrollTop = 0, __prevScrollH = 0;
+try{ __prevScrollTop = log.scrollTop; __prevScrollH = log.scrollHeight; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 const _sig = chatRenderSig(_k, h);
 /* 切角色/重进聊天会重建 #chatlog（DOM 为空但签名仍是旧的），此时必须强制重绘 */
 const _domFresh = !log.firstChild;
