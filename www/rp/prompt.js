@@ -43,23 +43,43 @@ var LABELS = {
      注入由 RP_ARC.renderArcPrompt 单独负责(见本文件 add("arc", ...) 那一行)。 */
   arc_type:"弧光类型", arc_start:"弧光·起", arc_mid:"弧光·转",
   arc_end:"弧光·合", timeline_stage:"当前阶段",
+  /* 2026-12-23 蒸馏字段全利用补录：这些字段蒸馏包里一直有，但未登记进 LABELS/LAYERS，
+     renderFields 不渲染 → 模型从没见过。只补叙事/行为/关系相关，计数/审计类字段不进 prompt。 */
+  story_role:"剧情定位", self_cognition:"自我认知", role_tags:"角色标签",
+  belief_anchor:"信念锚点", restraint_threshold:"克制阈值", inner_conflict:"内在冲突",
+  private_self:"私下自我", disguise_switch:"伪装开关", cognitive_limits:"认知局限",
+  decision_rules:"决策规则", reward_logic:"回报逻辑", emotion_model:"情绪模式",
+  anger_style:"愤怒方式", joy_style:"喜悦方式", grievance_style:"委屈方式",
+  anger_triggers:"愤怒触发", social_mode:"社交模式",
+  strengths:"长处", weaknesses:"短处", forbidden_behaviors:"禁忌行为",
+  world_rule_fit:"世界规则契合", rule_view:"规则观", plot_restriction:"剧情限制",
+  background_imprint:"背景印记", life_experience:"生活经历", trauma_scar:"创伤印记",
+  preference_like:"偏好", dislike_hate:"厌恶", interest_claim:"兴趣宣称",
+  resource_dependence:"资源依赖", trade_principle:"交换原则", appearance:"外貌补充",
 };
 
 var LAYERS = {
-  identity: ["core_identity","gender","age_stage","identity_anchor"],
+  identity: ["core_identity","gender","age_stage","identity_anchor","story_role","self_cognition","role_tags"],
   core: ["soul_goal","hidden_desire","inner_need","core_traits","temperament_type",
     "values","worldview","moral_bottom_line","moral_position","fatal_flaw","pressure_truth",
-    "shadow_side","big_five","ooc_redline","thinking_style"],
+    "shadow_side","big_five","ooc_redline","thinking_style",
+    "belief_anchor","restraint_threshold","inner_conflict","private_self","disguise_switch",
+    "cognitive_limits","decision_rules","reward_logic","emotion_model","anger_style",
+    "joy_style","grievance_style","anger_triggers","social_mode","strengths","weaknesses",
+    "forbidden_behaviors","interest_claim"],
   speech: ["speech_style","cadence","signature_phrases","typical_lines",
     "subtext_style","sentence_openers","sentence_endings","connective_tokens","forbidden_fillers"],
   /* P1-a: 外在集群从 background 拆出独立层。以前 10 个外在字段全塞在【背景】段里,
    * 与出身/经历混排, 预算一紧先被整段丢; 且"外貌"混在"背景"里模型权重感低。
    * 顺序 = prompt 里的行序: 先整体外貌, 再分项, 再举止, 最后他人视角。 */
-  appearance: ["appearance_feature","height","build","visual_identity","physical_marks",
+  appearance: ["appearance_feature","appearance","height","build","visual_identity","physical_marks",
     "voice_dressing","signature_items","habit_action","carry_style",
     "others_impression","reputation","action_pattern","action_style"],
-  background: ["background","life_timeline","social_soil","socio_economics","key_bonds",
-    "faction_position","world_belong","stance_stability","stress_response","fear_triggers","taboo_topics"],
+  background: ["background","life_timeline","life_experience","trauma_scar","background_imprint",
+    "social_soil","socio_economics","key_bonds","faction_position","world_belong",
+    "stance_stability","world_rule_fit","rule_view","plot_restriction",
+    "preference_like","dislike_hate","resource_dependence","trade_principle",
+    "stress_response","fear_triggers","taboo_topics"],
 };
 
 /* 蒸馏产出的四态来源标注 ([canon:ch003] / [ref:ch012] / [inference:ch007] / [unknown])
