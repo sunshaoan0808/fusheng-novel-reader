@@ -780,8 +780,8 @@ const lookHint = ov.querySelector("#v_look_hint");
 let lastAutoPrompt = savedPrompt ? null : prompt0;
 if(lookBody){
 lookBody.innerHTML = __sceneLookChipsHTML(names, appearance, exclState);
-lookBody.addEventListener("change", (ev)=>{
-const cb = /** @type {Element} */ (ev.target) && /** @type {Element} */ (ev.target).closest ? /** @type {Element} */ (ev.target).closest('input[type="checkbox"][data-name][data-trait]') : null;
+lookBody.addEventListener("change", /** @param {Event & { target: Element|null }} ev */ (ev)=>{
+const cb = ev.target && ev.target.closest ? ev.target.closest('input[type="checkbox"][data-name][data-trait]') : null;
 if(!cb) return;
 const nm = cb.getAttribute("data-name") || "";
 const traitId = cb.getAttribute("data-trait") || "";
