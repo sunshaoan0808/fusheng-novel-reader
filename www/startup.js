@@ -31623,8 +31623,12 @@ if(trav.mode === "soul" && card && P){
 var cn = card.name || trav.charName;
 parts.charName = cn;
 function sub(t){ return (t && P.subMacros) ? P.subMacros(t, cn, __un) : t; }
+var brief = soulPlayerBrief(trav);
+/* 全局人设留空时，ST 的 persona 槽位为空会让模型靠名字猜性别；用主角卡事实兜底。 */
+if(brief) parts.persona = "「玩家本人」" + cn + "：" + brief + "；你（玩家）就是这个人，不得改写其性别/年龄/身份，也不得另设一个女性或其它角色。";
 var core = P.renderFields(card, P.LAYERS.identity.concat(P.LAYERS.core), "", cutoff);
 var desc = ["「玩家角色」玩家扮演「" + cn + "」；玩家本人，与叙事中的「你」是同一个人，不是另一个出场角色；以下人设均指此一人。",
+  brief ? "「玩家本人性别/身份」" + cn + "：" + brief + "；以上为硬设定，不得改写。" : "",
   bible.bg, core ? "【核心人设】\n" + core : ""]
   .filter(Boolean).join("\n\n");
 /* P1-a: 外在集群折进 charDesc(与 prompt.js 的 ST 路径同一接法) */
@@ -31810,6 +31814,21 @@ function sanitizePlotlineOpening(trav, op, brief){
     "\n【玩家身份】玩家是初入此世的" + idTxt + "，不是上述场景中的" + who +
     "，也不是书中任何既有角色；玩家可以身处其中旁观、介入或离开。旁白只写环境与他人，绝不替玩家行动、说话或做决定。";
 }
+/* 魂穿主角的硬身份摘要：给「身份块」和 ST persona 槽位各一份，
+ * 避免全局人设留空时模型只能靠名字猜性别（男主被当成女的）。 */
+function soulPlayerBrief(trav){
+  try{
+    var c = soulCard(trav);
+    if(!c) return "";
+    var f = c.fields || {};
+    var bits = [];
+    var g = fieldText(f.gender); if(g) bits.push("性别：" + g);
+    var age = fieldText(f.age_stage) || fieldText(f.age); if(age) bits.push("年龄：" + age);
+    var id = fieldText(f.core_identity); if(id) bits.push("身份：" + id);
+    var look = fieldText(f.appearance_feature); if(look) bits.push("外貌：" + look);
+    return bits.join("；");
+  }catch(e){ return ""; }
+}
 function identityBlock(trav){
 if(trav.mode === "soul"){
 /* 魂穿: 人设字段由 cardFullSegs 全量注入, 这里只保留身份/守则/处境框架, 不再重复渲染字段 */
@@ -31827,7 +31846,9 @@ if(typeof trav.entryChapter === "number" && trav.entryChapter >= 0){
 if(trav.entryPlace) entryParts.push("地点：" + trav.entryPlace);
 if(trav.entryEvent) entryParts.push("事件：" + trav.entryEvent);
 if(entryParts.length) situation += "\n【开局设定】" + entryParts.join("；");
+var __sb = soulPlayerBrief(trav);
 return "「玩家扮演的角色」玩家扮演的是「" + trav.charName + "」——玩家本人就是 TA，不是旁观者或另一个来客；下文关于" + trav.charName + "的一切人设描述都指玩家本人这一个角色。\n" +
+(__sb ? "「玩家本人性别/身份」" + trav.charName + "：" + __sb + "；以上性别、年龄、身份是硬设定，不得改写，也不得把玩家另写成女性或其他角色。\n" : "") +
 "守则：玩家能做的只有" + trav.charName + "能做的，能知道的只有" + trav.charName +
 "知道的；言行举止必须符合 TA 的性格、身份与时代，绝不跳出角色；不得把" + trav.charName + "写成与「你」并存的另一个角色/第三方。\n" +
 "「当前处境」" + situation;

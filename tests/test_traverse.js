@@ -11,7 +11,7 @@ ctx.window = {__DATA__: {runs:{r1:{run_id:"r1", novel:"红楼梦", worldbook:[
 ]}}, rp_cards:{r1:[{name:"林黛玉", fields:{core_identity:"林如海之女", core_traits:"敏感"}},
 {name:"贾宝玉", fields:{core_identity:"贾府公子", core_traits:"顽劣"}}]}}};
 ctx.__DATA__ = ctx.window.__DATA__;
-ctx.RP = {findCard:(runId, name)=>({name, fields:{core_identity:"测试人设", speech_style:"直率"}})};
+ctx.RP = {findCard:(runId, name)=>({name, fields:{core_identity:"测试人设", speech_style:"直率", gender:"女", age_stage:"十五岁"}})};
 ctx.RP_GROUP = {memberBrief:(c)=>c.name + "：" + ((c.fields||{}).core_identity||"")};
 ctx.RP_CARDIMPORT = {findById:(id)=>id==="c1"? {id:"c1", name:"浪人",
 fields:{core_identity:"前特工", core_traits:"冷酷"}, scenario:"夜之城",
@@ -79,6 +79,7 @@ worldbook:[]}, {maxContext:8192});
 const sys = b.messages[0].content, post = b.messages[b.messages.length-1].content;
 t("含世界", sys.indexOf("《红楼梦》") >= 0);
 t("含身份", sys.indexOf("玩家扮演的是「林黛玉」") >= 0 && sys.indexOf("不是旁观者或另一个来客") >= 0);
+t("魂穿身份块带性别硬设定", sys.indexOf("性别：女") >= 0 && sys.indexOf("玩家本人性别/身份") >= 0);
 t("含在场人物", sys.indexOf("贾宝玉") >= 0);
 t("魂穿不含玩家角色", sys.indexOf("「在场人物」") < 0 || sys.split("「在场人物」")[1].indexOf("林黛玉：") < 0);
 t("含记忆", sys.indexOf("记得葬花") >= 0);
