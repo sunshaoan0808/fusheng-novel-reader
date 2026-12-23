@@ -26,6 +26,18 @@ t("卡片含彩色状态栏结构与标题", html.indexOf("np-fb-status") >= 0 &
 t("日期/星期/角色/诗句/地点/天气保留", html.indexOf("9月30日") >= 0 && html.indexOf("星期二") >= 0 && html.indexOf("母亲") >= 0
   && html.indexOf("晨光落在灶台") >= 0 && html.indexOf("那年的伤") >= 0 && html.indexOf("公寓厨房") >= 0 && html.indexOf("日光微凉") >= 0);
 
+/* 用户真机样例 2：开头只有单冒号、newspaper 与日期粘连、无空格、缺闭合 ::: */
+const sample2 = ":newspaper2024年9月21日|星期六118:20/妈妈#灶上水开#暮色压着窗台，落发缠在指间。她数着冰箱里的菜，等一个人回来吃饭，等到水壶先开了口。那个含糊的钟点，像鱼线甩出去，收不回。#家中客厅秋老虎余威未散的傍晚，天边挂着半截橘红的云";
+r = vm.runInContext("RP_ST_REGEX.applyDisplay(" + JSON.stringify(sample2) + ",'assistant',[],{depth:0})", ctx);
+t("单冒号粘连 newspaper 输出占位与卡片块", r.blocks.length === 1 && r.text.indexOf("@@STREG0@@") >= 0 && r.text.indexOf("newspaper") < 0);
+const html2 = r.blocks[0] || "";
+t("单冒号卡片保留 日期/星期/时间/角色/标题/诗句/地点", html2.indexOf("np-fb-status") >= 0 && html2.indexOf("2024年9月21日") >= 0 && html2.indexOf("星期六") >= 0 && html2.indexOf("18:20") >= 0 && html2.indexOf("妈妈") >= 0 && html2.indexOf("灶上水开") >= 0 && html2.indexOf("暮色压着窗台") >= 0 && html2.indexOf("家中客厅") >= 0);
+
+/* 跨行畸形样本：无闭合 :::，连续行应整块解析，不露出协议文本 */
+const sample3 = ":newspaper2024年9月21日|星期六\n118:20/妈妈#灶上水开#暮色压着窗台，落发缠在指间。\n她数着冰箱里的菜，等一个人回来吃饭。#家中客厅秋老虎余威未散\n的傍晚，天边挂着半截橘红的云";
+r = vm.runInContext("RP_ST_REGEX.applyDisplay(" + JSON.stringify(sample3) + ",'assistant',[],{depth:0})", ctx);
+t("跨行单冒号 newspaper 仍输出一张卡片", r.blocks.length === 1 && r.text.indexOf("newspaper") < 0 && r.blocks[0].indexOf("家中客厅") >= 0);
+
 /* 标准格式不应被兜底抢走（无脚本时保持原文） */
 const canonical = ":::newspaper 9月30日|星期二|08:12 / 母亲 # 葱花与旧疤 # 晨光落在灶台，粥汽漫过窗沿 # 公寓厨房 ✦ 晴 :::";
 r = vm.runInContext("RP_ST_REGEX.applyDisplay(" + JSON.stringify(canonical) + ",'assistant',[],{depth:0})", ctx);

@@ -986,9 +986,10 @@ function _fbEsc(v){
   return String(v == null ? "" : v).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;");
 }
 function _fbTrim(v){ return String(v == null ? "" : v).replace(/^[\s:：]+|[\s:：]+$/g,"").trim(); }
+var _NP_START_RE = /^\s*:{0,3}\s*newspaper(?=[\s\d|｜#\/：:]|$)/i;
 function _fbParse(line){
   var raw = String(line || "").trim();
-  var s = raw.replace(/^\s*:::\s*/,"").replace(/^\s*newspaper\b/i,"").replace(/\s*:::\s*$/,"").trim();
+  var s = raw.replace(/^\s*[:：]+\s*/,"").replace(/^\s*newspaper(?=[\s\d|｜#\/：:]|$)/i,"").replace(/[\s:：]+$/,"").trim();
   if(!s) return null;
   var slash = s.indexOf("/"); if(slash < 0) slash = s.indexOf("／");
   if(slash < 0) return null;
@@ -1035,14 +1036,28 @@ function applyNewspaperFallback(text, out){
   var lines = s.split("\n"), changed = false;
   for(var i = 0; i < lines.length; i++){
     var ln = lines[i];
-    if(!/^\s*(?:::?\s*)?newspaper\b/i.test(ln)) continue;
+    if(!_NP_START_RE.test(ln)) continue;
     if(NP_CANON_RE.test(ln)) continue;
-    var o = _fbParse(ln);
+    /* 单行畸形（含 :newspaper2024… 这种标签和日期粘连）；若缺少闭合 ::: 且跨行，
+     * 向后收连续行（到空行/下一 newspaper/最多 8 行），按整块解析，页面不再露出原始协议。 */
+    var combined = ln, end = i + 1;
+    if(!/:::\s*$/.test(ln) && ln.indexOf(":::") < 0){
+      while(end < lines.length && end - i < 8){
+        var nx = lines[end];
+        if(!String(nx || "").trim() || _NP_START_RE.test(nx)) break;
+        combined += nx;
+        end++;
+        if(nx.indexOf(":::") >= 0) break;
+      }
+    }
+    var o = _fbParse(combined);
     if(!o) continue;
     var idx = out.blocks.length;
     out.blocks.push(_fbHTML(o));
     lines[i] = "@@STREG" + idx + "@@";
+    for(var k = i + 1; k < end; k++) lines[k] = "";
     changed = true;
+    i = end - 1;
   }
   return changed ? lines.join("\n") : s;
 }
