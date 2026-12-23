@@ -1027,12 +1027,17 @@ function _extScriptHosts(rep){
 function _scriptOnlyHtml(rep){
   var raw = String(rep == null ? "" : rep);
   if(!/<script\b/i.test(raw)) return null;
-  var s = sanitize(raw)
+  var stripped = sanitize(raw)
     .replace(/```[a-z]*/gi, "")
     .replace(/<!DOCTYPE[^>]*>/gi, "")
+    .replace(/<!--[\s\S]*?-->/g, "")
     .replace(/<style\b[\s\S]*?<\/style>/gi, "")
     .replace(/<title\b[\s\S]*?<\/title>/gi, "")
-    .replace(/<\/?(?:html|head|body|meta|link)\b[^>]*>/gi, "")
+    .replace(/<\/?(?:html|head|body|meta|link)\b[^>]*>/gi, "");
+  /* 2026-12-23 R1: 块内含 img/audio/video/source/picture/canvas/svg 等可见媒体标签时不算脚本壳，
+   * 避免无文字的静态图片或原生音视频控件因同块带 script 被误换成占位卡。 */
+  if(/<(?:img|audio|video|source|picture|canvas|svg)(?=[\s\/>])/i.test(stripped)) return null;
+  var s = stripped
     .replace(/<[^>]*>/g, "")
     .replace(/&nbsp;/gi, "")
     .replace(/\s+/g, "");
