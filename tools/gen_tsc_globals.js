@@ -43,12 +43,22 @@ function loadProgram(override) {
 function isGlobalObj(id) {
   return ts.isIdentifier(id) && (id.text === "window" || id.text === "globalThis");
 }
-/** IIFE 实参是否指全局：window / globalThis / this / (typeof window!=="undefined" ? window : globalThis) */
+/** UMD 尾巴里无全局时的空兜底：`typeof globalThis !== "undefined" ? globalThis : null / undefined / {}` */
+function isNullishFallback(n) {
+  if (ts.isParenthesizedExpression(n)) return isNullishFallback(n.expression);
+  return n.kind === ts.SyntaxKind.NullKeyword
+    || (ts.isIdentifier(n) && n.text === "undefined")
+    || (ts.isObjectLiteralExpression(n) && n.properties.length === 0);
+}
+/** IIFE 实参是否指全局：window / globalThis / this / (typeof window!=="undefined" ? window : globalThis|null) */
 function isGlobalExpr(n) {
   if (ts.isParenthesizedExpression(n) || ts.isAsExpression(n) || ts.isNonNullExpression(n)) return isGlobalExpr(n.expression);
   if (ts.isIdentifier(n)) return n.text === "window" || n.text === "globalThis" || n.text === "self";
   if (n.kind === ts.SyntaxKind.ThisKeyword) return true;
-  if (ts.isConditionalExpression(n)) return isGlobalExpr(n.whenTrue) && isGlobalExpr(n.whenFalse);
+  if (ts.isConditionalExpression(n)) {
+    return (isGlobalExpr(n.whenTrue) && (isGlobalExpr(n.whenFalse) || isNullishFallback(n.whenFalse)))
+      || (isGlobalExpr(n.whenFalse) && isNullishFallback(n.whenTrue));
+  }
   return false;
 }
 function isModuleExports(node) {
@@ -180,11 +190,22 @@ function build(infos, files, checker, relOf, declared, declaredWin, fallback) {
     }
     // 顶层 var X + module.exports = X、且没挂 window：浏览器里顶层 var 本来就是全局名。
     // IIFE 内的局部名（如 fspk_*.js 里的 API）不是浏览器全局，跳过。
+    // 同理，UMD 文件里附带声明的顶层 `var RP_*/ND_*/FSPK_*/LLM_*`（如 ambient.js 里的 RP_LETTERS）在浏览器里也是全局。
     if (isMod) {
-      const tops = topLevelNames(files.find((f) => relOf(f) === info.rel));
+      const sf = files.find((f) => relOf(f) === info.rel);
+      const tops = topLevelNames(sf);
       for (const name of exported) {
         if (viaWindow.has(name) || declared.has(name) || !tops.has(name)) continue;
         emit(name, info.shorthand.has(name) ? `${T}.${name}` : T, `${info.rel}.js (UMD 导出)`);
+      }
+      for (const st of sf.statements) {
+        if (!ts.isVariableStatement(st) || (st.declarationList.flags & (ts.NodeFlags.Let | ts.NodeFlags.Const))) continue;
+        for (const d of st.declarationList.declarations) {
+          if (!ts.isIdentifier(d.name) || !/^(RP|ND|FSPK|LLM)_[A-Z0-9_]+$/.test(d.name.text)) continue;
+          const nm = d.name.text;
+          if (seen.has(nm) || declared.has(nm)) continue;
+          emit(nm, d.initializer ? typeTextOf(d.initializer, checker) : null, `${info.rel}.js (UMD 顶层 var)`);
+        }
       }
     }
     if (!isMod) {

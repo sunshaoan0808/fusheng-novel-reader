@@ -15,7 +15,7 @@
     "moduleResolution": "classic",
     "types": []               // 不自动引入 @types/*（含 node），避免 Node 全局污染浏览器代码
   },
-  // 范围：www/ 下手写脚本 + 类型声明。排除生成物（data.js / data/）与原型页（proto/）。
+  // 范围：www/ 下手写脚本 + 类型声明。排除生成物（data.js / data/ / startup.js）与原型页（proto/）。
   "include": ["www/**/*.js", "www/**/*.d.ts"],
-  "exclude": ["www/data/**", "www/data.js", "www/proto/**", "node_modules/**"]
+  "exclude": ["www/data/**", "www/data.js", "www/startup.js", "www/proto/**", "node_modules/**"]
 }
