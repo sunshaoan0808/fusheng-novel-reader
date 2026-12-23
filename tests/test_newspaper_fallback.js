@@ -50,6 +50,11 @@ const canonical = ":::newspaper 9月30日|星期二|08:12 / 母亲 # 葱花与�
 r = vm.runInContext("RP_ST_REGEX.applyDisplay(" + JSON.stringify(canonical) + ",'assistant',[],{depth:0})", ctx);
 t("标准格式不触发 fallback", r.blocks.length === 0 && r.text.indexOf(":::newspaper") >= 0);
 
+/* 默认隐藏时标准格式也摘掉，不靠 fallback */
+const ctxC = mk(); const canonical2 = ":::newspaper 9月30日|星期二|08:12 / 母亲 # 葱花与旧疤 # 晨光落在灶台 # 公寓厨房 ✦ 晴 :::";
+r = vm.runInContext("RP_ST_REGEX.applyDisplay(" + JSON.stringify(canonical2) + ",'assistant',[],{depth:0})", ctxC);
+t("默认隐藏：标准 newspaper 块也摘掉", r.blocks.length === 0 && r.text.indexOf("newspaper") < 0 && r.text.indexOf("葱花与旧疤") < 0);
+
 /* 用户消息不处理 */
 r = vm.runInContext("RP_ST_REGEX.applyDisplay(" + JSON.stringify(sample) + ",'user',[],{depth:0})", ctx);
 t("仅 assistant 触发兜底", r.blocks.length === 0 && r.text.indexOf("newspaper") >= 0);

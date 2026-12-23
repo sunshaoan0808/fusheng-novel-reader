@@ -6894,6 +6894,12 @@ function _extNoteHTML(url){
 }
 function applyDisplay(text, role, scripts, opts){
   var out = {text: balanceTags(String(text == null ? "" : text)), blocks: []};
+  /* 摘要卡隐藏时，连标准 :::newspaper ... ::: 也先摘掉，避免被商店预设正则再渲染出来。 */
+  try{
+    if(role === "assistant" && !_npSummaryShow()){
+      out.text = out.text.replace(/^[ \t]*:{1,3}\s*newspaper\b[\s\S]*?:::[ \t]*$/gim, "");
+    }
+  }catch(e){}
   if(!Array.isArray(scripts)){
     if(role === "assistant") out.text = applyNewspaperFallback(out.text, out);
     return out;
