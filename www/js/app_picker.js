@@ -381,7 +381,7 @@ wrap.appendChild(b);
  * 再在后续布局/历史批次的 2.5s 窗口内持续钉底，确保按钮到的是整段对话的真正末尾。 */
 if(typeof window !== "undefined") window.scrollChatToBottom = function(opts){
   const l = document.getElementById("chatlog"); if(!l) return;
-  window.__forceBottomUntil = Date.now() + 2500;
+  window.__forceBottomUntil = Math.max(window.__forceBottomUntil || 0, Date.now() + 2500);
   try{ if(typeof streamFollowResume === "function") streamFollowResume(l); markProgScroll(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   try{
     if(opts && opts.all && typeof renderChat === "function"){
@@ -390,7 +390,7 @@ if(typeof window !== "undefined") window.scrollChatToBottom = function(opts){
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   const go = ()=>{
     const el = document.getElementById("chatlog"); if(!el) return;
-    try{ markProgScroll(); }catch(e){}
+    try{ markProgScroll(); if(typeof streamFollowMarkProgrammatic === "function") streamFollowMarkProgrammatic(el); }catch(e){}
     try{ if(typeof el.scrollTo === "function") el.scrollTo({top:el.scrollHeight, behavior:"auto"}); else el.scrollTop = el.scrollHeight; }catch(e){ try{ el.scrollTop = el.scrollHeight; }catch(e2){} }
   };
   go();

@@ -217,13 +217,26 @@ window.pickOption = async (idx, oi)=>{
   /* 本地口味：玩家实际点下的分支是强信号（只写本机偏好，不参与生成）。 */
   try{ if(typeof prefRecordOption === "function") prefRecordOption(oc.options[oi], CHAT.runId, CHAT.name); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   pickLock = true;
-  /* 点选项=明确要跟这条线走：整轮生成期间钉底，后台补选项/重渲也不许回顶。 */
-  try{ window.__forceBottomUntil = Date.now() + 30000; }catch(e){}
+  /* 点选项=明确要跟这条线走：整轮生成期间钉底，后台补选项/重渲也不许回顶。
+   * 独立 __optionPinUntil 长锁覆盖生成+配图/历史回填，避免 scrollChatToBottom 的短窗口把它冲掉。 */
+  try{
+    window.__forceBottomUntil = Date.now() + 60000;
+    window.__optionPinUntil = Date.now() + 60000;
+    if(typeof streamFollowResume === "function") streamFollowResume(document.getElementById("chatlog"));
+  }catch(e){}
   try{ if(typeof RP_WIRING!=="undefined" && RP_WIRING.noteOptionPick) RP_WIRING.noteOptionPick(oc.options, oi); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   /* P0-2: 选项点击是“已决策”的最强信号。给本轮打一个一次性标记，
    * 发送完成后的节点判定（canAdvance）据此直接放行；sendChatText 返回后清除。 */
   try{ window.__plotPick = {text: String(oc.options[oi]).trim(), ts: Date.now()}; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  try{ await sendChatText(oc.options[oi]); }finally{ pickLock = false; try{ window.__plotPick = null; }catch(e){ console.warn('[fusheng]', e && e.message || e); } try{ if(typeof window.scrollChatToBottom === "function") window.scrollChatToBottom(); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
+  try{ await sendChatText(oc.options[oi]); }finally{
+    pickLock = false;
+    try{ window.__plotPick = null; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    try{
+      window.__optionPinUntil = Date.now() + 6000;
+      window.__forceBottomUntil = Math.max(window.__forceBottomUntil || 0, Date.now() + 6000);
+      if(typeof window.scrollChatToBottom === "function") window.scrollChatToBottom({all:true});
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  }
 };
 /* 后悔药：仅当"决策→你的选择→AI回复"恰好是最后三条消息时可回退 */
 function repickInfo(){

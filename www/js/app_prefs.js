@@ -920,7 +920,7 @@ const __batchGen = ++__chatBatchGen;
 /* 用户上滑看历史时不强制回底(防抖动); 发出新消息等场景由调用方传 true。
  * 进聊天首屏（刚重建空 #chatlog）由入口显式传 true，免掉 chatNearBottom 读
  * scrollHeight 触发同步布局（手机档 x6 实测 ~64ms）。 */
-const __forceWin = (typeof window !== "undefined" && window.__forceBottomUntil && Date.now() < window.__forceBottomUntil);
+const __forceWin = (typeof window !== "undefined" && ((window.__forceBottomUntil && Date.now() < window.__forceBottomUntil) || (window.__optionPinUntil && Date.now() < window.__optionPinUntil)));
 const stick = !!forceBottom || __forceWin || chatNearBottom();
 renderChatSearch();
 if(SEARCH.active && SEARCH.q.trim()){ // 新消息进来时重算命中
@@ -1155,7 +1155,7 @@ const studyEntryHTML = (typeof studyMsgEntryHTML === "function") ? studyMsgEntry
 const rendered = (oocTag ? `<div class="ooc-tag">${esc(oocTag.tag)}</div>` : "") + (segOn ? chatSegHTML(_mdh) : _mdh) + __zonesHTML + cardHTML + studyEntryHTML;
 /* M4: 长文本折叠（Talkie FoldTextView，阈值 600 字） */
 /* 长文本折叠 + 多轮折叠：历史轮次的助手消息（>280 字或带选项卡）默认收起，最新一轮仍按 600 字阈值展开。 */
-const needFold = _st.body.length > 600 || (m.role === "assistant" && idx !== lastAI && (_st.body.length > 280 || !!_st.cardHTML));
+const needFold = _st.body.length > 600 || (m.role === "assistant" && idx !== lastAI && (_st.body.length > 180 || !!_st.cardHTML));
 const foldOpen = needFold && (m.foldOpen === true || (window.__searchUnfold && window.__searchUnfold.has(String(m.mid || m.id || idx))));
 const bubbleInner = needFold
 ? `<div class="foldbody">${rendered}</div><button class="foldtoggle" onclick="event.stopPropagation();foldToggle(this,${jq(idx)})">${foldOpen ? "收起" : "展开全文"}</button>`
@@ -1237,7 +1237,7 @@ if(__firstFrom > 0){
       const delta = l.scrollHeight - prevH;
       markProgScroll();
       const forceBottom = (typeof window !== "undefined" && window.__forceBottomUntil && Date.now() < window.__forceBottomUntil);
-      if(near || forceBottom) l.scrollTop = l.scrollHeight;
+      if(near || forceBottom){ try{ if(typeof streamFollowMarkProgrammatic === "function") streamFollowMarkProgrammatic(l); }catch(e){} l.scrollTop = l.scrollHeight; }
       else if(delta > 0) l.scrollTop = prevTop + delta;
     }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     if(from > 0) __queueBatch(()=>__fillOlder(from));
@@ -1252,6 +1252,7 @@ try{ if(typeof refreshRegenEntry === "function") refreshRegenEntry(); }catch(e){
 try{ if(CHAT.mode==="group") paintChatPortrait(); }catch(e){ console.warn('[fusheng]', e && e.message || e); } /* v42: 群聊立绘跟随最近发言者 */
 if(stick){
   markProgScroll();
+  try{ if(typeof streamFollowMarkProgrammatic === "function") streamFollowMarkProgrammatic(log); }catch(e){}
   if(opts && opts.deferScroll && typeof requestAnimationFrame === "function"){
     /* 进聊首屏：同步读 scrollHeight 会强制布局刚插入的消息（手机档 x6 实测
      * 30 条 ~300ms），推迟到首帧 rAF 内滚到底，首帧绘制前落定不影响观感。 */
@@ -1259,6 +1260,7 @@ if(stick){
       try{
         if(!log || log.isConnected === false) return;
         markProgScroll();
+        try{ if(typeof streamFollowMarkProgrammatic === "function") streamFollowMarkProgrammatic(log); }catch(e){}
         log.scrollTop = log.scrollHeight;
       }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     });
