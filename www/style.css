@@ -3322,6 +3322,7 @@ body.pc-theme-custom .pc-mark{ color:#c95578; }
   background:#fff8fa; color:#382a2f; box-shadow:0 12px 40px rgba(0,0,0,.28);
   font-size:calc(13px * var(--fs)); line-height:1.6;
   transform:scale(clamp(.8,var(--pc-scale,1),1.4)); transform-origin:center center;
+  overflow-wrap:anywhere; word-break:break-word;
 }
 .pc-head{ display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:8px; }
 .pc-title{ font-weight:700; font-size:calc(15px * var(--fs)); color:#b24162; }
@@ -3412,7 +3413,7 @@ body.pc-theme-custom .pc-mark{ color:#c95578; }
 }
 @media (max-width:520px){
   .pc-panel{ align-items:flex-end; padding:10px 8px calc(10px + env(safe-area-inset-bottom)); }
-  .pc-panel .pc-sheet{ max-width:100%; max-height:80vh; border-radius:14px 14px 12px 12px; padding:12px; transform-origin:bottom center; }
+  .pc-panel .pc-sheet{ max-width:min(100%, calc(100vw - 16px)); max-height:80vh; border-radius:14px 14px 12px 12px; padding:12px; transform-origin:bottom center; }
   .pc-mark{ margin-left:3px; padding:0 2px; }
 }
 @media (prefers-reduced-motion: reduce){

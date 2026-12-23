@@ -305,6 +305,35 @@
     d.addEventListener("keydown", function(ev){
       if(ev && (ev.key === "Escape" || ev.key === "Esc" || ev.keyCode === 27)) closePanel();
     });
+    try{
+      if(typeof window !== "undefined" && window.addEventListener){
+        window.addEventListener("resize", function(){ _fitCurrentPanel(); });
+      }
+    }catch(e){}
+  }
+  /* 段评面板放大（panelScale>1）时，transform:scale 视觉上会顶出屏幕。
+   * 用视口反推布局宽高上限，保证缩放后的可视区域仍在屏幕内；小屏也能正常滚动。 */
+  function _fitPanel(panel){
+    if(!panel) return;
+    var sheet = null;
+    try{ sheet = panel.querySelector(".pc-sheet"); }catch(e){}
+    if(!sheet) return;
+    var d = _doc();
+    var win = (typeof window !== "undefined") ? window : null;
+    var vw = (win && win.innerWidth) || (d && d.documentElement && d.documentElement.clientWidth) || 360;
+    var vh = (win && win.innerHeight) || (d && d.documentElement && d.documentElement.clientHeight) || 640;
+    var sc = _normScale(panel.__pcScale || 1);
+    var availW = Math.max(200, vw - 24);
+    var availH = Math.max(240, vh - 24);
+    var maxW = Math.min(440, Math.floor(availW / sc));
+    var maxH = Math.min(Math.floor(vh * 0.84), Math.floor(availH / sc));
+    if(sheet.style){
+      sheet.style.maxWidth = maxW + "px";
+      sheet.style.maxHeight = maxH + "px";
+    }
+  }
+  function _fitCurrentPanel(){
+    _fitPanel(currentPanel);
   }
   function closePanel(){
     if(currentPanel) _removeNode(currentPanel);
@@ -330,7 +359,9 @@
     var theme = _normTheme(cfg && cfg.theme);
     var panel = _make("div", "pc-panel viewer pc-theme-" + theme);
     if(!panel) return null;
-    _setVar(panel, "--pc-scale", String(_normScale(cfg && cfg.panelScale)));
+    var __sc = _normScale(cfg && cfg.panelScale);
+    _setVar(panel, "--pc-scale", String(__sc));
+    try{ panel.__pcScale = __sc; }catch(e){}
     if(theme === "custom"){
       var bg = _validColor(cfg && cfg.customBg);
       var accent = _validColor(cfg && cfg.customAccent);
@@ -422,6 +453,7 @@
     currentPanel = panel;
     currentItem = item;
     try{ panel.__pcItem = item; }catch(e){}
+    _fitPanel(panel);
     return panel;
   }
 
