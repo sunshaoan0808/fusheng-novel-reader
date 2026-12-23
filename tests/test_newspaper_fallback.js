@@ -38,6 +38,12 @@ const sample3 = ":newspaper2024年9月21日|星期六\n118:20/妈妈#灶上水�
 r = vm.runInContext("RP_ST_REGEX.applyDisplay(" + JSON.stringify(sample3) + ",'assistant',[],{depth:0})", ctx);
 t("跨行单冒号 newspaper 仍输出一张卡片", r.blocks.length === 1 && r.text.indexOf("newspaper") < 0 && r.blocks[0].indexOf("家中客厅") >= 0);
 
+/* 空白分隔符缺省时，地点末尾的“云”不能被误拆成天气 */
+const sample2b = ":newspaper2024年9月21日|星期六118:20/妈妈#灶上水开#暮色压着窗台#家中客厅秋老虎余威未散的傍晚，天边挂着半截橘红的云";
+r = vm.runInContext("RP_ST_REGEX.applyDisplay(" + JSON.stringify(sample2b) + ",'assistant',[],{depth:0})", ctx);
+const html2b = r.blocks[0] || "";
+t("地点+无分隔天气不误拆“云”", html2b.indexOf("家里客厅") < 0 && html2b.indexOf("家中客厅秋老虎余威未散的傍晚，天边挂着半截橘红的云") >= 0 && html2b.indexOf("np-fb-foot") >= 0);
+
 /* 标准格式不应被兜底抢走（无脚本时保持原文） */
 const canonical = ":::newspaper 9月30日|星期二|08:12 / 母亲 # 葱花与旧疤 # 晨光落在灶台，粥汽漫过窗沿 # 公寓厨房 ✦ 晴 :::";
 r = vm.runInContext("RP_ST_REGEX.applyDisplay(" + JSON.stringify(canonical) + ",'assistant',[],{depth:0})", ctx);

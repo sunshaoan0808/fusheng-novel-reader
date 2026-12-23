@@ -1013,7 +1013,9 @@ function _fbParse(line){
   var sm = last.split(/[✦✧]/);
   if(sm.length >= 2){ place = sm.shift().trim(); weather = sm.join("✦").trim(); }
   else {
-    var wm2 = last.match(/^(.*?)((?:今|令|转)?(?:晴|阴|雨|雪|云|风|雾|暖|凉|寒|热|湿).*)$/);
+    /* 末尾“云”很多是地点/画面的一部分（天边挂着半截橘红的云），不要硬拆成天气。
+     * 只认明确的天气词：晴/雨/雪/风… 或 多云/少云/无云/云转。 */
+    var wm2 = last.match(/^(.*?)((?:(?:今|令|转)?(?:晴|阴|雨|雪|风|雾|暖|凉|寒|热|湿)|(?:多|少|无|阴)云|云(?:转|散))[^。]*)$/);
     if(wm2 && wm2[1].trim()){ place = wm2[1].trim(); weather = wm2[2].trim(); }
   }
   if(!title || !role) return null;
