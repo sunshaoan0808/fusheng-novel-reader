@@ -920,7 +920,7 @@ const __batchGen = ++__chatBatchGen;
 /* 用户上滑看历史时不强制回底(防抖动); 发出新消息等场景由调用方传 true。
  * 进聊天首屏（刚重建空 #chatlog）由入口显式传 true，免掉 chatNearBottom 读
  * scrollHeight 触发同步布局（手机档 x6 实测 ~64ms）。 */
-const __forceWin = (typeof window !== "undefined" && ((window.__forceBottomUntil && Date.now() < window.__forceBottomUntil) || (window.__optionPinUntil && Date.now() < window.__optionPinUntil)));
+const __forceWin = (typeof window !== "undefined" && !window.__optionUserScrolled && ((window.__forceBottomUntil && Date.now() < window.__forceBottomUntil) || (window.__optionPinUntil && Date.now() < window.__optionPinUntil)));
 const stick = !!forceBottom || __forceWin || chatNearBottom();
 renderChatSearch();
 if(SEARCH.active && SEARCH.q.trim()){ // 新消息进来时重算命中
@@ -1267,6 +1267,23 @@ if(stick){
   }else{
     log.scrollTop = log.scrollHeight;
   }
+  /* 选项回合：rAF/短延时再钉一次，抵消 content-visibility / 图片异步解码后的高度修正把顶部带出视口。 */
+  try{
+    if(window.__optionPinUntil && Date.now() < window.__optionPinUntil && !window.__optionUserScrolled){
+      const __pinU = window.__optionPinUntil;
+      const __repin = ()=>{ try{
+        if(Date.now() >= __pinU || window.__optionUserScrolled) return;
+        const l2 = document.getElementById("chatlog");
+        if(!l2 || l2.isConnected === false) return;
+        markProgScroll();
+        try{ if(typeof streamFollowMarkProgrammatic === "function") streamFollowMarkProgrammatic(l2); }catch(e){}
+        l2.scrollTop = l2.scrollHeight;
+      }catch(e){} };
+      if(typeof requestAnimationFrame === "function") requestAnimationFrame(__repin);
+      setTimeout(__repin, 120);
+      setTimeout(__repin, 420);
+    }
+  }catch(e){}
 }
 renderWsBar();
 renderSimBar();

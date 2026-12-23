@@ -208,6 +208,54 @@ const activePlotOutline = ()=>{
   return bundledPlot();
 };
 let pickLock = false;
+/* 选项回合滚动护栏：点击选项后，某些延迟渲染（自动配图完成、历史回填、整页重渲）
+ * 仍会把 scrollTop 归零；这里在“玩家尚未手动滚动”的前提下，持续把视图钉回底部，
+ * 并用 touchmove/wheel 立刻释放，绝不跟用户上滑抢夺滚动权。 */
+let __optGuardTimer = 0, __optGuardCleanup = null;
+function __optGuardStop(){
+  try{ if(__optGuardTimer) clearInterval(__optGuardTimer); }catch(e){}
+  __optGuardTimer = 0;
+  try{ if(__optGuardCleanup) __optGuardCleanup(); }catch(e){}
+  __optGuardCleanup = null;
+}
+function __optGuardStart(ms){
+  __optGuardStop();
+  const log = document.getElementById("chatlog");
+  if(!log) return;
+  const until = Date.now() + (ms || 30000);
+  let movedYD = 0;
+  const onMove = (ev)=>{
+    try{
+      const ty = ev && ev.touches && ev.touches[0] && ev.touches[0].clientY;
+      if(ty != null){ movedYD = Math.max(movedYD, Math.abs((onMove.lastY == null ? ty : onMove.lastY) - ty)); onMove.lastY = ty; }
+      if(ev && ev.type === "wheel" && Math.abs(ev.deltaY || 0) > 4){ window.__optionUserScrolled = true; __optGuardStop(); return; }
+      if(movedYD > 8){ window.__optionUserScrolled = true; __optGuardStop(); }
+    }catch(e){}
+  };
+  try{
+    log.addEventListener("touchmove", onMove, {passive:true});
+    log.addEventListener("wheel", onMove, {passive:true});
+    __optGuardCleanup = function(){
+      try{ log.removeEventListener("touchmove", onMove); log.removeEventListener("wheel", onMove); }catch(e){}
+    };
+  }catch(e){}
+  const tick = ()=>{
+    try{
+      if(Date.now() >= until || window.__optionUserScrolled){ __optGuardStop(); return; }
+      const l = document.getElementById("chatlog");
+      if(!l || l.isConnected === false) { __optGuardStop(); return; }
+      const max = l.scrollHeight - l.clientHeight;
+      if(max > 120 && l.scrollTop < 8){
+        if(typeof markProgScroll === "function") markProgScroll();
+        try{ if(typeof streamFollowMarkProgrammatic === "function") streamFollowMarkProgrammatic(l); }catch(e){}
+        l.scrollTop = l.scrollHeight;
+      }
+    }catch(e){}
+  };
+  __optGuardTimer = setInterval(tick, 60);
+  tick();
+}
+window.__optionScrollGuardStop = __optGuardStop;
 window.pickOption = async (idx, oi)=>{
   if(pickLock) return;
   const h = getHistSafe(chatHistKey());
@@ -220,9 +268,11 @@ window.pickOption = async (idx, oi)=>{
   /* 点选项=明确要跟这条线走：整轮生成期间钉底，后台补选项/重渲也不许回顶。
    * 独立 __optionPinUntil 长锁覆盖生成+配图/历史回填，避免 scrollChatToBottom 的短窗口把它冲掉。 */
   try{
+    window.__optionUserScrolled = false;
     window.__forceBottomUntil = Date.now() + 60000;
     window.__optionPinUntil = Date.now() + 60000;
     if(typeof streamFollowResume === "function") streamFollowResume(document.getElementById("chatlog"));
+    __optGuardStart(60000);
   }catch(e){}
   try{ if(typeof RP_WIRING!=="undefined" && RP_WIRING.noteOptionPick) RP_WIRING.noteOptionPick(oc.options, oi); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   /* P0-2: 选项点击是“已决策”的最强信号。给本轮打一个一次性标记，
@@ -232,9 +282,11 @@ window.pickOption = async (idx, oi)=>{
     pickLock = false;
     try{ window.__plotPick = null; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     try{
-      window.__optionPinUntil = Date.now() + 6000;
-      window.__forceBottomUntil = Math.max(window.__forceBottomUntil || 0, Date.now() + 6000);
+      /* 不要缩短 pickOption 里设的长锁：配图/历史回填通常在生成结束后才开始，需要继续钉底。 */
+      window.__optionPinUntil = Math.max(window.__optionPinUntil || 0, Date.now() + 30000);
+      window.__forceBottomUntil = Math.max(window.__forceBottomUntil || 0, Date.now() + 30000);
       if(typeof window.scrollChatToBottom === "function") window.scrollChatToBottom({all:true});
+      __optGuardStart(30000);
     }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   }
 };
