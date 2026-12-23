@@ -668,12 +668,9 @@ const rc = getRpCfg(); rc.stPreset = r.preset.id; saveRpCfg(rc);
 renderStPresetSel();
 const all = r.preset.prompts, on = all.filter(p=>p.enabled!==false).length;
 const mk = all.filter(p=>p.marker).length;
-rpToast("已导入预设「" + r.preset.name + "」：" + all.length + " 条（" + on + " 启用），" +
-  mk + " 个定位标记。" +
+rpToast("已导入预设「" + r.preset.name + "」：" + all.length + " 条（" + on + " 启用），" + mk + " 个定位标记。" +
   (r.preset.params.temperature != null ? "采样温度 " + r.preset.params.temperature + " 将在保存设置时应用。" : "") +
-  (r.ignoredExtScripts ? "另有 " + r.ignoredExtScripts + " 个酒馆助手脚本" +
-    (r.ignoredExtNames && r.ignoredExtNames.length ? "（" + r.ignoredExtNames.join("、") + (r.ignoredExtScripts > r.ignoredExtNames.length ? " 等" : "") + "）" : "") +
-    "当前版本不执行，未导入。" : "") +
+  (r.ignoredExtScripts ? "另有 " + r.ignoredExtScripts + " 个酒馆助手脚本" + (r.ignoredExtNames && r.ignoredExtNames.length ? "（" + r.ignoredExtNames.join("、") + (r.ignoredExtScripts > r.ignoredExtNames.length ? " 等" : "") + "）" : "") + "当前版本不执行，未导入。" : "") +
   "可在「管理条目」里逐条开关。");
 }).catch((e)=>{ rpToast("导入失败：" + ((e && e.message) || e)); });
 };
