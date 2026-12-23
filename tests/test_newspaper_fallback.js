@@ -14,6 +14,7 @@ function mk() {
   return ctx;
 }
 const ctx = mk();
+ctx.localStorage.setItem("nd_rp_cfg_v1", JSON.stringify({summaryCardShow:true}));
 let pass = 0, fail = 0;
 const t = (n, ok) => { if (ok) pass++; else { fail++; console.log("FAIL:", n); } };
 
@@ -58,6 +59,15 @@ const xss = "newspaper 9月30日|星期二10:12/母亲#<img src=x onerror=alert(
 r = vm.runInContext("RP_ST_REGEX.applyDisplay(" + JSON.stringify(xss) + ",'assistant',[],{depth:0})", ctx);
 const h2 = r.blocks[0] || "";
 t("兜底卡片不注入用户 HTML", r.blocks.length === 1 && h2.indexOf("<img") < 0 && h2.indexOf("<script") < 0 && h2.indexOf("onerror=") < 0);
+
+/* 默认关闭摘要卡：不渲染卡片也不露出协议 */
+const ctx0 = mk();
+r = vm.runInContext("RP_ST_REGEX.applyDisplay(" + JSON.stringify(sample2) + ",'assistant',[],{depth:0})", ctx0);
+t("摘要卡默认隐藏：无卡片块、无 newspaper 文本", r.blocks.length === 0 && r.text.indexOf("newspaper") < 0 && r.text.indexOf("暮色压着窗台") < 0);
+/* 显式关闭同样隐藏 */
+ctx0.localStorage.setItem("nd_rp_cfg_v1", JSON.stringify({summaryCardShow:false}));
+r = vm.runInContext("RP_ST_REGEX.applyDisplay(" + JSON.stringify(sample2) + ",'assistant',[],{depth:0})", ctx0);
+t("摘要卡开关关闭：不渲染", r.blocks.length === 0 && r.text.indexOf("newspaper") < 0);
 
 console.log(`newspaper_fallback: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);

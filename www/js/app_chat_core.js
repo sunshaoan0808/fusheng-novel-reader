@@ -48,7 +48,9 @@ const getRpCfg = ()=> Object.assign({maxContext:32768, respTokens:2000, summaryM
   ppaMode:"key", ppaModel:"",
   director:true, directorTier:"sentinel", directorStyle:"slowburn", directorEvery:5, directorStale:8, directorModel:"", npcCast:true,
   /* 变量更新块兼容：默认不发送（出站剥离）+ 折叠展示（聊天 UI details） */
-  varBlockHide:true, varBlockFold:true}, (function(){ try{ return JSON.parse(localStorage.getItem(RPCFG_KEY)||"{}") || {}; }catch(e){ return {}; } })());
+  varBlockHide:true, varBlockFold:true,
+  /* 摘要卡（newspaper 状态栏）默认不显示；需在聊天与剧情设置打开 */
+  summaryCardShow:false}, (function(){ try{ return JSON.parse(localStorage.getItem(RPCFG_KEY)||"{}") || {}; }catch(e){ return {}; } })());
 const saveRpCfg = (c)=>{ try{ localStorage.setItem(RPCFG_KEY, JSON.stringify(c)); }catch(e){ try{ rpToastOnce(isQuotaErr(e) ? "存储空间已满，RP 设置未保存" : "RP 设置保存失败"); }catch(_){ console.warn('[fusheng]', _ && _.message || _); } } };
 /* 2026-11-23 一次性迁移: respTokens 旧默认 512 → 2000。
  * getRpCfg 是「默认值 ← 存量配置」合并, 存量用户在设置里存过整份配置,

@@ -986,6 +986,15 @@ function _fbEsc(v){
   return String(v == null ? "" : v).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;");
 }
 function _fbTrim(v){ return String(v == null ? "" : v).replace(/^[\s:：]+|[\s:：]+$/g,"").trim(); }
+/* 摘要卡（newspaper 状态栏）默认不显示；用户在「聊天与剧情」设置里打开后再渲染。 */
+function _npSummaryShow(){
+  try{
+    var raw = (typeof localStorage !== "undefined" && localStorage) ? localStorage.getItem("nd_rp_cfg_v1") : null;
+    if(!raw) return false;
+    var c = JSON.parse(raw);
+    return !!(c && c.summaryCardShow === true);
+  }catch(e){ return false; }
+}
 var _NP_START_RE = /^\s*:{0,3}\s*newspaper(?=[\s\d|｜#\/：:]|$)/i;
 function _fbParse(line){
   var raw = String(line || "").trim();
@@ -1035,15 +1044,16 @@ function _fbHTML(o){
 function applyNewspaperFallback(text, out){
   var s = String(text == null ? "" : text);
   if(!/newspaper/i.test(s)) return s;
+  var show = _npSummaryShow();
   var lines = s.split("\n"), changed = false;
   for(var i = 0; i < lines.length; i++){
     var ln = lines[i];
     if(!_NP_START_RE.test(ln)) continue;
-    if(NP_CANON_RE.test(ln)) continue;
+    var canon = NP_CANON_RE.test(ln);
     /* 单行畸形（含 :newspaper2024… 这种标签和日期粘连）；若缺少闭合 ::: 且跨行，
-     * 向后收连续行（到空行/下一 newspaper/最多 8 行），按整块解析，页面不再露出原始协议。 */
+     * 向后收连续行（到空行/下一 newspaper/最多 8 行），按整块解析。 */
     var combined = ln, end = i + 1;
-    if(!/:::\s*$/.test(ln) && ln.indexOf(":::") < 0){
+    if(!canon && !/:::\s*$/.test(ln) && ln.indexOf(":::") < 0){
       while(end < lines.length && end - i < 8){
         var nx = lines[end];
         if(!String(nx || "").trim() || _NP_START_RE.test(nx)) break;
@@ -1052,8 +1062,16 @@ function applyNewspaperFallback(text, out){
         if(nx.indexOf(":::") >= 0) break;
       }
     }
-    var o = _fbParse(combined);
-    if(!o) continue;
+    var o = show ? _fbParse(combined) : null;
+    if(!show){
+      /* 开关关闭：摘要只留在原始记录里，不渲染卡片也不裸露协议文字 */
+      lines[i] = "";
+      for(var k0 = i + 1; k0 < end; k0++) lines[k0] = "";
+      changed = true;
+      i = end - 1;
+      continue;
+    }
+    if(canon || !o) continue;
     var idx = out.blocks.length;
     out.blocks.push(_fbHTML(o));
     lines[i] = "@@STREG" + idx + "@@";
