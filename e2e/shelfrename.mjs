@@ -4,19 +4,23 @@ import { chromium, devices } from 'playwright';
 const browser = await chromium.launch();
 const BASE = process.env.E2E_BASE || 'http://127.0.0.1:8901/index.html';
 try {
- for (const legacy of [false, true]) {
+ for (const oldValue of [null, '0', '1']) {
   const ctx = await browser.newContext({...devices['Pixel 7'], viewport:{width:360,height:800}});
   const page = await ctx.newPage();
   const errors = []; page.on('pageerror', e=>errors.push(e.message));
-  await page.addInitScript(old=>{localStorage.setItem('nd_onboarded','1'); if(old) localStorage.setItem('nd_home_v11','0');},legacy);
+  await page.addInitScript(old=>{localStorage.setItem('nd_onboarded','1'); if(old !== null) localStorage.setItem('nd_home_v11',old);},oldValue);
   await page.goto(BASE);
-  if(!legacy) await page.locator('.wh-seg-b').filter({hasText:'书架'}).tap();
+  await page.waitForSelector('#whroot');
+  assert.equal(await page.evaluate(()=>typeof worldToggleHome), 'undefined', '双首页开关不存在');
+  await page.locator('.wh-seg-b').filter({hasText:'书架'}).tap();
   await page.waitForSelector('.bw-ren');
-  if(legacy){
-   /* 曾打开内置书，再由阅读器等返回 showRuns：保留 RUN 的真实旧入口状态。 */
+  if(oldValue === '0'){
+   /* 曾选旧首页且打开内置书，返回时仍必须走唯一首页及其书架分区。 */
    await page.locator('.bw-card').first().locator('.bw-name').tap();
    await page.waitForSelector('.runbanner');
-   await page.evaluate(()=>showRuns());
+   await page.evaluate(()=>showHomeRoute());
+   await page.waitForSelector('#whroot');
+   await page.locator('.wh-seg-b').filter({hasText:'书架'}).tap();
   }
   const card = page.locator('.bw-card').first();
   const original = await card.locator('.bw-name').textContent();
@@ -49,7 +53,7 @@ try {
   assert.equal(await card.locator('.bw-name').textContent(),'回归石头记','保存后仍显示书架新名');
   assert.equal(await card.getAttribute('onclick'),onclick,'书籍 id 不变');
   await page.reload();
-  if(!legacy) await page.locator('.wh-seg-b').filter({hasText:'书架'}).tap();
+  await page.locator('.wh-seg-b').filter({hasText:'书架'}).tap();
   await page.waitForSelector('.bw-name');
   assert.equal(await card.locator('.bw-name').textContent(),'回归石头记','刷新持久化');
   await card.locator('.bw-ren').filter({hasText:'恢复原名'}).tap();
@@ -57,7 +61,7 @@ try {
   await page.locator('#cfy_yes').tap();
   assert.equal(await card.locator('.bw-name').textContent(),original,'恢复原名');
   assert.deepEqual(errors,[],'无浏览器异常');
-  console.log(`PASS ${legacy?'旧书架（曾打开内置书）':'新首页书架'}：触摸→弹窗→空名/取消→保存→刷新→恢复`);
+  console.log(`PASS 唯一首页（旧配置=${oldValue}）：触摸→弹窗→空名/取消→保存→刷新→恢复`);
   await ctx.close();
  }
 } finally { await browser.close(); }

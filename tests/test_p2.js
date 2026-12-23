@@ -41,8 +41,9 @@ const t = (n, c)=>{ c ? pass++ : (fail++, console.log("FAIL:", n)); };
   T("RP_THEME.apply('songyan')");
   t("松烟生效壁纸是黛青渐变", T("RP_THEME.effectiveWp().kind") === "gradient" && T("RP_THEME.effectiveWp().id") === "daiqing");
   t("自定义来源生效为上传图", T("RP_THEME.setBgMode('custom')") === "custom" && T("RP_THEME.effectiveWp().kind") === "upload");
-  t("切内置主题重置来源为跟随主题", T("RP_THEME.apply('xuanzhi')") === "xuanzhi" && T("RP_THEME.getBgMode()") === "theme"
-    && T("RP_THEME.effectiveWp().id") === "paper");
+  /* 2026-12-18 主题包：切内置主题不覆盖用户已选的自定义壁纸来源（bgMode=custom 保持） */
+  t("切内置主题不覆盖自定义背景来源", T("RP_THEME.apply('xuanzhi')") === "xuanzhi" && T("RP_THEME.getBgMode()") === "custom"
+    && T("RP_THEME.effectiveWp().kind") === "upload");
   T("RP_THEME.setBgMode('custom')");
   t("keepBg回放不重置来源", T("RP_THEME.apply('xuanzhi', true)") === "xuanzhi" && T("RP_THEME.getBgMode()") === "custom");
   /* 自定义主题：命名保存（色板基底+壁纸+字体）→ 选用 → 删除 */

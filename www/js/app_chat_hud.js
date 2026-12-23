@@ -576,8 +576,9 @@ window.shuffleOpts = async function(idx, btn){
   var rcfg = {};
   try{ rcfg = getRpCfg() || {}; }catch(e){ rcfg = {}; }
   var mid = m.mid || m.id || "";
+  var originalContent = String(m.content || "");
   var count = Math.min(6, Math.max(2, oc.options.length));
-  var body = String(m.content || "").replace(oc.full, "").trim();
+  var body = originalContent.replace(oc.full, "").trim();
   __optShuffleBusy = {key: k, mid: mid, idx: idx};
   if(btn){ btn.disabled = true; btn.textContent = "换一批中…"; }
   try{
@@ -596,6 +597,9 @@ window.shuffleOpts = async function(idx, btn){
       if(mid ? (row.mid === mid || row.id === mid) : i === idx){ mm = row; break; }
     }
     if(!mm) throw new Error("message gone");
+    /* The request is asynchronous: do not resurrect an option block after edit/delete
+       changed this exact message while the model was generating. */
+    if(String(mm.content || "") !== originalContent) throw new Error("message changed");
     mm.content = optShuffleApplyContent(mm.content, nc.full);
     saveHist(k, h2);
     /* 先释放锁再重绘：否则新卡片会按“生成中”画成禁用按钮，等 finally 清锁时

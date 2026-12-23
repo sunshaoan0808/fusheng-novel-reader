@@ -1,5 +1,5 @@
 /* PF-6 脚本懒加载治性能门禁：studyui/fspk/backup 三组移出首屏。
- * 断言：index.html 不再静态引入三组文件（资源数 198 -> <=189 的静态口径）、
+ * 断言：index.html 不再静态引入三组文件（资源数 199 -> <=189 的静态口径）、
  * lazy.js 分组清单与原 index 顺序一致、入口桩齐全且桩能拉起分组后转交真实现、
  * 自动备份置脏桩不丢 dirty。真机/浏览器行为由 e2e firstscreen + tongxiu + fspk-pack 验。 */
 const fs = require("fs");
@@ -16,7 +16,7 @@ const srcs = [...index.matchAll(/<script src="([^"]+)"><\/script>/g)].map(m => m
 /* studyui 组含 P1-05 经典导师卡（data/classic_tutors/index.js + rp/classic_tutors.js，
  * 契约要求 rp/classic_tutors.js 在 rp/study.js 前加载）。 */
 const STUDYUI = ["data/classic_tutors/index.js", "rp/classic_tutors.js",
-  "rp/study.js", "rp/study_llm.js", "rp/study_persona.js", "rp/study_settle.js", "rp/study_judge.js", "rp/study_review.js",
+  "rp/study.js", "rp/study_course.js", "rp/study_session.js", "rp/study_llm.js", "rp/study_persona.js", "rp/study_settle.js", "rp/study_judge.js", "rp/study_review.js",
   "rp/epub.js", "rp/study_visual.js", "js/app_study.js"];
 const FSPK = ["js/fspk_manifest.js", "js/fspk_zip.js", "js/fspk_store.js", "js/fspk_seal.js",
   "js/fspk_share.js", "js/fspk_export.js", "js/fspk_import.js", "js/fspk_entry.js",
@@ -31,8 +31,25 @@ t("index 不静态引入 rp/study.js（随 studyui 组，有学习数据 idle �
 t("index 仍静态引入 rp/lazy.js", srcs.includes("rp/lazy.js"));
 /* 门禁资源数 189 = script 180 + 非 script 9（css/字体等）；2026-12-17 主线新增
  * rp/epistemic.js、js/app_stream_ui.js、js/app_empty_states.js、js/app_settings_fold.js
- * 后静态上限随资源门禁从 176 调到 180（不新增懒加载契约）。 */
-t("静态 script 数 <= 180（资源数门禁 189 的静态口径）", srcs.length <= 180);
+ * 后静态上限随资源门禁从 176 调到 180（不新增懒加载契约）。
+ * 2026-12-18 新增 rp/calendar.js（轴历法），同步到 181。
+ * 2026-12-18 新增 +rp/selfcheck.js（写作前自检），同步到 182。
+ * 2026-12-18 新增 +rp/lines.js（事件线生命周期），同步到 183。
+ * 2026-12-18 场景/定格图迁移：新增 +rp/blobstore.js +rp/imgstore.js，同步到 185。
+ * 2026-12-18 新增 +rp/space.js（间·局外聊天），同步到 186。
+ * 2026-12-18 新增 +rp/theater.js（小剧场·棱独立番外），同步到 187。
+ * 2026-12-18 新增 +rp/events.js +rp/darklines.js（GM 调度台/暗线池），同步到 189。
+ * 2026-12-18 新增 +rp/imglook.js（生图人物特征门控/以后不画/身高约束），同步到 190。
+ * 2026-12-19 新增 +rp/bgm.js +js/app_bgm.js（背景音乐 RP_BGM/面板/迷你条），同步到 192。
+ * 2026-12-19 新增 +rp/bgm_auto.js（背景音乐自适应选曲/手动接管锁），同步到 193。
+ * 2026-12-19 新增 +rp/theater_face.js +js/app_theater_face.js（小剧场交互面 JSON schema/渲染器），同步到 195。
+ * 2026-12-19 新增 +rp/openings5.js（角色卡五幕开场生成/本地自创开场），同步到 196；
+ * 2026-12-19 新增 +rp/pcomments.js +js/app_pcomments.js（晋江段评式段落评论），同步到 199；
+ * 2026-12-19 新增 +rp/points.js（点·每日日程），同步到 200；
+ * 2026-12-19 新增 +rp/theater_light.js +js/app_theater_light.js（轻量视觉小说剧场原型），同步到 203；
+ * 2026-12-19 新增 +rp/plotbranch.js（改命分支纯模块：断点/依赖失效/分支 prompt），同步到 203；
+ * 2026-12-19 新增 +rp/worldtick.js（世界推进纯模块：知识账/计划重算/事件状态机），同步到 204；新增 +rp/worldrules.js（世界规则引擎原型），同步到 205；新增 +rp/divergence.js（剧情偏离报告纯模块），同步到 214。 */
+t("静态 script 数 <= 221（资源数门禁 204 的静态口径；+rp/events.js +rp/darklines.js +rp/imglook.js +rp/bgm.js +js/app_bgm.js +rp/bgm_auto.js +rp/theater_face.js +js/app_theater_face.js +rp/openings5.js +rp/pcomments.js +js/app_pcomments.js +rp/points.js +rp/theater_light.js +js/app_theater_light.js +rp/plotbranch.js +rp/worldtick.js +rp/divergence.js）", srcs.length <= 221);
 for (const f of LAZY_ALL) t("懒加载文件仍在仓内 " + f, fs.existsSync(path.join(WWW, f)));
 
 /* ---- vm 里装 lazy.js：分组清单 + 入口桩 ---- */

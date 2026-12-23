@@ -1,0 +1,1026 @@
+{
+  "schema": "budget1.prompt-audit.v1",
+  "baseline": "8042c398189dd19e968a7e3160e880fb5b887f78",
+  "generatedAt": "2026-12-21T08:07:41.140Z",
+  "method": {
+    "entry": "RP_PROMPT.buildMessages",
+    "code": [
+      "www/rp/prompt.js:780",
+      "www/rp/preset.js:754",
+      "www/rp/plotrun.js:370"
+    ],
+    "card": "www/data/rp_cards_honglou_full.json :: 林黛玉",
+    "run": "www/data/run_honglou_full.js :: honglou_full",
+    "worldbook": "www/data/run_honglou_full.js :: runs.honglou_full.worldbook",
+    "preset": "tests/fixtures/mom-2.4.json",
+    "director": "RP_PLOTRUN.directorBlock(real first stage/node)",
+    "denominator": "最终 messages 内容的 estTokens；director 按真实调用点在 buildMessages 返回后追加",
+    "history": "32 条 user/assistant 消息对，内容带真实书内地点/人物关键词以触发世界书"
+  },
+  "inputSizes": {
+    "cardFields": 95,
+    "cardFieldChars": 3010,
+    "runWorldbookEntries": 1034,
+    "runRelations": 42,
+    "presetEntries": 146,
+    "presetEnabledEntries": 66,
+    "presetMarkers": 8,
+    "directorChars": 642,
+    "historyMessages": 32
+  },
+  "scenarios": [
+    {
+      "maxContext": 32768,
+      "available": 32056,
+      "assembly": {
+        "coreMessageTokens": 22835,
+        "finalMessageTokens": 23752,
+        "sysTokens": 8210,
+        "historyTokens": 13468,
+        "historyKept": 32,
+        "historyDropped": 0,
+        "droppedSegments": [],
+        "stDropped": []
+      },
+      "sources": {
+        "distillProfile": {
+          "tokens": 3292,
+          "share": 13.86
+        },
+        "preset": {
+          "tokens": 4304,
+          "share": 18.12
+        },
+        "worldbook": {
+          "tokens": 878,
+          "share": 3.7,
+          "hits": [
+            "通灵宝玉与命根子约束",
+            "通灵宝玉与主人性命相连"
+          ]
+        },
+        "history": {
+          "tokens": 13468,
+          "share": 56.7
+        },
+        "director": {
+          "tokens": 917,
+          "share": 3.86
+        },
+        "other": {
+          "tokens": 893,
+          "share": 3.76
+        }
+      },
+      "profileSignals": [
+        {
+          "field": "core_identity",
+          "sample": "- 身份：巡盐御史林如海与贾敏之独女，母亡父逝后寄居外祖母贾母膝",
+          "present": true
+        },
+        {
+          "field": "appearance_feature",
+          "sample": "- 外貌：病体恹恹、眉尖若蹙；脸上常带病色，身形纤弱",
+          "present": true
+        },
+        {
+          "field": "speech_style",
+          "sample": "- 说话风格：惊极反作镇定、以短句截住话头；心事深藏时语声更轻",
+          "present": true
+        },
+        {
+          "field": "life_timeline",
+          "sample": "- 生平：· 以下为完整生平，含结局走向。· ['五岁丧母，随父",
+          "present": true
+        },
+        {
+          "field": "ooc_redline",
+          "sample": "- 绝不做的事：不许背叛宝玉真情另就金玉；不许自荐终身自毁失洁；",
+          "present": true
+        }
+      ],
+      "profileClipped": false,
+      "capturedParts": {
+        "profile": {
+          "charDescTokens": 2349,
+          "charPersTokens": 354,
+          "scenarioTokens": 589
+        },
+        "worldbook": {
+          "loreBeforeTokens": 878,
+          "loreAfterTokens": 0
+        }
+      },
+      "segmentDetails": [
+        {
+          "kind": "lore",
+          "sourcePath": "lorebook→lore",
+          "tokens": 878,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "charDesc",
+          "sourcePath": "card.fields→charDesc",
+          "tokens": 2349,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "charPers",
+          "sourcePath": "card.fields→charPers",
+          "tokens": 354,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "scenario",
+          "sourcePath": "card.fields→scenario",
+          "tokens": 589,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "loreBefore",
+          "sourcePath": "stPreset→loreBefore",
+          "tokens": 878,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#c27b8b4f-e5f2-4f9e-a438-612e9be1413a",
+          "tokens": 1060,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#main",
+          "tokens": 630,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#38e4e8ab-15b9-454f-8602-3162d32f9fbc",
+          "tokens": 80,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#1c01188e-7fc0-4b73-a405-6e0066d81ad9",
+          "tokens": 519,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#3c0fc6ee-269b-471a-8995-15ae04da4ecc",
+          "tokens": 56,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#9d998092-6190-4b34-bb82-28dbf47754d2",
+          "tokens": 173,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#509205c2-b5af-48b6-bc50-666caa83f3f8",
+          "tokens": 86,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#ea9b5786-6c1c-431f-ab1c-749f9b0a307e",
+          "tokens": 325,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#jailbreak",
+          "tokens": 219,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#eebe3857-b5aa-48ca-9a3d-9aa55359658f",
+          "tokens": 169,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#nsfw",
+          "tokens": 742,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#04d9ec69-4164-4e6c-92b4-6cf1a3169908",
+          "tokens": 759,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#7b0ed7aa-1a86-45ab-a08e-be41d0490092",
+          "tokens": 5,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#c4c410db-61c3-4fb7-8a5a-7553e81ca39e",
+          "tokens": 515,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#34c50a00-c271-4abd-963c-01cb1a20b46b",
+          "tokens": 507,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#ebf3c193-a840-483b-ae1a-8d5184de30a7",
+          "tokens": 637,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#40eb8cb9-a3a8-4d8e-8077-4c2ca70b3d3d",
+          "tokens": 730,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#74ba2810-f9fa-4603-b0fc-37597f5c9ae8",
+          "tokens": 76,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#85d1e614-b70b-42f9-99fc-6a6c4f35d83c",
+          "tokens": 197,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#8756c954-7218-4a0e-a742-01639f213830",
+          "tokens": 124,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#4120c70d-1c90-40de-9cf3-86377e47f977",
+          "tokens": 176,
+          "included": true,
+          "reason": null,
+          "clipped": true
+        },
+        {
+          "kind": "history",
+          "sourcePath": "history#0",
+          "tokens": 437,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "history",
+          "sourcePath": "history#1",
+          "tokens": 404,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "history",
+          "sourcePath": "history#2",
+          "tokens": 437,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "history",
+          "sourcePath": "history#3",
+          "tokens": 404,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "history",
+          "sourcePath": "history#4",
+          "tokens": 437,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "history",
+          "sourcePath": "history#5",
+          "tokens": 404,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "history",
+          "sourcePath": "history#6",
+          "tokens": 437,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "history",
+          "sourcePath": "history#7",
+          "tokens": 404,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "history",
+          "sourcePath": "history#8",
+          "tokens": 437,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "history",
+          "sourcePath": "history#9",
+          "tokens": 404,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "history",
+          "sourcePath": "history#10",
+          "tokens": 437,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "history",
+          "sourcePath": "history#11",
+          "tokens": 404,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "history",
+          "sourcePath": "history#12",
+          "tokens": 437,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "history",
+          "sourcePath": "history#13",
+          "tokens": 404,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "history",
+          "sourcePath": "history#14",
+          "tokens": 437,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "history",
+          "sourcePath": "history#15",
+          "tokens": 404,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "history",
+          "sourcePath": "history#16",
+          "tokens": 437,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "history",
+          "sourcePath": "history#17",
+          "tokens": 404,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "history",
+          "sourcePath": "history#18",
+          "tokens": 437,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "history",
+          "sourcePath": "history#19",
+          "tokens": 404,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "history",
+          "sourcePath": "history#20",
+          "tokens": 438,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "history",
+          "sourcePath": "history#21",
+          "tokens": 405,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "history",
+          "sourcePath": "history#22",
+          "tokens": 438,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "history",
+          "sourcePath": "history#23",
+          "tokens": 405,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "history",
+          "sourcePath": "history#24",
+          "tokens": 438,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "history",
+          "sourcePath": "history#25",
+          "tokens": 405,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "history",
+          "sourcePath": "history#26",
+          "tokens": 438,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "history",
+          "sourcePath": "history#27",
+          "tokens": 405,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "history",
+          "sourcePath": "history#28",
+          "tokens": 438,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "history",
+          "sourcePath": "history#29",
+          "tokens": 405,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "history",
+          "sourcePath": "history#30",
+          "tokens": 438,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "history",
+          "sourcePath": "history#31",
+          "tokens": 405,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "post",
+          "sourcePath": "prompt.js→postInstructions",
+          "tokens": 883,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        }
+      ],
+      "ignoredDistillKinds": [],
+      "finalMessageCount": 52
+    },
+    {
+      "maxContext": 8192,
+      "available": 7480,
+      "assembly": {
+        "coreMessageTokens": 6635,
+        "finalMessageTokens": 7552,
+        "sysTokens": 4911,
+        "historyTokens": 843,
+        "historyKept": 2,
+        "historyDropped": 30,
+        "droppedSegments": [],
+        "stDropped": []
+      },
+      "sources": {
+        "distillProfile": {
+          "tokens": 3292,
+          "share": 43.59
+        },
+        "preset": {
+          "tokens": 574,
+          "share": 7.6
+        },
+        "worldbook": {
+          "tokens": 878,
+          "share": 11.63,
+          "hits": [
+            "通灵宝玉与命根子约束",
+            "通灵宝玉与主人性命相连"
+          ]
+        },
+        "history": {
+          "tokens": 843,
+          "share": 11.16
+        },
+        "director": {
+          "tokens": 917,
+          "share": 12.14
+        },
+        "other": {
+          "tokens": 1048,
+          "share": 13.88
+        }
+      },
+      "profileSignals": [
+        {
+          "field": "core_identity",
+          "sample": "- 身份：巡盐御史林如海与贾敏之独女，母亡父逝后寄居外祖母贾母膝",
+          "present": true
+        },
+        {
+          "field": "appearance_feature",
+          "sample": "- 外貌：病体恹恹、眉尖若蹙；脸上常带病色，身形纤弱",
+          "present": true
+        },
+        {
+          "field": "speech_style",
+          "sample": "- 说话风格：惊极反作镇定、以短句截住话头；心事深藏时语声更轻",
+          "present": true
+        },
+        {
+          "field": "life_timeline",
+          "sample": "- 生平：· 以下为完整生平，含结局走向。· ['五岁丧母，随父",
+          "present": true
+        },
+        {
+          "field": "ooc_redline",
+          "sample": "- 绝不做的事：不许背叛宝玉真情另就金玉；不许自荐终身自毁失洁；",
+          "present": true
+        }
+      ],
+      "profileClipped": false,
+      "capturedParts": {
+        "profile": {
+          "charDescTokens": 2349,
+          "charPersTokens": 354,
+          "scenarioTokens": 589
+        },
+        "worldbook": {
+          "loreBeforeTokens": 878,
+          "loreAfterTokens": 0
+        }
+      },
+      "segmentDetails": [
+        {
+          "kind": "lore",
+          "sourcePath": "lorebook→lore",
+          "tokens": 878,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "charDesc",
+          "sourcePath": "card.fields→charDesc",
+          "tokens": 2349,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "charPers",
+          "sourcePath": "card.fields→charPers",
+          "tokens": 354,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "scenario",
+          "sourcePath": "card.fields→scenario",
+          "tokens": 589,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "loreBefore",
+          "sourcePath": "stPreset→loreBefore",
+          "tokens": 878,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#c27b8b4f-e5f2-4f9e-a438-612e9be1413a",
+          "tokens": 1060,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#main",
+          "tokens": 580,
+          "included": true,
+          "reason": null,
+          "clipped": true
+        },
+        {
+          "kind": "history",
+          "sourcePath": "history#30",
+          "tokens": 438,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "history",
+          "sourcePath": "history#31",
+          "tokens": 405,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "post",
+          "sourcePath": "prompt.js→postInstructions",
+          "tokens": 883,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        }
+      ],
+      "ignoredDistillKinds": [],
+      "finalMessageCount": 11
+    },
+    {
+      "maxContext": 4096,
+      "available": 3384,
+      "assembly": {
+        "coreMessageTokens": 2858,
+        "finalMessageTokens": 3775,
+        "sysTokens": 1975,
+        "historyTokens": 0,
+        "historyKept": 0,
+        "historyDropped": 32,
+        "droppedSegments": [
+          "lore",
+          "App 分段按优先级裁剪"
+        ],
+        "stDropped": [
+          "lore",
+          "App 分段按优先级裁剪"
+        ]
+      },
+      "sources": {
+        "distillProfile": {
+          "tokens": 1958,
+          "share": 51.87
+        },
+        "preset": {
+          "tokens": 17,
+          "share": 0.45
+        },
+        "worldbook": {
+          "tokens": 0,
+          "share": 0,
+          "hits": [
+            "通灵宝玉的辟邪与失灵条件",
+            "通灵宝玉与主人性命相连",
+            "通灵宝玉下凡与归真法则",
+            "通灵宝玉的灵异与佩带规则"
+          ]
+        },
+        "history": {
+          "tokens": 0,
+          "share": 0
+        },
+        "director": {
+          "tokens": 917,
+          "share": 24.29
+        },
+        "other": {
+          "tokens": 883,
+          "share": 23.39
+        }
+      },
+      "profileSignals": [
+        {
+          "field": "core_identity",
+          "sample": "- 身份：巡盐御史林如海与贾敏之独女，母亡父逝后寄居外祖母贾母膝",
+          "present": true
+        },
+        {
+          "field": "appearance_feature",
+          "sample": "- 外貌：病体恹恹、眉尖若蹙；脸上常带病色，身形纤弱",
+          "present": true
+        },
+        {
+          "field": "speech_style",
+          "sample": "- 说话风格：惊极反作镇定、以短句截住话头；心事深藏时语声更轻",
+          "present": true
+        },
+        {
+          "field": "life_timeline",
+          "sample": "- 生平：· 以下为完整生平，含结局走向。· ['五岁丧母，随父",
+          "present": true
+        },
+        {
+          "field": "ooc_redline",
+          "sample": "- 绝不做的事：不许背叛宝玉真情另就金玉；不许自荐终身自毁失洁；",
+          "present": false
+        }
+      ],
+      "profileClipped": true,
+      "capturedParts": {
+        "profile": {
+          "charDescTokens": 1958,
+          "charPersTokens": 0,
+          "scenarioTokens": 0
+        },
+        "worldbook": {
+          "loreBeforeTokens": 0,
+          "loreAfterTokens": 0
+        }
+      },
+      "segmentDetails": [
+        {
+          "kind": "lore",
+          "sourcePath": "lorebook→lore",
+          "tokens": 652,
+          "included": false,
+          "reason": "over-budget",
+          "clipped": false
+        },
+        {
+          "kind": "charDesc",
+          "sourcePath": "card.fields→charDesc",
+          "tokens": 1958,
+          "included": true,
+          "reason": null,
+          "clipped": true
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#c27b8b4f-e5f2-4f9e-a438-612e9be1413a",
+          "tokens": 617,
+          "included": true,
+          "reason": null,
+          "clipped": true
+        },
+        {
+          "kind": "post",
+          "sourcePath": "prompt.js→postInstructions",
+          "tokens": 883,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        }
+      ],
+      "ignoredDistillKinds": [],
+      "finalMessageCount": 4
+    },
+    {
+      "maxContext": 2048,
+      "available": 1336,
+      "assembly": {
+        "coreMessageTokens": 1221,
+        "finalMessageTokens": 2138,
+        "sysTokens": 338,
+        "historyTokens": 0,
+        "historyKept": 0,
+        "historyDropped": 32,
+        "droppedSegments": [
+          "relations",
+          "stage",
+          "examples",
+          "appearance",
+          "background",
+          "lore",
+          "App 分段按优先级裁剪"
+        ],
+        "stDropped": [
+          "relations",
+          "stage",
+          "examples",
+          "appearance",
+          "background",
+          "lore",
+          "App 分段按优先级裁剪"
+        ]
+      },
+      "sources": {
+        "distillProfile": {
+          "tokens": 324,
+          "share": 15.15
+        },
+        "preset": {
+          "tokens": 14,
+          "share": 0.65
+        },
+        "worldbook": {
+          "tokens": 0,
+          "share": 0,
+          "hits": [
+            "通灵宝玉的辟邪与失灵条件"
+          ]
+        },
+        "history": {
+          "tokens": 0,
+          "share": 0
+        },
+        "director": {
+          "tokens": 917,
+          "share": 42.89
+        },
+        "other": {
+          "tokens": 883,
+          "share": 41.3
+        }
+      },
+      "profileSignals": [
+        {
+          "field": "core_identity",
+          "sample": "- 身份：巡盐御史林如海与贾敏之独女，母亡父逝后寄居外祖母贾母膝",
+          "present": true
+        },
+        {
+          "field": "appearance_feature",
+          "sample": "- 外貌：病体恹恹、眉尖若蹙；脸上常带病色，身形纤弱",
+          "present": false
+        },
+        {
+          "field": "speech_style",
+          "sample": "- 说话风格：惊极反作镇定、以短句截住话头；心事深藏时语声更轻",
+          "present": false
+        },
+        {
+          "field": "life_timeline",
+          "sample": "- 生平：· 以下为完整生平，含结局走向。· ['五岁丧母，随父",
+          "present": true
+        },
+        {
+          "field": "ooc_redline",
+          "sample": "- 绝不做的事：不许背叛宝玉真情另就金玉；不许自荐终身自毁失洁；",
+          "present": false
+        }
+      ],
+      "profileClipped": true,
+      "capturedParts": {
+        "profile": {
+          "charDescTokens": 324,
+          "charPersTokens": 0,
+          "scenarioTokens": 0
+        },
+        "worldbook": {
+          "loreBeforeTokens": 0,
+          "loreAfterTokens": 0
+        }
+      },
+      "segmentDetails": [
+        {
+          "kind": "lore",
+          "sourcePath": "lorebook→lore",
+          "tokens": 241,
+          "included": false,
+          "reason": "over-budget",
+          "clipped": false
+        },
+        {
+          "kind": "charDesc",
+          "sourcePath": "card.fields→charDesc",
+          "tokens": 324,
+          "included": true,
+          "reason": null,
+          "clipped": true
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#c27b8b4f-e5f2-4f9e-a438-612e9be1413a",
+          "tokens": 104,
+          "included": true,
+          "reason": null,
+          "clipped": true
+        },
+        {
+          "kind": "post",
+          "sourcePath": "prompt.js→postInstructions",
+          "tokens": 883,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        }
+      ],
+      "ignoredDistillKinds": [
+        "relations",
+        "stage",
+        "examples",
+        "appearance",
+        "background"
+      ],
+      "finalMessageCount": 4
+    }
+  ]
+}

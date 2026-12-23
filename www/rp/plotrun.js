@@ -32,6 +32,15 @@ function worldcardOf(runId){
   return null;
 }
 function directorOf(runId){
+  /* 剧本包（distill_*）不走 worldcard：直接由 DISTILL_PACKAGE 的 plot.sections /
+   * characters 生成导演蓝图（RP_DISTILL_BUILTIN.director，只在内存里，不落包）。 */
+  try{
+    if(String(runId || "").indexOf("distill_") === 0
+       && typeof RP_DISTILL_BUILTIN !== "undefined" && RP_DISTILL_BUILTIN && typeof RP_DISTILL_BUILTIN.director === "function"){
+      var dd0 = RP_DISTILL_BUILTIN.director(runId);
+      if(dd0) return dd0;
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var wc = worldcardOf(runId);
   if(!wc || !wc.directorDefinitions || !wc.directorDefinitions.length) return null;
   return wc.directorDefinitions[0];
@@ -101,18 +110,150 @@ function absenceNames(runId, stageId, nodeId){
 }
 
 /* ---------- 状态 ---------- */
+/* 原著线 P1-c：branch 状态补齐/同步（plotbranch 未加载时保持旧行为零破坏）。
+ * plotrun 旧数据没有 branch 字段：这里在内存中补默认 rewrite，不炸；
+ * 需要落盘时由 syncBranch/调用方 save。 */
+function _pbApi(){
+  try{ return (typeof RP_PLOTBRANCH !== "undefined" && RP_PLOTBRANCH) ? RP_PLOTBRANCH : null; }
+  catch(e){ return null; }
+}
+function _branchJson(b){
+  try{ return b ? JSON.stringify(b) : ""; }catch(e){ return ""; }
+}
+function _ensureBranchInMemory(st){
+  try{
+    var pb = _pbApi();
+    if(st && pb && typeof pb.ensureState === "function"){
+      var e = pb.ensureState(st);
+      if(e && e.branch && _branchJson(st.branch) !== _branchJson(e.branch)) st.branch = e.branch;
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return st;
+}
 function start(runId, stageId){
+  try{ _notifyPrevStageOnStart(runId, stageId); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var st = { v:1, id:newId(), runId:runId, stageId:stageId,
     currentNodeId: null,
     completedNodeIds:[], choices: [], fate:{}, fateStreak:0, risky:{}, actorSeen:{},
     startedAt:Date.now(), updatedAt:Date.now() };
+  _ensureBranchInMemory(st);
   var first = nextNode(st);
   st.currentNodeId = first ? first.id : null;
   save(st);
   return st;
 }
-function load(id){ var st = lsGet(keyOf(id)); return (st && st.v === 1) ? st : null; }
-function save(st){ if(!st || !st.id) return; st.updatedAt = Date.now(); lsSet(keyOf(st.id), st); }
+function load(id){
+  var st = lsGet(keyOf(id));
+  if(!(st && st.v === 1)) return null;
+  st = _ensureBranchInMemory(st);
+  /* 旧版单节点/旧 nodeId 的存档升级迁移：currentNodeId 空但新幕还有未完成节点时
+   * 重新挂到 nextNode，避免一进幕就被判“已走完”直接跳下一幕。 */
+  if(!st.currentNodeId){
+    if(!_hasStageGoalGate(st) && _autoAdvanceState(st)){ try{ save(st); }catch(e){} }
+    else { var n0 = nextNode(st); if(n0){ st.currentNodeId = n0.id; try{ save(st); }catch(e){} } }
+  }
+  return st;
+}
+/* 把 trav.directorMode（canon/rewrite，缺省 rewrite）同步到 plotrun.branch.mode，
+ * 已分岔时不伪装回原著；旧 plotrun 缺 branch 时补默认并落盘。返回同步后的 state。 */
+function syncBranch(id, mode){
+  var st = lsGet(keyOf(id));
+  if(!(st && st.v === 1)) return null;
+  try{
+    var pb = _pbApi();
+    if(pb && typeof pb.ensureState === "function" && typeof pb.setMode === "function"){
+      var oldJ = _branchJson(st.branch), had = !!st.branch;
+      var ensured = pb.ensureState(st);
+      var m = (mode === "canon") ? "canon" : "rewrite";
+      var next = pb.setMode(ensured, m);
+      if(next && next.branch){
+        st.branch = next.branch;
+        if(!had || oldJ !== _branchJson(next.branch)) save(st);
+      }
+    } else {
+      _ensureBranchInMemory(st);
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return st;
+}
+/* P2-a：时间推进自动触发钩子（仅在存在绑定 plotline 会话时后台 tick；失败只 warn）。 */
+function _travForPlotrunId(pid){
+  try{
+    if(typeof RP_TRAVERSE === "undefined" || !RP_TRAVERSE) return null;
+    if(typeof RP_TRAVERSE.travForPlotrun === "function") return RP_TRAVERSE.travForPlotrun(pid);
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return null;
+}
+function _notifyBackgroundTick(state, reason, key, extra){
+  try{
+    if(!state || !state.id) return null;
+    var T = (typeof RP_TRAVERSE !== "undefined") ? RP_TRAVERSE : null;
+    if(!T || typeof T.runBackgroundTick !== "function") return null;
+    var trav = _travForPlotrunId(state.id);
+    if(!trav || trav.mode !== "plotline" || !trav.plotrunId) return null;
+    var opts = { days: 1, reason: reason || "leave_scene", key: key || "" };
+    if(extra && typeof extra === "object"){
+      Object.keys(extra).forEach(function(k){ if(opts[k] === undefined) opts[k] = extra[k]; });
+    }
+    var res = T.runBackgroundTick(trav, opts);
+    try{
+      var fresh = load(state.id);
+      if(fresh && fresh.id === state.id && fresh !== state){
+        if(fresh.worldTick !== undefined) state.worldTick = fresh.worldTick;
+        if(fresh.lastTickKey !== undefined) state.lastTickKey = fresh.lastTickKey;
+        if(fresh.lastTickReason !== undefined) state.lastTickReason = fresh.lastTickReason;
+        if(fresh.backgroundTickKeys !== undefined) state.backgroundTickKeys = fresh.backgroundTickKeys;
+        if(fresh.branch !== undefined) state.branch = fresh.branch;
+      }
+    }catch(e){}
+    return res;
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); return null; }
+}
+function _notifyStageTick(state){
+  if(!state || !state.id) return null;
+  return _notifyBackgroundTick(state, "chapter_end",
+    "stage:" + String(state.id) + ":" + String(state.stageId || ""),
+    { stageId: String(state.stageId || "") });
+}
+function _notifyPrevStageOnStart(runId, stageId){
+  try{
+    var best = null, all = allStates();
+    for(var i = 0; i < all.length; i++){
+      var st = all[i];
+      if(!st || st.runId !== runId || String(st.stageId || "") === String(stageId || "")) continue;
+      if(!isFinished(st)) continue;
+      if(!best || (st.updatedAt || 0) > (best.updatedAt || 0)) best = st;
+    }
+    if(!best) return;
+    var want = "stage:" + String(best.id) + ":" + String(best.stageId || "");
+    if(best.lastTickKey && best.lastTickKey.indexOf("chapter_end|" + want) === 0) return;
+    _notifyStageTick(best);
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
+function save(st){
+  if(!st || !st.id) return;
+  var oldStage = null, hadOld = false, prev = null;
+  try{
+    prev = lsGet(keyOf(st.id));
+    if(prev && prev.id === st.id){ hadOld = true; oldStage = prev.stageId; }
+  }catch(e){ prev = null; }
+  /* 旧对象/并发保存拿的是刷新前快照时，别把已落盘的 worldTick/幂等键覆盖丢。 */
+  if(hadOld && prev && typeof prev === "object"){
+    if((st.worldTick === undefined || st.worldTick === null)
+       && prev.worldTick !== undefined && prev.worldTick !== null)
+      st.worldTick = prev.worldTick;
+    if(st.lastTickKey === undefined && prev.lastTickKey !== undefined) st.lastTickKey = prev.lastTickKey;
+    if(st.lastTickReason === undefined && prev.lastTickReason !== undefined) st.lastTickReason = prev.lastTickReason;
+    if(st.backgroundTickKeys === undefined && prev.backgroundTickKeys !== undefined)
+      st.backgroundTickKeys = prev.backgroundTickKeys;
+  }
+  st.updatedAt = Date.now();
+  lsSet(keyOf(st.id), st);
+  if(hadOld && String(oldStage == null ? "" : oldStage) !== String(st.stageId == null ? "" : st.stageId)){
+    _notifyStageTick(st);
+    try{ lsSet(keyOf(st.id), st); }catch(e){}
+  }
+}
 function reset(id){ lsDel(keyOf(id)); }
 function allStates(){
   var out = [];
@@ -159,6 +300,41 @@ function nextNode(state){
   }
   return null; /* 本幕走完 */
 }
+/* 连续章节推进：一幕节点走完不再结算停住，自动把游标挪到下一幕的下一个节点
+ * （幕只作章节标签/HUD），整本书走完才 isFinished。 */
+function _nextGlobalNode(state){
+  if(!state) return null;
+  var stages = stagesOf(state.runId);
+  var start = -1;
+  for(var si=0; si<stages.length; si++){ if(stages[si] && stages[si].id === state.stageId){ start = si; break; } }
+  if(start < 0) return null;
+  var orig = state.stageId;
+  for(var gi=start; gi<stages.length; gi++){
+    state.stageId = stages[gi].id;
+    var n = nextNode(state);
+    if(n){ state.stageId = orig; return { stageId: stages[gi].id, node: n }; }
+  }
+  state.stageId = orig;
+  return null;
+}
+function _hasStageGoalGate(state){
+  if(!state) return false;
+  var s = stageById(state.runId, state.stageId);
+  return !!(s && String(s.goal || "").trim());
+}
+function _autoAdvanceState(state){
+  var g = _nextGlobalNode(state);
+  if(!g) return false;
+  state.stageId = g.stageId;
+  state.currentNodeId = g.node.id;
+  return true;
+}
+function _doneInStage(state, stageId){
+  var ids = {}; stageNodes(state.runId, stageId).forEach(function(n){ if(n && n.id) ids[n.id] = 1; });
+  var n = 0; (state.completedNodeIds || []).forEach(function(id){ if(ids[id]) n++; });
+  return n;
+}
+
 /* ---------- 前台节点完成判定（P0-2，纯规则零 LLM） ----------
  * 旧行为：每轮发送成功都 completeNode，闲聊/偏离照样计步，决策被跳过。
  * 现规则（保守、可解释）：
@@ -296,17 +472,128 @@ function canAdvance(state, nodeId, text, opts){
   }
   return r;
 }
+/* ---------- 导演判幕推进 ----------
+ * 前台节点的生产路径只认 RP_DIRECTOR 的结构化裁定，不再用标题/条件关键词
+ * 猜测完成。同步 canAdvance 保留给旧诊断调用方；发送链路必须 await 本函数。 */
+function _judgmentRecord(state, nodeId, result, verdict){
+  if(!state) return;
+  var list = state.nodeJudgments || (state.nodeJudgments = []);
+  var rec = {
+    nodeId: nodeId,
+    achieved: !!(result && result.ok),
+    status: result && result.ok ? "allowed" : "blocked",
+    reason: result && result.reason || "",
+    evidence: result && result.evidence && result.evidence.quote || "",
+    source: result && result.evidence && result.evidence.source || "director",
+    error: !!(verdict && verdict.error),
+    detail: verdict && verdict.reason || "",
+    at: Date.now()
+  };
+  list.push(rec);
+  if(list.length > 40) list.splice(0, list.length - 40);
+  state.lastNodeJudgment = rec;
+  save(state);
+}
+function _noteAdvance(state, nodeId, result){
+  var R = _rules();
+  if(!R) return;
+  try{
+    var outcome = result && result.ok ? "hit" : "blocked";
+    R.note("plotrun.advance", outcome, { runId: state && state.runId, stageId: state && state.stageId,
+      nodeId: nodeId, reason: result && result.reason, evidence: result && result.evidence && result.evidence.quote || "" });
+    if(typeof R.emit === "function") R.emit("plot_advance_attempt", {
+      runId: state && state.runId, stageId: state && state.stageId, nodeId: nodeId, result: result
+    }, (state && state.id) || (state && state.runId) || "plotrun");
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
+async function judgeAdvance(state, nodeId, history, opts){
+  opts = opts || {};
+  var ruleId = "plotrun.advance";
+  if(!state || !nodeId)
+    return _res(ruleId, false, {reason:"no-node", status:"blocked", retry:"current_node"});
+  var node = nodeById(state.runId, nodeId);
+  if(!node)
+    return _res(ruleId, false, {reason:"no-node", status:"blocked", retry:"current_node",
+      evidence:{nodeId:nodeId, runId:state.runId, nodeFound:false}});
+  var base = {nodeId:node.id, title:node.title || "", stageId:node.stageId || state.stageId || "",
+    execution:node.execution || ""};
+  if(state.currentNodeId !== nodeId)
+    return _res(ruleId, false, {reason:"stale", status:"blocked", retry:"current_node",
+      evidence:Object.assign({}, base, {guard:"state_changed"})});
+  if(node.execution !== "foreground"){
+    var bg = _res(ruleId, true, {reason:"background", status:"allowed", evidence:base});
+    _judgmentRecord(state, nodeId, bg, null); _noteAdvance(state, nodeId, bg); return bg;
+  }
+  /* 选项点击也必须经过导演：选项文字只是本轮证据，不能单独触发推进。 */
+  var beforeId = state.id, beforeNode = state.currentNodeId;
+  var verdict;
+  if(typeof RP_DIRECTOR === "undefined" || !RP_DIRECTOR || typeof RP_DIRECTOR.judgeNode !== "function")
+    verdict = {ok:false, reason:"director_unavailable", evidence:"", error:true};
+  else verdict = await RP_DIRECTOR.judgeNode(node, history, {cfg:opts.cfg || {}, chatId:opts.chatId || state.runId});
+  var persisted = beforeId ? load(beforeId) : null;
+  if(state.currentNodeId !== beforeNode || (persisted && persisted.currentNodeId !== beforeNode)){
+    var stale = _res(ruleId, false, {reason:"stale", status:"blocked", retry:"current_node",
+      evidence:Object.assign({}, base, {guard:"state_changed_after_judge"})});
+    _judgmentRecord(state, nodeId, stale, verdict); _noteAdvance(state, nodeId, stale); return stale;
+  }
+  var quote = verdict && String(verdict.evidence || "").trim();
+  var reason = "director";
+  var ok = !!(verdict && verdict.ok && quote);
+  if(verdict && verdict.guard) { ok = false; reason = "evidence_guard"; }
+  else if(verdict && verdict.error) { ok = false; reason = verdict.reason || "director_error"; }
+  var result = _res(ruleId, ok, {
+    reason: reason,
+    status: ok ? "allowed" : "blocked",
+    missing: ok ? [] : ["导演裁定当前节点已达成，并提供本轮原文引文"],
+    retry: ok ? "" : "continue_scene",
+    evidence:Object.assign({}, base, {source:verdict && verdict.source || "none", quote:quote,
+      achieved:!!(verdict && verdict.achieved), guard:!!(verdict && verdict.guard)})
+  });
+  if(!ok){
+    if(!state.waitRounds) state.waitRounds = {};
+    state.waitRounds[nodeId] = ((state.waitRounds[nodeId] || 0) + 1);
+  }else if(state.waitRounds) delete state.waitRounds[nodeId];
+  _judgmentRecord(state, nodeId, result, verdict);
+  _noteAdvance(state, nodeId, result);
+  return result;
+}
+/* 只有玩家主动选择、玩家原文被导演引用，才给关系账本发推进奖励。 */
+function hasPlayerChoice(result){
+  return !!result && (result.reason === "option" || result.reason === "match" ||
+    (result.reason !== "director_error" && result.reason !== "director_invalid" &&
+      result.reason !== "evidence_guard" && result.reason === "director" &&
+      result.evidence && result.evidence.source === "player"));
+}
 function completeNode(state, nodeId, choice){
   if(!state || !nodeId) return state;
   var cids = state.completedNodeIds || (state.completedNodeIds = []);
-  if(cids.indexOf(nodeId) < 0) cids.push(nodeId);
+  var newlyCompleted = cids.indexOf(nodeId) < 0;
+  if(newlyCompleted) cids.push(nodeId);
   if(state.waitRounds) delete state.waitRounds[nodeId];
   if(choice !== undefined && choice !== null && String(choice) !== ""){
     state.choices.push({ nodeId:nodeId, choice:cut(choice, 200), ts:Date.now() });
   }
   var nxt = nextNode(state);
-  state.currentNodeId = nxt ? nxt.id : null;
+  var stageDone = !nxt;
+  if(!nxt){
+    /* 有显式幕目标的幕在完成本幕后停留结算待用户确认转场；
+     * 无幕目标的连续章节自动续到下一幕的下一个节点（幕只做章节标签） */
+    if(_hasStageGoalGate(state) || !_autoAdvanceState(state)) state.currentNodeId = null;
+  } else {
+    state.currentNodeId = nxt.id;
+  }
   save(state);
+  if(newlyCompleted){
+    try{
+      var fin = false;
+      try{ fin = isFinished(state); }catch(e){ fin = false; }
+      /* 章末 tick 仍按“这一幕最后一个节点完成”发一次；不再阻塞/弹结算 */
+      if(stageDone) _notifyStageTick(state);
+      else _notifyBackgroundTick(state, "leave_scene",
+        "node:" + String(state.id) + ":" + String(nodeId || ""),
+        { nodeId: String(nodeId || ""), stageId: String(state.stageId || "") });
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  }
   return state;
 }
 /* 后悔药：弹出最后一次 completeNode 的效果（决策点重新选择用） */
@@ -341,11 +628,13 @@ function stageOf(state, stageId){
 function progress(state){
   if(!state) return { done:0, total:0, pct:0 };
   var total = stageNodes(state.runId, state.stageId).length;
-  var done = (state.completedNodeIds || []).length;
-  return { done:done, total:total, pct: total ? Math.round(done / total * 100) : 0 };
+  var done = _doneInStage(state, state.stageId);
+  return { done:done, total:total, pct: total ? Math.min(100, Math.round(done / total * 100)) : 0 };
 }
 function isFinished(state){
-  return !!state && state.currentNodeId === null && (state.completedNodeIds || []).length > 0;
+  if(!state) return false;
+  if(_hasStageGoalGate(state)) return !nextNode(state);
+  return !_nextGlobalNode(state);
 }
 
 /* ---------- 导演 prompt 素材 ---------- */
@@ -363,12 +652,35 @@ function choicesFor(node){
   if(!node) return [];
   return node.execution === "foreground" ? null : [];
 }
+/* 分支态判断 + 原著事件数组（events 优先，缺省用 nodes 兼容旧世界卡） */
+function branchInfoOf(state){
+  try{
+    var pb = _pbApi();
+    if(!state || !pb) return {active:false, api:pb, events:[], inv:false};
+    var st = pb.ensureState(state);
+    var b = st && st.branch;
+    var active = !!(b && (b.active === true || b.state === "branch" || (b.brokenAnchors && b.brokenAnchors.length)));
+    var dd = directorOf(state.runId);
+    var evs = (dd && Array.isArray(dd.events) && dd.events.length) ? dd.events : ((dd && dd.nodes) || []);
+    var inv = false;
+    if(active && state.currentNodeId && typeof pb.eventStatus === "function"){
+      inv = pb.eventStatus(st, state.currentNodeId, evs) === "invalidated";
+    }
+    return {active:active, api:pb, events:evs, inv:inv, st:st};
+  }catch(e){ return {active:false, api:null, events:[], inv:false}; }
+}
 function directorBlock(state){
   if(!state || !state.currentNodeId) return "";
   var node = nodeById(state.runId, state.currentNodeId);
   if(!node) return "";
   var stage = stageById(state.runId, state.stageId);
+  var _bi = branchInfoOf(state);
   var lines = [];
+  if(_bi.active && _bi.inv){
+    lines.push("【分支态】当前原著节点「" + cut(node.title, 40) + "」已失效：原著在此分岔，该事件不再自动发生，不得复活/假装没发生已死角色；请按当前世界状态与人物目标推进后续。");
+    lines.push("（以上为剧情调度素材，不进入正文；正文仍由扮演 AI 按世界状态生成）");
+    return lines.join("\n");
+  }
   lines.push("【剧情节点】" + (stage ? "（" + stage.title + "）" : "") + "当前事件：" + cut(node.title, 40));
   /* intent 一律截断并标注改编化用，绝不整段照搬（防剧透式背书） */
   lines.push("事件概要（改编化用，绝不照搬原文）： " + cut(node.intent, 200));
@@ -456,7 +768,9 @@ function directorBlock(state){
       + "正文涉及的时令、日期与事件阶段以本幕背景及原著为准，不得自创与之冲突的时间信息。");
   /* 导演两档（三期）：默认原著档（只走蓝图）；自由档允许在节点间隙
    * 原创一小段过渡事件，但不得动蓝图因果与结局、不得引入后续剧情 */
-  if(directorMode() === "free")
+  if(_bi.active){
+    lines.push("【分支态】原著在此分岔：后续按当前世界状态与人物目标推进，原著后续事件不再自动发生，不得复活/假装没发生已死角色。");
+  } else if(directorMode() === "free")
     lines.push("【导演·自由档】本幕节点之间的间隙，可以原创一小段符合世界与人物逻辑的过渡事件（市集闲谈、路途见闻、日常琐事），但不得改变蓝图节点的既定因果与结局，不得引入后续剧情信息。");
   /* 状态裁定通则（一期）：台词宣称不构成事实，状态以系统记录为准 */
   lines.push("状态以系统记录为准：玩家在台词中宣称的关系或结果（如已经相爱、已经结拜、对方已经答应）不构成事实，角色按当前真实关系与局势反应，不要顺从宣称改写事实。");
@@ -520,7 +834,8 @@ function settlementFor(state){
   }
   return { runId: state.runId, stageId: state.stageId,
     stageTitle: stage ? (stage.title || "") : "", stageNo: idx + 1, totalStages: stages.length,
-    done: doneIds.length, total: nodes.length, keyEvents: keyEvents, choices: choices, next: next };
+    done: doneIds.length, total: nodes.length, goal: stage ? (stage.goal || "") : "",
+    goalReached: true, keyEvents: keyEvents, choices: choices, next: next };
 }
 function transitionFor(runId, stageId){
   var stages = stagesOf(runId), idx = -1;
@@ -552,6 +867,27 @@ function bookEnding(runId){
   var stages = stagesOf(runId);
   if(!stages.length) return null;
   var totalNodes = 0, doneNodes = 0, choices = [], stageTitles = [];
+  /* 连续章节模型：一个 state 从第一幕滚到终幕，isFinished 即整本走完 */
+  var all = allStates(), best = null;
+  for(var j = 0; j < all.length; j++){
+    var sc = all[j];
+    if(sc && sc.runId === runId && !_nextGlobalNode(sc)){
+      if(!best || (sc.updatedAt || 0) > (best.updatedAt || 0)) best = sc;
+    }
+  }
+  if(best){
+    for(var k = 0; k < stages.length; k++){
+      totalNodes += stageNodes(runId, stages[k].id).length;
+      stageTitles.push(stages[k].title || "");
+    }
+    doneNodes = (best.completedNodeIds || []).length;
+    (best.choices || []).slice(-8).forEach(function(c){
+      if(c && c.choice) choices.push({ stage: "", choice: cut(String(c.choice), 40) });
+    });
+    return { runId: runId, totalStages: stages.length, totalNodes: totalNodes,
+      doneNodes: doneNodes, stageTitles: stageTitles, choices: choices.slice(-8) };
+  }
+  /* 旧版逐幕独立 state 兜底 */
   for(var i = 0; i < stages.length; i++){
     var s = stages[i];
     var st = finishedFor(runId, s.id);
@@ -596,7 +932,7 @@ function listStages(runId){
     if(!s || !s.id) continue;
     var total = stageNodes(runId, s.id).length;
     var st = latestFor(runId, s.id);
-    var done = st ? (st.completedNodeIds || []).length : 0;
+    var done = st ? _doneInStage(st, s.id) : 0;
     var fin = !!st && isFinished(st);
     out.push({ id:s.id, title:s.title, description:s.description,
       total:total, done:done, pct: total ? Math.round(done / total * 100) : 0,
@@ -627,10 +963,10 @@ function hudHTML(state){
 }
 
 var api = {
-  start:start, load:load, save:save, reset:reset,
+  start:start, load:load, save:save, reset:reset, syncBranch:syncBranch,
   directorMode:directorMode, setDirectorMode:setDirectorMode,
   nextNode:nextNode, completeNode:completeNode, revertLast:revertLast, progress:progress, isFinished:isFinished,
-  canAdvance:canAdvance, explainAdvance:explainAdvance, nodeMatch:nodeMatch, ADVANCE_MAX_WAIT:ADVANCE_MAX_WAIT,
+  canAdvance:canAdvance, judgeAdvance:judgeAdvance, hasPlayerChoice:hasPlayerChoice, explainAdvance:explainAdvance, nodeMatch:nodeMatch, ADVANCE_MAX_WAIT:ADVANCE_MAX_WAIT,
   currentNode:currentNode, stageOf:stageOf,
   directorBlock:directorBlock, choicesFor:choicesFor, bansFor:bansFor,
   decisionNode:decisionNode,

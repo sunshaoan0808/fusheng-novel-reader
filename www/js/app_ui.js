@@ -368,12 +368,22 @@ function sceneCardHTML(card, opts) {
   if (card.diary)
     h += `<div class="sct-diary"><span class="sct-dk">大事记</span>${esc(card.diary)}</div>`;
   /* 场景配图（2026-11-24）：有图贴图、无图给配图入口（idx 由 renderChat 传入） */
-  const safeImg = (typeof card.img === "string" && /^(data:image\/|https:\/\/)/i.test(card.img)) ? card.img : "";
+  const msg = opts && opts.message;
+  const binding = card.imageBinding || null;
+  const bindingCurrent = !binding || binding.status !== "valid" || !binding.boundRevisionId
+    || typeof RP_SCENEIMG === "undefined" || !RP_SCENEIMG.revisionIdOf || !msg
+    || String(binding.boundRevisionId) === String(RP_SCENEIMG.revisionIdOf(msg));
+  const rawImg = (typeof card.img === "string") ? card.img : "";
+  let resolvedImg = rawImg;
+  try{ if(rawImg && typeof RP_IMGSTORE !== "undefined" && RP_IMGSTORE && typeof RP_IMGSTORE.resolve === "function") resolvedImg = RP_IMGSTORE.resolve(rawImg); }catch(e){ resolvedImg = rawImg; }
+  const safeImg = (bindingCurrent && card.imageStatus !== "invalid" && resolvedImg && /^(data:image\/|https:\/\/)/i.test(resolvedImg)) ? resolvedImg : "";
   /* 场景自动配图（2026-12-15）：生成中显示占位；标记 __autoPending 是内存态非枚举属性，
    * 落盘 JSON 不携带，刷新后不会卡在占位。 */
   const autoPending = !safeImg && !!card.__autoPending;
   if (safeImg)
     h += `<div class="polaroid sm${isFreshImg(safeImg) ? " developing" : ""}"><img class="sct-img" src="${escH(safeImg)}" alt="" onclick="event.stopPropagation();viewImgFull(this.src)"></div>`;
+  else if (card.imageStatus === "invalid")
+    h += `<div class="sct-img-invalid" role="status">配图已失效 · 回复已修订</div>`;
   else if (autoPending)
     h += `<div class="polaroid sm sct-pending" role="status" aria-live="polite"><span class="sct-pending-t">场景配图中…</span></div>`;
   if (opts && opts.idx != null && typeof sceneImgForm === "function" && !autoPending)
@@ -448,7 +458,7 @@ function charHeroHTML(runId, nm, card, run){
 /* ---------- 3. 书架：继续上次 / 最近聊过 / 书封结识进度 ---------- */
 /* 游玩统计原样读（RP_STATS 不暴露全量列表；只读不写） */
 function shelfStatsAll(){
-  try{ const d = JSON.parse(localStorage.getItem("nd_playstats_v1")); return (d && typeof d === "object") ? d : {}; }catch(e){ return {}; }
+  try{ const d = JSON.parse(localStorage.getItem("nd_playstats_v1")); return (d && typeof d === "object" && !Array.isArray(d)) ? d : {}; }catch(e){ return {}; }
 }
 function shelfNovelOf(runId){
   if(runId === "custom") return "自创角色";
@@ -542,10 +552,56 @@ function shelfBookProgress(r){
   const met = r.characters.filter(n => { const s = d[r.run_id + "|" + n]; return s && (s.s > 0 || s.t > 0); }).length;
   return met ? {met: met, total: total, pct: Math.round(met * 100 / total)} : null;
 }
+/* ---------- 主题包十件套（2026-12-19 一期）：首页场景头图 + 常驻小助手卡 ----------
+ * 仅包主题渲染；助手卡遵循既有解耦规则：未自设经典人设且「跟随主题」开时才出
+ * （ND_CLASSICS.themeAsst），自设人设/关闭跟随 = 不渲染，绝不越权覆盖。
+ * 折叠态记 localStorage，不影响书架主流程；资产未入包时 onerror 隐藏不破页。 */
+const PACK_ASST_FOLD_KEY = "nd_pack_asst_fold_v1";
+function packHeroHTML(){
+  try{
+    if(typeof RP_THEME === "undefined") return "";
+    const pk = RP_THEME.THEME_PACKS && RP_THEME.THEME_PACKS[RP_THEME.get()];
+    if(!pk || !pk.hero) return "";
+    return `<div class="pack-hero" aria-hidden="true"><img src="${esc(pk.hero)}" alt="" loading="lazy" decoding="async" onerror="this.parentNode.classList.add('pack-hero-off')"></div>`;
+  }catch(e){ return ""; }
+}
+function packAsstCardHTML(){
+  try{
+    if(typeof RP_THEME === "undefined" || typeof ND_CLASSICS === "undefined") return "";
+    const tid = RP_THEME.get();
+    const pk = RP_THEME.THEME_PACKS && RP_THEME.THEME_PACKS[tid];
+    if(!pk || !pk.avatar) return "";
+    const asst = ND_CLASSICS.themeAsst ? ND_CLASSICS.themeAsst() : null;
+    if(!asst || asst.theme !== tid) return "";
+    const short = (ND_CLASSICS.THEME_ASST[tid] && ND_CLASSICS.THEME_ASST[tid].card) || asst.greeting;
+    let folded = false;
+    try{ folded = localStorage.getItem(PACK_ASST_FOLD_KEY) === "1"; }catch(e){}
+    return `<div class="pack-asst${folded ? " fold" : ""}" onclick="openAssistant()" role="button" tabindex="0" aria-label="和小助手${esc(asst.name)}对话">`
+      + `<span class="pack-asst-av"><img src="${esc(pk.avatar)}" alt="" width="60" height="60" loading="lazy" decoding="async" onerror="this.style.display='none'"></span>`
+      + `<span class="pack-asst-tx"><span class="pack-asst-nm">AI · ${esc(asst.name)}</span>`
+      + `<span class="pack-asst-gt">${esc(short)}</span></span>`
+      + `<span class="pack-asst-wav" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>`
+      + `<button type="button" class="pack-asst-fold" aria-label="${folded ? "展开" : "收起"}小助手卡" onclick="event.stopPropagation();packAsstFold()" aria-hidden="true" tabindex="-1">${folded ? "▾" : "▴"}</button>`
+      + `</div>`;
+  }catch(e){ return ""; }
+}
+window.packAsstFold = function(){
+  let folded = false;
+  try{
+    folded = localStorage.getItem(PACK_ASST_FOLD_KEY) === "1";
+    localStorage.setItem(PACK_ASST_FOLD_KEY, folded ? "0" : "1");
+  }catch(e){}
+  const el = document.querySelector(".pack-asst");
+  if(el){
+    el.classList.toggle("fold", !folded);
+    const fb = el.querySelector(".pack-asst-fold");
+    if(fb){ fb.textContent = folded ? "▴" : "▾"; fb.setAttribute("aria-label", (folded ? "收起" : "展开") + "小助手卡"); }
+  }
+};
 function shelfTopHTML(){
   const last = shelfLastChat();
   const recent = shelfRecent(10);
-  let h = "";
+  let h = packHeroHTML();
   if(last){
     const when = shelfRelTime(last.ts);
     h += `<button class="resume" onclick="resumeLastChat()" aria-label="继续上次：和${esc(last.name)}的聊天">`
@@ -570,6 +626,8 @@ function shelfTopHTML(){
     /* 空态瘦身：没聊过时只留一行小字提示，不放大图占首屏（书才是主角） */
     h += `<div class="shelf-empty shelf-empty-slim"><div class="shelf-empty-s">还没有聊过的人——挑一本书翻开，聊过之后这里会留着「继续上次」。</div></div>`;
   }
+  /* 常驻小助手卡：放「继续上次」之后、分区标题之前（还原样板稿下半屏核心卡） */
+  h += packAsstCardHTML();
   return h + `<h2 class="sec shelf-sec">书架</h2>`;
 }
 
@@ -590,7 +648,7 @@ function showCreateHub(){
     + `<span class="hub-n">${t.name}</span><span class="hub-d">${t.desc}</span><span class="hub-go" aria-hidden="true">›</span></button>`).join("")
     + `</div>`
     + `<button class="hubassist" onclick="openAssistant()"><span class="hub-ic" aria-hidden="true">${icon("asst-logo", 28)}</span>`
-    + `<span><span class="hub-n">浮生小助手</span><span class="hub-d">不知道从哪下手？问它功能怎么用，或让它帮你建角色、写世界书</span></span></button>`;
+    + `<span><span class="hub-n">${(typeof asstCurName === "function") ? esc(asstCurName()) : "浮生小助手"}</span><span class="hub-d">不知道从哪下手？问它功能怎么用，或让它帮你建角色、写世界书</span></span></button>`;
 }
 /* 我的：原「设置」整页 + 顶部一块本机游玩统计（数据只读 nd_playstats_v1，纯本地） */
 function meStatsHTML(){
@@ -601,7 +659,7 @@ function meStatsHTML(){
     if(x.s > 0 || x.t > 0) met++;
     if(x.fav){ const i = k.indexOf("|"); fav.push({runId: k.slice(0, i), name: k.slice(i + 1)}); } });
   const F = (typeof RP_STATS !== "undefined" && RP_STATS.fmt) ? RP_STATS.fmt : (n => String(n));
-  return `<div class="mehead"><div class="me-t">我的浮生</div>`
+  return `<div class="mehead"><div class="me-t" data-brand="1">我的浮生</div>`
     + `<div class="megrid">`
     + `<div class="mecell"><b>${met}</b><span>结识角色</span></div>`
     + `<div class="mecell"><b>${s}</b><span>开局次数</span></div>`
@@ -611,7 +669,6 @@ function meStatsHTML(){
     + (fav.length ? `<div class="me-fav"><span class="kv">收藏</span><div class="recentrow" data-xfade>` + fav.map(x =>
         `<button class="recent" onclick="charDetail('${jq(x.runId)}','${jq(x.name)}')">${chatAvatarHTML(x.runId, x.name, "lg")}<span class="recent-n">${esc(x.name)}</span></button>`).join("") + `</div></div>` : "")
     + `<div class="kv me-note">统计只存本机，用量为估算值</div>`
-    + (typeof worldHomeSwitchHTML === "function" ? worldHomeSwitchHTML() : "")
     + `</div>`;
 }
 function showMe(opt){

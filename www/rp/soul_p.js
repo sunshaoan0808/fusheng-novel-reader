@@ -8,7 +8,7 @@ var F={};
 /* 504 */ F.dict=function(lang){ var D={zh:{soul:"灵魂包",memory:"记忆",chat:"聊天",send:"发送",cancel:"取消",confirm:"确认",save:"保存",delete:"删除",edit:"编辑",close:"关闭"},en:{soul:"Soul Pack",memory:"Memory",chat:"Chat",send:"Send",cancel:"Cancel",confirm:"Confirm",save:"Save",delete:"Delete",edit:"Edit",close:"Close"}}; return D[lang]||D.zh; };
 /* 505 */ F.langs=function(){ return ["zh","en"]; };
 /* 506 */ F.rtl=function(){ return false; };
-/* 507 */ F.fontScale=function(){ try{ var v=localStorage.getItem("nd_font_scale"); if(v==null){ var old=localStorage.getItem("nd_fontscale"); if(old!=null&&old!==""){ try{localStorage.setItem("nd_font_scale",old);}catch(e){ console.warn('[fusheng]', e && e.message || e); } v=old; } } var n=parseFloat(v||"1"); return isNaN(n)?1:n; }catch(e){return 1;} }; /* 字号归一(2026-12-03): 与设置页共用全局键 nd_font_scale; 存量 nd_fontscale 仅在全局键无值时首次读取迁入, 旧键留作 reset5 清理项 */
+/* 507 */ F.fontScale=function(){ try{ var v=localStorage.getItem("nd_font_scale"); if(v==null){ var old=localStorage.getItem("nd_fontscale"); if(old!=null&&old!==""&&!isNaN(parseFloat(old))){ try{localStorage.setItem("nd_font_scale",old); localStorage.removeItem("nd_fontscale");}catch(e){ console.warn('[fusheng]', e && e.message || e); } v=old; } } var n=parseFloat(v||"1"); return isNaN(n)?1:n; }catch(e){return 1;} }; /* 字号归一(W4 2026-12-20): 唯一事实源 nd_font_scale; 存量旧键 nd_fontscale 仅在全局键无值时首次迁入并即删(脏值不迁), 见 app_prefs.getFontScale 与 index.html 首屏同口径兜底 */
 /* 508 */ F.setFontScale=function(n){ try{localStorage.setItem("nd_font_scale",String(n));}catch(e){ console.warn('[fusheng]', e && e.message || e); } };
 /* 509 */ F.highContrast=function(){ try{return localStorage.getItem("nd_hc")==="1";}catch(e){return false;} };
 /* 510 */ F.setHighContrast=function(on){ try{localStorage.setItem("nd_hc",on?"1":"0");}catch(e){ console.warn('[fusheng]', e && e.message || e); } };
@@ -51,7 +51,7 @@ var F={};
 /* 547 */ F.pinyin=function(s){ return s; };
 /* 548 */ F.zh2tw=function(s){ return s; };
 /* 549 */ F.tw2zh=function(s){ return s; };
-/* 550 */ F.reset5=function(){ try{["nd_lang","nd_fontscale","nd_hc","nd_rm","nd_kbnav","nd_cb","nd_dys","nd_lh","nd_ls","nd_voicerate"].forEach(function(k){localStorage.removeItem(k);});}catch(e){ console.warn('[fusheng]', e && e.message || e); } };
+/* 550 */ F.reset5=function(){ try{["nd_lang","nd_font_scale","nd_fontscale","nd_hc","nd_rm","nd_kbnav","nd_cb","nd_dys","nd_lh","nd_ls","nd_voicerate"].forEach(function(k){localStorage.removeItem(k);});}catch(e){ console.warn('[fusheng]', e && e.message || e); } };
 return F;
 })();
 if(typeof window!=="undefined") window.RP_SOUL_P=RP_SOUL_P;

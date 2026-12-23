@@ -40,9 +40,9 @@ function showBagQuest(){
   const qs = RP_BAGQ.quests(key);
   html += `<h2 class="sec">${icon("bookmark", 14)} 任务日志</h2><div class="card">`
     + (qs.length ? qs.map(q => `<div class="kvline" style="display:flex;gap:8px;align-items:center">`
-      + `<button class="btn ghost" style="flex:none" onclick="bagqToggleQuest(${jq(q.id)})">${q.done ? "↩️ 恢复" : "✔ 完成"}</button>`
+      + `<button class="btn ghost" style="flex:none" onclick="bagqToggleQuest('${jq(q.id)}')">${q.done ? "↩️ 恢复" : "✔ 完成"}</button>`
       + `<span style="flex:1;${q.done ? "text-decoration:line-through;opacity:.55" : ""}">${esc(q.title)}</span>`
-      + `<button class="btn danger" style="flex:none" onclick="bagqDelQuest(${jq(q.id)})">删</button></div>`).join("")
+      + `<button class="btn danger" style="flex:none" onclick="bagqDelQuest('${jq(q.id)}')">删</button></div>`).join("")
       : `<div class="meta">还没有任务。在下面记一个你想达成的目标，AI 会知道并配合。</div>`)
     + `<div class="btnrow" style="margin-top:8px"><input id="bqQuestTitle" placeholder="新任务，如：查清戒指的来历" style="flex:1;background:var(--bg2);border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:8px">`
     + `<button class="btn" onclick="bagqAddQuest()">添加</button></div></div>`;
@@ -60,7 +60,7 @@ function showBagQuest(){
     html += `<div class="card">`
       + (items.length ? items.map(it => `<div class="kvline" style="display:flex;gap:8px;align-items:center">`
         + `<span style="flex:1">${esc(it.name)}${it.n > 1 ? " ×" + it.n : ""}${it.note ? ` <span class="meta">${esc(it.note)}</span>` : ""}</span>`
-        + `<button class="btn danger" style="flex:none" onclick="bagqDelItem(${jq(it.id)})">删</button></div>`).join("")
+        + `<button class="btn danger" style="flex:none" onclick="bagqDelItem('${jq(it.id)}')">删</button></div>`).join("")
         : `<div class="meta">背包是空的。把你随身带着的东西记下来，AI 会记得。</div>`)
       + `<div class="btnrow" style="margin-top:8px"><input id="bqItemName" placeholder="物品名" style="flex:2;background:var(--bg2);border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:8px">`
       + `<input id="bqItemN" type="number" value="1" min="1" max="999" style="flex:1;background:var(--bg2);border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:8px">`
@@ -139,7 +139,11 @@ window.bagqSaveFavor = ()=>{
     const st = RP_TRAVERSE.getState(trav.id);
     __bqFavNames.forEach((nm, i) => {
       const el = document.getElementById("bqFav" + i);
-      if(el && el.value !== "") st.favor[nm] = Math.max(-100, Math.min(999, parseInt(el.value, 10) || 0));
+      if(el && el.value !== ""){
+        /* 渲染后 favor 可能被并发 ws 写坏或整段丢失: 重建为对象再写, 不炸整个保存 */
+        if(!st.favor || typeof st.favor !== "object" || Array.isArray(st.favor)) st.favor = {};
+        st.favor[nm] = Math.max(-100, Math.min(999, parseInt(el.value, 10) || 0));
+      }
     });
     RP_TRAVERSE.saveState(trav.id, st);
   } else {

@@ -1,6 +1,6 @@
 # 同修（ND_STUDY）数据与命令契约 v1（P0-01 冻结）
 
-冻结日期：2026-12-13。适用范围：`www/rp/study.js` 的持久化、命令身份、证据、迁移与今日待办。本文先于 P0-02/P0-03 实现；后续单不得绕过本文自造同义字段。实现与本文冲突时，先改本文并评审，再改代码。
+冻结日期：2026-12-13。适用范围：同修引擎（`www/rp/study.js` 及 `study_*.js` 拆分模块，见 §17 模块地图）的持久化、命令身份、证据、迁移与今日待办。本文先于 P0-02/P0-03 实现；后续单不得绕过本文自造同义字段。实现与本文冲突时，先改本文并评审，再改代码。
 
 ## 1. 基本原则
 
@@ -319,3 +319,25 @@ ledger 断链标「概念索引，不作引文证据」。tutorRef 七字段
 - 今天页进入时调用 `studyVisit`；离开 ≥7 天显示恢复横幅，链接到 `plan`。
 - 课堂求助单层菜单新增「讲给外行听」，面板只练习复述，不替换主答区；复述记录以 `aidType="teachback"` 进课堂历史。
 - 复习页对手写无标准卡隐藏客观作答框，只保留翻面自评；错题/手写来源显示来源标签。
+
+## 17. 模块地图：study.js 拆分终态（Step 0~5，2026-12-19）
+
+`rp/study.js` 自 Step 5 起为**导出 facade**：头部常量（存储键/预算/复习阶梯等）、
+存储核心与迁移（§3.1 单例红线：`memory/dirty/lastWriteByLesson/overrideStore`、
+`_setStorage`、`tutorProvider` 类注入钩子均单例）、`utf8Len/clone` 工具、
+全部薄委托桩与 `studyInternal`/`studyApi` 组装面。281 键导出契约
+（`tests/study_api_keys.json`）不变；跨文件常量经 `_internal` 桥在模块加载时回填
+`studyExt`，门面对应条目为惰性 getter。加载顺序见 `tests/study_files.js`
+（与 `rp/lazy.js` studyui 组一致，不可调换）。
+
+| 文件 | 职责（一行） |
+|---|---|
+| `rp/study.js` | 导出门面：常量、存储核心+迁移、薄委托桩、`_internal` 桥与 281 键组装 |
+| `rp/study_course.js` | 课程库/教材导入分段/目标构建/原著共读；内置课数据 LESSON（Step 5 C1 迁入） |
+| `rp/study_session.js` | 课次生命周期/状态机/今日切片/掌握度导出/动态计划；MASTERY_LABELS 与 PLAN_KEY（C3） |
+| `rp/study_llm.js` | LLM 计费/预算桶/超时/用途配置解析（studyTeach/studyJudge/studyExtract） |
+| `rp/study_persona.js` | 讲师/经典导师卡/课堂编组/人设 prompt；导师台词兜底与 LLM 主讲（C2） |
+| `rp/study_settle.js` | 课后结算：每日活动/日记/群聊复盘/收件箱/习惯/创作点评/提醒账本/周报/画像 |
+| `rp/study_judge.js` | 判分与 prompt：课堂判分/变式题/知识点抽取/规则判定 |
+| `rp/study_review.js` | 复习域：排期阶梯/闪卡队列/费曼复述/错题本/FSRS/学科视角（P1-r2 常量，C3） |
+| `rp/study_visual.js` | 课堂图示（interaction 等可视化），不依赖引擎内部 |

@@ -36,7 +36,7 @@ t("搜索定位/恢复/回滚显式 noAnim",
   /chatSearchGo[\s\S]{0,400}renderChat\(false, \{noAnim:true\}\)/.test(prefs) &&
   fs.readFileSync(WWW + "/js/app_saves.js", "utf8").includes("renderChat(false, {noAnim:true})") &&
   plot.includes('rpToast("重生失败，已恢复重生前的聊天记录")') &&
-  /const rollback = \(\)=>\{\s*saveHist\(k, snapshot\);\s*renderChat\(false, \{noAnim:true\}\);/.test(plot));
+  /const rollback = \(\)=>\{\s*saveHist\(k, snapshot\);\s*(?:try\{[^\n]*syncVarReplayForChat\(k\)[^\n]*\}catch\(e\)\{[^\n]*\}\s*)?renderChat\(false, \{noAnim:true\}\);/.test(plot));
 t("流式中间态 #live 归实时 .msg-new",
   plot.includes('<div class="msg msg-new"><div class="msgcol">${chatWhoHTML(streamWho())}<div class="bubble segd" id="live"></div></div></div>'));
 t("失败提示 ghostnote 明确归实时/历史两态",

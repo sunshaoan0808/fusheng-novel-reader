@@ -1,0 +1,21 @@
+{
+  // 浮生 · tsc --noEmit 离线类型检查（npm run typecheck / CI typecheck job）
+  // 零侵入：只读 www/ 的 JS 源码，不产出任何文件、不改运行时；typescript 只是 devDependency。
+  // 入口与基线策略见 tools/typecheck.js；跨文件全局声明见 www/types/（generated 由 tools/gen_tsc_globals.js 生成）。
+  "compilerOptions": {
+    "allowJs": true,          // 读 .js
+    "checkJs": true,          // 并按 JSDoc 做类型检查（没写 JSDoc 的按推断）
+    "noEmit": true,           // 只检查不产出
+    "target": "ES2020",       // WebView 实际支持的语法 level
+    "lib": ["ES2020", "DOM", "DOM.Iterable"],
+    "strict": false,          // 起步阶段：不开 strict（implicit any 不报），只抓推断能确定的错误
+    "noImplicitAny": false,
+    "skipLibCheck": true,     // 不查 lib.d.ts；生成器自己会以 skipLibCheck=false 自校验生成物
+    "module": "none",         // 经典脚本；UMD 文件的 require/module 由 www/types/ambient.d.ts 最小声明
+    "moduleResolution": "classic",
+    "types": []               // 不自动引入 @types/*（含 node），避免 Node 全局污染浏览器代码
+  },
+  // 范围：www/ 下手写脚本 + 类型声明。排除生成物（data.js / data/ / startup.js）与原型页（proto/）。
+  "include": ["www/**/*.js", "www/**/*.d.ts"],
+  "exclude": ["www/data/**", "www/data.js", "www/startup.js", "www/proto/**", "node_modules/**"]
+}

@@ -7,14 +7,12 @@
  *
  * 数据（全部本机 localStorage）：
  *   nd_world_v1        当前世界 {runId,name,char,at}
- *   nd_home_v11        首页形态：默认新首页；"0" = 回旧书架首页
  *   nd_onboarded_v2    首启仪式结果："1" 完成 / "skip" 跳过
  *   老键 nd_onboarded  视为已完成引导，不重弹（同样不弹 v2 仪式）
  */
 "use strict";
 
 var WORLD_KEY_V11 = "nd_world_v1";
-var WORLD_HOME_KEY = "nd_home_v11";
 var WORLD_OB_KEY = "nd_onboarded_v2";
 var __worldTab = "now";
 var __worldOb = null;
@@ -31,7 +29,8 @@ function worldRead(k, d){
   try{ var v = localStorage.getItem(k); return v == null ? d : v; }catch(e){ return d; }
 }
 function worldWrite(k, v){
-  try{ localStorage.setItem(k, v); }catch(e){ console.warn("[fusheng]", e && e.message || e); }
+  /* P1 修复：返回写入是否成功。吞写失败的调用点里，世界记录落盘是最不能静默丢的一条。 */
+  try{ localStorage.setItem(k, v); return true; }catch(e){ console.warn("[fusheng]", e && e.message || e); return false; }
 }
 function worldJSON(k){
   try{ return JSON.parse(localStorage.getItem(k) || "null"); }catch(e){ return null; }
@@ -102,26 +101,6 @@ function worldVibe(w){
   return vibe;
 }
 
-/* ---------- 首页开关 ---------- */
-function worldHomeEnabled(){
-  return worldRead(WORLD_HOME_KEY, "1") !== "0";
-}
-function worldToggleHome(){
-  var on = !worldHomeEnabled();
-  worldWrite(WORLD_HOME_KEY, on ? "1" : "0");
-  try{ if(typeof rpToast === "function") rpToast(on ? "已切回三分区新首页" : "已切回旧书架首页"); }catch(e){ console.warn("[fusheng]", e && e.message || e); }
-  if(typeof NAV !== "undefined" && NAV === "product") showHomeRoute();
-  return on;
-}
-/* 设置页（「我的」顶部）的开关卡；app_ui.meStatsHTML 运行时拼入。 */
-function worldHomeSwitchHTML(){
-  var on = worldHomeEnabled();
-  return `<div class="setcard wh-sethome">`
-    + `<div class="row"><div style="flex:1"><h3 style="margin:0">${worldIcon("books", 15)} 首页</h3>`
-    + `<div class="kv" style="margin-top:4px">${on ? "正在用三分区新首页：现在 / 世界 / 书架。关掉可回旧书架首页。" : "正在用旧书架首页。打开后默认落到三分区新首页。"}</div></div>`
-    + `<button type="button" class="pswitch${on ? " on" : ""}" role="switch" aria-checked="${on ? "true" : "false"}" aria-label="使用三分区新首页" onclick="worldToggleHome()"></button></div></div>`;
-}
-
 /* ---------- 现在 / 世界 / 书架：数据 ---------- */
 function worldStudyToday(){
   if(typeof ND_STUDY === "undefined" || !ND_STUDY || typeof ND_STUDY.todayStudy !== "function") return null;
@@ -137,7 +116,10 @@ function worldPlotTodo(){
     if(typeof RP_PLOTRUN !== "undefined" && RP_PLOTRUN && typeof RP_PLOTRUN.allStates === "function")
       states = RP_PLOTRUN.allStates() || [];
   }catch(e){ states = []; }
-  states = states.slice().sort(function(a, b){ return (b.updatedAt || 0) - (a.updatedAt || 0); });
+  /* P3：allStates 来自各存储键的解析结果，坏存档（非数组/含 null）不得把首页拖崩。 */
+  if(!Array.isArray(states)) states = [];
+  states = states.filter(function(s){ return s && typeof s === "object" && s.runId; }).slice()
+    .sort(function(a, b){ return (b.updatedAt || 0) - (a.updatedAt || 0); });
   for(var i = 0; i < states.length; i++){
     var st = states[i];
     var idx = worldIndexEntry(st.runId);
@@ -364,14 +346,8 @@ function showWorldHome(){
   if(__worldTab === "world") worldWarmWorld(w.runId);
   worldMaybeOnboard();
 }
-/* 旧书架首页/当前书页的兼容入口：关掉开关时完全走老逻辑。 */
+/* 唯一首页入口；旧 nd_home_v11 配置不再参与路由。书架仍由首页的书架分区复用。 */
 function showHomeRoute(){
-  if(!worldHomeEnabled()){
-    try{ tabs.classList.toggle("hidden", !(typeof RUN !== "undefined" && RUN)); }catch(e){ console.warn("[fusheng]", e && e.message || e); }
-    if(typeof RUN !== "undefined" && RUN){ if(typeof setTab === "function") setTab(typeof TAB !== "undefined" ? TAB : "chars", true); }
-    else if(typeof showRuns === "function") showRuns();
-    return;
-  }
   showWorldHome();
 }
 function worldHomeTab(tab){
@@ -388,8 +364,11 @@ function worldWarmWorld(runId){
   if(!runId || __worldWarmed[runId] || typeof loadWorldcard !== "function") return;
   try{ if(typeof getWorldcard === "function" && getWorldcard(runId)) return; }catch(e){ /* 继续加载 */ }
   __worldWarmed[runId] = 1;
-  var p = null;
-  try{ p = loadWorldcard(runId); }catch(e){ p = null; }
+  var p = null, failed = false;
+  try{ p = loadWorldcard(runId); }catch(e){ failed = true; console.warn("[fusheng]", e && e.message || e); }
+  /* P5：加载失败（同步抛错/promise 拒绝）不烧掉「本会话不再试」的名额，
+   * 下次进「世界」段重拉；成功（含同步无卡返回）仍只拉一次，不制造循环风暴。 */
+  if(failed){ __worldWarmed[runId] = 0; return; }
   if(!p || typeof p.then !== "function") return;
   p.then(function(){
     try{
@@ -397,7 +376,7 @@ function worldWarmWorld(runId){
       if(!document.getElementById("whroot")) return;
       view.innerHTML = worldHomeHTML();
     }catch(e){ console.warn("[fusheng]", e && e.message || e); }
-  }).catch(function(e){ console.warn("[fusheng]", e && e.message || e); });
+  }).catch(function(e){ __worldWarmed[runId] = 0; console.warn("[fusheng]", e && e.message || e); });
 }
 
 /* 世界房间：0 剧情 / 1 同修 / 2 群聊 / 3 日记。单独一个入口，避免把动态 handler 拼进属性。 */
@@ -468,15 +447,19 @@ function worldOpenGroup(runId){
 
 /* ---------- 日记房间：读现成 rp_wire_diary_v1（同修课后日记也在这里） ---------- */
 function worldDiaryEntries(){
+  /* P2：存储/上游可能被写入端中断或手工改键，出现 null/字符串等坏条目；
+   * 统一洗成纯对象数组，渲染层不因单条坏数据崩整页。 */
   var entries = [];
   try{
     if(typeof galleryData === "function") entries = (galleryData().diary || []).slice();
   }catch(e){ entries = []; }
+  if(!Array.isArray(entries)) entries = [];
   if(!entries.length){
     try{ entries = ((JSON.parse(localStorage.getItem("rp_wire_diary_v1") || "{}").entries) || []).slice().reverse(); }
     catch(e){ entries = []; }
+    if(!Array.isArray(entries)) entries = [];
   }
-  return entries;
+  return entries.filter(function(e){ return e && typeof e === "object"; });
 }
 function showWorldDiary(){
   if(typeof NAV !== "undefined") NAV = "product";
@@ -678,10 +661,10 @@ function worldObWorldHTML(){
     + `<div class="wob-review">`
     + `<div><span class="wob-rk">书</span><span class="wob-rv">${__worldEsc(idx ? (idx.novel || "") : "未选")}</span></div>`
     + `<div><span class="wob-rk">邻居</span><span class="wob-rv">${chars.length ? __worldEsc(chars.join("、")) : "先空着"}</span></div>`
-    + `<div><span class="wob-rk">起点</span><span class="wob-rv">${ob.charName ? "和 " + esc(ob.charName) + " 说第一句话" : "首页「世界」"}</span></div>`
+    + `<div><span class="wob-rk">起点</span><span class="wob-rv">${ob.charName ? "和 " + __worldEsc(ob.charName) + " 说第一句话" : "首页「世界」"}</span></div>`
     + `</div>`
     + `<div class="wob-acts"><button type="button" class="btn ghost" onclick="worldObStep(2)">‹ 换角色</button>`
-    + `<button type="button" class="btn wob-next" onclick="worldObFinish()">${ob.charName ? "和 " + esc(ob.charName) + " 说第一句话 →" : "进入我的世界 →"}</button></div></div>`;
+    + `<button type="button" class="btn wob-next" onclick="worldObFinish()">${ob.charName ? "和 " + __worldEsc(ob.charName) + " 说第一句话 →" : "进入我的世界 →"}</button></div></div>`;
 }
 function worldObStep(n){
   if(!__worldOb) return;
@@ -724,18 +707,20 @@ function worldObFinish(){
     char: String(ob.charName || ""),
     at: Date.now()
   };
-  if(rec.runId) worldWrite(WORLD_KEY_V11, JSON.stringify(rec));
+  var saved = true;
+  if(rec.runId) saved = worldWrite(WORLD_KEY_V11, JSON.stringify(rec));
   worldWrite(WORLD_OB_KEY, "1");
   worldObClose();
   /* 仪式终点就是第一句对话：选过角色就直接开聊，不再落世界导航页。 */
+  var failNote = "世界记录未能保存：本机存储可能已满或不可用，这次选择不会被记住";
   if(rec.runId && rec.char && typeof chatWith === "function"){
-    try{ if(typeof rpToast === "function") rpToast("世界「" + rec.name + "」立好了，和 " + rec.char + " 说第一句话吧"); }catch(e){ console.warn("[fusheng]", e && e.message || e); }
+    try{ if(typeof rpToast === "function") rpToast(saved ? "世界「" + rec.name + "」立好了，和 " + rec.char + " 说第一句话吧" : failNote); }catch(e){ console.warn("[fusheng]", e && e.message || e); }
     chatWith(rec.runId, rec.char);
     return;
   }
   __worldTab = "world";
   showWorldHome();
-  try{ if(typeof rpToast === "function") rpToast("世界「" + rec.name + "」已经立好"); }catch(e){ console.warn("[fusheng]", e && e.message || e); }
+  try{ if(typeof rpToast === "function") rpToast(saved ? "世界「" + rec.name + "」已经立好" : failNote); }catch(e){ console.warn("[fusheng]", e && e.message || e); }
 }
 function worldOnboardSkip(){
   worldWrite(WORLD_OB_KEY, "skip");
@@ -756,8 +741,6 @@ function worldObImportBook(){
 }
 
 /* 运行时挂到 window：inline onclick 与拆分后的模块共用同一入口 */
-window.worldToggleHome = worldToggleHome;
-window.worldHomeSwitchHTML = worldHomeSwitchHTML;
 window.worldHomeTab = worldHomeTab;
 window.showWorldHome = showWorldHome;
 window.showHomeRoute = showHomeRoute;

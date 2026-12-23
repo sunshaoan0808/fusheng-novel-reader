@@ -64,7 +64,21 @@ var P = {
    不再让系统 emoji 的杂色（尤其 🌧️ 的冷蓝）破整屏暖调。雨夜直接复用 ws_rain。 */
 "moon": '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>',
 "flame": '<path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/>',
-"coffee": '<path d="M17 8h1a4 4 0 1 1 0 8h-1"/><path d="M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4Z"/><line x1="6" x2="6" y1="2" y2="4"/><line x1="10" x2="10" y1="2" y2="4"/><line x1="14" x2="14" y1="2" y2="4"/>'
+"coffee": '<path d="M17 8h1a4 4 0 1 1 0 8h-1"/><path d="M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4Z"/><line x1="6" x2="6" y1="2" y2="4"/><line x1="10" x2="10" y1="2" y2="4"/><line x1="14" x2="14" y1="2" y2="4"/>',
+/* 主题包十件套④（2026-12-19 一期）：语音麦 SVG（消除系统 emoji 🎤）+ 发送键备选字形。
+ * mic 与各套风格语言无关，粗细随包 CSS stroke-width 走；arrow-r/arrowhead 供锈尘/铁穹发送键用。 */
+"mic": '<rect x="9" y="2.5" width="6" height="11.5" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0"/><path d="M12 17.5V21"/><path d="M8.5 21h7"/>',
+"arrow-r": '<path d="M4 12h14"/><path d="M12 5.5L18.5 12 12 18.5"/>',
+"arrowhead": '<path d="M5 4l8 8-8 8"/><path d="M12 4l8 8-8 8"/>'
+};
+/* 底栏 5 枚导航图标的实心激活变体（描边态照旧）：icon() 对这五枚额外输出 .ic-so 组，
+ * 默认 CSS 隐 .ic-so；包主题的激活态切换由各套 theme.css 决定（如铁穹警示橙实心、素昼炭黑实心）。 */
+var SOLID_NAV = {
+  "books": '<path d="M3.5 4h4.5v16H3.5z"/><path d="M9.5 6h4.5v14H9.5z"/><path d="M15.6 5.4l4.3 1.2-3.6 13.5-4.3-1.2z"/>',
+  "chat": '<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/>',
+  "lightbulb": '<path d="M12 2a7 7 0 0 0-4.2 12.6c.7.6 1.2 1.5 1.2 2.4v.5h6v-.5c0-.9.5-1.8 1.2-2.4A7 7 0 0 0 12 2z"/><path d="M9.5 19.5h5v.8a1.7 1.7 0 0 1-1.7 1.7h-1.6a1.7 1.7 0 0 1-1.7-1.7z"/>',
+  "sparkles": '<path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z"/>',
+  "user": '<circle cx="12" cy="8" r="4.4"/><path d="M4 21c0-4.4 3.6-6.8 8-6.8s8 2.4 8 6.8z"/>'
 };
 /* 实心图标: stop(方块)、menu(省略号圆点)、play/pause */
 var FILLED = {stop:1, menu:1, play:1, pause:1};
@@ -146,12 +160,21 @@ window.asstLogoBind = function(){
 window.icon = function(name, size){
   size = size || 18;
   if(name === "asst-logo") return asstLogo(size);
-  var inner = P[name] || "";
-  var filled = !!FILLED[name];
-  return '<svg class="ic" width="'+size+'" height="'+size+'" viewBox="0 0 24 24"'
-    + ' fill="'+(filled?"currentColor":"none")+'"'
-    + ' stroke="'+(filled?"none":"currentColor")+'"'
-    + ' stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
-    + inner + '</svg>';
+  var solid = SOLID_NAV[name];
+  if(!solid){
+    var inner0 = P[name] || "";
+    var filled0 = !!FILLED[name];
+    return '<svg class="ic" width="'+size+'" height="'+size+'" viewBox="0 0 24 24"'
+      + ' fill="'+(filled0?"currentColor":"none")+'"'
+      + ' stroke="'+(filled0?"none":"currentColor")+'"'
+      + ' stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+      + inner0 + '</svg>';
+  }
+  /* 底栏导航五枚：描边组 .ic-ol + 实心组 .ic-so 同出，显示切换交给包 CSS */
+  return '<svg class="ic ic-nav" width="'+size+'" height="'+size+'" viewBox="0 0 24 24"'
+    + ' fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+    + '<g class="ic-ol">' + (P[name] || "") + '</g>'
+    + '<g class="ic-so" fill="currentColor" stroke="none">' + solid + '</g>'
+    + '</svg>';
 };
 })();

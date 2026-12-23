@@ -1,0 +1,40 @@
+name: Typecheck
+
+# tsc --noEmit 基线棘轮（tools/typecheck.js）：不许新增诊断；修掉错误后本地跑
+# `npm run typecheck -- --update` 收紧基线。与 build-apk.yml 分开：不阻塞 APK 产物，
+# 作为独立检查状态出现在 commit / PR 上。要改成"类型检查不过就不打包"，在
+# build-apk.yml 的 build job 加 `needs: typecheck` 并把本 job 搬过去即可。
+# 注：eslint 没进来——`npm run lint` 在 main 上已有 80 个历史错误（空 catch / 重复键），
+# 塞进来会常红掩盖类型检查信号；清零后另开工单接入。
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  typecheck:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+
+      - name: Install devDependencies (typescript only)
+        run: npm ci --no-audit --no-fund
+
+      - name: Typecheck (ratchet against tools/typecheck.baseline.json)
+        run: npm run typecheck
+
+      - name: Generated globals are up to date
+        # 生成器由 typecheck 自动重跑；若提交的 globals.generated.d.ts 与源码不一致，说明有人手改或漏提交
+        run: git diff --exit-code -- www/types/globals.generated.d.ts

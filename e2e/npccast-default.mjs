@@ -118,9 +118,11 @@ const pkgId = await page.evaluate((cast) => {
   return pkg.id;
 }, CAST);
 
-/* 走真实群聊发送链路（CHAT.mode = group -> sendChatText -> RP.sendGroup）。 */
+/* 走真实群聊发送链路（3e94a02 后群聊默认手动主持，切到导演群聊模式后再走 sendChatText -> RP.sendGroup）。 */
 await page.evaluate((id) => {
-  CHAT = { mode: "group", runId: "distill_" + id, name: null, members: ["沈砚秋", "顾晚舟"], forcedSpeaker: "沈砚秋" };
+  const members = ["沈砚秋", "顾晚舟"];
+  localStorage.setItem("nd_group_host_distill_" + id + "_" + members.slice().sort().join("_"), "0");
+  CHAT = { mode: "group", runId: "distill_" + id, name: null, members, forcedSpeaker: "沈砚秋" };
   saveHist(chatHistKey(), []);
   setNav("chat");
 }, pkgId);

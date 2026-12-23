@@ -129,6 +129,61 @@ t("动态关系在 9 条静态关系后仍能注入", () => {
   assert(all.includes("渐生知己之情"), "动态关系被 slice 截掉");
   assert(all.includes("静态关系0"), "静态关系不应整体消失");
 });
+t("同修状态摘要注入进度/错题/导师关系，且受固定预算限制", () => {
+  const ctx = mkCtx();
+  ctx.ND_STUDY = {
+    lessons: () => [
+      {id: "lesson-1", title: "人物关系课", origin: {bookId: "book-1"},
+        tutorName: "吴用", pct: 42, done: 3, total: 7, due: 2, completed: false},
+      {id: "lesson-other", title: "别的书", origin: {bookId: "book-2"},
+        tutorName: "别的导师", pct: 99, done: 9, total: 9, due: 0, completed: true}
+    ],
+    wrongbookEntries: () => ({entries: [{lessonId: "lesson-1", lessonTitle: "人物关系课",
+      kpTitle: "关系边界", count: 2, kindLabel: "概念混淆"}]})
+  };
+  const b = build(ctx, Object.assign({}, CTX, {runId: "book-1"}), {maxContext: 8192});
+  const all = allText(b);
+  assert(all.includes("【同修状态（来源：ND_STUDY"), "同修摘要缺失");
+  assert(all.includes("人物关系课") && all.includes("42%"), "课程进度缺失");
+  assert(all.includes("关系边界") && all.includes("概念混淆"), "错题摘要缺失");
+  assert(all.includes("吴用（课程导师）"), "导师关系缺失");
+  assert(!all.includes("别的书"), "无关书课程不应注入");
+  const seg = b.lastAssembly.segments.find(x => x.kind === "study");
+  assert(seg && seg.tokens <= 220, "同修段超过固定 token 上限");
+  assert(b.lastAssembly.budget.sysTokens <= b.lastAssembly.budget.avail, "同修段突破现有 prompt 配额");
+});
+
+t("蒸馏卡的核心预算不被同修摘要挤出", () => {
+  const ctx = mkCtx();
+  ctx.ND_STUDY = {
+    lessons: () => [{id: "lesson-1", title: "人物关系课", origin: {bookId: "book-1"}, tutorName: "吴用", pct: 42, done: 3, total: 7}],
+    wrongbookEntries: () => ({entries: []})
+  };
+  const distillCard = Object.assign({}, CARD, {
+    fields: Object.assign({}, CARD.fields, {
+      core_identity: "旧梦村货郎", core_traits: "冷静寡言", speech_style: "说话简短",
+      life_timeline: "自幼在旧梦村长大。", chunk_count: "1"
+    }), sections: {core: true}
+  });
+  ctx.__card = distillCard;
+  ctx.__ctx = Object.assign({}, CTX, {runId: "book-1"});
+  ctx.__budget = {maxContext: 2048, response: 256, priming: 100};
+  const b = vm.runInContext("RP_PROMPT.buildMessages(__card, __ctx, __budget)", ctx);
+  const core = b.lastAssembly.segments.find(x => x.kind === "core");
+  assert(core && core.included, "蒸馏核心段不应被同修摘要挤掉");
+  assert(b.lastAssembly.budget.sysTokens <= b.lastAssembly.budget.avail, "蒸馏 prompt 超预算");
+});
+
+t("ST 预设也把同修摘要放在角色描述关系段，不丢失", () => {
+  const ctx = mkCtx();
+  ctx.ND_STUDY = {
+    lessons: () => [{id: "lesson-1", title: "人物关系课", origin: {bookId: "book-1"}, tutorName: "吴用", pct: 42, done: 3, total: 7}],
+    wrongbookEntries: () => ({entries: []})
+  };
+  const b = build(ctx, Object.assign({}, CTX, {runId: "book-1"}), {maxContext: 32768, stPreset: ST_PRESET});
+  assert(allText(b).includes("【同修状态（来源：ND_STUDY"), "ST 预设缺少同修摘要");
+});
+
 t("动态关系超额时也优先于静态（只取 5 条）", () => {
   const rels = [];
   for(let i = 0; i < 9; i++) rels.push({

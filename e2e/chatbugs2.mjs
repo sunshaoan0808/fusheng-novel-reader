@@ -157,6 +157,9 @@ async function newPage() {
     __chatRenderSig = null;
     renderChat(true);
   }, [LONG]);
+  /* 字体是 font-display:swap，冷载时会把长正文高度从 2314 改为 3039。
+   * 本例测停稳显隐而非字体加载：先等字体布局稳定，避免“到底”后字体换行离底。 */
+  await page.evaluate(() => document.fonts.ready);
   await page.waitForTimeout(700);
 
   /* 进沉浸：隐藏完整输入栏，细条出现；先确认它初始可见。 */

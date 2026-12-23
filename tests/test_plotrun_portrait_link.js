@@ -66,15 +66,15 @@ ok(PR.choicesFor(PR.nodeById("test", "n2")) === null, "foreground choicesFor 返
 ok(JSON.stringify(PR.choicesFor(PR.nodeById("test", "n1"))) === "[]", "background choicesFor 返回 []");
 PR.completeNode(st, st.currentNodeId, "玩家：选左路");
 PR.completeNode(st, st.currentNodeId, "玩家：继续");
-ok(PR.isFinished(st), "走完第一幕");
+ok(st.stageId === "s2" && st.currentNodeId === "n4", "走完第一幕自动续第二幕");
 const p = PR.progress(st);
-ok(p.done === 3 && p.total === 3 && p.pct === 100, "progress 3/3=100%");
+ok(p.done === 0 && p.total === 1 && p.pct === 0, "progress 第二幕 0/1");
 ok(st.choices.length === 3, "玩家选择被记录");
 /* 断点续玩 */
 const st2 = PR.load(st.id);
-ok(st2 && PR.isFinished(st2), "load 恢复已完成状态");
+ok(st2 && st2.stageId === "s2" && st2.currentNodeId === "n4", "load 恢复连续推进状态");
 const hud = PR.hudHTML(st2);
-ok(hud.includes("plotchip") && hud.includes("3/3"), "hudHTML 含进度");
+ok(hud.includes("plotchip") && hud.includes("0/1"), "hudHTML 含进度");
 PR.reset(st.id);
 ok(PR.load(st.id) === null, "reset 清除");
 

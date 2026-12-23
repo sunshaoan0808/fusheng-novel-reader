@@ -145,7 +145,10 @@ async function enrichOne(e){
       e.summary = d.summary || "";
       e.affinity = d.affinity || 0;
     }
-  }catch(err){ console.warn('[fusheng]', err && err.message || err); }
+  }catch(err){
+    if(err && err.fatalConfig) throw err;
+    console.warn('[fusheng]', err && err.message || err);
+  }
   return e;
 }
 
@@ -161,7 +164,7 @@ async function enrichGroup(group){
       {role: "system", content: REL_SYS_BATCH},
       {role: "user", content: JSON.stringify(payload)}
     ], {maxTokens: Math.min(4000, 300 + 260 * group.length), stage: "relations"});
-  }catch(e){ return false; }
+  }catch(e){ if(e && e.fatalConfig) throw e; return false; }
   var s = String(r.content || "");
   var a = s.indexOf("{"), b = s.lastIndexOf("}");
   if(a < 0 || b <= a) return false;

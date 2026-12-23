@@ -115,16 +115,22 @@ await t("directorBlock：前台决策点停下等玩家，后台织入", ()=>{
   assert.ok(bg.indexOf("【后台事件】") >= 0);
   assert.ok(bg.indexOf("绝不替玩家做决定") < 0 || bg.indexOf("前台决策点") < 0);
 });
-await t("走完一幕：nextNode 返回 null，progress 100%", ()=>{
+await t("一幕走完自动续下一幕（不结算），整本走完才 isFinished", ()=>{
   const { P } = mkCtx(WC);
   const st = P.start("wctest", "stage-00");
   P.completeNode(st, "event-e0");
   P.completeNode(st, "event-e1", "迎战");
   P.completeNode(st, "event-e2");
+  assert.strictEqual(st.stageId, "stage-01");
+  assert.strictEqual(st.currentNodeId, "event-e3");
+  assert.strictEqual(P.isFinished(st), false);
+  eq(P.progress(st), {done:0, total:1, pct:0});
+  assert.ok(P.directorBlock(st).indexOf("【前台决策点】") >= 0);
+  P.completeNode(st, "event-e3");
   assert.strictEqual(P.nextNode(st), null);
   assert.strictEqual(P.isFinished(st), true);
-  eq(P.progress(st), {done:3, total:3, pct:100});
-  assert.strictEqual(P.directorBlock(st), "", "走完后无当前节点，block 为空");
+  eq(P.progress(st), {done:1, total:1, pct:100});
+  assert.strictEqual(P.directorBlock(st), "", "整本走完后无当前节点，block 为空");
 });
 await t("断点续玩：load 恢复进度，latestFor 找到", ()=>{
   const { P } = mkCtx(WC);

@@ -102,6 +102,35 @@ async function buildParsed(o){
   t("立绘注入 CHARIMG（小说名|人物名）", typeof global.window.CHARIMG["我的书|甲"] === "string");
   t("头像注入 CHARAVATAR", typeof global.window.CHARAVATAR["我的书|甲"] === "string");
 
+  /* 重复扫描同一包不应重新生成 blob URL */
+  const oldCreateObjectURL = URL.createObjectURL;
+  let duplicateBlobCount = 0;
+  URL.createObjectURL = function(blob){ duplicateBlobCount++; return oldCreateObjectURL.call(this, blob); };
+  await B.loadAll();
+  URL.createObjectURL = oldCreateObjectURL;
+  t("重复 loadAll 不重复创建图片 blob URL", duplicateBlobCount === 0, duplicateBlobCount);
+
+  /* 坏包即使 run.json 可读，也不能因 manifest 缺失把加载链打崩 */
+  let malformedResult = "unset";
+  try{
+    malformedResult = B.injectPack({
+      record: { id: "malformed.pack", run_id: "fspk_malformed", novel: "坏包" },
+      files: new Map([["data/run.json", new TextEncoder().encode(JSON.stringify({ novel: "坏包" }))]])
+    });
+  }catch(e){ malformedResult = "threw: " + e.message; }
+  t("缺 manifest 的坏包不抛异常", malformedResult === null, malformedResult);
+
+  /* 已提交但运行时激活失败时，不应提示为完全成功 */
+  let activationToast = "";
+  global.toast = (m) => { activationToast = m; };
+  const oldLoadPack = S.loadPack;
+  S.loadPack = async () => null;
+  const activationFail = await B.importParsed(await buildParsed({ id: "ava.activation-fail" }), {});
+  S.loadPack = oldLoadPack;
+  t("激活失败标记为未完成", activationFail && activationFail.activated === false, activationFail);
+  t("激活失败不提示已导入成功", !/已导入《/.test(activationToast), activationToast);
+  await S.deletePack("ava.activation-fail");
+
   /* ============ 3. 损坏包：标损坏且可删除 ============ */
   await be.set(S.packKey("ghost.pack"), "not a pack");
   const ghost = { id: "ghost.pack", run_id: S.makeRunId("ghost.pack"), version: "1.0.0", pack_sha256: "x", title: "坏包", novel: "坏书", status: "ok" };
@@ -115,6 +144,19 @@ async function buildParsed(o){
   global.uiMessage = (title, text) => { msg = text; };
   B.openBook(ghost.run_id);
   t("点损坏包给可读提示", /损坏|删除/.test(msg));
+
+  /* 存储删除失败应转成可处理的失败结果，不产生未处理 rejection */
+  global.uiConfirm = async () => true;
+  let deleteFailureToast = "";
+  global.toast = (m) => { deleteFailureToast = m; };
+  const oldDeletePack = S.deletePack;
+  S.deletePack = async () => { throw new Error("quota"); };
+  let deleteFailureResult = "unset", deleteFailureThrew = false;
+  try{ deleteFailureResult = await B.confirmDelete("ava.mybook"); }
+  catch(e){ deleteFailureThrew = true; }
+  S.deletePack = oldDeletePack;
+  t("删除存储失败不抛未处理异常", !deleteFailureThrew && deleteFailureResult === false, deleteFailureResult);
+  t("删除存储失败给出提示", /失败/.test(deleteFailureToast), deleteFailureToast);
 
   /* ============ 4. 删包：索引 + blob + 存档命名空间 + 运行时 ============ */
   await be.set("nd_chat_" + runId + "_甲", "[]");

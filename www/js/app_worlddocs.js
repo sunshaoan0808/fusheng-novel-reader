@@ -11,7 +11,8 @@
 
 var __wd = {
   bookId: "", tab: "world", drafts: {}, showHistory: false,
-  msgs: [], pending: null, busy: false, chatDraft: ""
+  msgs: [], pending: null, busy: false, chatDraft: "",
+  session: 0, page: ""
 };
 
 function worldDocsBookId(bookId){
@@ -25,6 +26,13 @@ function worldDocsBookName(bookId){
   }catch(e){ return "这个世界"; }
 }
 function worldDocsEsc(s){ try{ return __worldEsc(s); }catch(e){ return String(s == null ? "" : s); } }
+function worldDocsLabel(id){
+  try{
+    var ds = (typeof ND_WORLDDOCS !== "undefined" && ND_WORLDDOCS && ND_WORLDDOCS.DOCS) || [];
+    for(var i = 0; i < ds.length; i++) if(ds[i].id === id) return ds[i].label || String(id);
+  }catch(e){ console.warn("[fusheng]", e && e.message || e); }
+  return String(id || "");
+}
 function worldDocsDoc(id){
   try{ return ND_WORLDDOCS.read(__wd.bookId).docs[id]; }catch(e){ return { text: "", updatedAt: 0, versions: [] }; }
 }
@@ -53,10 +61,12 @@ function worldDocsTime(at){
 function worldDocsOpen(bookId){
   bookId = worldDocsBookId(bookId);
   if(!bookId){ worldDocsNotice("还没有选中的世界：先在首页「世界」立一个世界，再来写设定。"); return; }
+  if(bookId !== __wd.bookId) __wd.drafts = {}; /* 未保存草稿只属于当前世界，切书即作废，防串写 */
   __wd.bookId = bookId;
   __wd.showHistory = false;
+  __wd.page = "docs";
   worldDocsSetChrome();
-  try{ __backAction = function(){ showWorldHome(); }; }catch(e){ console.warn("[fusheng]", e && e.message || e); }
+  try{ __backAction = worldDocsBack; }catch(e){ console.warn("[fusheng]", e && e.message || e); }
   try{ titleEl.textContent = "世界设定"; }catch(e){ console.warn("[fusheng]", e && e.message || e); }
   try{ subEl.textContent = worldDocsBookName(bookId) + " · 先预览，再落盘"; }catch(e){ console.warn("[fusheng]", e && e.message || e); }
   worldDocsRender();
@@ -65,7 +75,13 @@ function worldDocsTab(id){
   if(!ND_WORLDDOCS || !ND_WORLDDOCS.DOC_IDS || ND_WORLDDOCS.DOC_IDS.indexOf(id) < 0) return;
   __wd.tab = id;
   __wd.showHistory = false;
+  __wd.page = "docs";
   worldDocsRender();
+}
+function worldDocsBack(){
+  __wd.session++;   /* 离开页面：在途的女娲回包一律作废，不得再改状态/重画 */
+  __wd.page = "";
+  showWorldHome();
 }
 function worldDocsRender(){
   var docs = [];
@@ -75,6 +91,7 @@ function worldDocsRender(){
   if(!cur && docs.length) cur = docs[0];
   if(!cur) return;
   var id = cur.id;
+  __wd.tab = id; /* 回退展示时同步状态机，草稿归属与实际展示一致 */
   var text = worldDocsText(id);
   var versions = [];
   try{ versions = ND_WORLDDOCS.history(__wd.bookId, id); }catch(e){ versions = []; }
@@ -86,7 +103,7 @@ function worldDocsRender(){
     + `<div><div class="wd-kicker">世界设定 · ${worldDocsEsc(worldDocsBookName(__wd.bookId))}</div>`
     + `<h2 class="wd-title">设定即文件</h2>`
     + `<div class="wd-sub">三份 Markdown 只属于你；原著与蒸馏数据不会被改。保存前会先给你看 diff，确认后才落盘。</div></div>`
-    + `<button type="button" class="btn ghost" onclick="showWorldHome()">回世界</button></div>`
+    + `<button type="button" class="btn ghost" onclick="worldDocsBack()">回世界</button></div>`
     + `<div class="wd-tabs" role="tablist" aria-label="设定文件">${tabs}</div>`
     + `<div class="wd-card">`
     + `<div class="wd-card-h"><span class="wd-card-t">${worldDocsEsc(cur.label)}</span>`
@@ -153,16 +170,18 @@ async function worldDocsSave(){
   if(text === rec.text){ worldDocsNotice("内容和上次一样，没有需要保存的改动。"); return; }
   var ok = true;
   if(typeof uiConfirm === "function"){
-    ok = await uiConfirm("确认写入「" + ND_WORLDDOCS.DOCS.filter(function(d){ return d.id === id; })[0].label + "」",
+    ok = await uiConfirm("确认写入「" + worldDocsLabel(id) + "」",
       worldDocsDiffHTML(ND_WORLDDOCS.diffLines(rec.text, text), text.length, rec.text.length)
       + `<div class="hint" style="margin-top:10px">确认后才会写入本机，并生成一个新版本；随时可以回滚。</div>`, "确认落盘");
   }
   if(!ok) return;
-  var r = ND_WORLDDOCS.save(__wd.bookId, id, text, { note: "手编" });
-  if(!r.ok){ if(typeof uiMessage === "function") await uiMessage("保存失败", worldDocsEsc(r.error || "未知错误")); else worldDocsNotice(r.error || "保存失败"); return; }
+  var r = null;
+  try{ r = ND_WORLDDOCS.save(__wd.bookId, id, text, { note: "手编" }); }
+  catch(e){ r = { ok: false, error: "写入失败：" + (e && e.message || String(e)) + "（未保存任何改动）" }; }
+  if(!r || !r.ok){ if(typeof uiMessage === "function") await uiMessage("保存失败", worldDocsEsc((r && r.error) || "未知错误")); else worldDocsNotice((r && r.error) || "保存失败"); return; }
   delete __wd.drafts[id];
   worldDocsRender();
-  worldDocsNotice(r.changed ? "已写入「" + ND_WORLDDOCS.DOCS.filter(function(d){ return d.id === id; })[0].label + "」，并留了一版历史。" : "没有改动。");
+  worldDocsNotice(r.changed ? "已写入「" + worldDocsLabel(id) + "」，并留了一版历史。" : "没有改动。");
 }
 async function worldDocsRestore(versionId){
   var id = __wd.tab;
@@ -175,13 +194,15 @@ async function worldDocsRestore(versionId){
   if(!hit){ worldDocsNotice("找不到这个历史版本，可能已被更早的版本挤出保留范围。"); return; }
   var ok = true;
   if(typeof uiConfirm === "function"){
-    ok = await uiConfirm("回滚「" + ND_WORLDDOCS.DOCS.filter(function(d){ return d.id === id; })[0].label + "」",
+    ok = await uiConfirm("回滚「" + worldDocsLabel(id) + "」",
       `<div class="hint">把 ${worldDocsEsc(worldDocsTime(hit.at))} 的版本写回。回滚本身会生成一个新版本，不会删掉现有历史。</div>`
       + worldDocsDiffHTML(ND_WORLDDOCS.diffLines(rec.text, hit.text), hit.text.length, rec.text.length), "回滚");
   }
   if(!ok) return;
-  var r = ND_WORLDDOCS.restore(__wd.bookId, id, hit.id, { now: Date.now() });
-  if(!r.ok){ if(typeof uiMessage === "function") await uiMessage("回滚失败", worldDocsEsc(r.error || "未知错误")); else worldDocsNotice(r.error || "回滚失败"); return; }
+  var r = null;
+  try{ r = ND_WORLDDOCS.restore(__wd.bookId, id, hit.id, { now: Date.now() }); }
+  catch(e){ r = { ok: false, error: "回滚失败：" + (e && e.message || String(e)) + "（未改动任何设定）" }; }
+  if(!r || !r.ok){ if(typeof uiMessage === "function") await uiMessage("回滚失败", worldDocsEsc((r && r.error) || "未知错误")); else worldDocsNotice((r && r.error) || "回滚失败"); return; }
   delete __wd.drafts[id];
   worldDocsRender();
   worldDocsNotice("已回滚，并生成了一个新版本。");
@@ -191,16 +212,19 @@ async function worldDocsRestore(versionId){
 function worldNuwaOpen(bookId){
   bookId = worldDocsBookId(bookId);
   if(!bookId){ worldDocsNotice("还没有选中的世界：先在首页「世界」立一个世界，再和女娲说话。"); return; }
+  if(bookId !== __wd.bookId) __wd.drafts = {}; /* 切书即作废未保存草稿：与文档入口同守卫，防甲书草稿经女娲路径串进乙书 */
   __wd.bookId = bookId;
   __wd.busy = false;
   __wd.pending = null;
   __wd.chatDraft = "";
+  __wd.session++;   /* 新会话：上一个请求的迟到回包一律作废 */
+  __wd.page = "nuwa";
   __wd.msgs = [{
     role: "assistant",
     text: "我是女娲。告诉我你想把这个「" + worldDocsBookName(bookId) + "」改成什么样，比如「把世界改成海边旧书店」。我会逐文件给你看修改方案——你确认之前，一个字都不会写进去。"
   }];
   worldDocsSetChrome();
-  try{ __backAction = function(){ showWorldHome(); }; }catch(e){ console.warn("[fusheng]", e && e.message || e); }
+  try{ __backAction = worldDocsBack; }catch(e){ console.warn("[fusheng]", e && e.message || e); }
   try{ titleEl.textContent = "自定义世界"; }catch(e){ console.warn("[fusheng]", e && e.message || e); }
   try{ subEl.textContent = "女娲 · 先预览，确认才改"; }catch(e){ console.warn("[fusheng]", e && e.message || e); }
   worldNuwaRender();
@@ -240,7 +264,7 @@ function worldNuwaRender(){
     + `<div><div class="wd-kicker">女娲 · ${worldDocsEsc(worldDocsBookName(__wd.bookId))}</div>`
     + `<h2 class="wd-title">把世界说成你想要的样子</h2>`
     + `<div class="wd-sub">${status}</div></div>`
-    + `<button type="button" class="btn ghost" onclick="showWorldHome()">回世界</button></div>`
+    + `<button type="button" class="btn ghost" onclick="worldDocsBack()">回世界</button></div>`
     + `<div class="wd-chat">` + (__wd.msgs || []).map(worldNuwaMsgHTML).join("") + `</div>`;
   if(__wd.pending) h += worldNuwaPlanHTML(__wd.pending);
   if(__wd.busy) h += `<div class="wd-thinking">女娲正在逐文件写方案…（不会提前落盘）</div>`;
@@ -265,10 +289,12 @@ async function worldNuwaSend(){
   __wd.chatDraft = "";
   __wd.pending = null;            /* 新想法到来时，上一份未确认方案直接作废（从未落盘） */
   __wd.busy = true;
+  var session = __wd.session;
   worldNuwaRender();
   var r = null;
   try{ r = await ND_WORLDDOCS.plan(__wd.bookId, text); }
   catch(e){ r = { ok: false, error: "女娲调用失败：" + (e && e.message || String(e)) + "（本次未改动任何设定）" }; }
+  if(__wd.session !== session) return; /* 会话已作废（重开/离开）：过期回包整体丢弃 */
   __wd.busy = false;
   if(!r || !r.ok){
     __wd.msgs.push({ role: "error", text: (r && r.error) || "女娲没有给出方案，本次未改动任何设定。" });
@@ -276,7 +302,7 @@ async function worldNuwaSend(){
     __wd.pending = r.plan;
     __wd.msgs.push({ role: "assistant", text: (r.plan && r.plan.summary) || "方案写好了，先看下面的逐文件预览。" });
   }
-  worldNuwaRender();
+  if(__wd.page === "nuwa") worldNuwaRender(); /* 已切去其他页：状态保留，但不得夺走当前视图 */
 }
 async function worldNuwaApply(){
   if(__wd.busy || !__wd.pending) return;
@@ -306,6 +332,7 @@ function worldNuwaCancel(){
 /* 运行时挂到 window：inline onclick 用 */
 window.worldDocsOpen = worldDocsOpen;
 window.worldDocsTab = worldDocsTab;
+window.worldDocsBack = worldDocsBack;
 window.worldDocsInput = worldDocsInput;
 window.worldDocsSave = worldDocsSave;
 window.worldDocsHistoryToggle = worldDocsHistoryToggle;

@@ -140,6 +140,7 @@ async function summarizeChunks(chunks, characters, aliasMap, opts){
       checkpoint["sum_" + ch.id] = {summary: summary};
       if(opts.onCheckpoint) opts.onCheckpoint(checkpoint);
     }catch(e){
+      if(e && e.fatalConfig) throw e;
       onProgress(finished + 1, n, "梗概 " + ch.id + " 失败: " + e.message);
     }
   }
@@ -181,7 +182,10 @@ async function buildOutline(summaries, opts){
       var m = r.content.match(/\{[\s\S]*\}/);
       var obj = (m && DISTILL_LLM.parseJsonLoose ? DISTILL_LLM.parseJsonLoose(m[0]) : (m ? JSON.parse(m[0]) : null)) || {sections: []};
       sections = sections.concat(obj.sections || []);
-    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    }catch(e){
+      if(e && e.fatalConfig) throw e;
+      console.warn('[fusheng]', e && e.message || e);
+    }
   }
   return sections;
 }
@@ -197,7 +201,7 @@ async function extractConflicts(sections, opts){
     var m = r.content.match(/\{[\s\S]*\}/);
     var obj = (m && DISTILL_LLM.parseJsonLoose ? DISTILL_LLM.parseJsonLoose(m[0]) : (m ? JSON.parse(m[0]) : null)) || {conflicts: []};
     return obj.conflicts || [];
-  }catch(e){ return []; }
+  }catch(e){ if(e && e.fatalConfig) throw e; return []; }
 }
 
 async function extractArcs(characters, summaries, opts){
@@ -224,7 +228,10 @@ async function extractArcs(characters, summaries, opts){
       ], {maxTokens: 2000, stage: "arc"});
       var m = r.content.match(/\{[\s\S]*\}/);
       arcs[ch] = (m && DISTILL_LLM.parseJsonLoose ? DISTILL_LLM.parseJsonLoose(m[0]) : (m ? JSON.parse(m[0]) : null)) || {};
-    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    }catch(e){
+      if(e && e.fatalConfig) throw e;
+      console.warn('[fusheng]', e && e.message || e);
+    }
   }
   return arcs;
 }

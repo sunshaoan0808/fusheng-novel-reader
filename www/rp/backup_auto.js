@@ -247,17 +247,20 @@ function run(trigger, opts){
         var name = opts.name || nameFor(now);
         return Promise.resolve(br.write(name, bytes)).then(function(w){
           return { name: (w && w.name) || name,
-            size: (w && typeof w.size === "number") ? w.size : bytes.length, bytes: bytes.length };
+            size: (w && typeof w.size === "number") ? w.size : bytes.length, bytes: bytes.length,
+            dropped: { unknown: Number((col.dropped || {}).unknown) || 0,
+              packs: Number((col.dropped || {}).packs) || 0 } };
         });
       });
     });
   }).then(function(out){
     saveHealth({ lastAttemptAt: now, lastOk: now, lastOkAt: now, lastOkBytes: out.size,
-      lastOkName: out.name, lastTrigger: trigger, ok: true, error: "" }, opts);
+      lastOkName: out.name, lastTrigger: trigger, ok: true, error: "",
+      droppedUnknown: out.dropped.unknown, droppedPacks: out.dropped.packs }, opts);
     st.dirty = false; st.dirtyReason = ""; st.lastAttemptAt = now; st.lastOk = now; st.lastTrigger = trigger;
     writeState(st, opts);
     return retention(opts, out.name).then(function(rr){
-      return { ok: true, name: out.name, size: out.size, trigger: trigger, retention: rr };
+      return { ok: true, name: out.name, size: out.size, trigger: trigger, retention: rr, dropped: out.dropped };
     });
   }, function(e){
     var msg = (e && e.message) || String(e);

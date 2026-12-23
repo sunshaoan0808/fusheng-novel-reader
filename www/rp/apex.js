@@ -267,7 +267,9 @@ try{
 if(typeof RP_MEM === "undefined") return null;
 var st = RP_MEM.get(runId, name);
 if(!st) return null;
-var recs = latestOf(st.record3).filter(function(r){ return r &&!r.legacy &&!r.void && r.gist;});
+var history = RP_MEM.sourceHistory ? RP_MEM.sourceHistory(runId, name) : [];
+var recs = latestOf(st.record3).filter(function(r){ return r &&!r.legacy &&!r.void && r.gist &&
+  (!RP_MEM.sourceStatus || RP_MEM.sourceStatus(r, history) !== "invalid");});
 if(!recs.length) return {cands: [], conflicts: [], qPersons: []};
 vocab = vocab || [];
 var qPersons = extractPersons(query, vocab);

@@ -441,18 +441,59 @@ public class MainActivity extends Activity {
                 try { if (web != null) web.evaluateJavascript(js, null); } catch (Exception e) {}
             });
         }
-        /* P1 F-B1: 原生请求通道主机白名单，仅放行 OpenCode Go 网关（与 apihdr.js isGo 同口径）。 */
-        private boolean ndFetchUrlAllowed(String url){
+        /* P0 2026-12-20：原生请求通道出口策略。
+         * - 正式包（非 debuggable）：只放行 https，且拒绝 localhost/环回/私网/链路本地/CGNAT
+         *   等内网目标——既避免 API Key 走明文，也避免页面脚本借原生通道探测局域网/云元数据。
+         * - 可调试包（DEBUG=1，FLAG_DEBUGGABLE）：允许 http 与内网地址，供 dev 壳/局域网联调
+         *   （manifest 的 usesCleartextTraffic 也只在可调试构建由 android/build.sh 注入）。
+         * - 公网 https 放行任意主机：用户可换任意 OpenAI 兼容端点，WebView fetch 会被 CORS 挡。
+         * 来源仍由 pageAllowed()（仅本站资产页）限制。 */
+        private boolean ndFetchDebuggable(){
+            try { return (getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0; }
+            catch (Exception e) { return false; }
+        }
+        private boolean ndIpBlocked(java.net.InetAddress a){
+            if (a == null) return true;
+            if (a.isLoopbackAddress() || a.isAnyLocalAddress() || a.isLinkLocalAddress()
+                || a.isSiteLocalAddress() || a.isMulticastAddress()) return true;
+            byte[] b = a.getAddress();
+            if (b == null) return true;
+            if (b.length == 16 && (b[0] & 0xfe) == 0xfc) return true; /* IPv6 ULA fc00::/7 */
+            if (b.length == 4){
+                int b0 = b[0] & 0xff, b1 = b[1] & 0xff;
+                if (b0 == 100 && b1 >= 64 && b1 <= 127) return true; /* CGNAT 100.64/10 */
+            }
+            return false;
+        }
+        /** null = 放行；否则返回给页面看的拒绝原因（纯静态判定，DNS 结果在请求线程复查）。 */
+        private String ndFetchUrlError(String url){
             try {
                 java.net.URL u = new java.net.URL(url);
-                if(!"https".equals(u.getProtocol())) return false;
-                if(!"opencode.ai".equalsIgnoreCase(u.getHost())) return false;
-                if(u.getPort() != -1 && u.getPort() != 443) return false;
-                if(u.getUserInfo() != null) return false;
-                String p = u.getPath() == null ? "" : u.getPath();
-                return p.equals("/zen/go") || p.startsWith("/zen/go/");
-            } catch (Exception e) { return false; }
+                String scheme = u.getProtocol();
+                boolean dbg = ndFetchDebuggable();
+                if (!"https".equals(scheme)){
+                    if ("http".equals(scheme)){
+                        if (!dbg) return "正式包仅允许 https 接口，请改用 https://";
+                    } else return "请求被拒绝";
+                }
+                String host = u.getHost();
+                if (host == null || host.isEmpty()) return "请求被拒绝";
+                if (u.getUserInfo() != null) return "请求被拒绝";
+                if (!dbg){
+                    String h = host.toLowerCase(java.util.Locale.ROOT);
+                    if (h.startsWith("[") && h.endsWith("]")) h = h.substring(1, h.length() - 1);
+                    if (h.equals("localhost") || h.endsWith(".localhost")) return "目标地址不允许（本机/内网地址）";
+                    /* 字面量 IP 先挡；域名在请求线程解析后逐个地址复查 */
+                    if (h.matches("[0-9.]+") || h.indexOf(':') >= 0){
+                        try {
+                            if (ndIpBlocked(java.net.InetAddress.getByName(h))) return "目标地址不允许（本机/内网地址）";
+                        } catch (Exception ignore) { /* 非法字面量交给后续解析报错 */ }
+                    }
+                }
+                return null;
+            } catch (Exception e) { return "请求被拒绝"; }
         }
+        private boolean ndFetchUrlAllowed(String url){ return ndFetchUrlError(url) == null; }
         private boolean ndFetchHeaderBlocked(String k){
             if(k == null) return true;
             String l = k.trim().toLowerCase(java.util.Locale.ROOT);
@@ -471,11 +512,12 @@ public class MainActivity extends Activity {
         public void ndFetch(final String id, final String method, final String url,
                             final String headersJson, final String body){
             if(!pageAllowed()) return;
-            if(id == null || url == null || !url.startsWith("https://")) return;
+            if(id == null || url == null || !(url.startsWith("https://") || url.startsWith("http://"))) return;
             final String m = method == null || method.isEmpty() ? "GET" : method.toUpperCase(java.util.Locale.ROOT);
-            if(!ndFetchUrlAllowed(url) || !(m.equals("GET") || m.equals("POST"))){
+            final String deny = ndFetchUrlError(url);
+            if(deny != null || !(m.equals("GET") || m.equals("POST"))){
                 ndJs("window.__ndFetchError && window.__ndFetchError("
-                    + org.json.JSONObject.quote(id) + "," + org.json.JSONObject.quote("请求被拒绝") + ")");
+                    + org.json.JSONObject.quote(id) + "," + org.json.JSONObject.quote(deny != null ? deny : "请求被拒绝") + ")");
                 return;
             }
             if(body != null && body.length() > 20 * 1024 * 1024){
@@ -486,6 +528,18 @@ public class MainActivity extends Activity {
             new Thread(() -> {
                 java.net.HttpURLConnection conn = null;
                 try {
+                    /* 正式包：域名解析后复查每个地址，挡住解析到内网/环回的域名 */
+                    if (!ndFetchDebuggable()){
+                        java.net.InetAddress[] addrs = java.net.InetAddress.getAllByName(new java.net.URL(url).getHost());
+                        boolean blocked = (addrs == null || addrs.length == 0);
+                        if (addrs != null) for (java.net.InetAddress a : addrs) { if (ndIpBlocked(a)) { blocked = true; break; } }
+                        if (blocked){
+                            ndJs("window.__ndFetchError && window.__ndFetchError("
+                                + org.json.JSONObject.quote(id) + ","
+                                + org.json.JSONObject.quote("目标地址不允许（本机/内网地址）") + ")");
+                            return;
+                        }
+                    }
                     conn = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
                     ndFetchConns.put(id, conn);
                     conn.setConnectTimeout(30000);

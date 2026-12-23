@@ -302,6 +302,157 @@ const planJSON = (content, summary) => JSON.stringify({
     t("失败后无待确认方案", vm.runInContext("__wd.pending", ui2) === null);
   }
 
+  /* ---------- 12. 打磨回归 W1: 草稿不串书 ---------- */
+  {
+    const store = mkStore();
+    const { D } = loadDocs(store);
+    D.save("book1", "world", "甲书内容。", { now: 1000 });
+    D.save("book2", "world", "乙书内容。", { now: 1000 });
+    const ui = loadUI(D, store);
+    vm.runInContext("worldDocsOpen('book1')", ui);
+    vm.runInContext("worldDocsInput('甲书未保存草稿')", ui);
+    vm.runInContext("worldDocsOpen('book2')", ui);
+    t("W1 切书后编辑器显示乙书自己的内容",
+      ui.view.innerHTML.indexOf("甲书未保存草稿") < 0 && ui.view.innerHTML.indexOf("乙书内容。") >= 0);
+    vm.runInContext("worldDocsInput('乙书新设定')", ui);
+    await vm.runInContext("worldDocsSave()", ui);
+    t("W1 在乙书保存不会把甲书草稿落进乙书", D.get("book2", "world").text === "乙书新设定");
+  }
+
+  /* ---------- 13. 打磨回归 W2: save/restore 意外抛错不静默 ---------- */
+  {
+    const store = mkStore();
+    const { D } = loadDocs(store);
+    D.save("book1", "world", "原来的世界。", { now: 1000 });
+    const seen = [];
+    const ui = loadUI(D, store, { message: async (title, msg) => { seen.push(title + " " + msg); } });
+    vm.runInContext("worldDocsOpen('book1')", ui);
+    vm.runInContext("worldDocsInput('手编新内容')", ui);
+    const realSave = D.save;
+    D.save = function(){ throw new Error("boom-save"); };
+    let threw = false;
+    try{ await vm.runInContext("worldDocsSave()", ui); }catch(e){ threw = true; }
+    D.save = realSave;
+    t("W2 save 抛错不向外冒（页面自己消化）", !threw);
+    t("W2 save 抛错有明确回执", seen.join("|").indexOf("boom-save") >= 0, seen.join("|"));
+    t("W2 save 抛错后草稿保留（不丢用户文本）", vm.runInContext("__wd.drafts.world", ui) === "手编新内容");
+
+    vm.runInContext("worldDocsHistoryToggle()", ui); /* 打开历史面板才有回滚按钮 */
+    const realRestore = D.restore;
+    D.restore = function(){ throw new Error("boom-restore"); };
+    threw = false;
+    try{ await vm.runInContext("worldDocsRestore('v1000_1')", ui); }catch(e){ threw = true; }
+    D.restore = realRestore;
+    t("W2 restore 抛错不向外冒", !threw);
+    t("W2 restore 抛错有明确回执", seen.join("|").indexOf("boom-restore") >= 0, seen.join("|"));
+  }
+
+  /* ---------- 14. 打磨回归 W3: 女娲过期回包不污染会话/不盖视图 ---------- */
+  {
+    const store = withCfg(mkStore());
+    const { D } = loadDocs(store);
+    D.save("book1", "world", "旧城。", { now: 1000 });
+    let res; const dp = new Promise(rz => { res = rz; });
+    D.setLLM(() => dp);
+    const ui = loadUI(D, store);
+    ui.showWorldHome = () => { ui.view.innerHTML = "HOME"; ui.__home = (ui.__home || 0) + 1; };
+    vm.runInContext("worldNuwaOpen('book1')", ui);
+    ui.els.wd_chat_in = { value: "第一个请求", textContent: "", style: {}, classList: { add(){}, remove(){} } };
+    const sp = vm.runInContext("worldNuwaSend()", ui);
+    vm.runInContext("worldNuwaOpen('book1')", ui); /* 会话重置后旧请求回包应作废 */
+    res(planJSON("过期方案内容", "过期摘要"));
+    await sp;
+    t("W3 重开后过期回包不设 pending", vm.runInContext("__wd.pending", ui) === null);
+    t("W3 过期回包不往新会话塞消息", vm.runInContext("__wd.msgs.length", ui) === 1);
+    t("W3 过期回包不重画页面", ui.view.innerHTML.indexOf("过期摘要") < 0);
+
+    /* 离开页面（系统返回链）后回包不得盖回当前视图 */
+    let res2; const dp2 = new Promise(rz => { res2 = rz; });
+    D.setLLM(() => dp2);
+    vm.runInContext("worldNuwaOpen('book1')", ui);
+    ui.els.wd_chat_in = { value: "第二个请求", textContent: "", style: {}, classList: { add(){}, remove(){} } };
+    const sp2 = vm.runInContext("worldNuwaSend()", ui);
+    vm.runInContext("typeof worldDocsBack === 'function' ? worldDocsBack() : __backAction()", ui);
+    ui.view.innerHTML = "HOME";
+    res2(planJSON("第二个方案", "第二个摘要"));
+    await sp2;
+    t("W3 离开后过期回包不盖视图", ui.view.innerHTML === "HOME");
+
+    /* 切到手编文档后回包不得盖视图，但会话内消息应保留（回来可见） */
+    let res3; const dp3 = new Promise(rz => { res3 = rz; });
+    D.setLLM(() => dp3);
+    vm.runInContext("worldNuwaOpen('book1')", ui);
+    ui.els.wd_chat_in = { value: "第三个请求", textContent: "", style: {}, classList: { add(){}, remove(){} } };
+    const sp3 = vm.runInContext("worldNuwaSend()", ui);
+    vm.runInContext("worldDocsOpen('book1')", ui);
+    const docsHTML = ui.view.innerHTML;
+    res3(planJSON("第三个方案", "第三个摘要"));
+    await sp3;
+    t("W3 切到手编页后回包不盖视图", ui.view.innerHTML === docsHTML);
+    t("W3 会话未作废时回包保留到 msgs", vm.runInContext("__wd.msgs.some(function(m){return m.text==='第三个摘要';})", ui) === true);
+  }
+
+  /* ---------- 15. 打磨回归 W4: tab 回退同步 + 回世界统一走 worldDocsBack ---------- */
+  {
+    const src = read("js/app_worlddocs.js");
+    t("W4 回世界按钮走 worldDocsBack（同步作废会话）", src.indexOf('onclick="worldDocsBack()"') >= 0 && src.indexOf('onclick="showWorldHome()"') < 0);
+    const store = mkStore();
+    const { D } = loadDocs(store);
+    D.save("book1", "world", "世界正文。", { now: 1000 });
+    const ui = loadUI(D, store);
+    vm.runInContext("worldDocsOpen('book1')", ui);
+    vm.runInContext("__wd.tab = 'ghost'", ui);
+    vm.runInContext("worldDocsRender()", ui);
+    t("W4 回退展示时 __wd.tab 同步到实际展示的文件", vm.runInContext("__wd.tab", ui) === "world");
+    vm.runInContext("worldDocsInput('回退后编辑')", ui);
+    await vm.runInContext("worldDocsSave()", ui);
+    t("W4 回退后可保存到自己展示的文件", D.get("book1", "world").text === "回退后编辑");
+  }
+
+  /* ---------- 17. 打磨回归 W5: 女娲入口切书同样作废跨书草稿 ---------- */
+  {
+    const store = withCfg(mkStore());
+    const { D } = loadDocs(store);
+    D.save("book1", "world", "甲书内容。", { now: 1000 });
+    D.save("book2", "world", "乙书内容。", { now: 1000 });
+    const ui = loadUI(D, store);
+    vm.runInContext("worldDocsOpen('book1')", ui);
+    vm.runInContext("worldDocsInput('甲书未保存草稿')", ui);
+    vm.runInContext("worldNuwaOpen('book2')", ui);  /* 切书走女娲入口，不经过文档页 */
+    vm.runInContext("worldDocsOpen('book2')", ui);  /* 女娲页「手编文档」按钮路径 */
+    t("W5 经女娲切书后旧草稿不得串进新书编辑器",
+      ui.view.innerHTML.indexOf("甲书未保存草稿") < 0 && ui.view.innerHTML.indexOf("乙书内容。") >= 0);
+    await vm.runInContext("worldDocsSave()", ui);
+    t("W5 旧草稿不会被顺手保存进乙书", D.get("book2", "world").text === "乙书内容。");
+    vm.runInContext("worldDocsInput('乙书新设定')", ui);
+    await vm.runInContext("worldDocsSave()", ui);
+    t("W5 清空后乙书自身编辑保存正常", D.get("book2", "world").text === "乙书新设定");
+  }
+
+  /* ---------- 16. 回归护栏: 配额满与坏 JSON（修复前后都应绿） ---------- */
+  {
+    const store = mkStore();
+    const { D } = loadDocs(store);
+    D.save("book1", "world", "基线。", { now: 1000 });
+    const seen2 = [];
+    const ui = loadUI(D, store, { message: async (title, msg) => { seen2.push(title + " " + msg); } });
+    vm.runInContext("worldDocsOpen('book1')", ui);
+    vm.runInContext("worldDocsInput('配额满内容')", ui);
+    const realSet = store.setItem;
+    store.setItem = function(){ throw new Error("QuotaExceededError"); };
+    let threw = false;
+    try{ await vm.runInContext("worldDocsSave()", ui); }catch(e){ threw = true; }
+    store.setItem = realSet;
+    t("配额满保存不崩", !threw);
+    t("配额满保存失败有回执", seen2.join("|").indexOf("写入失败") >= 0, seen2.join("|"));
+    t("配额满保存失败不覆盖旧数据", D.get("book1", "world").text === "基线。");
+    t("配额满保存失败草稿保留", vm.runInContext("__wd.drafts.world", ui) === "配额满内容");
+    store.setItem("nd_world_docs:book1", "{坏坏的 JSON");
+    let threw2 = false;
+    try{ vm.runInContext("worldDocsRender()", ui); }catch(e){ threw2 = true; }
+    t("存储被写坏后重新渲染不崩", !threw2);
+  }
+
   /* ---------- 11. 世界页入口接线 ---------- */
   {
     const worldsrc = read("js/app_world.js");

@@ -49,6 +49,7 @@ return (obj.openings || []).slice(0, n).map(function(o){
 return {situation: o.situation || "", text: o.text || ""};
 }).filter(function(o){ return o.text;});
 }catch(e){
+if(e && e.fatalConfig) throw e;
 onProgress("开场白生成失败: " + e.message);
 return [];
 }
@@ -158,7 +159,7 @@ if(shouldAbort() || !group.length) return;
 onProgress(doneTotal, total, "开场白 " + group.map(function(g){ return g.name; }).join("、"));
 var map = null;
 if(group.length > 1){
-try{ map = await generateBatch(group, n); }catch(e){ map = null; }
+try{ map = await generateBatch(group, n); }catch(e){ if(e && e.fatalConfig) throw e; map = null; }
 }
 var miss = [];
 group.forEach(function(it){
@@ -174,7 +175,10 @@ fallbackCalls++;
 try{
 var one = await generateOpenings(miss[k].name, miss[k].fields, {n: n, shouldPause: shouldPause});
 if(one && one.length) save(miss[k].name, miss[k].card, one);
-}catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}catch(e){
+if(e && e.fatalConfig) throw e;
+console.warn('[fusheng]', e && e.message || e);
+}
 }
 doneTotal += group.length;
 }
@@ -216,6 +220,7 @@ async function generateDynamic(pkgId, name, context){
     ], {maxTokens: 4000, stage: "openings"});
     return r.content.trim();
   }catch(e){
+    if(e && e.fatalConfig) throw e;
     var all = {};
     try{ all = DISTILL_PACKAGE.getData(pkgId, "openings") || {}; }catch(e2){ console.warn('[fusheng]', e2 && e2.message || e2); }
     var ops = all[name] || [];

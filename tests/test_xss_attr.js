@@ -3,7 +3,7 @@
 // 原始 " 字节仍会截断 onclick="..." 属性，payload 'x" onmouseover=alert(1) y="'
 // 可被干净注入为可执行的 onmouseover。修法：" 一律转 &quot;（HTML 层），
 // ' 和 \ 转反斜杠（JS 层）。本测试用字符级断言锁死该行为。
-const fs = require("fs"), vm = require("vm");
+const fs = require("fs"), path = require("path"), vm = require("vm");
 const WWW = fs.existsSync("assets/www") ? "assets/www" : "www";
 const { APP_FILES: __APP_FILES, appSource: __appSource } = require("./lib_appsrc.js"); /* v41: app.js 拆分后按加载顺序取全部分段 */
 const ctx = {console};
@@ -70,6 +70,23 @@ while ((m = re.exec(app))) {
 }
 t("app.js无裸插值onclick", bad.length === 0);
 if (bad.length) console.log("  例:", bad.slice(0, 3));
+
+// 6) 单引号 onclick 属性回归（2026-12-20 p0gate 补盲）：
+//    www/rp/aifill.js:22 用单引号界定属性，旧门禁只扫 onclick="..." 完全看不见它。
+//    这里直接跑真实 btn() 实现，锁死单引号/& 必须实体化，且属性内不得出现裸单引号。
+const aifill = require(path.join(__dirname, "..", WWW, "rp", "aifill.js"));
+const evil = "x' onclick='alert(1)&y";
+const aBtn = aifill.btn("fld", evil, "h'int", "c&d");
+const aStart = aBtn.indexOf("onclick='") + "onclick='".length;
+const aEnd = aBtn.lastIndexOf("'>✨AI");
+const aAttr = aStart > 8 && aEnd > aStart ? aBtn.slice(aStart, aEnd) : "";
+t("aifill 单引号 onclick 属性存在", aAttr.length > 0);
+t("aifill 属性值内无裸单引号", aAttr.length > 0 && aAttr.indexOf("'") < 0);
+t("aifill 单引号/& 已实体转义", aAttr.indexOf("&#39;") >= 0 && aAttr.indexOf("&amp;") >= 0);
+t("aifill 双引号仍作 JS 字符串定界", /RP_AIFILL\.fill\(this,"fld"/.test(aAttr));
+/* 旧门禁盲区夹具：单引号 onclick 里裸插值必须能被识别（扫描器见 test_xss_guard.js） */
+const singleFixture = "<span onclick='f(${x})'>x</span>";
+t("单引号 onclick 盲区夹具存在裸插值", /onclick='[^']*\$\{x\}/.test(singleFixture));
 
 console.log(`xss_attr: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);

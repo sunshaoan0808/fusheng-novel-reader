@@ -22,6 +22,19 @@ var RP_TOOLS_EXT = (function(){
 
 function cut(v, n){ v = String(v == null ? "" : v); n = n || 300; return v.length > n ? v.slice(0, n) + "…" : v; }
 function lsGet(k){ try{ return localStorage.getItem(k); }catch(e){ return null; } }
+/* nd_package_* 兜底读：优先 RP_STORE.getSync（真搬家后 LS 副本已删），无值回落 localStorage */
+function pkgStoreGet(k){
+  var s = null;
+  try{
+    if(typeof RP_STORE !== "undefined" && RP_STORE){
+      s = (RP_STORE.getSync || RP_STORE.cacheGet).call(RP_STORE, k);
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  if(s == null){
+    try{ s = localStorage.getItem(k); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  }
+  return s;
+}
 function lsDel(k){ try{ localStorage.removeItem(k); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
 function data(){ try{ return (typeof window !== "undefined" && window.__DATA__) || {}; }catch(e){ return {}; } }
 function runOf(id){ return (data().runs || {})[id] || null; }
@@ -365,11 +378,11 @@ function distillReady(){
 }
 function pkgList(){
   try{ if(typeof DISTILL_PACKAGE !== "undefined" && DISTILL_PACKAGE.listPackages) return DISTILL_PACKAGE.listPackages() || []; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  try{ var a = JSON.parse(lsGet("nd_package_index") || "[]"); return Array.isArray(a) ? a : []; }catch(e){ return []; }
+  try{ var a = JSON.parse(pkgStoreGet("nd_package_index") || "[]"); return Array.isArray(a) ? a : []; }catch(e){ return []; }
 }
 function pkgGet(id){
   try{ if(typeof DISTILL_PACKAGE !== "undefined" && DISTILL_PACKAGE.getPackage){ var p = DISTILL_PACKAGE.getPackage(id); if(p) return p; } }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  try{ return JSON.parse(lsGet("nd_package_" + id + "_meta") || "null"); }catch(e){ return null; }
+  try{ return JSON.parse(pkgStoreGet("nd_package_" + id + "_meta") || "null"); }catch(e){ return null; }
 }
 reg({id: "distill_list_packages", cat: "distill", perm: "read",
   desc: "列出全部蒸馏剧本包：包 id、书名、角色数、是否全部蒸出角色卡",
@@ -474,7 +487,8 @@ reg({id: "memory_get", cat: "memory", perm: "read",
         (m.view ? "（看法：" + cut(m.view, 40) + "）" : "") + (m.pin ? " 📌" : ""));
     });
     try{
-      var gf = RP_MEM.getFacts(st), auto = gf.auto || [], man = gf.manual || [];
+      var history = RP_MEM.sourceHistory ? RP_MEM.sourceHistory(p.runId, p.name) : undefined;
+      var gf = RP_MEM.getFacts(st, history), auto = gf.auto || [], man = gf.manual || [];
       L.push("事实：自动 " + auto.length + " 条 · 手动 " + man.length + " 条（共 " + (RP_MEM.factsChars ? RP_MEM.factsChars(st) : "?") + "/" + (RP_MEM.FACTS_MAX_CHARS || "?") + " 字）");
       man.concat(auto).slice(0, 10).forEach(function(f){
         L.push("  · id=" + f.id + " [" + (f.cat || "未分类") + "] " + cut(f.text || "", 80) + (f.pin ? " 📌" : ""));
@@ -649,7 +663,12 @@ reg({id: "image_portrait", cat: "image", perm: "write",
     var f = card.fields || {};
     var ap = f.appearance_feature || f.visual_identity || "";
     if(!String(ap).trim()) return "「" + a.name + "」的卡没有外貌描述，不编造长相。先用 edit_card_field 给 appearance_feature 补一句再生成。";
-    var prompt = "中国古典小说人物立绘，" + a.name + "，《" + ((runOf(r) || {}).novel || "") + "》中的人物。外貌：" + ap + "。气质服饰：" + (f.voice_dressing || "") + "。工笔国风插画风格，半身像，纯色背景，高质量。";
+    var nv = ((runOf(r) || {}).novel || "");
+    var classicSrc = String(nv) + " " + String(f.tags || "") + " " + String(f.world_type || "") + " " + r;
+    var isClassic = /(红楼|水浒|西游|三国|聊斋|古风|古言|仙侠|修仙|武侠|江湖|宫斗|宫廷|朝堂|玄幻)/.test(classicSrc);
+    var prompt = (typeof RP_SCENEIMG.portraitPromptFor === "function")
+      ? RP_SCENEIMG.portraitPromptFor(card, a.name, {novel: nv, classic: isClassic, styleKey: a.name})
+      : ("人物立绘，" + a.name + "，《" + nv + "》中的人物。外貌：" + ap + "。气质服饰：" + (f.voice_dressing || "") + "。半身像，纯色背景，高质量。");
     var o = imgCfg();
     return RP_SCENEIMG.generate(o.cfg, o.rp, prompt)
       .then(function(url){

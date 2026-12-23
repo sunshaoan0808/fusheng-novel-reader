@@ -557,6 +557,7 @@ async function distillNovelFull(chunks, characters, opts){
           details[ch].push({fields: fields, chunkId: chunk.id, md: "", stage: st});
           settled = true;
         }catch(e){
+          if(e && e.fatalConfig) throw e;
           onProgress(done, total, "失败 " + ch + " @ " + chunk.id + ": " + e.message);
           settled = true;
         }
@@ -625,7 +626,10 @@ async function distillNovelFull(chunks, characters, opts){
       });
       crossnameStripped = cnRes.stripped || [];
       crossnameUnverified = cnRes.unverified || [];
-    }catch(e){ console.warn('[fusheng]', e && e.message || e);  /* 复核失败不阻塞: 字段原样保留, 记录为空 */ }
+    }catch(e){
+      if(e && e.fatalConfig) throw e;
+      console.warn('[fusheng]', e && e.message || e);  /* 复核失败不阻塞: 字段原样保留, 记录为空 */
+    }
   }
   try{ Object.defineProperty(final, "crossnameStripped", {value: crossnameStripped, enumerable: false}); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   try{ Object.defineProperty(final, "crossnameUnverified", {value: crossnameUnverified, enumerable: false}); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -931,7 +935,10 @@ async function distillNovelMixed(chunks, characters, opts){
       });
       crossnameStripped = cnRes.stripped || [];
       crossnameUnverified = cnRes.unverified || [];
-    }catch(e){ console.warn('[fusheng]', e && e.message || e);  /* 复核失败不阻塞: 字段原样保留, 记录为空 */ }
+    }catch(e){
+      if(e && e.fatalConfig) throw e;
+      console.warn('[fusheng]', e && e.message || e);  /* 复核失败不阻塞: 字段原样保留, 记录为空 */
+    }
   }
   try{ Object.defineProperty(merged, "crossnameStripped", {value: crossnameStripped, enumerable: false}); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   try{ Object.defineProperty(merged, "crossnameUnverified", {value: crossnameUnverified, enumerable: false}); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -1059,7 +1066,10 @@ async function distillNovelLegacy(chunks, characters, opts){
     try{
       var r = await distillOne(chunk, ch, {signal: opts.abortSignal});
       storeResult(chunk, ch, key, parseProfile(r.md), r.stage);
-    }catch(e){ console.warn('[fusheng]', e && e.message || e);  /* 单人也失败：留空，由合并阶段跳过 */ }
+    }catch(e){
+      if(e && e.fatalConfig) throw e;
+      console.warn('[fusheng]', e && e.message || e);  /* 单人也失败：留空，由合并阶段跳过 */
+    }
   }
 
   async function runTask(t){
@@ -1084,7 +1094,7 @@ async function distillNovelLegacy(chunks, characters, opts){
       try{
         var br = await distillMany(t.chunk, names, {withSummary: !!t.wantSummary, signal: opts.abortSignal});
         got = parseBatch(br.raw, names);
-      }catch(e){ err = e; }
+      }catch(e){ if(e && e.fatalConfig) throw e; err = e; }
       // 梗概先落 checkpoint：即使角色部分要回退，剧情阶段也不用重跑这块
       if(got && t.wantSummary && got.summary){
         checkpoint["sum_" + t.chunk.id] = {summary: normalizeSummary(t.chunk, got.summary)};
@@ -1118,6 +1128,7 @@ async function distillNovelLegacy(chunks, characters, opts){
       var r2 = await distillOne(t.chunk, t.ch, {signal: opts.abortSignal});
       storeResult(t.chunk, t.ch, t.key, parseProfile(r2.md), r2.stage);
     }catch(e){
+      if(e && e.fatalConfig) throw e;
       onProgress(done, total, "失败 " + t.ch + " @ " + t.chunk.id + ": " + e.message);
     }
     done++;

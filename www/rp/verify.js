@@ -113,9 +113,48 @@ var RP_VERIFY = (function () {
     } catch (e) { return null; }
   }
 
+  function futureCitedTerms(text, cutoff) {
+    var out = [];
+    String(text == null ? "" : text).split(/[；;。\n]+/).forEach(function (part) {
+      var ms = part.match(/ch(\d+)/ig) || [], max = 0;
+      ms.forEach(function (x) { max = Math.max(max, parseInt(x.replace(/[^0-9]/g, ""), 10)); });
+      if (max > cutoff && part.trim().length >= 4) out.push(part.trim().slice(0, 100));
+    });
+    return out;
+  }
+  function nonPlotContext(trav) {
+    try {
+      if (!trav || trav.plotrunId || trav.worldKind !== "book") return null;
+      var data = (typeof window !== "undefined" && window.__DATA__) || {};
+      var runs = data.runs || {};
+      var run = runs[trav.worldId] || {}, sections = Array.isArray(run.sections) ? run.sections : [];
+      var ci = typeof trav.entryChapter === "number" ? trav.entryChapter : -1;
+      if (ci < 0 || !sections.length) return null;
+      var ctx = { spoilerTerms: [], unbornNames: [], absentNames: [], markerFacts: [] };
+      function addTerm(v) { v = String(v == null ? "" : v).trim(); if (v.length >= 4 && ctx.spoilerTerms.indexOf(v) < 0) ctx.spoilerTerms.push(v.slice(0, 100)); }
+      sections.forEach(function (s, i) {
+        if (i <= ci || !s) return;
+        addTerm(s.title);
+        (s.key_events || []).slice(0, 8).forEach(addTerm);
+      });
+      var cards = (data.rp_cards || {})[trav.worldId] || [];
+      var cutoff = (sections[ci] && (sections[ci].chunk_range || sections[ci].chunkRange) || []).slice(-1)[0];
+      var cm = String(cutoff || "").match(/ch(\d+)/i), cut = cm ? parseInt(cm[1], 10) : ci + 1;
+      cards.forEach(function (card) {
+        var f = (card && card.fields) || {};
+        [f.life_timeline, f.timeline_stage, f.arc_end].forEach(function (v) {
+          futureCitedTerms(v, cut).forEach(addTerm);
+        });
+      });
+      return ctx.spoilerTerms.length ? ctx : null;
+    } catch (e) { return null; }
+  }
+
   function plotContext(trav) {
     try {
-      if (!trav || !trav.plotrunId || typeof RP_PLOTRUN === "undefined") return null;
+      if (!trav) return null;
+      if (!trav.plotrunId) return nonPlotContext(trav);
+      if (typeof RP_PLOTRUN === "undefined") return null;
       if (!RP_PLOTRUN.allNodes || !RP_PLOTRUN.allStages) return null;
       var st = RP_PLOTRUN.load(trav.plotrunId);
       if (!st || !st.currentNodeId) return null;

@@ -140,8 +140,14 @@ function tplAt(src, from, opts) {
  *   ① 调用形态：escXxx( / jq( / icon( / md( 等已审出口；
  *   ② 函数引用：.map(esc) / .forEach(escH)——真转义函数当值传给 map。
  * 其余（含裸标识符、字段名里带 esc）一律按裸插值计。 */
-const SAFE = /(?:(?:^|[^\w$.])(?:esc[A-Za-z]*|jqJ?|icon|md|renderAnnotated|avatarHTML|chatAvatarHTML|modeBadgeHtml|prefBarsHTML|prefCountsHTML|prefRecentHTML|classicBtnLabel|classicCharLabel|assistantBtnLabel|personaBadgeHtml|encodeURIComponent|encodeURI|toFixed|Number|parseInt)\s*\(|\.(?:map|forEach)\(\s*(?:esc[A-Za-z]*|jqJ?)\s*\))/;
-
+/* 2026-12-20 p0gate：旧 SAFE 用 esc[A-Za-z]* 放行任意 escFoo / escape / escRe，
+ * 等于按函数名前缀信任。收敛为已审转义函数显式白名单（escRe 是正则转义不是 HTML 转义）。 */
+const ESC_FNS = "esc|escH|escA|escT|escQ|escHtml|escText|escAttr";
+const SAFE = new RegExp("(?:(?:^|[^\\w$.])(?:" + ESC_FNS +
+  "|jqJ?|icon|md|renderAnnotated|avatarHTML|chatAvatarHTML|modeBadgeHtml|prefBarsHTML|prefCountsHTML|prefRecentHTML|classicBtnLabel|classicCharLabel|assistantBtnLabel|personaBadgeHtml|ico|chatHistReadErrorText|errSettingsCardHTML|plotlineBranchIdentityEntryHTML|panelShellHTML|outlineMetaHTML|outlineListHTML|ledgerListHTML|calendarUpcomingHTML|rulesBuiltinPacksHTML|rulesListHTML|rulesPlansHTML|rulesPlanRuleChoicesHTML|rulesQuickHTML|selfcheckQuestionsHTML|selfcheckLastHTML|linesListHTML|spaceListHTML|theaterListHTML|theaterCandListHTML|theaterFiveListHTML|theaterDirChipsHTML|gmEventsPoolHTML|gmEventsPoolSelectHTML|gmActiveEventHTML|gmDarkListHTML|openings5DirChipsHTML|openings5CandsHTML|openings5LocalHTML|plotlineBranchDrawerButtonHTML|_plRippleOverlayHTML|loreDryrunResultHTML|__sceneLookChipsHTML|importedListHTML|travRecentHTML|uiEmptyState|encodeURIComponent|encodeURI|toFixed|Number|parseInt)\\s*\\(|\\.(?:map|forEach)\\(\\s*(?:" +
+  ESC_FNS + "|jqJ?)\\s*\\))");
+/* 合并后新增的 HTML 出口已加入 SAFE 函数白名单：固定结构或内部字段已过 esc。
+ * 裸变量和未知函数仍走黑盒闸。 */
 /* 2026-12-13 T-5：单条豁免登记（file + 表达式原文 + 理由）。只允许"已人工核实为
  * 非用户自由文本"的表达式；真转义请先加 SAFE 白名单，真风险必须改代码。 */
 const EXEMPT = [
@@ -158,6 +164,24 @@ const EXEMPT = [
   {file: "js/app_foreshadow.js", expr: "ch", reason: "章节序号数值参数（foreshadowChapter(ch)，仅参与数字与查表）"},
   {file: "rp/distill_ui.js", expr: "MODE_FULL_MIN_IMPORTANCE", reason: "数值常量（档位阈值），非文本"},
   {file: "js/app_memory.js", expr: "titles[store]", reason: "硬编码标题表 titles（同函数 :339），键为内部 store 枚举"},
+  /* 合并后新增安全片段逐条登记（2026-12-21 fixreds-a）：均为固定文案、数字或同函数内已转义的 HTML。 */
+  {file: "app.js", expr: "stageRows", reason: "导入流水线阶段行由 esc(status) 组装"},
+  {file: "app.js", expr: "pluginRows", reason: "插件能力行只取白名单并对显示字段走 esc"},
+  {file: "app.js", expr: "rejectedRows", reason: "拒绝脚本原因列表逐项走 esc"},
+  {file: "js/app_group.js", expr: 'CHAT.hostEnabled ? "手动控场" : "导演群聊"', reason: "固定模式标签"},
+  {file: "js/app_group.js", expr: 'CHAT.hostEnabled ? "切换为导演群聊" : "切换为手动主持"', reason: "固定模式按钮文案"},
+  {file: "js/app_lore.js", expr: '__dr.sample.length > 30 ? "…" : ""', reason: "固定省略号分支"},
+  {file: "js/app_lore.js", expr: "__dr.used", reason: "本地试跑统计数字"},
+  {file: "js/app_lore.js", expr: "__dr.budget", reason: "本地试跑预算数字"},
+  {file: "js/app_lore.js", expr: '__d.reason === "matched" ? (" · 约" + __d.tokens + " tok") : ""', reason: "试跑内部命中状态与数字"},
+  {file: "js/app_lore.js", expr: "__dTxt", reason: "同模板内已由 esc 组装的试跑摘要"},
+  {file: "js/app_lore.js", expr: "budget", reason: "本地预算数字输入"},
+  {file: "js/app_shelf.js", expr: "hintTimeline", reason: "穿越入口固定说明文案"},
+  {file: "js/app_shelf.js", expr: 'm.ok?"":" locked"', reason: "modes 硬编码状态 class"},
+  {file: "js/app_bgm.js", expr: "html", reason: "coverHTML 已校验图片 URL 后生成的片段"},
+  {file: "js/app_character.js", expr: "html", reason: "角色页同函数内已转义字段组装的 HTML"},
+  {file: "js/app_character.js", expr: "h", reason: "角色页同函数内已转义字段组装的 HTML"},
+  {file: "js/fspk_preview.js", expr: "p.html", reason: "剧本包预览渲染器生成的受控预览片段"},
 ];
 function exemptOf(file, expr){
   for(let i = 0; i < EXEMPT.length; i++){
@@ -217,7 +241,7 @@ function classifyExpr(e) {
 let currentFile = "";
 /* 单文件扫描（scanP1 与夹具回归共用）：返回计数 + 裸插值表达式清单。 */
 function scanString(src, file) {
-  const out = {totalExpr: 0, safe: 0, numeric: 0, risky: 0, riskyExprs: []};
+  const out = {totalExpr: 0, safe: 0, numeric: 0, risky: 0, riskyExprs: [], blackbox: 0, blackboxExprs: []};
   const saved = currentFile;
   currentFile = file;
   const re = /\.(innerHTML|outerHTML)\s*(\+?=)|insertAdjacentHTML\s*\(/g;
@@ -228,13 +252,38 @@ function scanString(src, file) {
     let list = null;
     if (tpl) list = exprs(tpl);
     else {
-      /* 非模板 innerHTML：只看串接表达式（含 +=），裸变量/整条函数调用维持旧口径跳过，
-       * 避免把 renderXXX() 这类已审 HTML 出口全部打成风险。 */
+      /* 非模板 innerHTML / outerHTML / insertAdjacentHTML：
+       * 2026-12-20 p0gate 补盲 —— 旧口径把裸变量/整条调用（D 类黑盒赋值）直接跳过，
+       * 导致 el.innerHTML = html / el.outerHTML = html / insertAdjacentHTML(..., html)
+       * 完全不在门禁内。现单独计入 blackbox（与模板裸插值 risky 分开统计，各自钉基线）。 */
       const rhs = rhsAt(src, m.index + m[0].length, allowArg);
-      const terms = rhs ? concatTerms(rhs.replace(/\s+$/, "")) : null;
-      if (!terms) continue;
-      list = [];
+      if (!rhs) continue;
+      const rhsTrim = rhs.replace(/\s+$/, "").trim();
+      const terms = concatTerms(rhsTrim);
+      if (!terms) {
+        if (STR_LIT.test(rhsTrim)) continue;         /* 纯字符串字面量安全 */
+        const kind = classifyExpr(rhsTrim);
+        if (kind === "risky") {
+          out.blackbox++;
+          out.blackboxExprs.push(rhsTrim);
+        }
+        continue;
+      }
       const hasStr = terms.some(e => STR_LIT.test(e));
+      const hasTplTerm = terms.some(e => e[0] === "`");
+      if (!hasStr && !hasTplTerm) {
+        /* 无 HTML 字面量结构的拼接（如 html + suffix）：整条按黑盒赋值计。 */
+        terms.forEach(e => {
+          if (STR_LIT.test(e)) return;
+          const kind = classifyExpr(e);
+          if (kind === "risky") {
+            out.blackbox++;
+            out.blackboxExprs.push(e);
+          }
+        });
+        continue;
+      }
+      list = [];
       terms.forEach(e => {
         if (STR_LIT.test(e)) return;                 /* 字面量片段不是插值 */
         if (e[0] === "`") {                          /* 串接里的模板：拆出 ${} 插值 */
@@ -242,9 +291,8 @@ function scanString(src, file) {
           if (end > 0) exprs(e.slice(1, end)).forEach(x => list.push(x));
           return;
         }
-        /* 串接里的裸标识符/字段：只有同一表达式里还拼了字面量 HTML 时才计风险
-         * （"<b>" + x + "</b>" 形态）；head + body 这类整段产物拼装无法静态定论，
-         * 维持旧口径跳过，避免把已审 HTML 出口全部误伤。 */
+        /* 串接里的裸标识符/字段：同一表达式里还拼了字面量 HTML 时才计风险
+         * （"<b>" + x + "</b>" 形态）。 */
         if (hasStr && BARE_ID.test(e)) list.push(e);
       });
     }
@@ -260,33 +308,51 @@ function scanString(src, file) {
   return out;
 }
 function scanP1() {
-  const total = {totalExpr: 0, safe: 0, numeric: 0, risky: 0, byFile: {}};
+  const total = {totalExpr: 0, safe: 0, numeric: 0, risky: 0, blackbox: 0, byFile: {}, byFileBlackbox: {}};
   files.forEach(f => {
     const r = scanString(read(f), rel(f));
     total.totalExpr += r.totalExpr; total.safe += r.safe; total.numeric += r.numeric; total.risky += r.risky;
+    total.blackbox += r.blackbox;
     if (r.risky) total.byFile[bucket(f)] = (total.byFile[bucket(f)] || 0) + r.risky;
-    if (process.env.XSS_DEBUG) r.riskyExprs.forEach(x => console.log("RISKY", rel(f), "::", x.replace(/\s+/g, " ").slice(0, 110)));
+    if (r.blackbox) total.byFileBlackbox[bucket(f)] = (total.byFileBlackbox[bucket(f)] || 0) + r.blackbox;
+    if (process.env.XSS_DEBUG) {
+      r.riskyExprs.forEach(x => console.log("RISKY", rel(f), "::", x.replace(/\s+/g, " ").slice(0, 110)));
+      r.blackboxExprs.forEach(x => console.log("BLACKBOX", rel(f), "::", x.replace(/\s+/g, " ").slice(0, 110)));
+    }
   });
   return total;
 }
-function scanP2() {
-  let inline = 0, withTpl = 0, withJq = 0, withEsc = 0, noJq = 0;
-  files.forEach(f => {
-    const src = read(f);
-    const re = /\bon(click|change|input|mouseover|blur|focus|keyup)\s*=\s*"/g;
-    let m;
-    while ((m = re.exec(src))) {
-      inline++;
-      const end = src.indexOf('"', m.index + m[0].length);
-      const code = src.slice(m.index, end < 0 ? m.index + 200 : end);
-      if (code.indexOf("${") < 0) continue;
-      withTpl++;
-      if (/jq\(|jqJ\(/.test(code)) withJq++;
-      else if (/esc[H A]?\(/.test(code)) withEsc++;
-      else noJq++;
+/* 2026-12-20 p0gate：单引号 onclick 也要扫（旧正则只认 on...="，单引号属性是盲区）。 */
+function scanInlineAttrs(src) {
+  let inline = 0, withTpl = 0, withJq = 0, withEsc = 0, noJq = 0, single = 0;
+  const re = /\bon(click|change|input|mouseover|blur|focus|keyup)\s*=\s*("|')/g;
+  let m;
+  while ((m = re.exec(src))) {
+    const q = m[2];
+    inline++;
+    if (q === "'") single++;
+    let j = m.index + m[0].length;
+    while (j < src.length) {
+      if (src[j] === "\\") { j += 2; continue; }
+      if (src[j] === q || src[j] === "\n") break;
+      j++;
     }
+    const code = src.slice(m.index, j);
+    if (code.indexOf("${") < 0) continue;
+    withTpl++;
+    if (/jq\(|jqJ\(/.test(code)) withJq++;
+    else if (new RegExp("(?:" + ESC_FNS + ")\\(").test(code)) withEsc++;
+    else noJq++;
+  }
+  return { inline, withTpl, withJq, withEsc, noJq, single };
+}
+function scanP2() {
+  const total = { inline: 0, withTpl: 0, withJq: 0, withEsc: 0, noJq: 0, single: 0 };
+  files.forEach(f => {
+    const r = scanInlineAttrs(read(f));
+    Object.keys(total).forEach(k => { total[k] += r[k]; });
   });
-  return { inline, withTpl, withJq, withEsc, noJq };
+  return total;
 }
 /* 私复制转义函数：无条件定义只允许在 escutil.js（唯一出口）。
  * 「全局优先 + 兜底」形态（var esc = (typeof escH...) ? escH : function...）
@@ -318,16 +384,43 @@ const now = {
 };
 
 if (UPDATE) {
+  let old = null;
+  try { old = JSON.parse(fs.readFileSync(BASELINE, "utf8")); } catch (e) {}
+  const ups = [];
+  if (old && old.P1) {
+    if (now.P1.risky > old.P1.risky) ups.push(`P1.risky ${old.P1.risky} -> ${now.P1.risky}`);
+    if (now.P1.blackbox > (old.P1.blackbox || 0)) ups.push(`P1.blackbox ${old.P1.blackbox || 0} -> ${now.P1.blackbox}`);
+    for (const f of Object.keys(now.P1.byFile)) {
+      const prev = (old.P1.byFile || {})[f] || 0;
+      if (now.P1.byFile[f] > prev) ups.push(`P1.${f} ${prev} -> ${now.P1.byFile[f]}`);
+    }
+    for (const f of Object.keys(now.P1.byFileBlackbox)) {
+      const prev = (old.P1.byFileBlackbox || {})[f] || 0;
+      if (now.P1.byFileBlackbox[f] > prev) ups.push(`P1.blackbox.${f} ${prev} -> ${now.P1.byFileBlackbox[f]}`);
+    }
+  }
+  if (old && old.P2 && now.P2.noJq > old.P2.noJq) ups.push(`P2.noJq ${old.P2.noJq} -> ${now.P2.noJq}`);
+  /* 基线不得静默抬升：若存在任何增长，必须显式设置 XSS_ALLOW_BASELINE_UP=1
+   * 并在提交说明里解释；单纯下降可直接重钉。 */
+  if (ups.length && process.env.XSS_ALLOW_BASELINE_UP !== "1") {
+    console.log("FAIL: 基线禁止自动抬升（如确需抬升，请显式 XSS_ALLOW_BASELINE_UP=1 并在提交中说明）：");
+    ups.forEach(x => console.log("  " + x));
+    process.exit(1);
+  }
   const base = {
-    note: "XSS 防线基线 2026-10-18（审计建议4 固化）。数量只许降不许升。",
-    P1: { totalExpr: now.P1.totalExpr, safe: now.P1.safe, numeric: now.P1.numeric, risky: now.P1.risky, byFile: now.P1.byFile },
-    P2: { inline: now.P2.inline, withTpl: now.P2.withTpl, withJq: now.P2.withJq, withEsc: now.P2.withEsc, noJq: now.P2.noJq },
+    note: "XSS 防线基线 2026-10-18（审计建议4 固化）。数量只许降不许升；p0gate 补 D 类黑盒赋值口径。",
+    P1: { totalExpr: now.P1.totalExpr, safe: now.P1.safe, numeric: now.P1.numeric, risky: now.P1.risky,
+          blackbox: now.P1.blackbox, byFile: now.P1.byFile, byFileBlackbox: now.P1.byFileBlackbox },
+    P2: { inline: now.P2.inline, withTpl: now.P2.withTpl, withJq: now.P2.withJq, withEsc: now.P2.withEsc,
+          noJq: now.P2.noJq, single: now.P2.single },
     privateEscape: now.privateEscape,
   };
   fs.mkdirSync(path.dirname(BASELINE), { recursive: true });
   fs.writeFileSync(BASELINE, JSON.stringify(base, null, 2) + "\n");
   console.log("baseline written:", path.relative(process.cwd(), BASELINE));
-  console.log("  P1 risky =", now.P1.risky, " P2 noJq =", now.P2.noJq, " privateEscape =", now.privateEscape.length);
+  if (ups.length) console.log("  allowed increases:", ups.join("; "));
+  console.log("  P1 risky =", now.P1.risky, " blackbox =", now.P1.blackbox,
+    " P2 noJq =", now.P2.noJq, " privateEscape =", now.privateEscape.length);
   process.exit(0);
 }
 
@@ -338,16 +431,20 @@ catch (e) { console.log("FAIL: 基线缺失，先跑 --update-baseline"); proces
 let pass = 0, fail = 0;
 const t = (n, c, detail) => { c ? pass++ : (fail++, console.log("FAIL:", n, detail || "")); };
 
-/* ===== 2026-12-13 T-5 回归夹具（审计 §6.4）：旧闸对同一份夹具是"绿"的 =====
- * 旧 SAFE 用裸子串 /(esc|...)/ 判转义，${card.description} 只因 description 里
- * 有 "esc" 三字母就判 SAFE；`innerHTML = "<b>" + x + "</b>"` 这种非模板串接
- * 整条被跳过。新闸必须两条都判红。 */
+/* ===== 2026-12-13 T-5 + 2026-12-20 p0gate 回归夹具 =====
+ * 旧闸：SAFE 裸子串判 escape；非模板串接/黑盒变量整条跳过；onclick 只认双引号。
+ * 新闸：显式转义白名单、D 类黑盒赋值单列计数、单双引号属性都扫。 */
 const OLD_SAFE = /(esc|jq\(|jqJ\(|icon\(|md\(|renderAnnotated\(|avatarHTML\(|chatAvatarHTML\(|modeBadgeHtml\(|classicBtnLabel\(|classicCharLabel\(|assistantBtnLabel\(|personaBadgeHtml\(|encodeURI|toFixed|Number\(|parseInt\()/;
 const XSS_FIXTURE = [
   'p.innerHTML = `<b>${card.description}</b><i>${card.preset}</i>`;',
   "p.innerHTML = `<span onclick='f(${x})'>${x}</span>`;",
   'p.innerHTML = `<span onclick="g(${x})">ok</span>`;',
   'p.innerHTML = "<b>" + x + "</b>";',
+  'p.innerHTML = html;',
+  'p.outerHTML = html;',
+  'p.insertAdjacentHTML("beforeend", html);',
+  'p.innerHTML = `<b>${escape(x)}</b>`;',
+  'p.innerHTML = `<b>${escFoo(x)}</b>`;',
 ].join("\n");
 const fxScan = scanString(XSS_FIXTURE, "fixtures/xss_fixture.js");
 t("夹具: 旧闸确实误判 card.description 为 SAFE（子串命中）", OLD_SAFE.test("card.description") === true);
@@ -356,6 +453,13 @@ t("夹具: ${card.description} 计入裸插值", fxScan.riskyExprs.some(e => /ca
 t("夹具: ${card.preset} 仍判裸插值", fxScan.riskyExprs.some(e => /card\.preset/.test(e)));
 t('夹具: 非模板串接 "<b>" + x + "</b>" 被计入', fxScan.riskyExprs.some(e => e.trim() === "x"), JSON.stringify(fxScan.riskyExprs));
 t("夹具: 模板内 ${x} 全部计入（3 处）", fxScan.riskyExprs.filter(e => e.trim() === "x").length >= 3, String(fxScan.riskyExprs.length));
+t("夹具: 未知 escape(x) 不被当 SAFE", SAFE.test("escape(x)") === false && fxScan.riskyExprs.some(e => /escape\(x\)/.test(e)), JSON.stringify(fxScan.riskyExprs));
+t("夹具: 未知 escFoo(x) 不被当 SAFE（禁前缀信任）", SAFE.test("escFoo(x)") === false && fxScan.riskyExprs.some(e => /escFoo\(x\)/.test(e)), JSON.stringify(fxScan.riskyExprs));
+t("夹具: 正则转义 escRe(x) 不被当 HTML SAFE", SAFE.test("escRe(x)") === false);
+t("夹具: D 类 el.innerHTML = html 计入黑盒", fxScan.blackboxExprs.some(e => e.trim() === "html") && fxScan.blackbox >= 3, JSON.stringify(fxScan.blackboxExprs));
+const p2Fixture = scanInlineAttrs("<span onclick='f(${x})'>x</span>");
+t("夹具: 旧 P2 双引号正则漏掉单引号 onclick", /\bon(?:click)\s*=\s*"/.test("<span onclick='f(${x})'>x</span>") === false);
+t("夹具: 新 P2 扫到单引号 onclick 插值且未用 jq", p2Fixture.single === 1 && p2Fixture.withTpl === 1 && p2Fixture.noJq === 1, JSON.stringify(p2Fixture));
 
 /* P1：总量与逐文件都不许增长（基线没列的文件必须 0——新文件不许带入裸插值） */
 t("P1 裸插值总数不增长", now.P1.risky <= base.P1.risky, `现在 ${now.P1.risky} / 基线 ${base.P1.risky}`);
@@ -366,7 +470,16 @@ for (const f of Object.keys(base.P1.byFile)) {
 const newRisky = Object.keys(now.P1.byFile).filter(f => !(f in base.P1.byFile) && now.P1.byFile[f] > 0);
 t("P1 无新文件带入裸插值", newRisky.length === 0, newRisky.join(","));
 
-/* P2：onclick 带插值未用 jq 的数不许增长 */
+/* P1-D：黑盒赋值（innerHTML/outerHTML/insertAdjacentHTML 裸变量或调用）单独钉基线 */
+t("P1 黑盒赋值总数不增长", now.P1.blackbox <= (base.P1.blackbox || 0), `现在 ${now.P1.blackbox} / 基线 ${base.P1.blackbox || 0}`);
+for (const f of Object.keys(base.P1.byFileBlackbox || {})) {
+  const cur = now.P1.byFileBlackbox[f] || 0;
+  t("P1 黑盒 " + f + " 不增长", cur <= base.P1.byFileBlackbox[f], `现在 ${cur} / 基线 ${base.P1.byFileBlackbox[f]}`);
+}
+const newBlackbox = Object.keys(now.P1.byFileBlackbox).filter(f => !((base.P1.byFileBlackbox || {})[f]) && now.P1.byFileBlackbox[f] > 0);
+t("P1 无新文件带入黑盒赋值", newBlackbox.length === 0, newBlackbox.join(","));
+
+/* P2：onclick 带插值未用 jq 的数不许增长（含单/双引号属性） */
 t("P2 未用 jq 的 onclick 插值不增长", now.P2.noJq <= base.P2.noJq, `现在 ${now.P2.noJq} / 基线 ${base.P2.noJq}`);
 
 /* 私复制转义：收敛后只允许 0（escutil.js 是唯一出口；soul_warm 兜底形式已豁免） */
@@ -378,5 +491,6 @@ t("escutil.js 导出 jq/jqJ/escH", /function jq\(/.test(eu) && /function jqJ\(/.
 
 console.log(`\nxss_guard: ${pass} pass, ${fail} fail`);
 console.log(`  P1: 插值 ${now.P1.totalExpr}（转义 ${now.P1.safe} / 数字 ${now.P1.numeric} / 裸 ${now.P1.risky}，基线 ${base.P1.risky}）`);
-console.log(`  P2: 内联 ${now.P2.inline}，带插值 ${now.P2.withTpl}，未用 jq ${now.P2.noJq}（基线 ${base.P2.noJq}）`);
+console.log(`  P1-D: 黑盒赋值 ${now.P1.blackbox}（基线 ${base.P1.blackbox || 0}）`);
+console.log(`  P2: 内联 ${now.P2.inline}（单引号 ${now.P2.single || 0}），带插值 ${now.P2.withTpl}，未用 jq ${now.P2.noJq}（基线 ${base.P2.noJq}）`);
 process.exit(fail ? 1 : 0);

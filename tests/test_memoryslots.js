@@ -1,0 +1,24 @@
+/* RP_MEMORYSLOTS 回归：槽位存取/空槽零注入/scope 转换/截断/坏数据。 */
+"use strict";
+const path = require("path");
+let pass = 0, fail = 0;
+const t = (n, ok, d) => { if(ok) pass++; else { fail++; console.log("FAIL:", n, d ? " :: " + d : ""); } };
+globalThis.localStorage = (()=>{ let m={}; return {getItem:k=>m[k]??null,setItem:(k,v)=>{m[k]=String(v)},removeItem:k=>delete m[k],clear:()=>{m={}}}; })();
+localStorage.clear();
+const M = require(path.join(__dirname, "..", "www", "rp", "memoryslots.js"));
+const sc = M.scopeKey("honglou", "林黛玉");
+t("scope key", sc === "nd_rp_memoryslots_v1::honglou::林黛玉");
+t("空槽无注入", M.promptInjection(M.load(sc)) === "" && !M.hasContent(M.empty()));
+M.save(sc, { relationship: "与宝玉相识", goal: "试探真心", secret: "知道诗稿下落", state: "潇湘馆养病" });
+const s = M.load(sc);
+t("四槽读取", s.relationship === "与宝玉相识" && s.goal === "试探真心" && s.secret.includes("诗稿") && s.state === "潇湘馆养病");
+const inj = M.promptInjection(s);
+t("注入摘要", inj.includes("结构化记忆槽") && inj.includes("关系：与宝玉相识") && inj.includes("秘密：知道诗稿下落"));
+t("空字段不出现", !M.promptInjection({ relationship: "x" }).includes("目标"));
+t("从 points scope 转换", M.scopeFromPointsKey("nd_rp_points_v1::honglou::林黛玉") === sc);
+t("非 points scope 返回空", M.scopeFromPointsKey("other::x") === "");
+t("长文本截断", M.update(sc, { goal: "甲".repeat(999) }).goal.length === M.normalize({}).goal.length + 0 || M.load(sc).goal.length === 280);
+t("update 保留其它槽", M.load(sc).relationship === "与宝玉相识");
+t("坏 JSON 回落空", (()=>{ localStorage.setItem(sc, "{bad"); return !M.hasContent(M.load(sc)); })());
+console.log(`memoryslots: ${pass} pass, ${fail} fail`);
+if(fail) process.exit(1);

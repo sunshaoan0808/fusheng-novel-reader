@@ -112,7 +112,7 @@ dsys.indexOf("大观园规矩") === dsys.lastIndexOf("大观园规矩"));
 
 // --- 开场回退 ---
 const off = T.offlineOpening(sess);
-t("offline开场", off.indexOf("林黛玉") >= 0 && off.indexOf("《红楼梦》") >= 0);
+t("offline开场", off.indexOf("红楼梦") >= 0 && off.indexOf("黛玉进贾府") >= 0 && off.indexOf("你正在扮演") < 0);
 
 // --- AI 身份向导 ---
 (async()=>{
@@ -125,7 +125,7 @@ catch(e){ threw = true;}
 t("genIdentity坏JSON抛错", threw);
 let soulOpeningCalled = false;
 const op = await T.genOpening(sess, {base:"b", key:"k", model:"m"}, async()=>{ soulOpeningCalled=true; return "开场正文\n<ws>{\"loc\":\"潇湘馆\"}</ws>"; });
-t("魂穿开场确定性保护主角主权", !soulOpeningCalled && op.indexOf("林黛玉") >= 0 && op.indexOf("动作、言语、选择与内心完全由你输入决定") >= 0 && !/推门|抱着西瓜/.test(op));
+t("魂穿开场确定性且不写系统元信息", !soulOpeningCalled && op.indexOf("红楼梦") >= 0 && op.indexOf("黛玉进贾府") >= 0 && !/推门|抱着西瓜|你正在扮演|完全由你输入决定/.test(op));
 /* ── 模式统一 (2026-12-15): 玩家身份/徽章派生 helper ── */
 {
   t("MODES 含 isekai", T.MODES.isekai === "异世界穿越");

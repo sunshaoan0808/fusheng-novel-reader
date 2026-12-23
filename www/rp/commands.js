@@ -487,6 +487,23 @@ var DISTILL_FULL_MIN_IMPORTANCE = 7;   // 与 distill_ui.js:570 同一口径
 function lsJSON(k, dft){
   try{ var s = lsGet(k); return s ? JSON.parse(s) : dft; }catch(e){ return dft; }
 }
+/* nd_package_* 兜底读：优先 RP_STORE.getSync（真搬家后 LS 副本已删，读 LS 会空），
+ * 无值再回落 localStorage（范式同 distill_package.js _storeGet）。 */
+function pkgStoreGet(k){
+  var s = null;
+  try{
+    if(typeof RP_STORE !== "undefined" && RP_STORE){
+      s = (RP_STORE.getSync || RP_STORE.cacheGet).call(RP_STORE, k);
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  if(s == null){
+    try{ s = localStorage.getItem(k); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  }
+  return s;
+}
+function pkgJSON(k, dft){
+  try{ var s = pkgStoreGet(k); return s ? JSON.parse(s) : dft; }catch(e){ return dft; }
+}
 function lsSetJSON(k, v){
   try{ localStorage.setItem(k, JSON.stringify(v)); return true; }catch(e){ return false; }
 }
@@ -522,13 +539,13 @@ function ensureDistillDiscover(){
 /* ---- 剧本包读取：优先公开模块，模块未加载时回落 localStorage ---- */
 function distillPkgList(){
   try{ if(distillPkgReady()) return DISTILL_PACKAGE.listPackages() || []; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  var a = lsJSON("nd_package_index", []);
+  var a = pkgJSON("nd_package_index", []);
   return Array.isArray(a) ? a : [];
 }
 function distillPkgGet(id){
   if(!id) return null;
   try{ if(distillPkgReady()){ var p = DISTILL_PACKAGE.getPackage(id); if(p) return p; } }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  return lsJSON("nd_package_" + id + "_meta", null);
+  return pkgJSON("nd_package_" + id + "_meta", null);
 }
 function distillPkgSave(pkg){
   if(!pkg || !pkg.id) return false;
@@ -544,7 +561,7 @@ function distillCardStats(pkgId, pkg){
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var chars = (pkg && pkg.characters) || [], done = 0;
   chars.forEach(function(c){
-    try{ if(localStorage.getItem("nd_package_" + pkgId + "_char_" + c.name)) done++; }catch(e){}
+    try{ if(pkgStoreGet("nd_package_" + pkgId + "_char_" + c.name)) done++; }catch(e){}
   });
   return {done: done, total: chars.length};
 }

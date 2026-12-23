@@ -37,7 +37,7 @@ await page.route("https://llm.test/**", async (route) => {
 await page.addInitScript(() => {
   try {
     localStorage.setItem("nd_onboarded", "1");
-    localStorage.setItem("nd_home_v11", "0");
+
     localStorage.setItem("nd_api_cfg_v1", JSON.stringify({ base: "https://llm.test/v1", key: "sk-test", model: "test-model" }));
     /* 最近聊过轨道夹具：10 个角色，保证 recentrow 真可横滑 */
     const names = ["林黛玉", "贾宝玉", "薛宝钗", "王熙凤", "史湘云", "贾探春", "妙玉", "袭人", "晴雯", "李纨"];
@@ -225,7 +225,7 @@ try {
 
   /* ---------- I. 页内横滑轨道 ---------- */
   {
-    await page.evaluate(() => setNav("product"));
+    await page.evaluate(() => { setNav("product"); worldHomeTab("shelf"); });
     await settle();
     const rail = await page.evaluate(() => {
       const r = document.querySelector("#view .recentrow");
@@ -287,7 +287,7 @@ try {
 
   /* ---------- M. 设置开关 ---------- */
   {
-    /* 书籍页会把 RUN 留在全局；回书架要一并清掉，否则 setNav('product') 会按 RUN 重开书页 */
+    /* 返回唯一首页；书籍子页遗留的 RUN 不得影响首页路由。 */
     await page.evaluate(() => { RUN = null; setNav("product"); NAVSWIPE.setEnabled(false); });
     await settle();
     const pt = await safePoint();

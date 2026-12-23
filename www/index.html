@@ -8,12 +8,6 @@
      禁远程脚本 / object / iframe / worker。connect-src 放宽到 https:/http:，因为 API 地址由用户自配（含局域网 http 模型）。 -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https: http:; media-src 'self' data: blob: https: http:; font-src 'self' data:; connect-src 'self' data: blob: https: http:; object-src 'none'; frame-src 'none'; child-src 'none'; worker-src 'none'; base-uri 'none'">
 <title>浮生</title>
-<link rel="stylesheet" href="style.css">
-<link rel="stylesheet" href="rp/soul_warm.css">
-<link rel="stylesheet" href="ui42.css">
-<link rel="stylesheet" href="study.css">
-<link rel="stylesheet" href="world.css">
-<link rel="stylesheet" href="motion.css">
 <!-- 字体预加载（PF-2 2026-12-13）：只预载「当前字体组」真正要用的 common 子集。
      原先固定预载思源宋 600 + 文楷 400 = 4.95MB，默认组用户白背 3.26MB 用不到的文楷。
      现在按 nd_fontset_v1 选 1–2 个文件；切组由 applyFont 后重进/刷新生效，其余靠 warmFonts 进场等。 -->
@@ -38,20 +32,25 @@
 </script>
 <script src="rp/motion.js"></script>
 <script src="rp/theme.js"></script>
-<script src="rp/securekey.js"></script>
-<script src="rp/escutil.js"></script>
-<script src="rp/varblock.js"></script>
-<script src="rp/vars.js"></script>
-<script src="rp/fileio.js"></script>
-<script src="rp/lazy.js"></script>
-<script src="rp/original_store.js"></script>
 <script>
 try{ RP_THEME.init(); }catch(e){}
 /* P0-28：字号倍率在样式解析前就得落到根元素上（app.js 里的 applyFontScale 兜底重放）。
-   只缩文字不缩布局盒子，详见 style.css 的 --fs */
-try{ var _fsv = parseFloat(localStorage.getItem("nd_font_scale"));
+   只缩文字不缩布局盒子，详见 style.css 的 --fs。
+   W4 字号键归一：事实源 nd_font_scale；存量旧键 nd_fontscale 仅在新键无值时兜底迁入并即删，
+   否则存量用户首帧会闪回默认档。口径与 soul_p.fontScale / app_prefs.getFontScale 一致。 */
+try{ var _fsr = localStorage.getItem("nd_font_scale");
+      if(_fsr==null){ try{ var _fso = localStorage.getItem("nd_fontscale");
+        if(_fso!=null && _fso!=="" && !isNaN(parseFloat(_fso))){ _fsr=_fso; localStorage.setItem("nd_font_scale",_fso); localStorage.removeItem("nd_fontscale"); } }catch(e2){} }
+      var _fsv = parseFloat(_fsr);
       document.documentElement.style.setProperty("--fs", String([0.9,1,1.15,1.3].indexOf(_fsv)>=0?_fsv:1) /* 档位与 app_prefs FONT_SCALES 同步（2026-12-04 补小档） */); }catch(e){}
 </script>
+<!-- Appearance runs before blocking CSS; data prerequisites follow the real navigation DOM. -->
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="rp/soul_warm.css">
+<link rel="stylesheet" href="ui42.css">
+<link rel="stylesheet" href="study.css">
+<link rel="stylesheet" href="world.css">
+<link rel="stylesheet" href="motion.css">
 </head>
 <body>
 <div id="app">
@@ -73,6 +72,34 @@ try{ var _fsv = parseFloat(localStorage.getItem("nd_font_scale"));
     <button data-nav="me" data-ico="user">我的</button>
   </nav>
 </div>
+<script src="rp/securekey.js"></script>
+<script src="rp/escutil.js"></script>
+<script src="rp/varblock.js"></script>
+<script src="rp/vars.js"></script>
+<script src="rp/outline.js"></script>
+<script src="rp/ledger.js"></script>
+<script src="rp/calendar.js"></script>
+<script src="rp/selfcheck.js"></script>
+<script src="rp/lines.js"></script>
+<script src="rp/blobstore.js"></script>
+<script src="rp/imgstore.js"></script>
+<script src="rp/space.js"></script>
+<script src="rp/theater_light.js"></script>
+<script src="rp/theater.js"></script>
+<script src="rp/theater_face.js"></script>
+<script src="rp/events.js"></script>
+<script src="rp/darklines.js"></script>
+<script src="rp/imglook.js"></script>
+<script src="rp/openings5.js"></script>
+<script src="rp/bgm.js"></script>
+<script src="rp/bgm_auto.js"></script>
+<script src="rp/pcomments.js"></script>
+<!-- 段评（RP_PCOMMENTS）：rp/pcomments.js 提供配置/隐藏块解析剥离/锚点；js/app_pcomments.js 提供 marker 与面板；默认关闭，关闭零变化 -->
+<script src="rp/fileio.js"></script>
+<script src="rp/adult_ticket.js"></script>
+<script src="rp/points.js"></script>
+<script src="rp/lazy.js"></script>
+<script src="rp/original_store.js"></script>
 <script src="icons.js"></script>
 <script>/* v40 UI：底栏图标 + 文字（图标由 data-ico 指定，复用 icons.js）。
  * 提前到 data.js 之前执行（aibox P1）: 原先排在几个大数据文件之后, 冷启动首屏先出
@@ -81,6 +108,7 @@ try{ document.querySelectorAll("#mainnav button[data-ico]").forEach(function(b){
   b.innerHTML = '<span class="nav-ico" aria-hidden="true">' + icon(b.dataset.ico, 20) + '</span><span class="nav-lb">' + b.textContent + '</span>';
 }); }catch(e){}
 try{ document.getElementById("tbasst").innerHTML = icon("asst-logo",34); document.getElementById("tbasst").setAttribute("data-al","idle"); }catch(e){}</script>
+<!-- STARTUP-SOURCES
 <script src="data.js"></script>
 <script src="data/originals_index.js"></script>
 <script src="data/charimg.js"></script>
@@ -123,9 +151,9 @@ try{ document.getElementById("tbasst").innerHTML = icon("asst-logo",34); documen
 <script src="rp/slopstat.js"></script>
 <script src="rp/bagquest.js"></script>
 <script src="rp/worlddocs.js"></script>
-<!-- PF-6：rp/study.js 同修引擎随 studyui 组懒加载（有学习数据时 idle 预热） -->
-<!-- PF-6：epub/study_visual/app_study 同修 UI 已移出首屏，点同修入口时 RP_LAZY.ensureGroup("studyui") 按需加载（入口桩在 rp/lazy.js） -->
-<!-- P1-05：经典导师卡 data/classic_tutors/index.js + rp/classic_tutors.js 已并入 studyui 组（在 rp/study.js 前，随组懒加载） -->
+
+
+
 <script src="rp/soul_orch.js"></script>
 <script src="rp/soul_config.js"></script>
 <script src="rp/soul_gen.js"></script>
@@ -158,7 +186,13 @@ try{ document.getElementById("tbasst").innerHTML = icon("asst-logo",34); documen
 <script src="rp/group.js"></script>
 <script src="rp/group_host.js"></script>
 <script src="rp/cardexport.js"></script>
+<script src="rp/cardformat.js"></script>
+<script src="rp/cardconvert.js"></script>
 <script src="rp/cardimport.js"></script>
+<script src="rp/cardreport.js"></script>
+<script src="rp/scriptapi.js"></script>
+<script src="rp/varsadapter.js"></script>
+<script src="rp/importflow.js"></script>
 <script src="rp/traverse.js"></script>
 <script src="rp/achieve.js"></script>
 <script src="rp/pinlock.js"></script>
@@ -168,7 +202,7 @@ try{ document.getElementById("tbasst").innerHTML = icon("asst-logo",34); documen
 <script src="rp/prefsignal.js"></script>
 <script src="rp/store.js"></script>
 <script src="rp/limits.js"></script>
-<!-- PF-6：backup* 备份与恢复已移出首屏，设置页打开时 RP_LAZY.ensureGroup("backup") 按需加载（自动备份开时 idle 预热） -->
+
 <script src="rp/appearance.js"></script>
 <script src="rp/traverse2.js"></script>
 <script src="rp/chat_candidates.js"></script>
@@ -183,7 +217,7 @@ try{ document.getElementById("tbasst").innerHTML = icon("asst-logo",34); documen
 <script src="rp/wcoverride.js"></script>
 <script src="rp/cardoverride.js"></script>
 <script src="rp/classics.js"></script>
-<!-- PF-6：commands/assistant 小助手引擎已移出首屏，openAssistant 时 RP_LAZY.ensureGroup("assistant") 按需加载 -->
+
 <script src="rp/worldsim.js"></script>
 <script src="rp/worldline.js"></script>
 <script src="rp/gift.js"></script>
@@ -203,12 +237,12 @@ try{ document.getElementById("tbasst").innerHTML = icon("asst-logo",34); documen
 <script src="rp/ppa.js"></script>
 <script src="rp/modeltags.js"></script>
 <script src="rp/heartbeat.js"></script>
-<!-- theme.js 已在头部第 18 行加载（首屏防闪），此处原重复加载已删（aibox P1） -->
+
 <script src="rp/checkin.js"></script>
 <script src="rp/album.js"></script>
 <script src="rp/beats.js"></script>
 <script src="rp/zonestore.js"></script>
-<!-- PF-6 步骤1：rp/epistemic.js 已整文件并入 rp/emotion.js（原相邻一行），首屏静态 script 179 -->
+
 <script src="rp/emotion.js"></script>
 <script src="rp/status.js"></script>
 <script src="rp/action.js"></script>
@@ -222,9 +256,26 @@ try{ document.getElementById("tbasst").innerHTML = icon("asst-logo",34); documen
 <script src="rp/adjudicate.js"></script>
 <script src="rp/wiring.js"></script>
 <script src="rp/relation_archive.js"></script>
-<!-- PF-5b 归档窗口纯逻辑：只定义函数、调用时才读 nd_chatarc_，与 app_chat_core.js 无载入期依赖；
-     放 rp/* 段末（js/app_chat_core.js 之前）保持逻辑模块先于 UI 分段。 -->
+
 <script src="rp/chatarc.js"></script>
+END-STARTUP-SOURCES -->
+<!-- PF-6: rp/study.js / epub / study_visual / app_study and classic tutors remain in studyui.
+     backup* remains in backup; commands/assistant remains in assistant.
+     theme.js is loaded in head once; epistemic is part of emotion.
+     PF-5b: chatarc stays before app_chat_core, with no load-time archive reads. -->
+<script src="startup.js"></script>
+<script src="rp/plotbranch.js"></script>
+<script src="rp/worldtick.js"></script>
+<script src="rp/worldrules.js"></script>
+<script src="rp/divergence.js"></script>
+<script src="rp/zones.js"></script>
+<script src="rp/study_exam.js"></script>
+<script src="rp/shortcuts.js"></script>
+<script src="rp/tavern_skin.js"></script>
+<script src="rp/imagepack.js"></script>
+<script src="rp/memoryslots.js"></script>
+<script src="rp/components.js"></script>
+<script src="rp/stage_state.js"></script>
 <script src="js/app_core.js"></script>
 <script src="js/app_shelf.js"></script>
 <script src="js/app_rundata.js"></script>
@@ -256,6 +307,10 @@ try{ document.getElementById("tbasst").innerHTML = icon("asst-logo",34); documen
 <script src="js/app_diag.js"></script>
 <script src="js/app_navswipe.js"></script>
 <script src="js/app_prefrank.js"></script>
+<script src="js/app_bgm.js"></script>
+<script src="js/app_theater_face.js"></script>
+<script src="js/app_pcomments.js"></script>
+<script src="js/app_theater_light.js"></script>
 <script src="app.js"></script>
 <!-- PF-6：fspk_* 剧本包已移出首屏，导入/分享/打开导入书时 RP_LAZY.ensureGroup("fspk") 按需加载（已有导入包时 idle 预热） -->
 <script src="js/a11y.js"></script>

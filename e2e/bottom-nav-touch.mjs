@@ -47,7 +47,7 @@ async function newPage(browser, { fontScale = 1, viewport = { width: 360, height
   page.on("pageerror", (e) => errors.push(e.message));
   await page.addInitScript((fs) => {
     localStorage.setItem("nd_onboarded", "1");
-    localStorage.setItem("nd_home_v11", "0");
+    localStorage.setItem("nd_world_v1", JSON.stringify({runId: "honglou_full", name: "浮生"}));
     localStorage.setItem("nd_api_cfg_v1", JSON.stringify({ base: "https://llm.test/v1", key: "sk-test", model: "test-model" }));
     localStorage.setItem("nd_font_scale", String(fs));
   }, fontScale);

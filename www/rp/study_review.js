@@ -10,7 +10,6 @@ var ND = root && root.ND_STUDY;
 if(!ND || !ND._internal || !ND._internal.ext) return;
 var I = ND._internal;
 var ext = I.ext;
-var CARD_SOURCES = I.CARD_SOURCES;
 var clone = I.clone;
 var findStepById = I.findStepById;
 var lessonById = I.lessonById;
@@ -24,21 +23,84 @@ var standardConclusion = I.standardConclusion;
 var studyDayKey = I.studyDayKey;
 var tutorPersonaFor = I.tutorPersonaFor;
 var DAY = I.DAY;
-var FSRS_KEY = I.FSRS_KEY;
-var FSRS_TARGET_RETENTION = I.FSRS_TARGET_RETENTION;
 var rawGetKey = I.rawGetKey;
 var writeKey = I.writeKey;
+var progressKey = I.progressKey;
+var durableSavedForKey = I.durableSavedForKey;
 var FSRS_W = [0.4, 0.6, 2.4, 5.8, 4.93, 0.94, 0.86, 0.01, 1.49, 0.14, 0.94, 2.18, 0.05, 0.34, 1.26, 0.29, 2.61];
+
+/* Step 5 C3：P1-r2 常量（闪卡来源/错题分类/teachback/FSRS/学科视角）迁入本文件
+ *（原 rp/study.js），经桥回填供门面 getter 与其他模块取用。 */
+var FSRS_KEY = "nd_study_fsrs_v1";
+var TEACHBACK_MIN_CHARS = 18;
+var FSRS_TARGET_RETENTION = 0.9;
+var CARD_SOURCES = { classroom: "课堂", mistake: "错题", manual: "手写" };
+var WRONG_KINDS = {
+  value: "数值或单位",
+  concept: "概念混淆",
+  direction: "方向相反",
+  incomplete: "表述不完整",
+  other: "其他"
+};
+var WRONG_KIND_ORDER = ["value", "concept", "direction", "incomplete", "other"];
+
+/* ---------- 导师学科视角层 ---------- */
+var SUBJECT_FAMILY = {
+  "伦理学": "humanities", "哲学": "humanities", "史学": "humanities",
+  "古典诗歌": "literature", "宋词": "literature", "现代文学": "literature",
+  "光学": "science", "相对论": "science", "物理学方法": "science",
+  "化学": "science", "演化论": "science", "可计算性": "formal"
+};
+var SUBJECT_LENSES = {
+  science: {
+    label: "自然科学",
+    primary: ["定义与量", "可检验预测", "条件与边界"],
+    evidenceStandard: "先给出量与单位，再说条件和可检验的预测；解释必须能指出看错会看到什么现象。",
+    signatureQuestions: ["这个量是怎么定义的？", "如果这个说法错了，会看到什么不同的现象？", "这个结论在什么条件下失效？"],
+    transferTasks: ["换一组数字重算一遍", "指出一处证据不足并说明还需要什么"]
+  },
+  literature: {
+    label: "文学",
+    primary: ["原文语句", "处境与语气", "读者感受"],
+    evidenceStandard: "先回到原文的具体语句，再说这句在什么处境下这样说；不把后人的评点当作原文事实。",
+    signatureQuestions: ["原文哪一句支撑你的判断？", "如果把这一句换掉，意思会变在哪里？", "这是作者说的，还是叙述者或人物说的？"],
+    transferTasks: ["换一段原文，用同一方法读", "为你的判断补一处原文依据"]
+  },
+  humanities: {
+    label: "人文与史学",
+    primary: ["关系与行动", "史料出处", "争议与边界"],
+    evidenceStandard: "把观点放回具体关系与行动中检验，并说明依据来自哪一层材料；有争议就标明争议。",
+    signatureQuestions: ["这句话在什么关系里成立？", "依据来自本人著述、弟子辑录，还是后世观点？", "有没有相反的材料？"],
+    transferTasks: ["换一个处境，用同一标准判断", "给结论补一条可核出处"]
+  },
+  formal: {
+    label: "形式科学",
+    primary: ["定义", "步骤可复现", "反例"],
+    evidenceStandard: "先写清定义与前提，再让每一步可复现；结论要么给出证明，要么给出反例。",
+    signatureQuestions: ["这一步用了哪个定义？", "换一个输入还成立吗？", "能不能构造一个反例？"],
+    transferTasks: ["用同一方法算一个新输入", "找出一个边界反例"]
+  },
+  general: {
+    label: "通用",
+    primary: ["用自己的话", "具体例子", "边界"],
+    evidenceStandard: "先用自己的话说清结论，再给一个具体例子，最后说它在哪儿不成立。",
+    signatureQuestions: ["能不能不用术语讲一遍？", "举一个生活里的例子？", "什么情况下这条不成立？"],
+    transferTasks: ["换一个例子重讲", "指出一个容易混淆的说法"]
+  }
+};
+ext.CARD_SOURCES = CARD_SOURCES;
+ext.FSRS_KEY = FSRS_KEY;
+ext.FSRS_TARGET_RETENTION = FSRS_TARGET_RETENTION;
+ext.TEACHBACK_MIN_CHARS = TEACHBACK_MIN_CHARS;
+ext.WRONG_KINDS = WRONG_KINDS;
+ext.WRONG_KIND_ORDER = WRONG_KIND_ORDER;
+ext.SUBJECT_FAMILY = SUBJECT_FAMILY;
+ext.SUBJECT_LENSES = SUBJECT_LENSES;
 var CREW_ROLES = I.CREW_ROLES;
 var REVIEW_LADDER = I.REVIEW_LADDER;
 var REVIEW_MAX_DAYS = I.REVIEW_MAX_DAYS;
 var REVIEW_DAILY_BUDGET = I.REVIEW_DAILY_BUDGET;
 var REVIEW_GRADES = I.REVIEW_GRADES;
-var TEACHBACK_MIN_CHARS = I.TEACHBACK_MIN_CHARS;
-var WRONG_KINDS = I.WRONG_KINDS;
-var WRONG_KIND_ORDER = I.WRONG_KIND_ORDER;
-var SUBJECT_FAMILY = I.SUBJECT_FAMILY;
-var SUBJECT_LENSES = I.SUBJECT_LENSES;
 var callLLM = I.callLLM;
 var resolvePurposeCfg = I.resolvePurposeCfg;
 var parseVerdict = I.parseVerdict;
@@ -173,7 +235,7 @@ function addMistakeCard(entryId, now){
   var dup = (s.reviews || []).filter(function(r){
     return r && r.source === "mistake" && r.entryId === entry.id && r.status === "pending";
   })[0];
-  if(dup) return { ok: true, duplicate: true, card: clone(dup), durableSaved: true };
+  if(dup) return { ok: true, duplicate: true, card: clone(dup), durableSaved: durableSavedForKey(progressKey(L.id)) };
   var v = variantQuestionFor(L, kp, entry);
   var step = findStepById(L, v.stepId) || (kp.steps || [])[0];
   var card = {
@@ -243,7 +305,7 @@ function updateManualCard(lessonId, cardId, patch, now){
   if(patch.standard != null){ next.standard = String(patch.standard).trim().slice(0, 600); changed = changed || next.standard !== card.standard; }
   if(next.back === "") return { ok: false, error: "背面不能为空。" };
   if(next.front === "") return { ok: false, error: "正面不能为空。" };
-  if(!changed) return { ok: true, duplicate: true, card: clone(card), durableSaved: true };
+  if(!changed) return { ok: true, duplicate: true, card: clone(card), durableSaved: durableSavedForKey(progressKey(id)) };
   /* 内容版本与旧通过记录分开；排期保留，但旧内容的历史不用于新版本 FSRS。 */
   var oldVersion = String(card.contentVersion || "");
   (next.history || []).forEach(function(h){ if(h && !h.contentVersion) h.contentVersion = oldVersion; });
@@ -306,7 +368,7 @@ function sampleVerify(lessonId, opts){
   var s = L ? readSession(L.id) : null;
   if(!L || !s) return { ok: false, error: "课程进度不存在。" };
   var cards = (s.reviews || []).filter(function(c){ return c && c.status === "pending"; });
-  if(!cards.length) return { ok: true, deckId: L.id, sampled: 0, okCount: 0, bad: 0, items: [], durableSaved: true };
+  if(!cards.length) return { ok: true, deckId: L.id, sampled: 0, okCount: 0, bad: 0, items: [], durableSaved: durableSavedForKey(progressKey(L.id)) };
   var ratio = Math.max(0.05, Math.min(1, opts.ratio == null ? 0.2 : Number(opts.ratio)));
   var seed = String(opts.seed || studyDayKey(now));
   var ordered = cards.slice().sort(function(a, b){
@@ -1111,7 +1173,7 @@ function gradeReview(lessonId, reviewId, grade, now, opts){
   if(card.kpId && !ks){ ks = { state: "new", hints: 0, attempts: 0, explained: false, verified: false }; s.kps[card.kpId] = ks; }
   /* 自评只改排期：不升级掌握，也不把客观证据抹掉。 */
   s.lastReviewAt = now;
-  var gsave = dup ? { durableSaved: true } : save(s);
+  var gsave = dup ? { durableSaved: durableSavedForKey(progressKey(lessonId)) } : save(s);
   var out = {
     ok: true,
     lessonId: lessonId,
@@ -1122,6 +1184,7 @@ function gradeReview(lessonId, reviewId, grade, now, opts){
     due: card.due,
     state: ks ? ks.state : (card.source === "manual" ? "manual" : "new"),
     grade: grade,
+    duplicate: dup,
     durableSaved: gsave.durableSaved
   };
   if(dup) out.skipped = "dup";
@@ -1193,7 +1256,7 @@ function answerReviewCardInner(lessonId, reviewId, text, now, opts){
         ok: true, duplicate: true, verdict: dupEv.verdict, correct: dupEv.verdict === "correct",
         feedback: attemptFeedback(dupEv.verdict, dupJ.feedback, dupEv.judgeSource || dupJ.judgeSource, {}),
         mastery: masteryStateOf(s, L, dupEv.kpId, now),
-        card: dupCard ? clone(dupCard) : null, durableSaved: true,
+        card: dupCard ? clone(dupCard) : null, durableSaved: durableSavedForKey(progressKey(L.id)),
         evidenceId: dupEv.id, attemptId: attemptId
       });
     }
@@ -1528,7 +1591,7 @@ function submitTeachback(lessonId, text, now, opts){
   if(dup) return Promise.resolve({
     ok: true, duplicate: true, verdict: dup.verdict, pendingJudge: !!dup.pendingJudge,
     missing: (dup.missingCriteria || []).slice(), feedback: (dup.judgements && dup.judgements[dup.judgements.length - 1] || {}).feedback || "",
-    retellPrompt: dup.teachbackGap || "", evidenceId: dup.id, kpId: dup.kpId, durableSaved: true
+    retellPrompt: dup.teachbackGap || "", evidenceId: dup.id, kpId: dup.kpId, durableSaved: durableSavedForKey(progressKey(id))
   });
   var rule = (t.step.verify && t.step.verify.expect) ? t.step.verify.expect : t.step.expect;
   var ev = {
@@ -1803,6 +1866,12 @@ function buildWrongRetryJudgePrompt(L, kp, retry, answerText){
   ].join("\n");
 }
 
+/** 错题重练提交：规则题当场判，开放题交 LLM 判（不可用则 pendingJudge）；结果写回课次 evidence。
+ * @param {string} lessonId @param {string} retryId @param {string} text 重练答案
+ * @param {number} [now] @param {{ attemptId?: string, seenConclusion?: boolean }} [opts]
+ * @returns {Promise<{ ok: boolean, error?: string, stale?: boolean, duplicate?: boolean, verdict?: string,
+ *   pendingJudge?: boolean, judgeSource?: string, feedback?: string, entry?: any|null, resolved?: boolean,
+ *   evidenceId?: string, durableSaved?: boolean }>} 调用方按 ok/error/stale/resolved 分支，不要依赖其它字段必存在 */
 function submitWrongRetry(lessonId, retryId, text, now, opts){
   now = now || Date.now();
   opts = opts || {};
@@ -1819,7 +1888,7 @@ function submitWrongRetry(lessonId, retryId, text, now, opts){
   var dup = findAttemptEvidence(s, attemptId);
   if(dup) return Promise.resolve({ ok: dup.verdict === "correct", duplicate: true, verdict: dup.verdict,
     feedback: "这次已经记下，不重复排期。", entry: wrongEntryById(retry.entryId, now),
-    evidenceId: dup.id, durableSaved: true });
+    evidenceId: dup.id, durableSaved: durableSavedForKey(progressKey(L.id)) });
   var kp = null;
   (L.kps || []).forEach(function(k){ if(k.id === retry.kpId) kp = k; });
   if(!kp) return Promise.resolve({ ok: false, error: "这个知识点已经不存在。" });

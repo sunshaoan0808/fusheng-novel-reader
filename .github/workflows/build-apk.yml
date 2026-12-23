@@ -117,6 +117,8 @@ jobs:
           OVERRIDE_VCODE: ${{ inputs.vcode }}
           PACKAGE_SUFFIX: ${{ inputs.suffix }}
           DEV_PROXY_TOKEN: ${{ secrets.DEV_PROXY_TOKEN }}
+          # 可选生图默认种子（JSON: {name,base,key,model}）；build.sh 会注入构建树并重建 startup.js
+          IMG_SEED_JSON: ${{ secrets.IMG_SEED_JSON }}
         run: |
           set -euo pipefail
           if [ -n "${OVERRIDE_VCODE:-}" ]; then

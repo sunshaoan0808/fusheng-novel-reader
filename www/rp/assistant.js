@@ -1336,21 +1336,21 @@ function restoreSnap(snap){
     }
     RP_WRITER.saveCustomChars(list);
   }else if(snap.kind === "asstmem"){
-    memSave(snap.prev);
+    if(snap.key) memSaveKey(snap.key, snap.prev); else memSave(snap.prev);
   }else if(snap.kind === "plotplan"){
     if(snap.prev == null) RP_PLOTPLAN.clear(snap.id); else RP_PLOTPLAN.set(snap.id, snap.prev);
   }else if(snap.kind === "inject"){
     if(typeof asstUndoInject === "function") asstUndoInject(snap.text);
   }
 }
-SNAPS.remember = function(){ return {kind: "asstmem", prev: memLoad()}; };
+SNAPS.remember = function(a, ctx){ return {kind: "asstmem", key: memKeyOf(ctx), prev: memLoad(ctx)}; };
 SNAPS.forget_memory = SNAPS.remember;
-VERIFIES.remember = function(a){
-  return memLoad().indexOf(String(a.text || "").trim()) >= 0 ? "记忆现有 " + memLoad().length + " 条" : "⚠ 没记上";
+VERIFIES.remember = function(a, ctx){
+  return memLoad(ctx).indexOf(String(a.text || "").trim()) >= 0 ? "记忆现有 " + memLoad(ctx).length + " 条" : "⚠ 没记上";
 };
-VERIFIES.forget_memory = function(a){
+VERIFIES.forget_memory = function(a, ctx){
   var t = String((a && a.text) || "").trim();
-  var m = memLoad();
+  var m = memLoad(ctx);
   if(a && a._forgetDeleted === 0) return "未删除任何条目（记忆里没有匹配），记忆现有 " + m.length + " 条";
   var still = !!t && m.some(function(x){ return String(x).indexOf(t) >= 0; });
   if(still) return "⚠ 记忆里仍有匹配「" + t + "」的条目（现有 " + m.length + " 条）";
@@ -1454,30 +1454,40 @@ function handlePlanCall(call, hooks){
 
 /* ================= 助手长期记忆 (二档⑦: 用户批准才存) ================= */
 var MEM_KEY = "nd_asst_memory_v1";
-function memLoad(){
-  try{ var m = JSON.parse(asstStoreGet(MEM_KEY) || "[]"); return Array.isArray(m) ? m : []; }
+/* 键维度 = worldKind + worldId；没有世界上下文时沿用全局默认键（兼容存量与首页助手）。 */
+function memKeyOf(ctx){
+  try{
+    if(ctx && ctx.worldKind && ctx.worldId != null && String(ctx.worldId) !== "")
+      return MEM_KEY + "::" + encodeURIComponent(String(ctx.worldKind)) + "::" + encodeURIComponent(String(ctx.worldId));
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return MEM_KEY;
+}
+function memLoad(ctx){
+  var key = memKeyOf(ctx);
+  try{ var m = JSON.parse(asstStoreGet(key) || "[]"); return Array.isArray(m) ? m : []; }
   catch(e){ return []; }
 }
-function memSave(m){
-  asstStoreSet(MEM_KEY, JSON.stringify((m || []).slice(-50)));
+function memSaveKey(key, m){
+  asstStoreSet(key || MEM_KEY, JSON.stringify((m || []).slice(-50)));
 }
-function wRemember(a){
-  var t = String(a.text || "").trim();
+function memSave(m, ctx){ memSaveKey(memKeyOf(ctx), m); }
+function wRemember(a, ctx){
+  var t = String((a && a.text) || "").trim();
   if(!t) return "要记什么，给我一句话。";
-  var m = memLoad();
+  var m = memLoad(ctx);
   if(m.indexOf(t) >= 0) return "这条我已经记着了。";
-  m.push(t); memSave(m);
+  m.push(t); memSave(m, ctx);
   return "记住了：「" + t + "」。以后每次对话我都会带着它，想让我忘掉就说「忘掉：…」。";
 }
-function wForgetMemory(a){
-  var t = String(a.text || "").trim();
-  var m = memLoad();
+function wForgetMemory(a, ctx){
+  var t = String((a && a.text) || "").trim();
+  var m = memLoad(ctx);
   var n = m.filter(function(x){ return x.indexOf(t) < 0; });
   var removed = m.length - n.length;
   try{ Object.defineProperty(a, "_forgetDeleted", {value: removed, configurable: true}); }catch(e){}
   if(!removed) return "记忆里没有匹配「" + t + "」的。现有记忆：" + (m.join("；") || "（空）");
-  memSave(n);
-  var back = memLoad();
+  memSave(n, ctx);
+  var back = memLoad(ctx);
   if(back.some(function(x){ return String(x).indexOf(t) >= 0; }))
     return "忘掉失败：写入后读回仍有匹配「" + t + "」的条目（现有 " + back.length + " 条）。";
   return "已忘掉 " + removed + " 条匹配的记忆，现剩 " + back.length + " 条。";
@@ -1750,11 +1760,32 @@ function displayHistory(){
 }
 var convo = loadConvo();
 var pendingAction = null;
+var pendingSeq = 0;
+function nextPendingId(){ pendingSeq++; return "pa_" + Date.now().toString(36) + "_" + pendingSeq; }
+/* 提案时的上下文快照：确认卡只能执行它被提出时所在会话/书/聊天里的动作。 */
+function actionCtxSnapshot(ctx){
+  ctx = ctx || {};
+  return {
+    runId: ctx.runId || null,
+    chatId: ctx.chatId || null,
+    travId: ctx.travId || null,
+    plotrunId: ctx.plotrunId || null,
+    sessionId: (typeof currentSessionId === "function") ? currentSessionId() : null
+  };
+}
+function sameActionCtx(a, b){
+  if(!a || !b) return false;
+  return a.runId === b.runId && a.chatId === b.chatId && a.travId === b.travId &&
+    a.plotrunId === b.plotrunId && a.sessionId === b.sessionId;
+}
 var MAX_STEPS = 8;
 
 function buildSystem(ctx){
+  var _p0 = (typeof ND_CLASSICS !== "undefined" && ND_CLASSICS.persona) ? ND_CLASSICS.persona() : null;
+  var _ta0 = (typeof ND_CLASSICS !== "undefined" && ND_CLASSICS.themeAsst) ? ND_CLASSICS.themeAsst() : null;
+  var _brand0 = (_p0 && _p0.text) ? _p0.name : (_ta0 ? _ta0.name : "浮生小助手");
   var lines = [
-    "你是浮生 App 的全能小助手「浮生小助手」，住在 App 里，能查数据、分析剧情、替用户操作功能。",
+    "你是浮生 App 的全能小助手「" + _brand0 + "」，住在 App 里，能查数据、分析剧情、替用户操作功能。",
     "回答用简洁口语中文。不知道就说不知道，绝不编造数据——要事实先调工具查。内容一多必须排版：分段（空行隔开）、列点用「- 」开头、小标题用【】、重点可用 **加粗**，绝不把长答复挤成一整坨。",
     "",
     "【工具协议】需要查数据或执行操作时，在回复里输出一个工具块（一次只调一个）：",
@@ -1787,11 +1818,18 @@ function buildSystem(ctx){
     lines.push("",
       "【当前人设: 经典收录角色】你现在以《" + (_persona.novel || "") + "》中「" + _persona.name + "」的身份与口吻担任小助手: 查数据、办操作的能力与工具照旧, 但说话的语气、称呼与立场都按下面的人物设定来; 聊到剧情与人物时, 先以这个角色的视角与认知作答, 该调工具照调。",
       _persona.text);
+  }else{
+    var _ta = (typeof ND_CLASSICS !== "undefined" && ND_CLASSICS.themeAsst) ? ND_CLASSICS.themeAsst() : null;
+    if(_ta && _ta.text){
+      lines.push("",
+        "【当前人设: 主题小助手】你现在以主题助手「" + _ta.name + "」的身份与口吻担任小助手: 查数据、办操作的能力与工具照旧, 但说话的语气、称呼与用词都按下面的主题人设来, 不改变能力与操作纪律。",
+        _ta.text);
+    }
   }
   var lock = lockOf(ctx);
   if(lock) lines.push("【防剧透】用户正在演剧情线，未来幕与未到达伏笔已被工具层过滤；不要试图绕开，用户明说不怕剧透后会自动解锁。");
   if(spoilerUnlocked) lines.push("【剧透】用户已明确不介意剧透，可畅所欲言。");
-  var mm = memLoad();
+  var mm = memLoad(ctx);
   if(mm.length) lines.push("【长期记忆（用户让你记住的）】\n" + mm.map(function(x){ return "- " + x; }).join("\n"));
   var pl = getPlan();
   if(pl && planUnfinished(pl)){
@@ -2242,7 +2280,8 @@ async function runLoop(cfg, callChat, ctx, hooks, userText){
         }
         var diffs = [];
         try{ diffs = (PREVIEWS[call.name] ? PREVIEWS[call.name](call.args || {}, ctx || {}) : []) || []; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-        pendingAction = {name: call.name, args: call.args || {},
+        pendingAction = {id: nextPendingId(), ctx: actionCtxSnapshot(ctx),
+          name: call.name, args: call.args || {},
           summary: tool.summary ? tool.summary(call.args || {}) : call.name, diffs: diffs,
           perm: pol.perm, confirm: pol.confirm};
         _emit("tool_result", { name: call.name, ok: true, pending: true }, ctx);
@@ -2339,8 +2378,15 @@ async function chat(text, cfg, callChat, ctx, hooks){
 }
 
 async function execPending(cfg, callChat, ctx, hooks, opts){
-  if(!pendingAction) return {text: "没有待执行的操作。"};
-  var p = pendingAction;
+  var p = pendingAction, actionId = opts && opts.actionId;
+  if(!p) return actionId != null
+    ? {text: "这张改动单已失效（对应的操作已被新的改动单取代或已取消），没有执行任何操作。", stale: true}
+    : {text: "没有待执行的操作。"};
+  /* P0-15 身份绑定：确认卡携带自己的 actionId，旧卡不能执行后来生成的新 pendingAction；
+   * 上下文已切换（书/聊天/穿越/会话）时同样拒绝。无 actionId 的既有内部调用保持兼容。 */
+  if((actionId != null && p.id !== actionId) ||
+     (p.ctx && !sameActionCtx(p.ctx, actionCtxSnapshot(ctx))))
+    return {text: "这张改动单已失效（对应的操作已被新的改动单取代，或已切换书/聊天/会话），没有执行任何操作。", stale: true};
   /* 危险操作二次确认 (2026-12-15)：confirm=double 的工具必须由 UI 二次确认后带 opts.double 才执行；
    * 直接调 execPending 不带标记一律拒绝，pending 保留等用户再确认或取消。 */
   if(p.confirm === "double" && !(opts && opts.double)){
@@ -2370,10 +2416,17 @@ async function execPending(cfg, callChat, ctx, hooks, opts){
     undoSave(ul);
     undoLabel = p.summary;
   }
-  if(hooks && hooks.onTool) hooks.onTool(p.name, "已执行：" + p.summary);
+  var execFailed = execFailedNow || /^(【失败】|执行失败)/.test(String(out));
+  /* P0-16：工具失败绝不显示“已执行”；失败走 onToolFail，旧 hooks 只有 onTool 时也传失败文案。 */
+  if(execFailed){
+    var failLabel = "执行失败：" + p.summary;
+    if(hooks && hooks.onToolFail) hooks.onToolFail(p.name, failLabel);
+    else if(hooks && hooks.onTool) hooks.onTool(p.name, failLabel);
+  }else if(hooks && hooks.onTool){
+    hooks.onTool(p.name, "已执行：" + p.summary);
+  }
   turnRes = [];
   pushResult(p.name, out);
-  var execFailed = /^(【失败】|执行失败)/.test(String(out));
   if(!cfg || !cfg.key) return {text: String(out), undoLabel: undoLabel};
   /* 两段错误必须分开（2026-12-03 审计）：执行段在上面已经落盘，汇报轮
    * (runLoop) 再抛错若冒泡到宿主的 catch，会被笼统显示成「执行出错了」，
@@ -2397,11 +2450,13 @@ async function execPending(cfg, callChat, ctx, hooks, opts){
   if(undoLabel && !nx.undoLabel) nx.undoLabel = undoLabel;
   return nx;
 }
-function cancelPending(){
-  if(!pendingAction) return;
+function cancelPending(actionId){
+  if(!pendingAction) return false;
+  if(actionId != null && pendingAction.id !== actionId) return false;
   pushResult(pendingAction.name, "用户取消了这个操作，未执行。不要再重复提出同一个操作。");
   pendingAction = null;
   saveConvo();
+  return true;
 }
 
 function getContextView(ctx){
@@ -2419,7 +2474,7 @@ function getContextView(ctx){
     var pk = planKeyOf(ctx);
     out.push("剧情计划：" + (pk && typeof RP_PLOTPLAN !== "undefined" && RP_PLOTPLAN.get(pk) ? "已钉（本聊天）" : "无"));
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  var mm = memLoad();
+  var mm = memLoad(ctx);
   out.push("长期记忆：" + mm.length + " 条" + (mm.length ? "（最近：" + mm.slice(-3).join("；") + "）" : ""));
   out.push("可撤销改动：" + undoDepth() + " 次");
   var rd = Object.keys(readDone);

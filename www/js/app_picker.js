@@ -5,6 +5,15 @@
 /* ---- P1 发现页 helpers ---- */
 function shuffle(a){ for(let i=a.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); const t=a[i]; a[i]=a[j]; a[j]=t; } return a; }
 /* P2 专辑轨道（发现页）：专辑横滑 + 新建/导入 */
+/* A1(2026-12-19 打磨): 坏数据防御。nd_albums_v1 里的专辑可能缺 cards/为 null/含
+ * null 条目（旧版残留、写入中断、手改），直取 a.cards.length / cards[0].name /
+ * cards.map 会 TypeError 崩掉整页渲染。渲染路径一律过 acards() 取干净数组;
+ * 只防崩不改盘——坏条目不反写 localStorage（数据修复不属本层职责）。 */
+function acards(a){
+const cs = a && a.cards;
+if(!Array.isArray(cs)) return [];
+return cs.filter(c=>c && typeof c === "object");
+}
 function albumRailHTML(){
 let albums = [];
 try{ albums = RP_ALBUM.list(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -19,10 +28,11 @@ let h = `<h2 class="sec">${icon("books",15)} 我的专辑 <button class="btn gho
 h += fileIn;
 h += `<div class="rail" data-xfade>`;
 h += albums.map(a=>{
-const cover = a.cards.length ? esc((a.cards[0].name || "?")[0]) : icon("books", 20);
+const cards = acards(a);
+const cover = cards.length ? esc(String(cards[0].name || "?")[0]) : icon("books", 20);
 return `<div class="railcard" onclick="albumPage('${jq(a.id)}')">`
 + `<div class="avatar">${cover}</div><div class="rn">${esc(a.name)}</div>`
-+ `<div class="rk">${a.cards.length} 张</div></div>`;
++ `<div class="rk">${cards.length} 张</div></div>`;
 }).join("");
 h += `<div class="railcard" onclick="albumCreate()"><div class="avatar">＋</div><div class="rn">新建专辑</div><div class="rk">&nbsp;</div></div>`;
 return h + `</div>`;
@@ -31,7 +41,14 @@ window.albumCreate = async ()=>{
 const name = await uiPrompt("新建专辑", "给专辑起个名字", "");
 if(name == null) return;
 let alb = null;
-try{ alb = RP_ALBUM.create(name); }catch(e){ return; }
+/* A2(2026-12-19 打磨): 旧版 create 抛错(如存储被禁/配额爆)直接静默 return,
+ * 用户点了「＋新建」无任何反应; create 返回空时 alb.id 又二次 TypeError。
+ * 失败必须可见: 统一 toast + 早退。 */
+try{ alb = RP_ALBUM.create(name); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+if(!alb || !alb.id){
+try{ rpToast("新建专辑失败：本地存储不可用"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+return;
+}
 albumPage(alb.id);
 };
 window.albumPage = (id)=>{
@@ -40,11 +57,16 @@ document.body.classList.remove("chatmode","immersive"); /* P2-1: 切页同时清
 let alb = null;
 try{ alb = RP_ALBUM.get(id); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 if(!alb){ showChatPicker(); return; }
+/* A4(2026-12-19 打磨): 同页重渲滚动保持——改名/导出后重进同页不再弹回顶部;
+ * 换专辑(键变)仍视同首次进入归零。复用 app_core 的 __scrollKeep* 机制,
+ * 与 showChatPicker("picker") 的页键互斥, 天然不误保。 */
+const __kp = __scrollKeepBegin("album:" + id);
+const cards = acards(alb);
 titleEl.textContent = alb.name;
-subEl.textContent = `共 ${alb.cards.length} 张卡 · 纯本地`;
+subEl.textContent = `共 ${cards.length} 张卡 · 纯本地`;
 let grid = "";
-if(alb.cards.length){
-grid = `<div class="chargrid">` + alb.cards.map(c=>{
+if(cards.length){
+grid = `<div class="chargrid">` + cards.map(c=>{
 let sum = "";
 try{ sum = charSumFor(c.runId, c.name) || ""; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 return charCardHTML({name: c.name, tag: c.novel || "", img: charImg(c.novel, c.name), sum: sum,
@@ -62,7 +84,7 @@ view.innerHTML = `<button class="back" onclick="showChatPicker()">${icon("back")
 + `<button class="btn ghost" onclick="albumRename('${jq(id)}')">改名</button>`
 + `<button class="btn danger" onclick="albumDel('${jq(id)}')">删除</button></div>`
 + grid + `<div style="height:40px"></div>`;
-try{ window.scrollTo(0,0); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+try{ __scrollKeepEnd(__kp); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 };
 window.albumPick = (id)=>{
 __backAction = ()=>albumPage(id);
@@ -70,10 +92,13 @@ document.body.classList.remove("chatmode","immersive"); /* P2-1: 切页同时清
 let alb = null;
 try{ alb = RP_ALBUM.get(id); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 if(!alb){ showChatPicker(); return; }
+/* A4: 加卡页同样同页重渲保持(albumAdd 加完卡重渲不再弹顶); 与专辑页键分离,
+ * 专辑页→加卡页互视为首次进入归零。 */
+const __kp = __scrollKeepBegin("pick:" + id);
 titleEl.textContent = "加卡到专辑"; subEl.textContent = `「${alb.name}」· 点 ＋ 加入`;
 const cs = allChars();
 const inMap = {};
-alb.cards.forEach(c=>{ inMap[c.runId + "|" + c.name] = 1; });
+acards(alb).forEach(c=>{ inMap[c.runId + "|" + c.name] = 1; });
 view.innerHTML = `<button class="back" onclick="albumPage('${jq(id)}')">${icon("back")} 返回专辑</button>`
 + `<div class="chargrid">` + cs.map(c=>{
 const has = inMap[c.runId + "|" + c.name];
@@ -85,12 +110,22 @@ oncard: has ? "" : `albumAdd('${jq(id)}','${jq(c.runId)}','${jq(c.name)}')`,
 ops: has ? `<button disabled>已加入</button>`
 : `<button class="go" onclick="event.stopPropagation();albumAdd('${jq(id)}','${jq(c.runId)}','${jq(c.name)}')">＋ 加入</button>`});
 }).join("") + `</div><div style="height:40px"></div>`;
-try{ window.scrollTo(0,0); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+try{ __scrollKeepEnd(__kp); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 };
 window.albumAdd = (id, runId, name)=>{
-let ok = false;
-try{ ok = RP_ALBUM.addCard(id, runId, name); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-try{ rpToast(ok ? `已加入专辑` : `已经在专辑里了`); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+let ok = false, failed = false;
+/* A6/A7(2026-12-19 打磨): 旧版把「抛错」和「重复卡」混成 ok=false 一律报
+ * 「已经在专辑里了」, 状态误报; 且 addCard 返回 true 只代表内存加成功,
+ * setItem 抛错被 album 层吞掉(配额)时 toast 谎报「已加入」。失败路径逐一
+ * 验盘, toast 与落盘事实一致。 */
+try{ ok = RP_ALBUM.addCard(id, runId, name); }catch(e){ failed = true; console.warn('[fusheng]', e && e.message || e); }
+if(ok){
+try{
+const chk = RP_ALBUM.get(id);
+if(!(chk && acards(chk).some(c=>c.runId===runId && c.name===name))) failed = true;
+}catch(e){ failed = true; console.warn('[fusheng]', e && e.message || e); }
+}
+try{ rpToast(failed ? "加卡失败：本地存储不可用" : (ok ? `已加入专辑` : `已经在专辑里了`)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 albumPick(id);
 };
 window.albumRemoveCard = (id, runId, name)=>{
@@ -114,7 +149,8 @@ showChatPicker();
 window.albumExport = (id)=>{
 let data = null, alb = null;
 try{ alb = RP_ALBUM.get(id); data = RP_ALBUM.exportData(id); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-if(!data) return;
+/* A5(2026-12-19 打磨): get/exportData 抛错(坏 cards)时旧版静默 return, 点「导出」毫无反应。失败必须可见。 */
+if(!data){ try{ rpToast("导出失败：专辑数据不可读"); }catch(e){ console.warn("[fusheng]", e && e.message || e); } return; }
 downloadJson(`专辑-${alb.name}.json`, data);
 try{ rpToast("专辑已导出"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 };
@@ -122,11 +158,22 @@ window.albumImportFile = (input)=>{
 const f = input.files && input.files[0];
 if(!f) return;
 const rd = new FileReader();
+/* A3(2026-12-19 打磨): 旧版只挂 onload。文件读盘失败(权限/拔盘/坏文件)时
+ * onload 永不触发——无提示、input.value 不复位, 同一文件重选不再触发
+ * change, 导入入口直接死掉。补 onerror: 提示 + 复位。 */
+rd.onerror = ()=>{
+try{ rpToast("导入失败：无法读取文件"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+try{ input.value = ""; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+};
 rd.onload = ()=>{
 try{
 const obj = JSON.parse(rd.result);
 const r = RP_ALBUM.importData(obj);
-try{ rpToast(`已导入专辑，收录 ${r.added} 张卡${r.skipped ? `（${r.skipped} 张跳过）` : ""}`); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+/* A7(2026-12-19 打磨): 配额场景 importData 的落盘会被 album 层静默吞掉,
+ * 旧版照样弹「已导入」——验盘后再定 toast。 */
+let landed = false;
+try{ landed = !!RP_ALBUM.get(r.albumId); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+try{ rpToast(landed ? `已导入专辑，收录 ${r.added} 张卡${r.skipped ? `（${r.skipped} 张跳过）` : ""}` : "导入失败：本地存储写入失败"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }catch(e){ rpToast("导入失败：不是有效的专辑文件"); }
 input.value = "";
 showChatPicker();
@@ -327,9 +374,29 @@ let b = document.getElementById("tobottom");
 if(!b){
 b = document.createElement("button");
 b.id = "tobottom"; b.setAttribute("aria-label","回到底部"); b.textContent = "↓";
-b.onclick = ()=>{ const l = document.getElementById("chatlog"); if(l){ try{ if(typeof streamFollowResume === "function") streamFollowResume(l); markProgScroll(); }catch(e){ console.warn('[fusheng]', e && e.message || e); } if(typeof l.scrollTo === "function") l.scrollTo({top:l.scrollHeight, behavior:"auto"}); else l.scrollTop = l.scrollHeight; } };
+b.onclick = ()=>{ try{ if(typeof window.scrollChatToBottom === "function"){ window.scrollChatToBottom({all:true}); return; } }catch(e){} const l = document.getElementById("chatlog"); if(l){ try{ if(typeof streamFollowResume === "function") streamFollowResume(l); markProgScroll(); }catch(e){} if(typeof l.scrollTo === "function") l.scrollTo({top:l.scrollHeight, behavior:"auto"}); else l.scrollTop = l.scrollHeight; } };
 wrap.appendChild(b);
 }
+/* 统一回到底部入口：可选先把整段历史一次性渲染完（不再受首屏 12 条/分批 prepend 影响），
+ * 再在后续布局/历史批次的 2.5s 窗口内持续钉底，确保按钮到的是整段对话的真正末尾。 */
+if(typeof window !== "undefined") window.scrollChatToBottom = function(opts){
+  const l = document.getElementById("chatlog"); if(!l) return;
+  window.__forceBottomUntil = Date.now() + 2500;
+  try{ if(typeof streamFollowResume === "function") streamFollowResume(l); markProgScroll(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{
+    if(opts && opts.all && typeof renderChat === "function"){
+      renderChat(true, {all:true, force:true, noAnim:true});
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  const go = ()=>{
+    const el = document.getElementById("chatlog"); if(!el) return;
+    try{ markProgScroll(); }catch(e){}
+    try{ if(typeof el.scrollTo === "function") el.scrollTo({top:el.scrollHeight, behavior:"auto"}); else el.scrollTop = el.scrollHeight; }catch(e){ try{ el.scrollTop = el.scrollHeight; }catch(e2){} }
+  };
+  go();
+  try{ requestAnimationFrame(go); }catch(e){}
+  setTimeout(go, 60); setTimeout(go, 300); setTimeout(go, 900); setTimeout(go, 1800);
+};
 /* P1-8: 回到底部锚点复用 CSS 高度变量；仅 ResizeObserver 量底栏。 */
 }
 function attachHeadHide(){
@@ -462,8 +529,23 @@ try{
     st.innerHTML = `<span class="immstrip-ph">说点什么…</span><span class="immstrip-go" aria-hidden="true">${icon("send",16)}</span>`;
     st.addEventListener("click", (e)=>{
       e.stopPropagation();
+      /* P1-r：Android 真机点细条弹键盘但输入不进——旧实现只 setTimeout(0) focus，
+       * 键盘 resize 触发的 scroll 又在 activeElement 还是 button 时把栏重新藏掉。 */
+      window.__immRestoringUntil = Date.now() + 1500;
+      try{ markProgScroll(); }catch(_){}
       setBars(true);
-      setTimeout(()=>{ const i = document.getElementById("chat_in"); if(i && !i.disabled) i.focus(); }, 0);
+      const __focusChatIn = ()=>{
+        try{
+          const i = document.getElementById("chat_in");
+          if(i && !i.disabled){
+            i.focus({preventScroll:true});
+            try{ i.click(); }catch(_2){}
+          }
+        }catch(_){}
+      };
+      setTimeout(__focusChatIn, 60);
+      setTimeout(__focusChatIn, 220);
+      setTimeout(()=>{ window.__immRestoringUntil = 0; }, 1600);
     });
     wrap.appendChild(st);
   }
@@ -540,6 +622,31 @@ log.addEventListener("touchstart", (e)=>{
  * 不藏栏。点按不解除（点按有自己的切换语义）；桌面滚动条拖拽无手势信号，
  * 栏保持可见直到用户点按——误藏（没法返回）比晚藏代价大，取舍如此。 */
 let barsArmed = false;
+let __lastUserScrollAt = 0;
+/* P1-s：用户真实滑动/滚轮意图时间戳（document 捕获，日志元素重建后也有效）。
+ * 只有真实手势/滚轮才会进入沉浸；程序化吸底、CG 图迟到落图不触发。 */
+try{
+  document.addEventListener("touchmove", function(e){
+    const l = document.getElementById("chatlog");
+    if(!l || !(e.target === l || (l.contains && l.contains(e.target)))) return;
+    __lastUserScrollAt = Date.now();
+  }, {passive:true, capture:true});
+  document.addEventListener("wheel", function(e){
+    const l = document.getElementById("chatlog");
+    if(!l || !(e.target === l || (l.contains && l.contains(e.target)))) return;
+    __lastUserScrollAt = Date.now();
+  }, {passive:true, capture:true});
+}catch(e){}
+/* P1-r：新进聊天/刚重建日志时重置进场宽限；旧聊天里滑过留下的 barsArmed=true
+ * 会让新聊天的 CG 图迟到落图/自动吸底滚动误触发隐藏底栏（只剩细条）。 */
+window.__chatEnterResetBars = function(){
+  try{
+    barsArmed = false;
+    __lastUserScrollAt = 0;
+    markProgScroll();
+    setBars(true);
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+};
 log.addEventListener("touchmove", (e)=>{
   if(barsArmed || armY == null) return;
   const t = e.touches[0];
@@ -678,7 +785,8 @@ log.addEventListener("scroll", ()=>{
    * 这行缺席（事件被真机节流吞掉）时采样照样兜底，见 ensureBarSampler。 */
   if(st !== lastST) barLastMoveAt = lastScrollEvtAt;
   const progScroll = (Date.now() - __progScrollAt) < 120;
-  if(barsArmed && !progScroll && Math.abs(st - lastST) > 8 && barsVisible){
+  const userScrolling = barsArmed || (__lastUserScrollAt && (Date.now() - __lastUserScrollAt) < 800);
+  if(userScrolling && !progScroll && !(window.__immRestoringUntil && Date.now() < window.__immRestoringUntil) && Math.abs(st - lastST) > 8 && barsVisible){
     /* 输入框聚焦时不藏底栏（键盘弹起时） */
     const ae = document.activeElement;
     const typing = !!ae && /^(INPUT|TEXTAREA)$/.test(ae.tagName || "");

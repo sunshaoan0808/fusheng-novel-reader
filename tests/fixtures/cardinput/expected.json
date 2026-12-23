@@ -1,0 +1,219 @@
+{
+  "v1": {
+    "ok": true,
+    "format": "v1",
+    "version": {
+      "detected": "v1"
+    },
+    "data": {
+      "name": "V1旧卡",
+      "description": "V1 扁平描述",
+      "personality": "安静",
+      "scenario": "旧街",
+      "first_mes": "你好 V1",
+      "mes_example": "<START>\n{{user}}: 嗨\n{{char}}: 你好",
+      "creatorcomment": "v1 作者注",
+      "character_version": "1.0",
+      "tags": [
+        "古典",
+        "旧卡"
+      ],
+      "extensions": {},
+      "unknown_legacy": {
+        "keep": true
+      }
+    },
+    "report": {
+      "version": 2,
+      "status": "converted",
+      "entries": [
+        {
+          "status": "converted",
+          "path": "unknown_legacy",
+          "source": "json",
+          "reason": "未知字段：保留原始值，不执行",
+          "rule": "unknown_field_kept"
+        }
+      ],
+      "counts": {
+        "converted": 1,
+        "degraded": 0,
+        "stripped": 0,
+        "rejected": 0,
+        "manual": 0
+      }
+    }
+  },
+  "v2": {
+    "ok": true,
+    "format": "v2",
+    "version": {
+      "detected": "v2",
+      "spec": "chara_card_v2",
+      "spec_version": "2.0"
+    },
+    "data": {
+      "name": "V2标准卡",
+      "description": "V2 描述",
+      "personality": "冷静",
+      "scenario": "夜之城",
+      "first_mes": "v2开场",
+      "mes_example": "<START>\n{{user}}: 问\n{{char}}: 答",
+      "system_prompt": "v2系统提示",
+      "post_history_instructions": "v2后置",
+      "creator_notes": "v2作者注",
+      "alternate_greetings": [
+        "备选一",
+        "备选二"
+      ],
+      "character_book": {
+        "name": "V2世界书",
+        "scan_depth": 6,
+        "token_budget": 1200,
+        "entries": [
+          {
+            "name": "咖啡馆",
+            "keys": [
+              "咖啡"
+            ],
+            "content": "街角咖啡馆",
+            "enabled": true
+          }
+        ]
+      },
+      "extensions": {
+        "foo": "bar"
+      },
+      "character_version": "2.1",
+      "creator": "测试作者",
+      "tags": [
+        "都市",
+        "赛博"
+      ],
+      "spec": "chara_card_v2",
+      "spec_version": "2.0"
+    },
+    "report": {
+      "version": 2,
+      "status": "converted",
+      "entries": [],
+      "counts": {
+        "converted": 0,
+        "degraded": 0,
+        "stripped": 0,
+        "rejected": 0,
+        "manual": 0
+      }
+    }
+  },
+  "v3": {
+    "ok": true,
+    "format": "v3",
+    "version": {
+      "detected": "v3",
+      "spec": "chara_card_v3",
+      "spec_version": "3.0"
+    },
+    "data": {
+      "name": "V3新卡",
+      "nickname": "阿新",
+      "description": "V3 描述",
+      "personality": "活泼",
+      "scenario": "未来",
+      "first_mes": "v3开场",
+      "mes_example": "<START>\n{{user}}: 早\n{{char}}: 早呀",
+      "system_prompt": "v3系统提示",
+      "post_history_instructions": "v3后置",
+      "creator_notes": "v3作者注",
+      "alternate_greetings": [
+        "V3备选"
+      ],
+      "depth_prompt": {
+        "prompt": "深层提示",
+        "role": "system",
+        "depth": 2
+      },
+      "group_only_greetings": [
+        "群开场"
+      ],
+      "assets": [
+        {
+          "type": "icon",
+          "uri": "embedded://avatar.png",
+          "name": "avatar",
+          "ext": "png"
+        }
+      ],
+      "character_book": {
+        "name": "V3世界书",
+        "entries": [
+          {
+            "name": "码头",
+            "keys": [
+              "码头"
+            ],
+            "content": "旧码头",
+            "enabled": true
+          }
+        ]
+      },
+      "extensions": {
+        "regex_scripts": []
+      },
+      "character_version": "3.0",
+      "creator": "测试作者",
+      "tags": [
+        "未来"
+      ],
+      "spec": "chara_card_v3",
+      "spec_version": "3.0"
+    },
+    "report": {
+      "version": 2,
+      "status": "converted",
+      "entries": [],
+      "counts": {
+        "converted": 0,
+        "degraded": 0,
+        "stripped": 0,
+        "rejected": 0,
+        "manual": 0
+      }
+    }
+  },
+  "conflictName": {
+    "ok": true,
+    "format": "v2",
+    "version": {
+      "detected": "v2",
+      "spec": "chara_card_v2",
+      "spec_version": "2.0"
+    },
+    "data": {
+      "name": "数据新名",
+      "description": "d",
+      "spec": "chara_card_v2",
+      "spec_version": "2.0"
+    },
+    "report": {
+      "version": 2,
+      "status": "manual",
+      "entries": [
+        {
+          "status": "manual",
+          "path": "data.name",
+          "source": "input",
+          "reason": "字段冲突：顶层 name 与 data.name 不一致，采用 data.name",
+          "rule": "data_over_root"
+        }
+      ],
+      "counts": {
+        "converted": 0,
+        "degraded": 0,
+        "stripped": 0,
+        "rejected": 0,
+        "manual": 1
+      }
+    }
+  }
+}

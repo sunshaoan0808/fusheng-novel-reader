@@ -66,6 +66,7 @@ created: Date.now()
 saveCard(card);
 return card;
 }catch(e){
+if(e && e.fatalConfig) throw e;
 throw new Error("文风抽取失败: " + e.message);
 }
 }

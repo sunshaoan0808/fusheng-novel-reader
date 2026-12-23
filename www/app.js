@@ -211,8 +211,11 @@ return `<h2 class="sec setsec" id="api_cfg_sec">连接</h2>`
 </div>` + asrSecHTML;
 };
 const buildAppearHead = ()=>`<div class="setcard"><h3>${icon("palette",16)} 命名主题</h3>
-<div class="kv">十二套中式意象色板（夜间 7 · 日间 5），纯本地，切换即时生效。每套主题自带壁纸，切换时壁纸跟着换；当前外观还能命名存成你的自定义主题。</div>
+<div class="kv">完整主题包（4 套：霓宵/锈尘/铁穹/素昼，纹理+壁纸+招牌+助手立绘整套换装）与中式意象色板（十二套：夜间 7 · 日间 5），纯本地、切换即时生效；当前外观还能命名存成你的自定义主题。</div>
 <div id="themecardsbox">${themeCardsHTML()}</div>${settingsInstantHint()}</div>
+<div class="setcard" id="asstthemecard"><h3>${icon("user",16)} 小助手换装</h3>
+<div class="kv">四套主题包（霓宵/锈尘/铁穹/素昼）预置了各自的小助手形象、名字与口吻；切换主题时自动换装。你自设的经典收录角色人设优先，不会被覆盖。</div>
+<div id="asstfollowbox">${(typeof asstFollowHTML === "function") ? asstFollowHTML() : ""}</div></div>
 <div class="setcard"><h3>${icon("type",16)} 字号</h3>
 <div class="kv">整体缩放界面文字，小 / 标准 / 大 / 特大四档，即时生效。</div>
 <div id="fontscalebox">${fontScaleCardsHTML()}</div>${settingsInstantHint()}</div>`;
@@ -417,10 +420,18 @@ settingsFoldRenderLazy(view, {
   data: { count: 1 + (typeof backupUiCardHTML === "function" ? 1 : 0) + (typeof prefSettingsCardHTML === "function" ? 1 : 0), html: ()=>buildDataTopHTML() + buildDataBotHTML(), init: initData },
   advanced: { count: 2 + (typeof diagSettingsCardHTML === "function" ? 1 : 0), html: buildAdvancedHTML, init: initAdvanced }
 }, { focus: focus, preserveOpen: !freshNav });
+if(typeof errSettingsCardHTML === "function"){
+  try{
+    var __esw = view.querySelector && view.querySelector(":scope > .searchwrap");
+    if(__esw && typeof __esw.insertAdjacentHTML === "function") __esw.insertAdjacentHTML("afterend", errSettingsCardHTML());
+    else if(typeof view.insertAdjacentHTML === "function") view.insertAdjacentHTML("afterbegin", errSettingsCardHTML());
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
 }else{
 const __qcfgCard = v2on ? "" : ((typeof quickCfgSetCardHTML === "function") ? quickCfgSetCardHTML() : "");
 const apiSecHTML = v2on ? "" : buildApiSecHTML();
 view.innerHTML = __qcfgCard + `<div class="searchwrap"><input id="set_q" placeholder="搜索设置…" oninput="filterSettings(this.value)"></div>`
++ (typeof errSettingsCardHTML === "function" ? errSettingsCardHTML() : "")
 + (v2on ? `<div id="llm_v2_box"></div>` : (hasKey ? "" : apiSecHTML))
 + (v2on && typeof asrSettingsCardHTML === "function" ? asrSettingsCardHTML() : "")
 + `<h2 class="sec setsec">本机</h2>` + buildDataTopHTML()
@@ -772,7 +783,7 @@ if(e.marker){
 view.innerHTML = `<button class="back" onclick="renderStPresetEntries('${jq(pid)}')">${icon("back")} 返回条目</button>
 <div class="card"><div class="row"><div style="flex:1;min-width:0">
 <div class="spname">${esc(e.name)}</div>
-<div class="meta">定位标记 · ${e.identifier ? esc(e.identifier) + " · " : ""}${e.group ? "分组:" + esc(e.group) + " · " : ""}顺序 #${(e.pos == null ? i : e.pos) + 1}</div>
+<div class="meta">定位标记 · ${e.identifier ? esc(e.identifier) + " · " : ""}${e.group ? "分组:" + esc(e.group) + " · " : ""}顺序 #${Number(e.pos == null ? i : e.pos) + 1}</div>
 <div class="hint">定位标记是预设的占位符，组装时替换为 App 侧对应内容（人设/角色/场景/示例/世界书/历史），不可编辑内容，只能开关。</div>
 </div><button class="pswitch${en ? " on" : ""}" aria-label="启用开关" onclick="stPresetToggleEntryDetail('${jq(pid)}',${jq(i)})"></button></div></div>`;
 window.scrollTo(0, 0);
@@ -782,7 +793,7 @@ const isChat = e.injection_position === "chat";
 view.innerHTML = `<button class="back" onclick="stPresetEntryBack('${jq(pid)}')">${icon("back")} 返回条目</button>
 <div class="card">
 <div class="row"><div style="flex:1;min-width:0"><div class="spname">${ro ? "查看条目" : "编辑条目"}${ro ? ' <span class="badge">内置·只读</span>' : ""}</div>
-<div class="meta">顺序 #${(e.pos == null ? i : e.pos) + 1}${e.group ? " · 分组:" + esc(e.group) : ""}</div></div>
+<div class="meta">顺序 #${Number(e.pos == null ? i : e.pos) + 1}${e.group ? " · 分组:" + esc(e.group) : ""}</div></div>
 <button class="pswitch${en ? " on" : ""}" aria-label="启用开关" onclick="stPresetToggleEntryDetail('${jq(pid)}',${jq(i)})"></button></div>
 <div class="field"><label>名称</label><input id="pe_name"${dis} value="${esc(e.name)}" maxlength="60"></div>
 <div class="field"><label>角色</label><select id="pe_role"${dis}>
@@ -896,8 +907,6 @@ window.wipeAll = async ()=>{
 if(!(await uiConfirm("清空数据", "清空所有任务、聊天记录和 API 配置？产物数据不受影响。", "清空"))) return;
 window.__wipeAllData({clearAll:false, after:()=>{ rpToast("已清空"); showSettings(); }});
 };
-
-
 /* ================= 分析任务 (通用周期分析引擎 UI) ================= */
 window.showATasks = async (name)=>{
 __backAction = ()=>showChat();
@@ -994,8 +1003,6 @@ function(c,ms,t){ return RP_NET.complete(c,ms,t); }, hint, id);
 rpToast(ran.length ? "已运行: "+ran.join("、") : "未能运行 (检查提示词/聊天记录/网络)");
 showATasks(name);
 };
-
-
 /* ================= 写卡助手 ================= */
 /* 写卡页生成卡内的两种方式切换: 一句话描述 (vibeGen) / 名字+设定 (quickGenCard),
  * 两个 pane 都留在 DOM 里, 只切显隐, 两条生成流程的 id 与函数原样可用 */
@@ -1009,7 +1016,6 @@ q.style.display = isV ? "none" : "";
 if(tv) tv.className = "btn" + (isV ? "" : " ghost");
 if(tq) tq.className = "btn" + (isV ? " ghost" : "");
 };
-
 window.showWriter = ()=>{
 __backAction = null;
 titleEl.textContent = "写卡助手";
@@ -1053,7 +1059,6 @@ ops:`<button class="go" onclick="event.stopPropagation();chatWith('custom','${jq
 <div class="btnrow"><button class="btn" onclick="newWriter()">${icon("plus")} 新建写卡</button></div>
 <div class="hint">写卡全程走你在设置里配置的模型, 每步约 1-3 次调用。写完的角色可直接开聊, 也能配分析任务。</div>`;
 };
-
 /* ============ P1-3: 一键生成角色卡 ============ */
 let QG_ABORT = null;
 window.quickGenAbort = ()=>{ if(QG_ABORT){ QG_ABORT.aborted = true; } };
@@ -1080,7 +1085,6 @@ status.textContent = signal.aborted ? "已中断" : "生成失败: " + e.message
 }
 btn.disabled = false; cancel.style.display = "none"; QG_ABORT = null;
 };
-
 /* ============ VibeCreate 式"一句话生成角色" (对标 C.AI VibeCreate) ============ */
 let VIBE_STATE = {desc: "", attempt: 0, card: null, busy: false};
 const VIBE_PHASES = ["正在生成角色…", "正在构思性格…", "正在写开场白…", "正在润色卡片…"];
@@ -1153,7 +1157,6 @@ VIBE_STATE.card = null;
 if(!silent){ rpToast("已保存"); showWriter(); }
 return id;
 };
-
 /* ============ P1-2: 角色卡编辑器(自创卡/导入卡通用) ============ */
 window.editCard = (src, id)=>{
 const card = src==="custom"
@@ -1438,7 +1441,7 @@ await boot();
 /* 后台把大文件复制到 IndexedDB（复制模式：localStorage 副本保留，同步读取不受影响；失败自动回退 localStorage） */
 /* 字体空闲预解码：启动 1.5s 后把全部字体组先 load 一遍，第一次进聊天也不必等进场门 */
 try{ setTimeout(()=>{ try{ if(typeof warmFontsBoot === "function") warmFontsBoot(); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }, 1500); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-try{ if(typeof RP_STORE!=="undefined"){ RP_STORE.warmCache().catch(()=>{}); RP_STORE.migrate().catch(()=>{}); } }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+try{ if(typeof RP_STORE!=="undefined"){ window.__rpWarmCachePromise=Promise.resolve(RP_STORE.warmCache()).catch(()=>null); RP_STORE.migrate().catch(()=>{}); } }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 /* 存储配额：向系统申请持久化存储，避免大文件被自动清理；超大文件走原生文件层（2GB，App 私有目录） */
 try{ if(typeof navigator!=="undefined" && navigator.storage && typeof navigator.storage.persist==="function"){ navigator.storage.persist().catch(()=>{}); } }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 /* Tier3-24: 冷启动也算一次"回到前台"，检查是否需要角色召回本地通知 */
@@ -1447,79 +1450,76 @@ if(!localStorage.getItem("nd_onboarded")) showOnboard(localStorage.getItem("nd_o
 })();
 
 /* ================= 穿越 P0: 魂穿 / 肉身穿越 ================= */
-function travPlayerName(){
-  if(CHAT.mode === "traverse"){
-    const trav = RP_TRAVERSE.get(CHAT.travId);
-    if(trav) return RP_TRAVERSE.playerNameOf(trav);
+const IMPORTFLOW_CAP_LABEL = {
+  "card.read": "读卡", "vars.read": "读变量", "vars.write": "写变量",
+  "message.compose": "起草消息", "ui.toast": "提示", "replay.mark": "重放标记",
+};
+window.importFlowPanel = (cardId)=>{
+  const card = RP_CARDIMPORT.findById(cardId);
+  if(!card){ rpToast("卡片不存在"); return; }
+  const f = card.importFlow || null;
+  const caps = (typeof RP_IMPORTFLOW !== "undefined" && RP_IMPORTFLOW.CAPABILITIES) || [];
+  __backAction = ()=>showTraverse();
+  document.body.classList.remove("chatmode","immersive");
+  titleEl.textContent = "导入流水线"; subEl.textContent = card.name;
+  if(!f || !f.report){
+    view.innerHTML = `<button class="back" onclick="showTraverse()">${icon("back")} 返回</button>
+    <div class="card"><div class="kv">没有流水线记录</div>
+    <div class="hint">这张卡是旧版导入的，还没有统一报告与授权信息。重新导入一次即可生成。</div></div>
+    <div style="height:40px"></div>`;
+    window.scrollTo(0,0); return;
   }
-  return "我";
-}
-function travWorlds(){
-  const out = [];
-  (INDEX || []).forEach(r=>out.push({kind:"book", id:r.run_id,
-    name:"《"+r.novel+"》", sub:"蒸馏世界 · "+((r.characters||[]).length)+" 位角色"}));
-  try{ RP_CARDIMPORT.list().forEach(c=>out.push({kind:"card", id:c.id,
-    name:"《"+c.name+"》的世界", sub:"导入角色卡"})); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  return out;
-}
-function showTraverse(){
-/* 穿越家族（魂穿/走原著线/黄金路径/组团）都会读 runs：进穿越页先拉全量 */
-if(guardAllRuns(function(){ showTraverse(); })) return;
-__backAction = null;
-  document.body.classList.remove("chatmode","immersive"); /* P2-1: 切页同时清 immersive, 不留残 */
-  titleEl.innerHTML = icon("book-open")+" 穿越"; subEl.textContent = "进入书里活";
-  const hintTimeline = `<div class="hint" style="margin:0 0 10px">🕰️ 穿越是独立的时间线：这里发生的事，不会影响「聊天」里的对话和记忆。</div>`;
-  const modes = [
-    {id:"plotline", ic:"clapperboard", name:"走原著线", desc:"沿导演因果蓝图推进剧情，在决策点做选择", ok:true},
-    {id:"soul", ic:"user", name:"魂穿", desc:"成为TA：扮演原著角色，走进TA的人生", ok:true},
-    {id:"body", ic:"users", name:"肉身穿越", desc:"成为自己：现代人直穿，或捏一个古代身份", ok:true},
-    {id:"isekai", ic:"repeat", name:"异世界穿越", desc:"把角色送进另一部作品（林黛玉去水浒）", ok:true},
-    {id:"party", ic:"chat", name:"组团穿越", desc:"和多名角色组队一起穿", ok:true},
-  ];
-  const recents = RP_TRAVERSE.recent();
-  view.innerHTML = `
-  <div class="golden-hero" onclick="goldenPickBook()">
-    <div><div class="gh-title">✨ 一键魂穿开局</div>
-    <div class="gh-desc">选书 → 选人 → 选开场，3 步直入原著因果线</div></div>
-    <div class="tm-go">›</div>
-  </div>
-  ${hintTimeline}
-  <div class="travmodes travmodes-noseal">${modes.map(m=>`
-    <div class="travmode${m.ok?"":" locked"}" ${m.ok?`onclick="travMode('${jq(m.id)}')"`:""}>
-      <div class="tm-icon">${icon(m.ic,24)}</div>
-      <div class="tm-body"><div class="tm-name">${m.name}</div>
-      <div class="tm-desc">${m.desc}</div></div>
-      ${m.ok?`<div class="tm-go">›</div>`:`<div class="tm-desc">即将到来</div>`}
-    </div>`).join("")}</div>
-  <h2 class="sec">酒馆角色卡</h2>
-  <div class="card"><div class="kv">把 SillyTavern 角色卡（PNG/JSON）导进来，也能穿进 TA 的世界</div>
-  <div class="btnrow" style="margin-top:8px"><button class="btn" onclick="travImport()">${icon("upload")} 导入角色卡</button>
-  <button class="btn ghost" onclick="travVisionPick()">🖼️ 看图写卡</button></div>
-  <div class="hint">看图写卡：选一张没有内嵌卡片数据的图片，AI 识别图中人物并写成角色卡（一图多人会自动拆成多张）。需要 vision 模型。</div>
-  <div id="impList" style="margin-top:8px">${importedListHTML()}</div></div>
-  <h2 class="sec">最近穿越</h2>
-  <div>${recents.length ? recents.map(travRecentHTML).join("") : uiEmptyState({title:"还没有穿越记录", reason:"第一次穿越还没开始，选一本书就能进入角色和开场。", primaryLabel:"一键魂穿开局", primaryAction:"goldenPickBook()", secondaryLabel:"导入角色卡", secondaryAction:"travImport()", icon:"穿"})}</div>
-  <input type="file" id="travFile" accept=".png,.json" style="display:none" onchange="travImportFile(this)">
-  <input type="file" id="travVisionFile" accept="image/*" style="display:none" onchange="travVisionFile(this)">`;
+  const st = f.stageState || {};
+  const stageRows = (f.stages || []).map(s=>{
+    const d = st[s] || {};
+    return `<div class="row"><div class="name">${esc(s)}</div><span style="flex:1"></span>`+
+      `<span class="badge">${esc(d.status || "")}</span></div>`;
+  }).join("");
+  const manifests = (f.script && f.script.manifests) || [];
+  const rejected = (f.script && f.script.rejected) || [];
+  const pluginRows = manifests.length ? manifests.map(p=>{
+    const g = (p.capabilities || []).map(cap=>{
+      if(typeof IMPORTFLOW_CAP_LABEL !== "undefined" && !IMPORTFLOW_CAP_LABEL[cap]) return "";
+      const on = (f.grants && f.grants[p.id] && f.grants[p.id].indexOf(cap) >= 0);
+      const label = (IMPORTFLOW_CAP_LABEL[cap] || cap);
+      return `<button class="btn ghost sm" data-plugin="${esc(p.id)}" data-cap="${esc(cap)}" onclick="importFlowGrant('${jq(cardId)}','${jq(p.id)}','${jq(cap)}',this)">${on ? "✓ " : ""}${esc(label)}</button>`;
+    }).join(" ");
+    return `<div style="margin-bottom:8px"><div class="name">${esc(p.name || p.id)} <span class="meta">${esc(p.id)} · v${esc(p.version || "")}</span></div>`+
+      `<div class="hint">声明能力（默认全部拒绝，点一下授权；只列白名单，不执行自由 JS）</div><div class="btnrow">${g}</div></div>`;
+  }).join("") : `<div class="meta">这张卡没有受控脚本</div>`;
+  const rejectedRows = rejected.length ? `<div class="hint" style="color:var(--gold)">拒绝的脚本清单：`+
+    rejected.map(r=>esc(String(r.reason || ""))).join("；") + `</div>` : "";
+  let reportText = "";
+  try{ reportText = RP_IMPORTFLOW.reportText({ report: f.report }, "text"); }catch(e){ console.warn("[fusheng]", e && e.message || e); }
+  const varsText = (()=>{ try{ return JSON.stringify(f.vars && f.vars.initial || {}, null, 2); }catch(e){ return "{}"; } })();
+  view.innerHTML = `<button class="back" onclick="showTraverse()">${icon("back")} 返回</button>
+  <div class="card"><div class="kv">流水线阶段</div>${stageRows}</div>
+  <div class="card"><div class="kv">脚本授权</div>${pluginRows}${rejectedRows}</div>
+  <div class="card"><div class="kv">转换报告</div><pre class="meta" style="white-space:pre-wrap;margin:8px 0 0">${esc(reportText)}</pre>
+  <div class="btnrow"><button class="btn ghost sm" onclick="event.stopPropagation();cardReportCopy('${jq(cardId)}','json')">复制 JSON</button>`+
+  `<button class="btn ghost sm" onclick="event.stopPropagation();cardReportCopy('${jq(cardId)}','markdown')">复制 Markdown</button></div></div>
+  <div class="card"><div class="kv">变量初值</div><pre class="meta" style="white-space:pre-wrap;margin:8px 0 0">${esc(varsText)}</pre>`+
+  `<div class="hint">变量边界与枚举来自卡的 tavern_helper 声明；脚本写入越界会被适配层拒绝。</div></div>
+  <div style="height:40px"></div>`;
+  window.__importFlowGrants = window.__importFlowGrants || {};
+  window.__importFlowGrants[cardId] = Object.assign({}, (f.grants || {}));
   window.scrollTo(0,0);
-}
-function importedListHTML(){
-  let list = [];
-  try{ list = RP_CARDIMPORT.list(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  if(!list.length) return `<div class="meta">还没有导入过角色卡</div>`;
-  /* 续玩口径统一（aibox P1）: 导入卡在 hub 原只有编辑/删除, 玩要去别处且穿越恒起新会话——
-     现在单聊续玩（与书架同一 chatWith）与已有穿越会话的续玩（travResume）都在原地可达。 */
-  let recents = [];
-  try{ recents = RP_TRAVERSE.recent() || []; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  return list.map(c=>{
-  const lastTrav = recents.find(t=>t.worldKind === "card" && t.worldId === c.id);
-  return `<div class="kvline" style="display:flex;align-items:center;gap:8px"><span>${esc(c.name)}</span>
-  <span class="meta"> ${esc(c.novel)}</span><span style="flex:1"></span>
-  <button class="btn ghost sm" onclick="event.stopPropagation();chatWith('imported','${jq(c.name)}')">聊天</button>
-  ${lastTrav ? `<button class="btn ghost sm" onclick="event.stopPropagation();travResume('${jq(lastTrav.id)}')">继续穿越</button>` : ""}
-  <button class="btn ghost sm" onclick="event.stopPropagation();editCard('imported','${jq(c.id)}')">编辑</button>
-  <button class="btn ghost sm" onclick="event.stopPropagation();travDelImport('${jq(c.id)}')">删除</button></div>`; }).join("");
-}
+};
+/* 单能力授权切换：只接受面板里渲染过的能力名（白名单再校验一次）。 */
+window.importFlowGrant = (cardId, pluginId, cap, el)=>{
+  const allowed = (typeof RP_IMPORTFLOW !== "undefined" && RP_IMPORTFLOW.CAPABILITIES) || [];
+  if(allowed.indexOf(cap) < 0) return;
+  const card = RP_CARDIMPORT.findById(cardId); if(!card) return;
+  const store = window.__importFlowGrants = window.__importFlowGrants || {};
+  const grants = store[cardId] = store[cardId] || {};
+  const caps = grants[pluginId] = (grants[pluginId] || []).slice();
+  const i = caps.indexOf(cap);
+  if(i >= 0) caps.splice(i, 1); else caps.push(cap);
+  if(card.importFlow) card.importFlow.grants = JSON.parse(JSON.stringify(grants));
+  RP_CARDIMPORT.update(card);
+  if(el){ el.textContent = (i >= 0 ? "" : "✓ ") + (IMPORTFLOW_CAP_LABEL[cap] || cap); }
+  rpToast(i >= 0 ? `已收回 ${IMPORTFLOW_CAP_LABEL[cap] || cap}` : `已授权 ${IMPORTFLOW_CAP_LABEL[cap] || cap}`);
+};
 function travRecentHTML(t){
   /* who / badge 统一由 RP_TRAVERSE.playerNameOf / modeLabel 派生（2026-12-15 模式统一） */
   const who = RP_TRAVERSE.playerNameOf(t);
@@ -1587,9 +1587,25 @@ function plotlineSplitAnchor(a){
   if(m && m[2].trim() && !(/\d$/.test(m[1]) && /^\d/.test(m[2]))) return {title:m[1].trim(), synopsis:m[2].trim()};
   return {title:str, synopsis:""};
 }
+/* 穿越入口按需拉 distillpkg 组：拉到后如果用户还停在选书/一键魂穿屏就重绘一次，
+ * 避免首帧卡住；未拉到前先正常显示内置书，不阻塞（也保持同步渲染，测试/首屏不抖）。 */
+function _preloadDistillBooks(){
+  try{
+    if(typeof window.RP_LAZY==="undefined"||!window.RP_LAZY) return;
+    if(window.RP_LAZY.groupReady("distillpkg")){ if(window.RP_DISTILL_BUILTIN){ RP_DISTILL_BUILTIN.seed(); RP_DISTILL_BUILTIN.ensureBooks(); } return; }
+    window.RP_LAZY.ensureGroup("distillpkg").then(function(){
+      try{ if(window.RP_DISTILL_BUILTIN){ RP_DISTILL_BUILTIN.seed(); RP_DISTILL_BUILTIN.ensureBooks(); } }catch(e){}
+      try{ var t=(typeof titleEl!=="undefined"&&titleEl)?(titleEl.innerHTML||""):""; if(typeof NAV!=="undefined"&&NAV==="traverse"&&t.indexOf("一键魂穿")>=0) goldenPickBook(); else if(typeof NAV!=="undefined"&&NAV==="traverse"&&t.indexOf("走原著线")>=0) plotlinePickBook(); }catch(e){}
+    }).catch(function(){});
+  }catch(e){}
+}
 function plotlinePickBook(){
+  _preloadDistillBooks();
+  try{ if(window.RP_DISTILL_BUILTIN){ RP_DISTILL_BUILTIN.seed(); RP_DISTILL_BUILTIN.ensureBooks(); } }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   const idx = (window.__DATA__ && window.__DATA__.index) || [];
-  const runs = idx.filter(r => r.has_worldcard);
+  const runs = idx.filter(r => r.has_worldcard || r.scope === "剧本包" || String(r.run_id||"").indexOf("distill_") === 0);
+  const pkgRuns = runs.filter(r => String(r.run_id||"").indexOf("distill_") === 0);
+  const bookRuns = runs.filter(r => String(r.run_id||"").indexOf("distill_") !== 0);
   PLOTLINE_WB_BACK = false;
   const cards = (typeof RP_CARDIMPORT!=="undefined") ? RP_CARDIMPORT.list() : [];
   const cardSec = cards.length ? `<h2 class="sec">导入卡</h2>` + cards.map(c=>{
@@ -1602,9 +1618,11 @@ function plotlinePickBook(){
   }).join("") : "";
   titleEl.innerHTML = icon("clapperboard")+" 走原著线"; subEl.textContent = "选一本书，沿原著因果线推进";
   view.innerHTML = `<button class="back" onclick="showTraverse()">‹ 返回穿越</button>`
-    + (runs.length ? runs.map(r=>`<div class="card card--tap" onclick="plotlinePickStage('${jq(r.run_id)}')">
+    + (pkgRuns.length ? `<h2 class="sec">剧本包 · 走原著线</h2>` + pkgRuns.map(r=>`<div class="card card--tap" onclick="plotlinePickStage('${jq(r.run_id)}')">
+      <div class="name">${esc(r.novel)}</div><div class="meta">${(r.characters||[]).length} 位角色 · ${r.n_stages?`${r.n_stages} 幕 · `:""}<span class="badge">剧本包</span></div></div>`).join("") : "")
+    + (bookRuns.length ? (pkgRuns.length ? `<h2 class="sec">原著书籍</h2>` : "") + bookRuns.map(r=>`<div class="card card--tap" onclick="plotlinePickStage('${jq(r.run_id)}')">
       <div class="name">${esc(r.novel)}</div><div class="meta">${(r.characters||[]).length} 位角色 · <span class="badge">有世界卡</span></div></div>`).join("")
-      : uiEmptyState({title:"暂无带世界卡的书", reason:"走原著线需要先有世界卡；导入作品后可在书架查看蒸馏进度。", primaryLabel:"去书架导入作品", primaryAction:"setNav('product')", secondaryLabel:"去写一张角色卡", secondaryAction:"setNav('writer')", icon:"书"}))
+      : (pkgRuns.length ? "" : uiEmptyState({title:"暂无带世界卡的书", reason:"走原著线需要先有世界卡；导入作品后可在书架查看蒸馏进度。", primaryLabel:"去书架导入作品", primaryAction:"setNav('product')", secondaryLabel:"去写一张角色卡", secondaryAction:"setNav('writer')", icon:"书"})))
     + cardSec;
   window.scrollTo(0,0);
 }
@@ -1652,12 +1670,17 @@ function plotlineStart(runId, stageId, plotrunId){
     const rec = RP_TRAVERSE.recent();
     for(const t of rec){ if(t && t.plotrunId === st.id && t.mode === "plotline"){ sess = t; break; } }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  if(!sess){
-    const idx = (window.__DATA__ && window.__DATA__.index) || [];
-    const r = idx.find(x=>x.run_id===runId) || {};
-    sess = RP_TRAVERSE.newSession({mode:"plotline", worldKind:"book", worldId:runId,
-      worldName:r.novel||runId, charName:"", anchorTitle:(function(){ try{ var ss = RP_PLOTRUN.listStages(runId); var s0 = ss.find(function(x){ return x.id===stageId; }); return (s0 && s0.title) || "走原著线"; }catch(e){ return "走原著线"; } })(), plotrunId:st.id});
-  }
+  if(sess && (sess.identityId || (sess.mode === "soul" && sess.charName))){ CHAT = {mode:"traverse", travId:sess.id}; setNav("chat"); return; }
+  if(!sess && !plotrunId && window.__plotlineCarrySession && (sess = window.__plotlineCarrySession(runId, stageId, st.id))){ CHAT = {mode:"traverse", travId:sess.id}; setNav("chat"); return; }
+  const idx = (window.__DATA__ && window.__DATA__.index) || [];
+  const r = idx.find(x=>x.run_id===runId) || {};
+  let anchorTitle = "走原著线";
+  try{ const s0 = RP_PLOTRUN.listStages(runId).find(x=>x.id===stageId); if(s0 && s0.title) anchorTitle = s0.title; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  const ctx = {worldKind:"book", worldId:runId, worldName:r.novel||runId, anchorTitle,
+    plotrunId:st.id, sessId:sess?sess.id:"", back:()=>plotlinePickStage(runId)};
+  if(typeof plotlineIdentityPick === "function" && typeof RP_TRAVERSE2 !== "undefined" && RP_TRAVERSE2.plotlineIdentityHTML){ plotlineIdentityPick(ctx); return; }
+  if(!sess) sess = RP_TRAVERSE.newSession({mode:"plotline", worldKind:"book", worldId:runId,
+    worldName:r.novel||runId, charName:"", anchorTitle, plotrunId:st.id});
   CHAT = {mode:"traverse", travId:sess.id};
   setNav("chat");
 }
@@ -1671,6 +1694,7 @@ async function plotlineRestartStage(runId, stageId, plotrunId){
 }
 /* 结算卡「进入下一幕」：与选幕列表点下一幕等价（新建剧情进度+会话） */
 function plotlineNextStage(runId, stageId){
+  if(window.__plotlineNextStageImpl) return window.__plotlineNextStageImpl(runId, stageId);
   plotlineStart(runId, stageId, "");
 }
 /* 导入卡·选幕：AI 补完出来的剧情锚点就是幕。锚点为空/全是占位时说实话 —— 不编造幕 */
@@ -1708,6 +1732,12 @@ function plotlineStartCard(cardId, anchorIdx){
   let sess = null;
   try{ for(const t of RP_TRAVERSE.recent()){ if(t && t.mode === "plotline" && t.worldKind === "card" && t.worldId === cardId && t.anchorTitle === a){ sess = t; break; } } }
   catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  if(sess && sess.identityId){ CHAT = {mode:"traverse", travId:sess.id}; setNav("chat"); return; }
+  if(typeof plotlineIdentityPick === "function" && typeof RP_TRAVERSE2 !== "undefined" && RP_TRAVERSE2.plotlineIdentityHTML){
+    plotlineIdentityPick({worldKind:"card", worldId:cardId, worldName:"《"+((card&&card.name)||cardId)+"》的世界",
+      anchorTitle:a, plotrunId:null, sessId:sess?sess.id:"", back:()=>plotlinePickCardStage(cardId)});
+    return;
+  }
   if(!sess) sess = RP_TRAVERSE.newSession({mode:"plotline", worldKind:"card", worldId:cardId,
     worldName:"《"+((card&&card.name)||cardId)+"》的世界", charName:"", anchorTitle:a});
   CHAT = {mode:"traverse", travId:sess.id};
@@ -1716,8 +1746,10 @@ function plotlineStartCard(cardId, anchorIdx){
 /* ============ 方向三：黄金路径 · 一键魂穿开局 ============
  * 3 屏：选书 → 选人+导演风格 → 选开场（沉浸式），直入 plotrun 剧情运行时。 */
 function goldenPickBook(){
+  _preloadDistillBooks();
+  try{ if(window.RP_DISTILL_BUILTIN){ RP_DISTILL_BUILTIN.seed(); RP_DISTILL_BUILTIN.ensureBooks(); } }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   const idx = (window.__DATA__ && window.__DATA__.index) || [];
-  const runs = idx.filter(r => r.has_worldcard);
+  const runs = idx.filter(r => r.has_worldcard || r.scope === "剧本包" || String(r.run_id||"").indexOf("distill_") === 0);
   let resumable = {};
   try{ (RP_PLOTRUN.allStates()||[]).forEach(s=>{ resumable[s.runId] = true; }); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   titleEl.innerHTML = "✨ 一键魂穿开局"; subEl.textContent = "3 步进入原著因果线";
@@ -1727,7 +1759,7 @@ function goldenPickBook(){
       const cover = (window.BOOKCOVER||{})[r.novel];
       return `<div class="card card--tap" onclick="goldenPickChar(${jq(i)})">
       <div class="row">${cover?`<img class="bookcover gbk" src="${esc(cover)}" alt="${esc(r.novel)}封面" width="64" height="86" loading="lazy" onerror="this.onerror=null;this.src='bg/book_cover_default.jpg'">`:""}<div><div class="name">《${esc(r.novel)}》</div>
-      <div class="meta">${(r.characters||[]).length} 位角色${resumable[r.run_id]?' · <span class="badge">可继续</span>':""}</div>
+      <div class="meta">${(r.characters||[]).length} 位角色${String(r.run_id||"").indexOf("distill_")===0?' · <span class="badge">剧本包</span>':""}${resumable[r.run_id]?' · <span class="badge">可继续</span>':""}</div>
       </div><div class="tm-go" style="margin-left:auto">›</div></div></div>`;}).join("")
       : uiEmptyState({title:"暂无带世界卡的书", reason:"一键魂穿需要先有世界卡；导入作品后可在书架查看蒸馏进度。", primaryLabel:"去书架导入作品", primaryAction:"setNav('product')", secondaryLabel:"返回穿越", secondaryAction:"showTraverse()", icon:"书"}));
   window._goldenRuns = runs;
@@ -1850,8 +1882,15 @@ window.travImportFile = async (inp)=>{
   const file = inp.files && inp.files[0]; if(!file) return;
   try{
     const card = await RP_CARDIMPORT.fromFile(file);
-    if(!(await uiConfirm("导入角色卡", `导入角色卡「${esc(card.name)}」？<br>${esc((card.scenario||card.fields.core_identity||"").slice(0,80))}`, "导入"))) return;
-    RP_CARDIMPORT.add(card);
+    /* 导入全链路（sapiG）：规范化/内容转换/清洗都已在 fromFile 内完成，这里接
+     * 报告 → 脚本授权 → vars 播种，并把链路快照随卡入库，供列表与详情页消费。 */
+    const hasFlow = (typeof RP_IMPORTFLOW !== "undefined") && RP_IMPORTFLOW && typeof RP_IMPORTFLOW.fromCard === "function";
+    const flow = hasFlow ? RP_IMPORTFLOW.fromCard(card, { runId: "imported" }) : null;
+    const sum = hasFlow ? RP_IMPORTFLOW.stageSummary(flow) : null;
+    const extra = sum ? `<br><span class="meta">${esc(sum.text)}</span>` : "";
+    if(!(await uiConfirm("导入角色卡", `导入角色卡「${esc(card.name)}」？<br>${esc((card.scenario||card.fields.core_identity||"").slice(0,80))}${extra}`, "导入"))) return;
+    if(hasFlow && flow && flow.ok) RP_IMPORTFLOW.importAndStoreFromCard(card, { runId: "imported" });
+    else RP_CARDIMPORT.add(card);
     achvUnlock("card_1");
     /* 功能一: AI 补完缺失层。关键层缺 2 个以上才提示, 用户确认才调模型 */
     const miss = (typeof RP_CARDIMPORT.missingGapfillKeys === "function")
@@ -2170,7 +2209,7 @@ window.travEventSearch = (runId)=>{
       <div class="kvline" style="display:block;cursor:pointer;padding:8px;border:1px solid var(--line-soft);border-radius:8px;margin-bottom:6px"
         onclick="travEventPick(${jq(i)})" data-idx="${i}">
         <div style="font-size:calc(13px * var(--fs))">${esc(e.text.slice(0,80))}${e.text.length>80?"…":""}</div>
-        <div style="font-size:calc(11px * var(--fs));color:var(--ink-faint)">${e.chapter?("第"+e.chapter+"回 · "):""}${esc(e.location||"")}</div>
+        <div style="font-size:calc(11px * var(--fs));color:var(--ink-faint)">${e.chapter?("第"+esc(String(e.chapter))+"回 · "):""}${esc(e.location||"")}</div>
       </div>`).join("");
     window.__travEvents = events;
   };
@@ -2387,7 +2426,7 @@ function travBegin(sess){
   achvUnlock("traverse_1");
   /* P1: 肉身携带物同步到世界状态（仅新会话、状态尚无物品时，避免覆盖 AI 已更新的状态） */
   try{
-    if(sess.mode === "body" && sess.identityId && typeof RP_TRAVERSE2 !== "undefined"){
+    if((sess.mode === "body" || sess.mode === "plotline") && sess.identityId && typeof RP_TRAVERSE2 !== "undefined"){
       const idt = RP_TRAVERSE.getIdentity(sess.identityId);
       const st = RP_TRAVERSE.getState(sess.id);
       if(idt && idt.items && idt.items.length && (!st.items || !st.items.length)){
@@ -2396,6 +2435,7 @@ function travBegin(sess){
       }
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{ if(sess && sess.mode === "plotline" && typeof RP_TRAVERSE.syncPlotBranch === "function") RP_TRAVERSE.syncPlotBranch(sess); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   setNav("chat");
 }
 async function showTraverseChat(cfg){
@@ -2406,7 +2446,8 @@ async function showTraverseChat(cfg){
   if(!trav){ setNav("traverse"); return; }
   const _comps0 = (typeof RP_TRAVERSE2!=="undefined")? RP_TRAVERSE2.getCompanions(trav.id):[];
   const modeName = _comps0.length? "组团穿越" : RP_TRAVERSE.modeLabel(trav);
-  const _plotHud = (trav.plotrunId && typeof RP_PLOTRUN!=="undefined") ? RP_PLOTRUN.hudHTML(RP_PLOTRUN.load(trav.plotrunId)) : "";
+  const _plotHud = ((trav.plotrunId && typeof RP_PLOTRUN!=="undefined") ? RP_PLOTRUN.hudHTML(RP_PLOTRUN.load(trav.plotrunId)) : "")
+    + ((typeof plotlineBranchHeaderHTML === "function") ? plotlineBranchHeaderHTML(trav) : "");
   const title = travPlayerName();
   await warmFonts(); /* 先把字体等回来再画历史，避免整页换字重排闪烁 */ if(__navGone()) return;
   await warmWallpaper(); await warmGlobalWall(); await warmChatMedia(); /* 先读用户壁纸与本聊天图片，避免连环 pop-in */ if(__navGone()){ try{ if(NAV !== "chat") document.body.classList.remove("chatmode"); }catch(e){ console.warn('[fusheng]', e && e.message || e); } return; }
@@ -2432,28 +2473,28 @@ async function showTraverseChat(cfg){
   <div class="dgrid"><button class="dtile" onclick="toggleDrawer(false);travWsEditor()"><span class="dtile-ic" aria-hidden="true">${icon("scroll",20)}</span><span class="dtile-lb">世界状态</span></button><button class="dtile" onclick="toggleDrawer(false);travIdentityView()"><span class="dtile-ic" aria-hidden="true">${icon("user",20)}</span><span class="dtile-lb">我的身份</span></button><button class="dtile" onclick="toggleDrawer(false);travPartyView()"><span class="dtile-ic" aria-hidden="true">${icon("users",20)}</span><span class="dtile-lb">队伍</span></button><button class="dtile" onclick="toggleDrawer(false);showBagQuest()"><span class="dtile-ic" aria-hidden="true">${icon("bookmark",20)}</span><span class="dtile-lb">行囊任务</span></button><button class="dtile" onclick="toggleDrawer(false);wallpaperEditor()"><span class="dtile-ic" aria-hidden="true">${icon("image",20)}</span><span class="dtile-lb">聊天壁纸</span></button></div>
   <h3>穿越</h3>
   <div id="chat_model_slot"></div>
+  <div id="plBranchDrawerSlot"></div>
   <button class="ditem" onclick="toggleDrawer(false);travRegexEditor()">${icon("type")} 正则替换</button>
   <button class="ditem" onclick="toggleDrawer(false);openAssistant()">${icon("asst-logo")} 浮生小助手</button>
   <button class="ditem" onclick="toggleDrawer(false);showSystem()">${icon("settings")} prompt 预览</button>
   <button class="ditem" onclick="toggleDrawer(false);exportChat()">${icon("download")} 复制聊天记录</button>
   <button class="ditem danger" onclick="toggleDrawer(false);travEnd()">${icon("x")} 结束穿越</button>
   </div>`;
+  if(typeof plotlineBranchMountDrawer === "function") plotlineBranchMountDrawer(trav);
   mountChatModelEntry();
   attachHeadHide(); renderChat(true); renderWsBar(); paintChatBg(); /* 先定栏位显隐再渲染，免进场滚动被钳走（同单聊） */
   const k = chatHistKey();
-  /* P0-2/P1-4: 读失败≠空历史；await 开场白生成后必须再确认（用户可能已发消息） */
-  let __th0 = null;
-  try{ __th0 = getHist(k); }catch(e){
-    const _tlog = document.getElementById("chatlog");
-    if(_tlog) _tlog.innerHTML = `<div class="msg"><div class="msgcol"><div class="bubble">⚠️ 聊天记录读取失败（存储异常），未做任何写入。请稍后重进，历史数据仍在。</div></div></div>`;
-    return;
+  /* P0-2/P1-4: 读失败≠空历史；先等冷启动预热，超时后才显示错误并早退。 */
+  const __thRead = await readChatHistWithWarmup(k), __th0 = __thRead.ok ? __thRead.history : null;
+  if(!__thRead.ok){ const _tlog = document.getElementById("chatlog");
+    if(_tlog) _tlog.innerHTML = `<div class="msg"><div class="msgcol"><div class="bubble">${chatHistReadErrorText(__thRead.error)}</div></div></div>`; return;
   }
   if(!__th0.length){
     /* 等待占位（aibox P1）: 开场白生成慢时不再面对空白聊天——临时气泡, 不入历史, renderChat 时自然清掉 */
     try{ const _log2 = document.getElementById("chatlog"); if(_log2) _log2.insertAdjacentHTML("beforeend", `<div class="msg" id="travOpenWait"><div class="msgcol"><div class="bubble dim">正在生成开场…</div></div></div>`); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     const rmTravWait = ()=>{ const w = document.getElementById("travOpenWait"); if(w) w.remove(); };
     try{
-      const opening = await RP_TRAVERSE.genOpening(trav, cfg, (c,m,t)=>RP_NET.complete(c,m,t), {
+      const opening = await RP_TRAVERSE.genOpening(trav, cfg, window.travOpeningCall, {
         budget: {maxContext: getRpCfg().maxContext, response: getRpCfg().respTokens,
           preset: getRpCfg().preset, stPreset: resolveStPreset()}
       });
@@ -2479,6 +2520,7 @@ async function showTraverseChat(cfg){
     try{ if(typeof window.autoSceneImgsAfterSend==="function"){ const _oh=getHistSafe(k); window.autoSceneImgsAfterSend(k, _oh, _oh.length-1, {opening:true, force:true}); } }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     renderChat(); renderWsBar();
   }
+  try{ if(typeof plotlineBranchOnChatOpen === "function") plotlineBranchOnChatOpen(trav); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 function renderWsBar(){
   const bar = $("#wsbar"); if(!bar || CHAT.mode!=="traverse") return;
@@ -2565,6 +2607,10 @@ window.travIdentityView = ()=>{
     ? `<div class="card"><div class="name" style="font-size:calc(16px * var(--fs))">${esc(trav.charName)}</div>
        <div class="meta">${esc(trav.srcName||"")} → ${esc(trav.worldName)}</div>
        <div class="kv" style="margin-top:8px">${esc(trav.fusion==="reborn"?"转生：AI 安排目标世界新身份，保留性格与记忆":"异乡人：完整保留原身份记忆，目标世界视你为异人")}</div></div>`
+    : trav.mode==="plotline"
+    ? (typeof RP_TRAVERSE2!=="undefined" && RP_TRAVERSE2.plotlineIdentityViewHTML)
+      ? RP_TRAVERSE2.plotlineIdentityViewHTML(trav, RP_TRAVERSE.getIdentity(trav.identityId))
+      : ""
     : (()=>{
         const idt = RP_TRAVERSE.getIdentity(trav.identityId)||{};
         const rows = [["姓名",idt.name],["性别",idt.gender],["年龄",idt.age],["相貌",idt.looks],
@@ -2586,6 +2632,10 @@ window.travIdentityView = ()=>{
       })();
   view.innerHTML = `<button class="back" onclick="showChat()">${icon("back")} 返回</button>${body}
   <div style="height:40px"></div>`;
+  if(trav.mode === "plotline" && typeof plotlineBranchIdentityEntryHTML === "function"){
+    view.innerHTML += plotlineBranchIdentityEntryHTML();
+    if(typeof plotlineBranchWireIdentityEntry === "function") plotlineBranchWireIdentityEntry();
+  }
   window.scrollTo(0,0);
 };
 window.travEnd = async ()=>{

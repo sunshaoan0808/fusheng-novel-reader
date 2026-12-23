@@ -1,6 +1,6 @@
 // 原生网络通道回归（2026-12-06）：Go 地址 + 原生桥可用时 __apiFetch 走桥，
 // 响应按 fetch 语义回灌（status/ok/json/text/blob/body.getReader 流式）；
-// 非 Go 地址、桥缺失、大请求体一律回落原生 fetch。
+// 任意 http(s) 地址 + 桥可用时走原生桥（绕开 WebView CORS）；大请求体回落 fetch。
 const fs = require('fs');
 const vm = require('vm');
 let pass = 0, fail = 0;
@@ -48,10 +48,11 @@ vm.runInContext(fs.readFileSync('www/rp/netfetch.js', 'utf8'), sandbox);
   for (;;) { const rd = await reader.read(); if (rd.done) break; bytes.push(...rd.value); }
   ok(Buffer.from(bytes).toString().includes('"m2"'), 'reader 流式读全');
 
-  // 3) 非 Go：回落 fetch
-  fetchCalls = [];
+  // 3) 非 Go：也走原生桥（第三方 API 不再被 WebView CORS 卡成 Failed to fetch）
+  bridgeCalls = [];
   const r3 = await sandbox.__apiFetch('https://zen.claw.ssan.me/v1/models', {});
-  ok(r3._via === 'fetch' && fetchCalls.length === 1, '非 Go 地址走原生 fetch');
+  ok(bridgeCalls.length === 1 && bridgeCalls[0].url === 'https://zen.claw.ssan.me/v1/models', '非 Go 地址走原生桥');
+  ok((await r3.json()).data && (await r3.json()).data.length === 2, '非 Go 桥响应可解析');
 
   // 4) Go 但请求体过大：回落 fetch
   fetchCalls = [];

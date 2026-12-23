@@ -22,12 +22,16 @@
   var state = { enabled: false, reason: "init", migrated: 0 };
   var api = {
     PROTECTED: PROTECTED,
+    /** @returns {boolean} 安全存储是否已启用（真机 + Keystore 自检通过） */
     enabled: function(){ return state.enabled; },
+    /** @returns {{ enabled: boolean, reason: string, migrated: number }} */
     status: function(){ return { enabled: state.enabled, reason: state.reason, migrated: state.migrated }; },
     /* llm-v2 W1 (§3.1)：原始字节读写，绕过 Key 注回/剥离，备份与“恢复迁移前备份”专用。
      * rawGet 读到落盘态（密文标记态）；rawSet 原样写回、不走 strip
      * （strip 遇到“空 key + 标记”的串会删掉 Keystore 条目，恢复备份绝不能走 setItem）。 */
+    /** @param {string} k @returns {string|null} */
     rawGet: function(k){ return rawIO.get(String(k)); },
+    /** @param {string} k @param {string} v @returns {boolean} */
     rawSet: function(k, v){ return rawIO.set(String(k), String(v)); }
   };
   root.RP_SECURE = api;
