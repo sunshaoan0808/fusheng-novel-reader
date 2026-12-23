@@ -1310,9 +1310,10 @@ function _scriptOnlyHtml(rep){
     .replace(/<style\b[\s\S]*?<\/style>/gi, "")
     .replace(/<title\b[\s\S]*?<\/title>/gi, "")
     .replace(/<\/?(?:html|head|body|meta|link)\b[^>]*>/gi, "");
-  /* 2026-12-23 R1: 块内含 img/audio/video/source/picture/canvas/svg 等可见媒体标签时不算脚本壳，
-   * 避免无文字的静态图片或原生音视频控件因同块带 script 被误换成占位卡。 */
-  if(/<(?:img|audio|video|source|picture|canvas|svg)(?=[\s\/>])/i.test(stripped)) return null;
+  /* 2026-12-23 R1（收窄口径，对齐 sanitize 白名单）：
+   * 现行 sanitize 白名单仅放行 img，audio/video/source/picture/canvas/svg 均被剥离。
+   * 仅块内含 img 时不算脚本壳（保留图片）；其余媒体标签同块带 script 时仍走占位说明，不静默消失。 */
+  if(/<img(?=[\s\/>])/i.test(stripped)) return null;
   var s = stripped
     .replace(/<[^>]*>/g, "")
     .replace(/&nbsp;/gi, "")
