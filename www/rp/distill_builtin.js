@@ -116,12 +116,15 @@ function _director(pkg){
         dependsOn: j ? [nodeIds[j - 1]] : [], constraints: [], sourceRefs: ["ch" + (i + 1)], fateCheck: false });
     });
     var openText = "「" + title + "」\n" + (summary ? (summary.slice(0, 260) + (summary.length > 260 ? "…" : "")) : "故事从这里展开。");
+    var srcOpen = String((s && (s.opening || s.source_opening || s.sourceOpening)) || "").trim();
     var pre = preOps && preOps[i];
     var preTxt = (pre && String(pre).trim()) ? _maskText(pkgId, String(pre).trim(), i) : "";
-    var openTxt = _maskText(pkgId, openText, i);
+    var openTxt = srcOpen ? _maskText(pkgId, srcOpen, i) : _maskText(pkgId, openText, i);
     var openObj = preTxt
       ? { text: preTxt, date: "", loc: "", progress: title, prewritten: true }
-      : { text: openTxt, date: "", loc: "", progress: title, fromSummary: true };
+      : (srcOpen
+        ? { text: openTxt, date: "", loc: "", progress: title, prewritten: true, sourceOpening: true }
+        : { text: openTxt, date: "", loc: "", progress: title, fromSummary: true });
     stages.push({ id: "stage-" + i, title: title, description: summary, nodeIds: nodeIds, opening: openObj });
   });
   var disp = String(pkg.displayName || pkg.novel || "未命名剧本").slice(0, 80);
