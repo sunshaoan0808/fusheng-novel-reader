@@ -219,6 +219,29 @@ await run("穿越场景有显式在场时，不把同幕演员全塞进配图（
   assert.strictEqual(calls[0].seedKey, "suzui_after|妈妈");
 });
 
+await run("局部场景标记（只有天气）继承上一张地点/在场，场景卡与配图不丢信息", async () => {
+  const cfg = () => ({ sceneAuto: true, sceneAutoMode: "scene", sceneAutoEvery: 3 });
+  const k = "nd_travchat_t3";
+  const { win, calls, histCache } = loadRundata({
+    getRpCfg: cfg, k,
+    CHAT: { mode: "traverse", travId: "t3" },
+    RP_TRAVERSE: { get: () => ({ worldKind: "book", worldId: "suzui_after", plotrunId: "pr3", charName: "珂珂" }) },
+    RP_PLOTRUN: { load: () => ({ runId: "suzui_after", stageId: "stage-00" }), stageActorsOf: () => ["妈妈", "珂珂", "爸爸", "后娘"] }
+  });
+  const hist = [
+    { mid: "t3m1", role: "assistant", content: "客厅里只有妈妈。", scene: { place: "客厅", period: "night", present: ["妈妈"] } },
+    { mid: "t3m2", role: "assistant", content: "窗外下起雨。", scene: { weather: "rain" } }
+  ];
+  histCache[k] = hist;
+  win.autoSceneImgsAfterSend(k, hist, 1, { opening: true, force: true });
+  await new Promise((r) => setTimeout(r, 50));
+  const m = hist[1];
+  assert.strictEqual(m.scene.weather, "rain");
+  assert.strictEqual(m.scene.place, "客厅");
+  assert.deepStrictEqual(m.scene.present, ["妈妈"]);
+  assert.strictEqual(calls[0].seedKey, "suzui_after|妈妈");
+});
+
 await t("单聊 CHAT 缺 mode 字段（深链/恢复路径）仍补当前角色在场", () => {
   const cfg = () => ({ sceneAuto: true, sceneAutoMode: "scene", sceneAutoEvery: 3 });
   const { win, calls, histCache } = loadRundata({

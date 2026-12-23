@@ -38,6 +38,23 @@ function parse(text){
     last = re.lastIndex;
   }
   out += s.slice(last);
+  /* 模型常忘了写 [/推演] / [/思考]：行首标签后的整段当作未闭合分区块收走，
+   * 不再把「[推演] 这小子…」漏到正文。只在行首识别，避免误切正文里的行内方括号。 */
+  var ure = /(^|\n)[ \t]*\[(推演|思考)\][^\n]*(?:\n[\s\S]*?)?(?=\n{2,}|$)/g, um;
+  var uout = "", ulast = 0;
+  while((um = ure.exec(out))){
+    uout += out.slice(ulast, um.index) + um[1];
+    var raw = um[0].replace(/^\n?[ \t]*/, "");
+    var nl = raw.indexOf("\n");
+    var hdr = nl >= 0 ? raw.slice(0, nl) : raw;
+    var body = nl >= 0 ? raw.slice(nl + 1) : "";
+    var inline = hdr.replace(/^\[(推演|思考)\]\s*/, "").trim();
+    var ztext = [inline, body.trim()].filter(Boolean).join("\n").trim();
+    if(ztext) zones.push({ kind: um[2], text: ztext });
+    ulast = ure.lastIndex;
+  }
+  uout += out.slice(ulast);
+  out = uout;
   if(!zones.length) return { text: s, zones: [] };
   return { text: out.replace(/\n{3,}/g, "\n\n").replace(/^\s+|\s+$/g, ""), zones: zones };
 }

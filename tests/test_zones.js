@@ -11,6 +11,9 @@ t("解析两块", p.zones.length === 2 && p.zones[0].kind === "思考" && p.zone
 t("正文剥离", p.text.includes("开头") && p.text.includes("正文") && p.text.includes("结尾") && !p.text.includes("[思考]") && !p.text.includes("[推演]"));
 t("未闭合保留", Z.parse("正文 [思考]没闭合").text.includes("[思考]没闭合"));
 t("未闭合不产出块", Z.parse("正文 [思考]没闭合").zones.length === 0);
+const up = Z.parse("开头\n\n[推演]\n这小子怎么知道？\n\n[思考]\n省城那趟确实不顺。\n\n她捏着筷子停了一下。");
+t("未闭合行首分区收走不污染正文", up.text.includes("她捏着筷子停了一下") && !up.text.includes("[推演]") && !up.text.includes("[思考]") && !up.text.includes("这小子"));
+t("未闭合行首分区产出折叠块", up.zones.length === 2 && up.zones[0].kind === "推演" && up.zones[1].kind === "思考");
 t("stripForModel 同样剥离", Z.stripForModel("a[推演]b[/推演]c") === "ac");
 t("无块原样", Z.parse("普通正文").text === "普通正文");
 const html = Z.renderHTML([{kind:"推演", text:"<img src=x onerror=alert(1)>"}]);

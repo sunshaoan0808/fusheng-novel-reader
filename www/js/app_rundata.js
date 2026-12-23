@@ -625,6 +625,24 @@ return out;
 }
 /* 无新场景标记的回复沿用上一张场景卡的场景（地点/时段/天气/在场），
  * 让「每幕」自动配图不会因 AI 未重复输出标记而中断；开场白无上一张卡时用在场名单兜底。 */
+/* 本轮只输出了局部场景标记（例如只有天气）时，把上一张场景卡的地点/时段/在场补回来；
+ * 否则场景卡只剩「场景变化 · 雨」，在场名单缺失还会回退成整幕演员把人塞进配图。 */
+function __sceneMergePrev(history, idx, scene){
+try{
+if(!scene || typeof scene !== "object" || !Array.isArray(history)) return scene;
+for(let j = idx - 1; j >= 0; j--){
+const s = history[j] && history[j].scene;
+if(!s || typeof s !== "object") continue;
+["place", "period", "weather", "weatherName", "present"].forEach((k)=>{
+const cur = scene[k];
+const missing = (cur == null || cur === "") || (Array.isArray(cur) && !cur.length);
+if(missing && s[k] != null && !(Array.isArray(s[k]) && !s[k].length)) scene[k] = Array.isArray(s[k]) ? s[k].slice() : s[k];
+});
+break;
+}
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
+return scene;
+}
 function __sceneFallbackFor(history, idx, opts){
 let base = null;
 if(Array.isArray(history)){
@@ -981,6 +999,7 @@ let scene = (m.scene && typeof m.scene === "object") ? m.scene : null;
 if(!scene && typeof parseSceneTail === "function"){
 try{ const stl = parseSceneTail(m.content || ""); if(stl && stl.card) scene = stl.card; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
+if(scene) scene = __sceneMergePrev(history, i, scene);
 const __autoOn = (typeof RP_SCENEIMG.sceneAutoOn === "function") ? RP_SCENEIMG.sceneAutoOn() : true;
 if(!scene && __autoOn) scene = __sceneFallbackFor(history, i, opts);
 if(scene && (scene.img || scene.autoTried)) continue;
