@@ -206,6 +206,78 @@ function restoreWorldlineSnap(wl){
     return {ok: true, count: plans.length};
   }catch(e){ console.warn('[fusheng]', e && e.message || e); return {ok: false, key: "", rolledBack: 0}; }
 }
+/* Snapshot integration uses existing persisted slots, never re-adjudicates state. */
+function saveRuntimeScope(){
+  if(typeof RP_VARS !== "undefined" && RP_VARS.scopeFor) return RP_VARS.scopeFor(null, CHAT);
+  if(CHAT.mode === "traverse") return "nd_rp_vars_v1::trav:" + CHAT.travId + "::";
+  if(CHAT.mode === "group") return "nd_rp_vars_v1::group:" + (CHAT.runId || "") + "::" +
+    (CHAT.members || []).map(x=>encodeURIComponent(String(x))).sort().join("|");
+  return "nd_rp_vars_v1::" + (CHAT.runId || "") + "::" + (CHAT.name || "");
+}
+function saveRuntimeKeys(){
+  if(CHAT.mode === "traverse") return ["trav:" + CHAT.travId];
+  return (CHAT.mode === "group" ? (CHAT.members || []) : [CHAT.name || ""])
+    .map(name=>(CHAT.runId || "") + "|" + name);
+}
+function saveRuntimeAuditMatch(entry, scope, keys){
+  const s = entry && entry.scope;
+  return s === scope || keys.indexOf(s) >= 0 ||
+    (CHAT.mode === "traverse" && String(s || "").indexOf("trav:" + CHAT.travId + "|") === 0);
+}
+function currentSaveRuntimeSnap(){
+  const scope = saveRuntimeScope(), keys = saveRuntimeKeys(), ledgers = {};
+  if(CHAT.mode !== "traverse") keys.forEach(key=>{ ledgers[key] = wlSlotRead("rp_adjudicate_v1", key); });
+  const audit = (typeof RP_ADJUDICATE !== "undefined" && RP_ADJUDICATE.getAuditLog)
+    ? RP_ADJUDICATE.getAuditLog() : (lsParseRaw(lsTextRaw("nd_field_audit_v1")) || []);
+  return {v:1, vars: lsParseRaw(lsTextRaw(scope)), ledgers: ledgers,
+    travLedger: CHAT.mode === "traverse" ? wlSlotRead("rp_adjudicate_trav_v1", CHAT.travId) : null,
+    audit: cloneSnap(Array.isArray(audit) ? audit.filter(e=>saveRuntimeAuditMatch(e, scope, keys)) : [])};
+}
+/* Verified writes, reverse compensation, and cache invalidation. Other chats stay intact.
+ * Old saves clear this chat's vars/pending/audit rather than retaining future state. */
+function restoreSaveRuntimeSnap(snap){
+  const legacy = !snap || snap.v !== 1;
+  const v = legacy ? {vars:null, ledgers:{}, travLedger:null, audit:[]} : snap;
+  const scope = saveRuntimeScope(), keys = saveRuntimeKeys(), plans = [];
+  const plan = (key, value)=>{
+    const before = lsTextRaw(key), after = value == null ? null : JSON.stringify(value);
+    if(before !== after) plans.push({key:key, before:before, after:after});
+  };
+  const slots = (key, names, values)=>{
+    const obj = lsParseRaw(lsTextRaw(key)) || {};
+    names.forEach(name=>{ const value = values[name]; if(value == null) delete obj[name]; else obj[name] = cloneSnap(value); });
+    plan(key, obj);
+  };
+  const sync = ()=>{
+    if(typeof RP_WIRING !== "undefined" && RP_WIRING.refreshLedgerSnapshots) RP_WIRING.refreshLedgerSnapshots(keys);
+    if(typeof RP_ADJUDICATE !== "undefined" && RP_ADJUDICATE.refreshAuditSnapshot) RP_ADJUDICATE.refreshAuditSnapshot();
+  };
+  let attempted = 0;
+  try{
+    plan(scope, v.vars);
+    if(CHAT.mode === "traverse") slots("rp_adjudicate_trav_v1", [CHAT.travId], {[CHAT.travId]:v.travLedger});
+    else slots("rp_adjudicate_v1", keys, v.ledgers || {});
+    const allAudit = (typeof RP_ADJUDICATE !== "undefined" && RP_ADJUDICATE.getAuditLog)
+      ? RP_ADJUDICATE.getAuditLog() : (lsParseRaw(lsTextRaw("nd_field_audit_v1")) || []);
+    plan("nd_field_audit_v1", (Array.isArray(allAudit) ? allAudit : [])
+      .filter(e=>!saveRuntimeAuditMatch(e, scope, keys)).concat(cloneSnap(v.audit || [])).slice(-100));
+    for(let i = 0; i < plans.length; i++){
+      attempted = i + 1;
+      if(!lsWriteRaw(plans[i].key, plans[i].after) || lsTextRaw(plans[i].key) !== plans[i].after)
+        throw new Error("runtime snapshot write failed: " + plans[i].key);
+    }
+    sync();
+    return {ok:true, legacy:legacy};
+  }catch(e){
+    const errors = [];
+    for(let i = attempted - 1; i >= 0; i--){
+      if(lsTextRaw(plans[i].key) !== plans[i].before &&
+        (!lsWriteRaw(plans[i].key, plans[i].before) || lsTextRaw(plans[i].key) !== plans[i].before)) errors.push(plans[i].key);
+    }
+    try{ sync(); }catch(e2){ errors.push("runtime-cache"); }
+    return {ok:false, rollbackComplete:errors.length === 0, rollbackErrors:errors, err:String(e)};
+  }
+}
 function currentMemSnap(){
   const c = saveMemCtx();
   if(!c || typeof RP_MEM === "undefined" || !RP_MEM.get) return null;
@@ -706,6 +778,7 @@ try{ _bkHist = getHist(k); }catch(e){ rpToast("聊天记录读取失败，备份
 const slot = {id: nextSaveId(ss), name: "自动备份 " + def, ts: Date.now(),
 parentId: getBranchSrc()[k] || null,
 history: _bkHist,
+runtime: (typeof currentSaveRuntimeSnap === "function" ? currentSaveRuntimeSnap() : null),
 mem: RP_MEM.get(CHAT.runId, CHAT.name),
 single: currentSingleSnap(), host: (typeof currentGroupHostSnap === "function" ? currentGroupHostSnap() : null),
 plot: getPlot()};
@@ -776,6 +849,7 @@ try{ _svHist = getHist(k); }catch(e){ rpToast("聊天记录读取失败，存档
 const slot = {id: id, name: (name||"").trim() || ("存档"+(ss.length+1)), ts: Date.now(),
 parentId: getBranchSrc()[k] || null, /* P1-5: 记录分支来源 */
 history: _svHist,
+runtime: (typeof currentSaveRuntimeSnap === "function" ? currentSaveRuntimeSnap() : null),
 mem: CHAT.mode === "single" ? (carry ? currentMemSnap() : null) : currentMemSnap(),
 trav: currentTravSnap(), single: currentSingleSnap(), host: (typeof currentGroupHostSnap === "function" ? currentGroupHostSnap() : null),
 plot: getPlot()};
@@ -804,6 +878,7 @@ const def = new Date().toLocaleString("zh-CN",{month:"numeric",day:"numeric",hou
 ss.push({id: snapshotId, name: "读档前自动备份 " + def, ts: Date.now(),
 parentId: getBranchSrc()[k] || null,
 history: current,
+runtime: (typeof currentSaveRuntimeSnap === "function" ? currentSaveRuntimeSnap() : null),
 mem: currentMemSnap(),
 trav: currentTravSnap(), single: currentSingleSnap(), host: (typeof currentGroupHostSnap === "function" ? currentGroupHostSnap() : null),
 plot: getPlot()});
@@ -826,7 +901,9 @@ const legacyWl = (CHAT.mode === "single" && s.single && !s.single.wl)
   : ((CHAT.mode === "traverse" && s.trav && !s.trav.wl)
   ? "<br>此旧存档未包含世界线状态快照（情绪/认知图/羁绊/生活痕迹），这些状态会保留当前值。" : "");
 const backupNote = backedUp ? "\n当前进度已自动备份，可在平行存档中恢复。" : "";
-if(!(await uiConfirm("加载存档", `加载「${esc(s.name)}」？<br>当前聊天记录会被替换。${legacyNote}${legacyWl}${backupNote.replace(/\n/g, "<br>")}`, "加载"))){
+const legacyRuntime = !s.runtime || s.runtime.v !== 1
+  ? "<br>此旧存档未包含变量与裁定快照，本线变量、待释放裁定账及裁定审计将按空账恢复。" : "";
+if(!(await uiConfirm("加载存档", `加载「${esc(s.name)}」？<br>当前聊天记录会被替换。${legacyNote}${legacyWl}${legacyRuntime}${backupNote.replace(/\n/g, "<br>")}`, "加载"))){
   /* 打磨#7: 取消即未发生加载,刚才写入的「读档前自动备份」是幽灵档——
    * 留在列表会占 B7 上限挤掉真实旧档、污染故事树。取消时撤销(best effort)。 */
   if(backupId != null){
@@ -839,7 +916,13 @@ if(!(await uiConfirm("加载存档", `加载「${esc(s.name)}」？<br>当前聊
 try{ if(typeof cancelInFlightForMutation === "function") cancelInFlightForMutation(); else if(typeof abortStreaming === "function") abortStreaming(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 if(typeof chatHistKey === "function" && chatHistKey() !== k){ rpToast("当前聊天已切换，加载已取消"); return; }
 /* 世界线五键先恢复：写失败已回滚，中止读档、聊天记录未动（不留半状态） */
+const runtimeBefore = typeof currentSaveRuntimeSnap === "function" ? currentSaveRuntimeSnap() : null;
+let runtimeApplied = false;
 const wlAbort = (msg, result)=>{
+  if(runtimeApplied && typeof restoreSaveRuntimeSnap === "function"){
+    const rollback = restoreSaveRuntimeSnap(runtimeBefore);
+    if(!rollback.ok) result = Object.assign({}, result, {rollbackComplete:false});
+  }
   if(backupId != null){
     try{ savesStoreSet(savesKey(), JSON.stringify(getSaves().filter(x=>x.id !== backupId))); }
     catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -849,6 +932,11 @@ const wlAbort = (msg, result)=>{
     : "已回滚到加载前状态，未留下半状态；聊天记录未改动。";
   uiMessage("世界线状态恢复失败", esc(msg) + rollbackNote);
 };
+if(typeof restoreSaveRuntimeSnap === "function"){
+  const runtimeR = restoreSaveRuntimeSnap(s.runtime);
+  if(!runtimeR.ok){ wlAbort("变量/裁定账快照写入失败（可能是存储空间不足），", runtimeR); return; }
+  runtimeApplied = true;
+}
 let wlR = {ok: true};
 if(CHAT.mode === "single") wlR = restoreSingleSnap(s);
 if(wlR && wlR.ok === false){
@@ -1025,6 +1113,7 @@ const forkShot = (typeof wlSnippet === "function" ? wlSnippet(h[idx], 12) : "");
 const slot = {id: id, name: "回溯分支·" + (forkShot ? ("「" + forkShot + "」·") : "") + nm, ts: Date.now(),
 parentId: getBranchSrc()[k] || null, /* 复用平行存档分支机制：链向当前分支源 */
 history: tail,
+runtime: (typeof currentSaveRuntimeSnap === "function" ? currentSaveRuntimeSnap() : null),
 mem: CHAT.mode === "single" ? RP_MEM.get(CHAT.runId, CHAT.name) : null,
 trav: (typeof currentTravSnap === "function" ? currentTravSnap() : null),
 single: currentSingleSnap(), host: (typeof currentGroupHostSnap === "function" ? currentGroupHostSnap() : null),

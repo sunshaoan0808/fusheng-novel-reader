@@ -620,6 +620,10 @@ var RP_WIRING = (function () {
   }
 
   return {
+    /* Snapshot integration only: storage is restored by the save transaction first. */
+    refreshLedgerSnapshots: function (keys) {
+      (keys || []).forEach(function (key) { ledgers.delete(key); });
+    },
     settleReply: settleReply,
     cleanSelfcheckReply: cleanSelfcheckReply,
     selfcheckModeInline: selfcheckModeInline,

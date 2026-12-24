@@ -19,6 +19,7 @@ function harness(mode = 'single'){
   c.window=c;vm.createContext(c);
   for(const f of ['status','adjudicate','vars','wiring']) vm.runInContext(fs.readFileSync('www/rp/'+f+'.js','utf8'),c);
   for(const f of ['saveMemCtx','cloneSnap','currentMemSnap','currentTravSnap','currentSingleSnap','restoreSingleSnap','restoreSaveMemory','restoreSaveTrav','wlHas','lsTextRaw','lsParseRaw','lsWriteRaw','wlSlotRead','currentWorldlineSnap','restoreWorldlineSnap','savesKey','savesStoreGet','savesStoreSet','getSaves','nextSaveId','savesPrune','newSaveSlot','loadSaveSlot']) vm.runInContext(extract(f),c);
+  for(const f of ['saveRuntimeScope','saveRuntimeKeys','saveRuntimeAuditMatch','currentSaveRuntimeSnap','restoreSaveRuntimeSnap']) vm.runInContext(extract(f),c);
   c.window.newSaveSlot=c.newSaveSlot;c.window.loadSaveSlot=c.loadSaveSlot;
   const scope=c.RP_VARS.scopeFor(null,c.CHAT);
   return {c,data,hist,notices,scope,run:s=>vm.runInContext(s,c)};
@@ -38,8 +39,9 @@ await test('single save/change/load rolls vars, pending ledger and audit back; b
  assert.deepEqual(Array.from(c.RP_ADJUDICATE.getAuditLog({scope:'r1|A'}),x=>x.reason),['before']);
  assert.equal(c.RP_ADJUDICATE.getAuditLog({scope:'other'}).length,1);
  const bk=c.getSaves().find(x=>x.id!==saved.id);assert.equal(bk.runtime.vars.nested.score,99);
- c.RP_WIRING.applyFavorDelta('r1','A',0,{source:'event',milestone:true});
- assert.equal(c.RP_WIRING.favorOf('r1','A'),24,'must release saved bank, not cached future bank');
+ c.RP_WIRING.applyFavorDelta('r1','A',1,{source:'text'});
+ assert.equal(c.RP_WIRING.favorOf('r1','A'),19,'saved bank 5 must not unlock like cached future bank 10');
+ assert.equal(JSON.parse(data.rp_adjudicate_v1)['r1|A'].A,6);
 });
 for(const mode of ['traverse','group']) await test(mode+' snapshot restores vars and scoped pending slots',async()=>{
  const h=harness(mode),{c,scope,data}=h; c.RP_VARS.save(scope,{score:2});
@@ -63,6 +65,32 @@ await test('write failure aborts history load and compensates runtime state',asy
  const h=harness(),{c,scope,data}=h;c.RP_VARS.save(scope,{score:1});await c.newSaveSlot();const saved=c.getSaves()[0];
  c.RP_VARS.save(scope,{score:9});data.rp_adjudicate_v1=JSON.stringify({'r1|A':{A:7}});
  h.hist['single-chat']=[{content:'keep'}];c.failKey='rp_adjudicate_v1';await c.loadSaveSlot(saved.id);
+ assert.equal(c.RP_VARS.load(scope).score,9);assert.equal(h.hist['single-chat'][0].content,'keep');
+ assert(h.notices.some(x=>/恢复失败/.test(x)));
+});
+for(const mode of ['single','group','traverse']) await test(mode+' absent state clears future and preserves unrelated vars',async()=>{
+ const h=harness(mode),{c,scope,data}=h;
+ await c.newSaveSlot();const saved=c.getSaves()[0];
+ c.RP_VARS.save(scope,{score:99});c.RP_VARS.save('other-vars',{keep:1});
+ const key=mode==='traverse'?'rp_adjudicate_trav_v1':'rp_adjudicate_v1';
+ data[key]=JSON.stringify(mode==='traverse'?{t1:{A:8},other:{Z:2}}:{'r1|A':{A:8},'other|Z':{Z:2}});
+ await c.loadSaveSlot(saved.id);assert.equal(Object.keys(c.RP_VARS.load(scope)).length,0);
+ assert.equal(c.RP_VARS.load('other-vars').keep,1);
+ assert(!JSON.parse(data[key])[mode==='traverse'?'t1':'r1|A']);
+});
+await test('worldline failure after runtime restore compensates vars, bank and audit',async()=>{
+ const h=harness(),{c,scope,data}=h;
+ c.RP_VARS.save(scope,{score:1});data['nd_epistemic_v1:single-chat']=JSON.stringify({n:1});await c.newSaveSlot();const saved=c.getSaves()[0];
+ c.RP_VARS.save(scope,{score:9});data.rp_adjudicate_v1=JSON.stringify({'r1|A':{A:8}});
+ c.RP_ADJUDICATE.recordAudit({scope:'r1|A',reason:'keep'});data['nd_epistemic_v1:single-chat']=JSON.stringify({n:9});
+ h.hist['single-chat']=[{content:'keep'}];c.failKey='nd_epistemic_v1:single-chat';await c.loadSaveSlot(saved.id);
+ assert.equal(c.RP_VARS.load(scope).score,9);assert.equal(JSON.parse(data.rp_adjudicate_v1)['r1|A'].A,8);
+ assert.equal(c.RP_ADJUDICATE.getAuditLog({scope:'r1|A'})[0].reason,'keep');assert.equal(h.hist['single-chat'][0].content,'keep');
+});
+await test('silent runtime write loss is detected and history is not overwritten',async()=>{
+ const h=harness(),{c,scope}=h;c.RP_VARS.save(scope,{score:1});await c.newSaveSlot();const saved=c.getSaves()[0];
+ c.RP_VARS.save(scope,{score:9});h.hist['single-chat']=[{content:'keep'}];
+ const set=c.localStorage.setItem;c.localStorage.setItem=(k,v)=>{if(k!==scope)set(k,v);};await c.loadSaveSlot(saved.id);
  assert.equal(c.RP_VARS.load(scope).score,9);assert.equal(h.hist['single-chat'][0].content,'keep');
  assert(h.notices.some(x=>/恢复失败/.test(x)));
 });

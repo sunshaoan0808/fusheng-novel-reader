@@ -182,6 +182,13 @@ var RP_ADJUDICATE = (function () {
     _saveAudit(keep);
   }
 
+  /* Snapshot integration: sync the read-through cache, without re-adjudicating entries. */
+  function refreshAuditSnapshot() {
+    var raw = typeof localStorage !== "undefined" ? localStorage.getItem(AUDIT_STORAGE_KEY) : null;
+    var list = raw ? JSON.parse(raw) : [];
+    _memAudit = Array.isArray(list) ? list.slice(-AUDIT_MAX) : [];
+  }
+
   function _normalizeAccess(a) {
     var s = String(a == null ? "" : a).trim().toLowerCase();
     if (s === "none" || s === "hidden" || s === "sealed" || s === "director") return FIELD_ACCESS.NONE;
@@ -479,7 +486,8 @@ var RP_ADJUDICATE = (function () {
     createLedger: createLedger, sanitizeZone: sanitizeZone,
     resolveFieldPolicy: resolveFieldPolicy, verifyEvidence: verifyEvidence,
     validateFieldWrite: validateFieldWrite, filterStateForPrompt: filterStateForPrompt,
-    recordAudit: recordAudit, getAuditLog: getAuditLog, clearAuditLog: clearAuditLog
+    recordAudit: recordAudit, getAuditLog: getAuditLog, clearAuditLog: clearAuditLog,
+    refreshAuditSnapshot: refreshAuditSnapshot
   };
 })();
 
