@@ -920,6 +920,7 @@ for(var ei = 0; ei < eperm.length; ei++){
 var ex = eperm[ei];
 var pt = "- " + (ex.t_anchor ? ex.t_anchor + " " : "") + String(ex.topic || "") +
 (ex.state ? "——" + ex.state : "") + " 【永久】";
+if(!knowledgeVisible(ex, perspective)){ addFilteredRow(ex, "important", "event3", pt, ei); continue; }
 var pl2 = addImp("perm", pt, false);
 if(pl2) permLines.push(pl2);
 }
