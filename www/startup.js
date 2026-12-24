@@ -41270,6 +41270,183 @@ return {isOn: isOn, setOn: setOn, toggle: toggle, KEY: KEY,
 
 ;
 
+/* STARTUP: rp/narrative_ledger.js */
+/* K1 narrative_event ledger. Records verdicts, never evaluates/advances plot gates.
+ * IDs are stable caller-assigned strings. Offsets are JS UTF-16 [start,end).
+ * normalizeEvent validates structure; locateEvidence additionally validates source
+ * messages. Neither claims that a located quote semantically supports a verdict.
+ * Embed the JSON ledger in a session snapshot, or explicitly inject Storage.
+ * No automatic production wiring: director/plotrun integrations belong to wave B.
+ */
+(function(root){
+"use strict";
+var STATUS = ["achieved", "not_yet", "deviated"];
+var CONFLICT = ["none", "fact", "commitment", "player_input", "evidence_missing", "intentional_rewrite", "character_refusal"];
+var INTENT = ["unknown", "continue", "intentional_rewrite", "branch_confirmed"];
+var ACTION = ["unknown", "dialogue", "request", "action", "meta_confirmation", "uncertain"];
+var INTERVENTION = ["none", "topic_hook", "world_hint", "npc_influence", "consequence_preview", "temporary_block", "hard_refusal"];
+function fail(field){ throw new Error("narrative_ledger: " + field); }
+function object(value, field){
+  if(!value || typeof value !== "object" || Array.isArray(value)) fail(field);
+  return value;
+}
+function text(value, field){
+  if(typeof value !== "string" || !value.trim()) fail(field);
+  return value;
+}
+function choice(value, values, field, fallback){
+  if(value === undefined) value = fallback;
+  if(values.indexOf(value) < 0) fail(field);
+  return value;
+}
+function bool(value, field, fallback){
+  if(value === undefined) return fallback;
+  if(typeof value !== "boolean") fail(field);
+  return value;
+}
+function integer(value, field){
+  if(!Number.isSafeInteger(value) || value < 0) fail(field);
+  return value;
+}
+function normalizeEvent(input){
+  object(input, "event");
+  var ids = input.message_ids;
+  if(!Array.isArray(ids) || !ids.length) fail("message_ids");
+  ids = ids.map(function(id){ return text(id, "message_ids"); });
+  if(new Set(ids).size !== ids.length) fail("duplicate message_ids");
+  var confidence = input.confidence === undefined ? 0 : input.confidence;
+  if(typeof confidence !== "number" || !Number.isFinite(confidence) || confidence < 0 || confidence > 1) fail("confidence");
+  var out = {
+    event_id: text(input.event_id, "event_id"),
+    turn_id: text(input.turn_id, "turn_id"),
+    message_ids: ids,
+    target_id: text(input.target_id, "target_id"),
+    player_action_type: choice(input.player_action_type, ACTION, "player_action_type", "unknown"),
+    player_intent: choice(input.player_intent, INTENT, "player_intent", "unknown"),
+    status: choice(input.status, STATUS, "status"),
+    conflict_type: choice(input.conflict_type, CONFLICT, "conflict_type", "none"),
+    evidence_spans: [],
+    confidence: confidence,
+    needs_confirmation: bool(input.needs_confirmation, "needs_confirmation", false),
+    player_confirmed: bool(input.player_confirmed, "player_confirmed", false),
+    severity: input.severity === undefined ? 0 : integer(input.severity, "severity"),
+    intervention: choice(input.intervention, INTERVENTION, "intervention", "none"),
+    intervention_record: null
+  };
+  if(out.severity > 3) fail("severity");
+  var spans = input.evidence_spans === undefined ? [] : input.evidence_spans;
+  if(!Array.isArray(spans)) fail("evidence_spans");
+  out.evidence_spans = spans.map(function(span){
+    object(span, "evidence_span");
+    var result = {message_id: text(span.message_id, "evidence message_id"), quote: text(span.quote, "quote")};
+    if(ids.indexOf(result.message_id) < 0) fail("evidence message_id must be in message_ids");
+    if(span.start !== undefined || span.end !== undefined){
+      result.start = integer(span.start, "start offset");
+      result.end = integer(span.end, "end offset");
+      if(result.end - result.start !== result.quote.length) fail("quote offset length");
+    }
+    return result;
+  });
+  if(out.status === "deviated" && !out.evidence_spans.length) fail("deviated requires evidence");
+  if(input.intervention_record != null){
+    var record = object(input.intervention_record, "intervention_record");
+    out.intervention_record = {
+      reason_code: text(record.reason_code, "intervention reason_code"),
+      target_id: text(record.target_id, "intervention target_id")
+    };
+    if(out.intervention_record.target_id !== out.target_id) fail("intervention target_id mismatch");
+    if(record.message_id !== undefined){
+      out.intervention_record.message_id = text(record.message_id, "intervention message_id");
+      if(ids.indexOf(record.message_id) < 0) fail("intervention message_id must be in message_ids");
+    }
+  }
+  if(out.intervention !== "none" && !out.intervention_record) fail("intervention_record required");
+  if(out.intervention === "none" && out.intervention_record) fail("intervention_record requires intervention");
+  return out;
+}
+/* Exact positioning only. Repeated quotes without offsets are rejected rather
+ * than silently assigning the first occurrence. No whitespace normalization. */
+function locateEvidence(input, messages){
+  var event = normalizeEvent(input), byId = new Map();
+  if(!Array.isArray(messages)) fail("messages");
+  messages.forEach(function(message){
+    object(message, "message");
+    var id = text(message.id, "message id");
+    if(byId.has(id)) fail("duplicate message id");
+    if(typeof message.content !== "string") fail("message content");
+    byId.set(id, message.content);
+  });
+  event.evidence_spans.forEach(function(span){
+    if(!byId.has(span.message_id)) fail("message not found: " + span.message_id);
+    var content = byId.get(span.message_id);
+    if(span.start === undefined){
+      var start = content.indexOf(span.quote);
+      if(start < 0) fail("quote not found: " + span.message_id);
+      if(content.indexOf(span.quote, start + 1) >= 0) fail("ambiguous quote: provide offset");
+      span.start = start;
+      span.end = start + span.quote.length;
+    } else if(content.slice(span.start, span.end) !== span.quote){
+      fail("quote offset mismatch: " + span.message_id);
+    }
+  });
+  return event;
+}
+function empty(){ return {schema_version: 1, events: []}; }
+function deserialize(input){
+  if(typeof input === "string"){
+    try { input = JSON.parse(input); } catch(e){ fail("invalid JSON"); }
+  }
+  object(input, "ledger");
+  if(input.schema_version !== 1) fail("schema_version");
+  if(!Array.isArray(input.events)) fail("events");
+  var seen = new Set();
+  return {schema_version: 1, events: input.events.map(function(event){
+    var normalized = normalizeEvent(event);
+    if(seen.has(normalized.event_id)) fail("duplicate event_id");
+    seen.add(normalized.event_id);
+    return normalized;
+  })};
+}
+function serialize(ledger){ return JSON.stringify(deserialize(ledger)); }
+/* Same event_id + same normalized content is an idempotent retry. Corrections
+ * or confirmations require a new event_id; the historical record stays intact. */
+function append(ledger, input, messages){
+  var next = deserialize(ledger);
+  var event = messages === undefined ? normalizeEvent(input) : locateEvidence(input, messages);
+  var previous = next.events.find(function(item){ return item.event_id === event.event_id; });
+  if(previous){
+    if(JSON.stringify(previous) !== JSON.stringify(event)) fail("event_id conflict: " + event.event_id);
+    return next;
+  }
+  next.events.push(event);
+  return next;
+}
+function findByMessageId(ledger, id){
+  return deserialize(ledger).events.filter(function(event){ return event.message_ids.indexOf(id) >= 0; });
+}
+/* Separate namespace, session-scoped. Errors (bad data/quota/unavailable storage)
+ * deliberately propagate; a failed load must not masquerade as an empty ledger. */
+function createStore(storage){
+  if(!storage || typeof storage.getItem !== "function" || typeof storage.setItem !== "function") fail("Storage required");
+  function key(id){ return "nd_narrative_ledger_v1:" + encodeURIComponent(text(id, "session_id")); }
+  return {
+    key: key,
+    load: function(id){ var data = storage.getItem(key(id)); return data === null ? empty() : deserialize(data); },
+    save: function(id, ledger){ storage.setItem(key(id), serialize(ledger)); }
+  };
+}
+var api = {empty: empty, normalizeEvent: normalizeEvent, locateEvidence: locateEvidence,
+  append: append, findByMessageId: findByMessageId, serialize: serialize,
+  deserialize: deserialize, createStore: createStore,
+  statuses: Object.freeze(STATUS.slice()), conflictTypes: Object.freeze(CONFLICT.slice()),
+  playerIntents: Object.freeze(INTENT.slice()), playerActionTypes: Object.freeze(ACTION.slice()),
+  interventions: Object.freeze(INTERVENTION.slice())};
+if(typeof module !== "undefined" && module.exports) module.exports = api;
+else root.RP_NARRATIVE_LEDGER = api;
+})(typeof globalThis !== "undefined" ? globalThis : this);
+
+;
+
 /* STARTUP: rp/director.js */
 /* 导演系统：幕后剧情规划（沉浸式 RP）
 * 设计借鉴（只抄思路，不抄代码）：
@@ -41423,24 +41600,33 @@ entries.forEach(function(e){ (e.role === "user" ? user : assistant).push(e.text)
 return {user:user.join("\n"), assistant:assistant.join("\n"),
  text:entries.map(function(e){ return e.text; }).join("\n"), entries:entries};
 }
-function judgePrompt(node, transcript){
-var conds = (node && node.conditions || []).map(function(c){
-return String(c && c.description != null ? c.description : c || "").trim();
-}).filter(Boolean).slice(0, 6);
-return "你是剧情节点判幕导演，只判断当前节点状态，不写正文。\n" +
-"当前节点：" + String(node && node.title || "") + "\n" +
-"节点意图：" + String(node && node.intent || "").slice(0, 240) + "\n" +
+function _refText(node, opts){
+opts = opts || {};
+var conds = (node && node.conditions || []).map(function(c){ return String(c && c.description != null ? c.description : c || "").trim(); }).filter(Boolean).slice(0, 6);
+var commitments = [].concat(node && node.commitments || [], node && node.promises || [], opts.commitments || []).map(function(c){ return String(c && (c.text || c.description) || c || "").trim(); }).filter(Boolean).slice(0, 8);
+return "参考节点：" + String(node && node.id || "") + " / " + String(node && node.title || "") + "\n" +
+"节点目标：" + String(node && (node.goal || node.intent) || "").slice(0, 240) + "\n" +
 (conds.length ? "节点条件：" + conds.join("；") + "\n" : "") +
-"本轮玩家输入：\n" + (transcript.user || "（无）") + "\n" +
-"本轮扮演回复：\n" + (transcript.assistant || "（无）") + "\n" +
-"状态只能是 achieved（达成）、not_achieved（正常未达成）或 diverged（未明示暂离、却绕开当前节点目标/人物离场/提前泄漏）；" +
-"玩家明确说要改命、分岔或另走一条线时用 branchIntent，不得判 diverged；玩家明确闲逛、日常或支线探索时用 aside，不得判 diverged。" +
-"偏离和达成都必须给本轮原文逐字引文；引文不在本轮文本中，或没有引文时只能输出 not_achieved。\n" +
-"只输出 JSON：{\"status\":\"achieved|not_achieved|diverged\",\"evidence\":\"本轮原文引文\",\"reason\":\"简短理由\",\"aside\":false,\"branchIntent\":false}";
+(commitments.length ? "已知承诺：" + commitments.join("；") + "\n" : "");
+}
+function judgePrompt(node, transcript, opts){
+return "你是剧情节点语义抽取器，只分析本轮证据，不推进状态、不写正文。\n" + _refText(node, opts) +
+"本轮玩家输入：\n" + (transcript.user || "（无）") + "\n本轮扮演回复：\n" + (transcript.assistant || "（无）") + "\n" +
+"阶段一只抽取固定 schema。status=achieved|not_yet|deviated；conflict_type=none|fact|commitment|player_input|evidence_missing|intentional_rewrite|character_refusal；" +
+"player_action_type=unknown|dialogue|request|action|meta_confirmation|uncertain；player_intent=unknown|continue|intentional_rewrite|branch_confirmed；" +
+"target_id 必须是参考节点 id；evidence 是本轮逐字原句。没有证据、证据不足或只是在等待时 status=not_yet/conflict_type=evidence_missing，严禁确认偏离。" +
+"明确改命应为 intentional_rewrite，角色合理拒绝不得记为偏离。只输出 JSON：{\"status\":\"not_yet\",\"conflict_type\":\"evidence_missing\",\"player_action_type\":\"unknown\",\"player_intent\":\"unknown\",\"target_id\":\"节点id\",\"evidence\":\"\",\"reason\":\"简述\"}";
+}
+function verifyJudgePrompt(node, transcript, first){
+return "你是第二位独立剧情裁定者。复核阶段一结论是否被原文语义支持；不能补造事实。\n" + _refText(node) +
+"本轮原文：\n" + transcript.text + "\n阶段一结构化结果：" + JSON.stringify(first) + "\n" +
+"若状态或冲突类型不被原文明确支持，必须输出 supported=false，并给出你认为成立的 status。无证据不能确认偏离。只输出 JSON：{\"supported\":true,\"status\":\"achieved|not_yet|deviated\",\"evidence\":\"原文引文\",\"reason\":\"简述\"}";
 }
 function _judgeStatus(o){
 var s = String(o && o.status || "").toLowerCase();
-if(s === "achieved" || s === "diverged" || s === "not_achieved") return s;
+if(s === "achieved") return s;
+if(s === "deviated" || s === "diverged") return "diverged";
+if(s === "not_yet" || s === "not_achieved") return "not_achieved";
 if(typeof (o && o.achieved) === "boolean") return o.achieved ? "achieved" : "not_achieved";
 return "";
 }
@@ -41469,7 +41655,21 @@ if((status === "achieved" || status === "diverged") && !evidence)
 return {status:"not_achieved", achieved:false, diverged:false, evidence:"", reason:"evidence_guard", guard:true};
 return {status:status, achieved:status === "achieved", diverged:status === "diverged",
   aside:!!o.aside, branchIntent:!!o.branchIntent, evidence:evidence,
-  reason:reason || status, source:source};
+  reason:reason || status, source:source, conflictType:String(o.conflict_type || "none"),
+  playerActionType:String(o.player_action_type || "unknown"), playerIntent:String(o.player_intent || "unknown"),
+  targetId:String(o.target_id || "")};
+}
+function parseSecondJudge(text, transcript, first){
+var m = String(text || "").match(/\{[\s\S]*\}/); if(!m) return null;
+var o; try{ o=JSON.parse(m[0]); }catch(e){ return null; }
+var status=_judgeStatus(o), evidence=String(o.evidence == null ? "" : o.evidence).trim();
+/* Legacy-shaped test/stub responses still count as an independent pass only when identical. */
+var legacy=typeof o.achieved === "boolean" && !o.status && status;
+var supported=legacy ? (status === first.status && evidence === first.evidence) : o.supported === true && status === first.status;
+/* The second pass must validate the exact quote carried into the verdict and ledger. */
+if(first && first.evidence && evidence !== first.evidence) supported=false;
+if(evidence && !parseJudgeOutput(JSON.stringify({status:status,evidence:evidence,reason:o.reason}),transcript)) supported=false;
+return {supported:supported, status:status || "not_achieved", evidence:evidence, reason:String(o.reason || "").slice(0,200)};
 }
 function _intentText(text){ return String(text == null ? "" : text).replace(/[\s\u3000]+/g, "").slice(0, 1000); }
 function classifyIntent(text, node){
@@ -41530,11 +41730,29 @@ var cfg = opts.cfg || {};
 if(!cfg.base || !cfg.key)
 return {ok:false, achieved:false, status:"not_achieved", evidence:"", reason:"director_unavailable", error:true};
 try{
-var raw = await callLLM(cfg, [{role:"system", content:judgePrompt(node, transcript)}]);
+var raw = await callLLM(cfg, [{role:"system", content:judgePrompt(node, transcript, opts)}]);
 var d = parseJudgeOutput(raw, transcript);
-if(!d) return {ok:false, achieved:false, status:"not_achieved", evidence:"", reason:"director_invalid", error:true};
-return {ok:d.status === "achieved", achieved:d.status === "achieved", diverged:d.status === "diverged", status:d.status,
-source:d.source || "none", evidence:d.evidence, reason:d.reason, guard:!!d.guard, aside:!!d.aside, branchIntent:!!d.branchIntent};
+if(!d) return {ok:false, achieved:false, status:"not_yet", conflictType:"evidence_missing", evidence:"", reason:"director_invalid", error:true};
+var allowedConflicts = ["none","fact","commitment","player_input","evidence_missing","intentional_rewrite","character_refusal"];
+var allowedActions = ["unknown","dialogue","request","action","meta_confirmation","uncertain"];
+var allowedIntents = ["unknown","continue","intentional_rewrite","branch_confirmed"];
+if(allowedConflicts.indexOf(d.conflictType) < 0 || allowedActions.indexOf(d.playerActionType) < 0 || allowedIntents.indexOf(d.playerIntent) < 0 || (d.targetId && d.targetId !== String(node && node.id || "")))
+  return {ok:false, achieved:false, status:"not_yet", conflictType:"evidence_missing", evidence:"", reason:"director_schema_invalid", guard:true};
+if(d.guard) return {ok:false, achieved:false, diverged:false, status:"not_yet", conflictType:"evidence_missing", evidence:"", reason:"evidence_guard", guard:true};
+if(d.status === "deviated" && (!d.evidence || d.conflictType === "evidence_missing"))
+  return {ok:false, achieved:false, diverged:false, status:"not_yet", conflictType:"evidence_missing", evidence:"", reason:"evidence_missing", guard:true};
+if(d.status === "achieved" && !d.evidence)
+  return {ok:false, achieved:false, diverged:false, status:"not_yet", conflictType:"evidence_missing", evidence:"", reason:"evidence_missing", guard:true};
+var secondRaw = await callLLM(cfg, [{role:"system", content:verifyJudgePrompt(node, transcript, d)}]);
+var second = parseSecondJudge(secondRaw, transcript, d);
+if(!second || !second.supported){
+  return {ok:false, achieved:false, diverged:false, status:"pending_confirmation", needsConfirmation:true,
+    conflictType:d.conflictType || "evidence_missing", evidence:d.evidence, source:d.source || "none", reason:"second_judge_disagreed",
+    firstStatus:d.status, secondStatus:second && second.status || "unknown", targetId:String(node && node.id || "")};
+}
+return {ok:d.status === "achieved", achieved:d.status === "achieved", diverged:d.status === "deviated", status:d.status,
+source:d.source || "none", evidence:d.evidence, reason:d.reason, guard:!!d.guard, aside:!!d.aside, branchIntent:!!d.branchIntent,
+conflictType:d.conflictType, playerActionType:d.playerActionType, playerIntent:d.playerIntent, targetId:d.targetId || String(node && node.id || "")};
 }catch(e){
 return {ok:false, achieved:false, status:"not_achieved", evidence:"", reason:"director_error", error:true};
 }
@@ -41745,7 +41963,7 @@ keyOf: keyOf, get: get, save: save, ensure: ensure, reset: reset,
 getNpc: getNpc,
 enabled: enabled, gcfg: gcfg, directorModel: directorModel,
 sovereignOk: sovereignOk, parseOutput: parseOutput,
-judgeTranscript: judgeTranscript, judgePrompt: judgePrompt, parseJudgeOutput: parseJudgeOutput, classifyIntent: classifyIntent,
+judgeTranscript: judgeTranscript, judgePrompt: judgePrompt, verifyJudgePrompt: verifyJudgePrompt, parseJudgeOutput: parseJudgeOutput, classifyIntent: classifyIntent,
 validateOptions: validateOptions, validateCandidate: validateCandidate, anchorFor: anchorFor, renderAnchor: renderAnchor,
 judgeNode: judgeNode,
 scheduleDelayed: scheduleDelayed, fireDue: fireDue,
@@ -42401,6 +42619,40 @@ function _noteAdvance(state, nodeId, result){
     }, (state && state.id) || (state && state.runId) || "plotrun");
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
+function _appendNarrativeVerdict(state, node, verdict, history){
+  try{
+    var L = (typeof RP_NARRATIVE_LEDGER !== "undefined") ? RP_NARRATIVE_LEDGER : null;
+    if(!L || !state) return null;
+    var rows = Array.isArray(history) ? history : [], entries = [];
+    rows.forEach(function(m, i){
+      if(!m || (m.role !== "user" && m.role !== "assistant") || typeof m.content !== "string" || !m.content.trim()) return;
+      entries.push({id:String(m.id || ("plotrun:" + state.id + ":" + i)), content:m.content, role:m.role});
+    });
+    if(!entries.length) entries.push({id:"plotrun:" + state.id + ":empty",content:"（无本轮原文）",role:"system"});
+    var quote = String(verdict && verdict.evidence || "").trim(), source = verdict && verdict.source;
+    var hit = quote ? entries.find(function(m){return m.content.indexOf(quote) >= 0 && (!source || (source === "player" ? m.role === "user" : m.role === "assistant"));}) : null;
+    var status = verdict && verdict.status;
+    var intentional = status === "branch" || !!(verdict && verdict.branchIntent);
+    if(status === "achieved" || status === "allowed") status = "achieved";
+    else if(intentional) status = hit ? "deviated" : "not_yet";
+    else if(status === "deviated" || status === "diverged") status = hit ? "deviated" : "not_yet";
+    else status = "not_yet";
+    var conflict = intentional ? "intentional_rewrite" : String(verdict && verdict.conflictType || "none");
+    if(L.conflictTypes.indexOf(conflict) < 0) conflict = status === "not_yet" && !hit ? "evidence_missing" : "none";
+    if(status === "not_yet" && !hit && conflict === "none") conflict = "evidence_missing";
+    var n = state.narrativeLedger ? state.narrativeLedger.events.length : 0;
+    var spans = hit ? [{message_id:hit.id,quote:quote}] : [];
+    var event = {event_id:"plotrun:" + state.id + ":" + String(state.directorRound || 0) + ":" + String(n),
+      turn_id:"plotrun:" + state.id + ":" + String(state.directorRound || 0), message_ids:entries.map(function(m){return m.id;}),
+      target_id:String(node && node.id || state.currentNodeId || "unknown"),
+      player_action_type:verdict && ["dialogue","request","action","meta_confirmation","uncertain"].indexOf(verdict.playerActionType) >= 0 ? verdict.playerActionType : "unknown",
+      player_intent:intentional ? "branch_confirmed" : (verdict && ["continue","intentional_rewrite","branch_confirmed"].indexOf(verdict.playerIntent) >= 0 ? verdict.playerIntent : "unknown"),
+      status:status, conflict_type:conflict, evidence_spans:spans, confidence:hit ? 0.75 : 0,
+      needs_confirmation:!!(verdict && verdict.needsConfirmation), player_confirmed:intentional, severity:status === "deviated" && !intentional ? 1 : 0, intervention:"none"};
+    state.narrativeLedger = L.append(state.narrativeLedger || L.empty(), event, entries);
+    return event;
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); return null; }
+}
 async function judgeAdvance(state, nodeId, history, opts){
   opts = opts || {};
   var ruleId = "plotrun.advance";
@@ -42445,7 +42697,9 @@ async function judgeAdvance(state, nodeId, history, opts){
   var verdict;
   if(typeof RP_DIRECTOR === "undefined" || !RP_DIRECTOR || typeof RP_DIRECTOR.judgeNode !== "function")
     verdict = {ok:false, reason:"director_unavailable", evidence:"", error:true};
-  else verdict = await RP_DIRECTOR.judgeNode(node, history, {cfg:opts.cfg || {}, chatId:opts.chatId || state.runId});
+  else verdict = await RP_DIRECTOR.judgeNode(node, history, {cfg:opts.cfg || {}, chatId:opts.chatId || state.runId,
+    commitments:(state.worldTick && state.worldTick.commitments) || (state.directorContext && state.directorContext.commitments) || []});
+  _appendNarrativeVerdict(state, node, verdict, history);
   var persisted = beforeId ? load(beforeId) : null;
   if(state.currentNodeId !== beforeNode || (persisted && persisted.currentNodeId !== beforeNode)){
     var stale = _res(ruleId, false, {reason:"stale", status:"blocked", retry:"current_node",
@@ -42484,8 +42738,18 @@ async function judgeAdvance(state, nodeId, history, opts){
     _judgmentRecord(state, nodeId, branchResult, verdict); _noteAdvance(state, nodeId, branchResult);
     return branchResult;
   }
+  /* 两次裁定不一致只进待确认，不累积偏离、不拉回、不推进。 */
+  if(verdictStatus === "pending_confirmation" || (verdict && verdict.needsConfirmation)){
+    var pending = _res(ruleId, false, {reason:verdict.reason || "second_judge_disagreed", status:"pending_confirmation",
+      counted:false, needsConfirmation:true, retry:"confirm_adjudication",
+      evidence:Object.assign({}, base, {source:verdict.source || "none", quote:quote, conflictType:verdict.conflictType || "evidence_missing"})});
+    pending.disposition = "pending_confirmation";
+    _recordDirectorLedger(state, node, verdict, "pending_confirmation", false);
+    _judgmentRecord(state, nodeId, pending, verdict); _noteAdvance(state, nodeId, pending);
+    return pending;
+  }
   /* 偏离必须有本轮引文；连续两轮后给选择卡，第一轮只给软拉回素材。 */
-  if(verdictStatus === "diverged" && quote && !(verdict && verdict.guard)){
+  if((verdictStatus === "deviated" || verdictStatus === "diverged") && quote && !(verdict && verdict.guard)){
     var streaks = state.divergenceRounds || (state.divergenceRounds = {});
     streaks[nodeId] = (streaks[nodeId] || 0) + 1;
     var disp = streaks[nodeId] >= 2 ? "choice_card" : "soft_pull";
