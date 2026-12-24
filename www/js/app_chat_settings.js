@@ -1389,8 +1389,15 @@ if(RP_PROMPT.restoreBlueprint(i)){ rpToast("已恢复该版本蓝图"); promptDi
 /* AIRP A2: 本轮请求装配下钻面板（A1 lastAssembly 只读消费） */
 const DIAG_WB_REASONS = {matched:"命中",disabled:"已停用","condition-failed":"条件未满足",
 "no-primary-hit":"主词未命中","secondary-failed":"辅词不符","budget-exceeded":"超预算",
-"hit-limit":"命中上限","probability-rejected":"概率未中","group-filtered":"分组过滤"};
-const DIAG_MEM_REASONS = {selected:"入选","budget-exceeded":"超预算","perspective-filtered":"视角隔离",deleted:"已删除",pending:"待确认"};
+"hit-limit":"命中上限","probability-rejected":"概率未中","group-filtered":"分组过滤",
+"knower-filtered":"知情人隔离","sealed-future":"后续幕封存","director-only":"导演全知隔离","secret-card":"角色底牌隔离"};
+const DIAG_MEM_REASONS = {selected:"入选","budget-exceeded":"超预算","perspective-filtered":"视角隔离",
+"source-invalid":"出处失效","sealed-future":"后续幕封存","director-only":"导演全知隔离","secret-card":"角色底牌隔离",
+deleted:"已删除",pending:"待确认"};
+const DIAG_KNOW_LAYERS = {direct:"亲历", heard:"听闻", rumor:"传闻", director:"导演全知"};
+const DIAG_AUDIT_REASONS = {"permission-none":"禁止可见/写入","permission-readonly":"只读禁改",
+"out-of-range":"越界拒绝","delta-exceeded":"单轮超幅","missing-evidence":"缺本轮证据",
+"fabricated-evidence":"伪造证据","stage-gate":"阶段门限","clamped-to-policy":"按规裁定","accepted":"校验通过"};
 const DIAG_HIST_REASONS = {"pair-kept":"成对保留",kept:"保留","pair-over-budget":"成对超预算",
 "over-budget":"超预算","budget-exhausted":"预算耗尽"};
 const DIAG_SEG_REASONS = {"over-budget":"超预算"};
@@ -1439,10 +1446,13 @@ const dropRows = hDrop.map(h=>
 `<div class="storow"><span>history#${esc(h.index)} · ${esc(h.role || "")}</span>`
 + `<span>${Number(h.tokens) || 0} tok · ${promptDiagReason(DIAG_HIST_REASONS, h.reason)}${h.pairProtected ? " · 成对保护" : ""}</span></div>`
 ).join("");
+const kfFiltered = (asm && asm.knowledgeFilter && Array.isArray(asm.knowledgeFilter.filtered)) ? asm.knowledgeFilter.filtered : [];
+const auditAll = (typeof RP_ADJUDICATE !== "undefined" && RP_ADJUDICATE && typeof RP_ADJUDICATE.getAuditLog === "function") ? RP_ADJUDICATE.getAuditLog() : [];
 const nav = `<div class="btnrow">`
 + `<button class="btn ghost" onclick="promptDiag('segments')">逐条正文（${segs.length}）</button>`
 + `<button class="btn ghost" onclick="promptDiag('worldbook')">世界书诊断（${wbRows.length}）</button>`
 + `<button class="btn ghost" onclick="promptDiag('memory')">记忆诊断（${memRows.length}）</button>`
++ `<button class="btn ghost" onclick="promptDiag('knowledge')">所知与权限审计（${kfFiltered.length + auditAll.length}）</button>`
 + `<button class="btn ghost" onclick="promptDiag('history')">历史裁剪（${hDrop.length}）</button></div>`;
 if(!asm){
 return `<div class="card"><div class="name" style="font-size:calc(14px * var(--fs))">本轮请求装配 · 总览</div>`
@@ -1520,7 +1530,9 @@ if(!rows.length) return promptDiagEmpty("本轮无记忆诊断数据（本轮未
 const items = rows.map((r, ix)=>{
 const pool = DIAG_POOL_LABELS[r.pool] || r.pool || "记忆";
 const src = r.sourcePath || (r.id != null ? ("memory#" + (r.pool || "row") + ":" + r.id) : ("memory#row" + ix));
-return `<div class="card"><div class="storow"><span>${esc(pool)} <span class="meta">来源 ${esc(src)}</span></span>`
+const layerLbl = r.knowledgeLayer ? (DIAG_KNOW_LAYERS[r.knowledgeLayer] || r.knowledgeLayer) : "";
+const kMeta = layerLbl ? (" · " + layerLbl + (r.knowledgeSource ? "(" + r.knowledgeSource + ")" : "")) : "";
+return `<div class="card"><div class="storow"><span>${esc(pool)} <span class="meta">来源 ${esc(src)}${esc(kMeta)}</span></span>`
 + `<span>${promptDiagReason(DIAG_MEM_REASONS, r.reason)} · ${r.selected ? "入选" : "淘汰"} · ${Number(r.tokens) || 0} tok</span></div>`
 + `<div class="kv" style="white-space:pre-wrap">${esc(r.text == null ? "" : r.text)}</div></div>`;
 }).join("");
@@ -1542,14 +1554,57 @@ return `<div class="card"><div class="name" style="font-size:calc(14px * var(--f
 + drop.map(h=>row(h, false)).join("")
 + `</div>`;
 }
+function promptDiagKnowledge(asm){
+const kf = (asm && asm.knowledgeFilter) || {perspective: null, filtered: [], annotated: []};
+const p = kf.perspective || {};
+const chars = Array.isArray(p.characterIds) && p.characterIds.length ? p.characterIds.join("、") : "（未指定）";
+const stageStr = typeof p.stageIdx === "number" ? ("第 " + (p.stageIdx + 1) + " 幕") : "不限";
+const filtered = Array.isArray(kf.filtered) ? kf.filtered : [];
+const annotated = Array.isArray(kf.annotated) ? kf.annotated : [];
+const audit = (typeof RP_ADJUDICATE !== "undefined" && RP_ADJUDICATE && typeof RP_ADJUDICATE.getAuditLog === "function")
+  ? RP_ADJUDICATE.getAuditLog().slice(-30).reverse() : [];
+const fRows = filtered.map(x=>
+  `<div class="storow"><span>${esc(x.kind || "条目")} · ${esc(x.label || x.id || "")}</span>`
+  + `<span>${promptDiagReason(DIAG_MEM_REASONS, x.reason)}</span></div>`
+).join("");
+const aRows = annotated.map(x=>
+  `<div class="storow"><span>${esc(x.kind || "条目")} · ${esc(x.label || x.id || "")}</span>`
+  + `<span>${esc(DIAG_KNOW_LAYERS[x.layer] || x.layer || "")}${x.source ? " · 来源：" + esc(x.source) : ""}</span></div>`
+).join("");
+const auRows = audit.map(x=>
+  `<div class="card"><div class="storow"><span>${esc(x.path || "?")} <span class="meta">${esc(x.access || "")} · ${esc(x.channel || "")}</span></span>`
+  + `<span>${esc(x.decision === "rejected" ? "已拒绝" : (x.decision === "clamped" ? "已裁定" : "已通过"))} · ${promptDiagReason(DIAG_AUDIT_REASONS, x.reason)}</span></div>`
+  + `<div class="kv">${esc(x.detail || "")}${x.evidence ? " · 证据：" + esc(x.evidence) : ""}</div></div>`
+).join("");
+return `<div class="card"><div class="name" style="font-size:calc(14px * var(--fs))">当前视角与所知分层</div>`
++ `<div class="storow"><span>视角角色</span><span>${esc(chars)}</span></div>`
++ `<div class="storow"><span>当前幕封存线</span><span>${esc(stageStr)}</span></div>`
++ `<div class="name" style="font-size:calc(12px * var(--fs));margin-top:8px">本轮视角拦截（${filtered.length}）</div>`
++ (fRows || `<div class="empty">本轮无被视角/封存拦截的条目</div>`)
++ `<div class="name" style="font-size:calc(12px * var(--fs));margin-top:8px">听闻/传闻来源标注（${annotated.length}）</div>`
++ (aRows || `<div class="empty">本轮无听闻/传闻标注条目</div>`)
++ `</div>`
++ `<div class="card"><div class="storow"><span class="name" style="font-size:calc(14px * var(--fs))">状态字段权限审计留痕（${audit.length}）</span>`
++ (audit.length ? `<button class="btn ghost" style="padding:2px 10px;font-size:calc(12px * var(--fs))" onclick="promptDiagClearAudit()">清空留痕</button>` : "")
++ `</div><div class="meta">三档权限：none（不可见/禁写）· read（只读）· restricted-write（须范围/幅度/本轮证据校验）</div>`
++ (auRows || `<div class="empty">暂无字段权限校验留痕</div>`)
++ `</div>`;
+}
+window.promptDiagClearAudit = ()=>{
+if(typeof RP_ADJUDICATE !== "undefined" && RP_ADJUDICATE && typeof RP_ADJUDICATE.clearAuditLog === "function"){
+  RP_ADJUDICATE.clearAuditLog();
+  rpToast("已清空字段权限审计留痕");
+}
+promptDiag("knowledge");
+};
 window.promptDiag = (sub)=>{
 const lp = window.__LAST_PROMPT__;
 if(!lp || !lp.stats){ rpToast("先发一句话，引擎组装好 prompt 后这里才能诊断。"); return; }
 const s = lp.stats;
 const asm = promptDiagAssembly();
 const mode = (typeof sub === "string" && sub) ? sub : "overview";
-if(mode === "segments" || mode === "worldbook" || mode === "memory" || mode === "history"){
-const titles = {segments:"逐条正文", worldbook:"世界书诊断", memory:"记忆诊断", history:"历史裁剪"};
+if(mode === "segments" || mode === "worldbook" || mode === "memory" || mode === "knowledge" || mode === "history"){
+const titles = {segments:"逐条正文", worldbook:"世界书诊断", memory:"记忆诊断", knowledge:"所知与权限审计", history:"历史裁剪"};
 __backAction = ()=>promptDiag();
 titleEl.innerHTML = icon("chart") + " Prompt 诊断 · " + esc(titles[mode] || mode);
 subEl.textContent = CHAT.name || "";
@@ -1558,6 +1613,7 @@ view.innerHTML = `<button class="back" onclick="promptDiag()">${icon("back")} �
 + (mode === "segments" ? promptDiagSegments(asm)
   : mode === "worldbook" ? promptDiagWorldbook(asm)
   : mode === "memory" ? promptDiagMemory(asm)
+  : mode === "knowledge" ? promptDiagKnowledge(asm)
   : promptDiagHistory(asm))
 + `<div style="height:40px"></div>`;
 window.scrollTo(0,0);

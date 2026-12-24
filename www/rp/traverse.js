@@ -3698,17 +3698,45 @@ function travLedgerLoad(travId){
   led.restore(all[travId] || {});
   return { all: all, led: led };
 }
-function adjudicateFavor(travId, st, patch){
+function adjudicateFavor(travId, st, patch, opts){
   if(!patch || !patch.favor || typeof patch.favor !== "object") return patch;
   if(typeof RP_ADJUDICATE === "undefined" || !RP_ADJUDICATE.createLedger) return patch;
+  opts = opts || {};
   var cur = (st && st.favor) || {};
   var pack = travLedgerLoad(travId);
   var out = {};
+  var scope = String(opts.scope || ("trav:" + travId));
+  var transcript = opts.transcript != null ? String(opts.transcript)
+    : [opts.userText || "", opts.replyText || ""].filter(Boolean).join("\n");
+  var patchEvidence = String(patch.evidence || opts.evidence || "").trim();
   Object.keys(patch.favor).forEach(function(k){
     var v = parseInt(patch.favor[k], 10);
     if(isNaN(v)) return;
     var c = (typeof cur[k] === "number" && isFinite(cur[k])) ? cur[k] : 0;
-    var res = pack.led.propose({ name: k, current: c, delta: v - c, source: "text", milestone: false });
+    var itemEv = patchEvidence || (patch.favorEvidence && patch.favorEvidence[k]) || "";
+    if((opts.requireEvidence || itemEv) && typeof RP_ADJUDICATE.verifyEvidence === "function"){
+      var evCheck = RP_ADJUDICATE.verifyEvidence(itemEv, transcript);
+      if(!evCheck.ok){
+        if(typeof RP_ADJUDICATE.recordAudit === "function"){
+          RP_ADJUDICATE.recordAudit({
+            scope: scope, channel: "trav-ws", path: "角色状态." + k + ".好感", access: "restricted-write",
+            decision: "rejected", reason: evCheck.reason, detail: "穿越 <ws> 好感变更未通过证据校验",
+            current: c, proposed: v, finalValue: c, evidence: itemEv
+          });
+        }
+        return;
+      }
+    }
+    var rawDelta = v - c;
+    var res = pack.led.propose({ name: k, current: c, delta: rawDelta, source: "text", milestone: false });
+    if(res.value !== v && typeof RP_ADJUDICATE.recordAudit === "function"){
+      RP_ADJUDICATE.recordAudit({
+        scope: scope, channel: "trav-ws", path: "角色状态." + k + ".好感", access: "restricted-write",
+        decision: "clamped", reason: Math.abs(rawDelta) > (RP_ADJUDICATE.TEXT_CAP || 5) ? "delta-exceeded" : "stage-gate",
+        detail: "提议值 " + v + " 裁定为 " + res.value,
+        current: c, proposed: v, finalValue: res.value, evidence: itemEv
+      });
+    }
     out[k] = res.value;
   });
   pack.all[travId] = pack.led.snapshot();
@@ -3718,8 +3746,10 @@ function adjudicateFavor(travId, st, patch){
   p2.favor = out;
   return p2;
 }
-function mergeState(st, patch){
+function mergeState(st, patch, opts){
 if(!patch) return st;
+opts = opts || {};
+var scope = String(opts.scope || "");
 ["date", "loc", "progress"].forEach(function(k){
 if(patch[k]!= null && String(patch[k]).trim()!== "") st[k] = String(patch[k]).trim();
 });
@@ -3737,9 +3767,23 @@ if(it && st.items.indexOf(it) < 0) st.items.push(it);
 st.items = st.items.filter(function(x){ return x!== String(it).trim();});
 });
 if(patch.flags && typeof patch.flags === "object"){
-/* v37: AI 返回的 flags 键空间无界，逐轮累积会撑爆存储。限单轮 20 键、键名 40 字、值 200 字。 */
+/* v37: AI 返回的 flags 键空间无界，逐轮累积会撑爆存储。限单轮 20 键、键名 40 字、值 200 字。
+ * scout1: 权限为 none/read 的封存/蓝图/底牌/只读 flag 一律拦截并留痕。 */
 Object.keys(patch.flags).slice(0, 20).forEach(function(k){
 var key = String(k).slice(0, 40);
+if(typeof RP_ADJUDICATE !== "undefined" && RP_ADJUDICATE && typeof RP_ADJUDICATE.resolveFieldPolicy === "function"){
+  var fpol = RP_ADJUDICATE.resolveFieldPolicy("flags." + key, opts.policies, "restricted-write");
+  if(fpol && (fpol.access === "none" || fpol.access === "read")){
+    if(typeof RP_ADJUDICATE.recordAudit === "function"){
+      RP_ADJUDICATE.recordAudit({
+        scope: scope, channel: "trav-flags", path: "flags." + key, access: fpol.access,
+        decision: "rejected", reason: fpol.access === "none" ? "permission-none" : "permission-readonly",
+        detail: "禁止通过 <ws> flags 写入受保护字段", current: st.flags[key], proposed: patch.flags[k], finalValue: st.flags[key], evidence: ""
+      });
+    }
+    return;
+  }
+}
 var v = patch.flags[k];
 if(typeof v === "string" && v.length > 200) v = v.slice(0, 200);
 st.flags[key] = v;
@@ -4340,8 +4384,70 @@ var k = (e && (e.title || "") + "￨" + (e.content || e.rules || "")).slice(0, 2
 if(!seen[k]){ seen[k] = 1; wb2.push(e); }
 });
 wb = wb2;
-var loreRes = (P && wb.length) ? P.buildLore((P.loreForKnower ? P.loreForKnower(wb, trav.charName) : wb), recentText, Math.min(900, Math.floor(avail * 0.15))) : null;
+var __travStageIdx = (typeof ctx.currentStageIdx === "number" && isFinite(ctx.currentStageIdx)) ? ctx.currentStageIdx : null;
+if(__travStageIdx === null && trav.plotrunId && typeof RP_PLOTRUN !== "undefined"){
+  try{
+    var __pstK = RP_PLOTRUN.load(trav.plotrunId);
+    if(__pstK){
+      var __ssK = RP_PLOTRUN.allStages ? RP_PLOTRUN.allStages(__pstK.runId) : [];
+      var __siK = __ssK.findIndex(function(x){ return x && x.id === __pstK.stageId; });
+      if(__siK >= 0) __travStageIdx = __siK;
+    }
+  }catch(e){}
+}
+var __travPersp = (ctx.perspective && typeof ctx.perspective === "object") ? ctx.perspective : {
+  world: trav.worldId || trav.id, worldId: trav.worldId || trav.id,
+  characterIds: trav.charName ? [trav.charName] : [],
+  stageIdx: __travStageIdx, role: "character"
+};
+if(typeof __travPersp.stageIdx !== "number" && __travStageIdx !== null) __travPersp.stageIdx = __travStageIdx;
+var __travKf = { perspective: __travPersp, filtered: [], annotated: [] };
+var __travWbDiag = [];
+__travWbDiag._annotated = __travKf.annotated;
+var wbFiltered = (P && P.loreForKnower)
+  ? (__travPersp ? P.loreForKnower(wb, trav.charName, __travPersp, __travWbDiag) : P.loreForKnower(wb, trav.charName))
+  : wb;
+__travWbDiag.forEach(function(d){
+  __travKf.filtered.push({kind: "worldbook", id: d.id, label: d.name || d.title || "", reason: d.reason, layer: d.layer || "direct"});
+});
+var loreRes = (P && wbFiltered.length) ? P.buildLore(wbFiltered, recentText, Math.min(900, Math.floor(avail * 0.15))) : null;
 if(loreRes && loreRes.text) add("「世界书」\n" + loreRes.text, 70);
+/* 封存后续幕与角色所知事件按视角过滤 */
+var __M = (typeof RP_MEM !== "undefined" && RP_MEM && RP_MEM.knowledgeAccess) ? RP_MEM : null;
+if(Array.isArray(ctx.plotStages) && ctx.plotStages.length){
+  var __psLines = [];
+  ctx.plotStages.forEach(function(s, si){
+    if(!s || typeof s !== "object") return;
+    var sIdx = typeof s.stageIdx === "number" ? s.stageIdx : si;
+    var acc = __M ? __M.knowledgeAccess({sealed: s.sealed === true, stageIdx: sIdx, knowledge: s.knowledge}, __travPersp)
+      : {ok: !(s.sealed === true || (__travStageIdx !== null && sIdx > __travStageIdx)), reason: "sealed-future", layer: "director"};
+    if(!acc.ok){
+      __travKf.filtered.push({kind: "plotStage", id: s.id || ("stage#" + sIdx), label: "后续幕#" + (sIdx + 1), reason: acc.reason, layer: acc.layer});
+      return;
+    }
+    var stt = String(s.title || ("第" + (sIdx + 1) + "幕")).trim();
+    var sms = String(s.summary || s.description || "").trim();
+    __psLines.push("- " + stt + (sms ? "：" + sms : ""));
+  });
+  if(__psLines.length) add("【当前可见幕次】\n" + __psLines.join("\n"), 7.5);
+}
+if(Array.isArray(ctx.plotEvents) && ctx.plotEvents.length){
+  var __peLines = [];
+  ctx.plotEvents.forEach(function(ev, ei){
+    if(!ev || typeof ev !== "object") return;
+    var acc = __M ? __M.knowledgeAccess(ev, __travPersp) : {ok: !ev.sealed, reason: "sealed-future", layer: "direct", source: ""};
+    if(!acc.ok){
+      __travKf.filtered.push({kind: "plotEvent", id: ev.id || ("event#" + ei), label: String(ev.text || ev.topic || "").slice(0, 40), reason: acc.reason, layer: acc.layer});
+      return;
+    }
+    var txt = String(ev.text || ((ev.topic || "") + (ev.state ? "——" + ev.state : ""))).trim();
+    if(!txt) return;
+    var ann = __M ? __M.annotateByKnowledge(txt, ev) : txt;
+    if(acc.layer === "heard" || acc.layer === "rumor") __travKf.annotated.push({kind: "plotEvent", id: ev.id || ei, label: txt.slice(0, 40), layer: acc.layer, source: acc.source || ""});
+    __peLines.push("- " + ann);
+  });
+  if(__peLines.length) add("【角色所知事件】（听闻与传闻仅代表消息来源，不得当作角色亲历事实）\n" + __peLines.join("\n"), 18);
+}
 var stTxt = "「当前世界状态」" + stateLine(st) +
 (st.progress? "\n剧情进度：" + st.progress: "") +
 (st.items.length? "\n随身物品：" + st.items.join("、"): "");
@@ -4454,6 +4560,7 @@ messages: pmsgs,
 stats: {maxCtx: maxCtx, avail: avail, sysTokens: pUsed, histTokens: hr.hUsed,
 histKept: hr.hist.length, histDropped: hr.hDropped, preset: "穿越", stPreset: stP.name},
 preview: pmsgs.map(function(mm){ return "[" + mm.role + "]\n" + mm.content; }).join("\n\n"),
+knowledgeFilter: __travKf
 };
 }
 
@@ -4479,6 +4586,7 @@ messages: messages,
 stats: {maxCtx: maxCtx, avail: avail, sysTokens: used, histTokens: hr2.hUsed,
 histKept: hr2.hist.length, histDropped: hr2.hDropped, preset: "穿越"},
 preview: sysParts.join("\n\n") + "\n\n" + post2,
+knowledgeFilter: __travKf
 };
 }
 

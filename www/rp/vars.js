@@ -407,16 +407,134 @@
     if(changed || opts.force) save(scope, out);
     return {result: res, scope: scope, vars: out, before: before, changed: changed, diff: diff};
   }
+  function _adj(){
+    try{ return (root && root.RP_ADJUDICATE) || (typeof RP_ADJUDICATE !== "undefined" ? RP_ADJUDICATE : null); }catch(e){ return null; }
+  }
+  var _FALLBACK_NONE_RE = /(?:封存|后续幕|未来蓝图|蓝图|底牌|隐藏真相|反派意图|未解锁伏笔|导演私密|sealed|future_act|blueprint|secret_card|trump_card|hidden_truth|villain_intent|unrevealed|director_only|gm_secret)/i;
+  var _FALLBACK_READ_RE = /(?:当前幕|剧情阶段|关系阶段|角色身份|已揭晓|只读|act_title|relation_stage|story_stage|readonly|locked)/i;
+  function filterForPrompt(vars, opts){
+    opts = opts || {};
+    var adj = _adj();
+    if(adj && typeof adj.filterStateForPrompt === "function"){
+      return adj.filterStateForPrompt(vars || {}, opts);
+    }
+    var hidden = [], readOnly = [], restricted = [];
+    function walk(node, prefix){
+      if(!node || typeof node !== "object" || Array.isArray(node)) return node;
+      var out = {};
+      Object.keys(node).forEach(function(k){
+        if(_unsafeKey(k)) return;
+        var p = prefix ? (prefix + "." + k) : k;
+        if(_FALLBACK_NONE_RE.test(p)){ hidden.push({path: p, reason: "permission-none"}); return; }
+        var v = node[k];
+        if(v && typeof v === "object" && !Array.isArray(v)){
+          var sub = walk(v, p);
+          if(sub && Object.keys(sub).length) out[k] = sub;
+        }else{
+          out[k] = v;
+          if(_FALLBACK_READ_RE.test(p)) readOnly.push(p);
+        }
+      });
+      return out;
+    }
+    return {visible: walk(vars || {}, ""), hidden: hidden, readOnly: readOnly, restricted: restricted};
+  }
+  function formatPromptBlock(vars, opts){
+    var res = filterForPrompt(vars || {}, opts);
+    var lines = flatVars(res.visible, "", []);
+    if(!lines.length) return "";
+    var roSet = {};
+    (res.readOnly || []).forEach(function(p){ roSet[p] = 1; });
+    var rwMap = {};
+    (res.restricted || []).forEach(function(r){ if(r && r.path) rwMap[r.path] = r; });
+    var out = lines.map(function(line){
+      var idx = line.indexOf("：");
+      var path = idx >= 0 ? line.slice(0, idx) : line;
+      if(roSet[path]) return "- " + line + "（只读，禁止模型修改）";
+      if(rwMap[path]){
+        var r = rwMap[path];
+        var hint = "受限可写";
+        if(r.min != null && r.max != null) hint += " " + r.min + ".." + r.max;
+        if(r.maxDelta != null) hint += "，单轮≤±" + r.maxDelta;
+        if(r.requireEvidence) hint += "，须附本轮原文证据";
+        return "- " + line + "（" + hint + "）";
+      }
+      return "- " + line;
+    });
+    return "【当前状态变量】\n" + out.join("\n");
+  }
+  function _stripUpdateBlocks(text){
+    return String(text == null ? "" : text).replace(/<(?:updatevariable|update)\b[^>]*>[\s\S]*?<\/(?:updatevariable|update)>/gi, "").trim();
+  }
   function applyReply(text, opts){
     opts = opts || {};
     var scope = opts.scope || scopeKey(opts.runId || "", opts.name || "");
     var p = parseUpdatePatch(text);
-    if(!p.ops.length) return {changed: false, applied: 0, errors: p.errors, scope: scope};
+    if(!p.ops.length) return {changed: false, applied: 0, rejected: [], audit: [], errors: p.errors, scope: scope};
     var cur = load(scope);
-    var r = applyPatch(cur, p.ops);
+    var adj = _adj();
+    var policies = opts.permissions || opts.policies || (opts.schema && opts.schema.permissions) || null;
+    var enforce = !!(opts.enforcePermissions || opts.strict || policies ||
+      (adj && opts.enforcePermissions !== false && opts.runId && _isDistillRun(opts.runId)));
+    var transcript = opts.transcript != null ? String(opts.transcript) : _stripUpdateBlocks(text);
+    var allowedOps = [], rejected = [], audit = [], errors = p.errors.slice();
+    for(var i = 0; i < p.ops.length; i++){
+      var op = p.ops[i] || {};
+      var segs = _normSegs(op.path);
+      var dotPath = segs.join(".");
+      var curVal = dotPath ? getVar(cur, dotPath) : undefined;
+      if(adj && typeof adj.validateFieldWrite === "function"){
+        if(enforce){
+          var vr = adj.validateFieldWrite({
+            path: dotPath, op: op.op, value: op.value, delta: op.delta,
+            current: curVal, evidence: op.evidence || op.reason || "", channel: "vars"
+          }, {
+            policies: policies, schema: opts.schema, transcript: transcript,
+            scope: scope, defaultAccess: opts.defaultAccess || "read",
+            clampOnExceed: !!opts.clampOnExceed
+          });
+          if(vr.auditEntry) audit.push(vr.auditEntry);
+          if(!vr.ok){
+            rejected.push({opIndex: i, path: dotPath, access: vr.access, reason: vr.reason, detail: vr.detail, proposed: vr.proposed, current: curVal});
+            errors.push(vr.reason + ":" + dotPath);
+            continue;
+          }
+          if(vr.clamped){
+            var cop = {};
+            Object.keys(op).forEach(function(k){ cop[k] = op[k]; });
+            cop.op = "replace"; cop.value = vr.acceptedValue;
+            allowedOps.push(cop);
+          } else {
+            allowedOps.push(op);
+          }
+          continue;
+        } else {
+          /* 非严格模式（兼容旧导入 ST 卡）仍硬拦截 none 字段，绝不放行封存/底牌改写 */
+          var pol0 = adj.resolveFieldPolicy(dotPath, policies, null);
+          if(pol0 && pol0.access === "none"){
+            var vr0 = adj.validateFieldWrite({
+              path: dotPath, op: op.op, value: op.value, current: curVal, evidence: op.evidence || "", channel: "vars"
+            }, { policies: policies, scope: scope });
+            if(vr0.auditEntry) audit.push(vr0.auditEntry);
+            rejected.push({opIndex: i, path: dotPath, access: "none", reason: "permission-none", detail: vr0.detail, proposed: op.value, current: curVal});
+            errors.push("permission-none:" + dotPath);
+            continue;
+          }
+        }
+      } else if(dotPath && _FALLBACK_NONE_RE.test(dotPath)){
+        rejected.push({opIndex: i, path: dotPath, access: "none", reason: "permission-none", detail: "字段权限为 none", proposed: op.value, current: curVal});
+        errors.push("permission-none:" + dotPath);
+        continue;
+      }
+      allowedOps.push(op);
+    }
+    if(!allowedOps.length){
+      return {changed: false, applied: 0, rejected: rejected, audit: audit, errors: errors, scope: scope, vars: cur};
+    }
+    var r = applyPatch(cur, allowedOps);
     if(r.applied && opts.schema){ clampVars(r.doc, opts.schema); coerceEnums(r.doc, opts.schema); }
     if(r.applied) save(scope, r.doc);
-    return {changed: r.applied > 0, applied: r.applied, errors: p.errors.concat(r.errors), scope: scope, vars: r.doc};
+    return {changed: r.applied > 0, applied: r.applied, rejected: rejected, audit: audit, errors: errors.concat(r.errors), scope: scope, vars: r.doc};
   }
 
   /* ---------- EJS-lite（if/else if/else + getvar 表达式） ---------- */
@@ -532,17 +650,21 @@
     /* 去掉未识别的 EJS 标签，避免原文 <% ... %> 进 prompt */
     return res.replace(/<%.*?%>/g, "").replace(/<%_?|_?%>/g, "");
   }
-  function renderWorldbook(wb, vars){
+  function renderWorldbook(wb, vars, opts){
     if(!Array.isArray(wb)) return wb;
+    var promptVars = null;
     return wb.map(function(e){
       if(!e || typeof e !== "object" || typeof e.content !== "string") return e;
       if(e.content.indexOf("<%") < 0 && e.content.indexOf("format_message_variable") < 0) return e;
       var c = {};
       Object.keys(e).forEach(function(k){ c[k] = e[k]; });
       c.content = renderEjs(e.content, vars || {});
-      /* ST 变量宏：把当前 stat_data 展开进 prompt，模型才知道当前数值 */
+      /* ST 变量宏：只展开过滤掉 none 权限字段后的可见 stat_data，绝不向模型泄封存蓝图/底牌 */
       try{
-        c.content = c.content.replace(/\{\{\s*format_message_variable::stat_data\s*\}\}/g, JSON.stringify(vars || {}, null, 2));
+        if(c.content.indexOf("format_message_variable") >= 0){
+          if(!promptVars) promptVars = filterForPrompt(vars || {}, opts).visible;
+          c.content = c.content.replace(/\{\{\s*format_message_variable::stat_data\s*\}\}/g, JSON.stringify(promptVars, null, 2));
+        }
       }catch(_e){}
       return c;
     });
@@ -823,7 +945,8 @@
     applyPatch: applyPatch, parseUpdatePatch: parseUpdatePatch, replay: replay, applyReply: applyReply,
     diffVars: diffVars, syncReplay: syncReplay,
     getVar: getVar, evalExpr: evalExpr, renderEjs: renderEjs, renderWorldbook: renderWorldbook,
-    flatVars: flatVars, parseVarRules: parseVarRules, stageOf: stageOf, inferRoute: inferRoute, analyze: analyze,
+    flatVars: flatVars, filterForPrompt: filterForPrompt, formatPromptBlock: formatPromptBlock,
+    parseVarRules: parseVarRules, stageOf: stageOf, inferRoute: inferRoute, analyze: analyze,
     routeNotice: routeNotice, bootstrapForRun: bootstrapForRun, mirrorFavor: mirrorFavor, plotRoute: plotRoute,
     clampVars: clampVars, coerceEnums: coerceEnums
   };

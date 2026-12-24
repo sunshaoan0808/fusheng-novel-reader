@@ -669,8 +669,28 @@ function branchInfoOf(state){
     return {active:active, api:pb, events:evs, inv:inv, st:st};
   }catch(e){ return {active:false, api:null, events:[], inv:false}; }
 }
-function directorBlock(state){
+function sealedFutureStages(state){
+  if(!state || !state.runId) return [];
+  var ss = stagesOf(state.runId);
+  var idx = ss.findIndex(function(x){ return x && x.id === state.stageId; });
+  if(idx < 0) return [];
+  var out = [];
+  for(var i = idx + 1; i < ss.length; i++){
+    if(ss[i] && ss[i].id) out.push({ id: ss[i].id, stageIdx: i, sealed: true });
+  }
+  return out;
+}
+function directorBlock(state, opts){
   if(!state || !state.currentNodeId) return "";
+  opts = opts || {};
+  var _persp = opts.perspective || null;
+  var _dirView = !!(_persp && (_persp.omniscient === true || _persp.role === "director" || _persp.mode === "director"));
+  var _viewIds = [];
+  if(_persp && !_dirView){
+    var rawIds = _persp.characterIds || _persp.characters || _persp.names || _persp.name;
+    if(Array.isArray(rawIds)) _viewIds = rawIds.map(function(x){ return String(x); }).filter(Boolean);
+    else if(rawIds != null && rawIds !== "") _viewIds = [String(rawIds)];
+  }
   var node = nodeById(state.runId, state.currentNodeId);
   if(!node) return "";
   var stage = stageById(state.runId, state.stageId);
@@ -730,11 +750,15 @@ function directorBlock(state){
   /* 易跑偏警示（二期验货）：本节点曾查出重度问题，导演素材里追加收紧 */
   if(state.risky && state.risky[node.id])
     lines.push("注意：本节点此前出现过跑偏（剧透/越阶），本轮务必严守以上素材与禁令，不要自由发挥后续剧情。");
-  /* NPC 目标线（四期）：当前演员的图谋（按幕门控解锁）+ 里程碑 beat */
+  /* NPC 目标线（四期）：当前演员的图谋（按幕门控解锁）+ 里程碑 beat；
+   * 角色视角下只放行当前视角角色本人的图谋底牌，不把他人底牌塞进非本人上下文。 */
   if(typeof RP_SCHEME !== "undefined" && RP_SCHEME.linesFor){
     var _sIdx = stagesOf(state.runId).findIndex(function(x){ return x.id === state.stageId; });
     if(_sIdx >= 0){
       var _scNames = actorNames(state.runId, node); /* 本函数内 actors 是原始 actorIds（带前缀），图谋按人物名查 */
+      if(_viewIds.length){
+        _scNames = _scNames.filter(function(nm){ return _viewIds.indexOf(nm) >= 0; });
+      }
       var _scLines = RP_SCHEME.linesFor(state.runId, _scNames, _sIdx, 2);
       if(_scLines.length)
         lines.push("【人物图谋（各有算盘）】\n" + _scLines.join("\n")
@@ -968,7 +992,7 @@ var api = {
   nextNode:nextNode, completeNode:completeNode, revertLast:revertLast, progress:progress, isFinished:isFinished,
   canAdvance:canAdvance, judgeAdvance:judgeAdvance, hasPlayerChoice:hasPlayerChoice, explainAdvance:explainAdvance, nodeMatch:nodeMatch, ADVANCE_MAX_WAIT:ADVANCE_MAX_WAIT,
   currentNode:currentNode, stageOf:stageOf,
-  directorBlock:directorBlock, choicesFor:choicesFor, bansFor:bansFor,
+  directorBlock:directorBlock, sealedFutureStages:sealedFutureStages, choicesFor:choicesFor, bansFor:bansFor,
   decisionNode:decisionNode,
   hudHTML:hudHTML, listStages:listStages, latestFor:latestFor, allStates:allStates,
   nodeById:nodeById, stageById:stageById, actorsOf:actorsOf,
