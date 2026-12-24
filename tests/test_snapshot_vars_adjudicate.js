@@ -1,19 +1,25 @@
 const fs = require('fs'), vm = require('vm'), assert = require('assert');
 const src = fs.readFileSync('www/js/app_saves.js', 'utf8');
+function extract(name){
+  const pats=[`function\\s+${name}\\s*\\(`,`(?:let|const|var)\\s+${name}\\s*=\\s*function\\s*\\(`,`${name}\\s*=\\s*async\\s*\\([^)]*\\)\\s*=>`];
+  for(const p of pats){const m=src.match(new RegExp(p));if(!m)continue;let j=src.indexOf('{',m.index),d=0;for(let i=j;i<src.length;i++){if(src[i]==='{')d++;else if(src[i]==='}'&&! --d)return src.slice(m.index,i+1);}}
+  throw Error('missing '+name);
+}
 let pass = 0, fail = 0;
 async function test(name, fn){ try{ await fn(); pass++; }catch(e){ fail++; console.error('FAIL', name, e.message); } }
 function harness(mode = 'single'){
   const data = {}, hist = {}, notices = [];
-  const c = {console, CHAT:{mode,runId:'r1',name:'A',members:['A','B'],travId:'t1'},
+  const c = {console, document:{querySelector:()=>null}, CHAT:{mode,runId:'r1',name:'A',members:['A','B'],travId:'t1'},
     localStorage:{getItem:k=>data[k] ?? null,setItem:(k,v)=>{if(c.failKey===k) throw Error('quota');data[k]=String(v);},removeItem:k=>{if(c.failKey===k) throw Error('quota');delete data[k];}},
     chatHistKey:()=>mode+'-chat', getHist:k=>hist[k]||[],getHistSafe:k=>hist[k]||[],saveHist:(k,v)=>{hist[k]=v;},
     RP_MEM:{get:()=>({}),save:()=>{},clear:()=>{}}, getPlot:()=>null,savePlot:()=>{},
     getBranchSrc:()=>({}),setBranchSrc:()=>{},uiPrompt:async()=> 'test',confirmCheck:async()=>true,
-    uiConfirm:async(t,b)=>{notices.push(b);return true;},uiMessage:(t,b)=>notices.push(t+b),
+    uiConfirm:async(t,b)=>{notices.push(b);return true;},uiMessage:(t,b)=>notices.push(t+b),esc:x=>String(x==null?'':x),
     rpToast:()=>{},renderSaves:()=>{},showChat:()=>{},achvUnlock:()=>{},window:null};
   c.window=c;vm.createContext(c);
   for(const f of ['status','adjudicate','vars','wiring']) vm.runInContext(fs.readFileSync('www/rp/'+f+'.js','utf8'),c);
-  vm.runInContext(src,c);
+  for(const f of ['saveMemCtx','cloneSnap','currentMemSnap','currentTravSnap','currentSingleSnap','restoreSingleSnap','restoreSaveMemory','restoreSaveTrav','wlHas','lsTextRaw','lsParseRaw','lsWriteRaw','wlSlotRead','currentWorldlineSnap','restoreWorldlineSnap','savesKey','savesStoreGet','savesStoreSet','getSaves','nextSaveId','savesPrune','newSaveSlot','loadSaveSlot']) vm.runInContext(extract(f),c);
+  c.window.newSaveSlot=c.newSaveSlot;c.window.loadSaveSlot=c.loadSaveSlot;
   const scope=c.RP_VARS.scopeFor(null,c.CHAT);
   return {c,data,hist,notices,scope,run:s=>vm.runInContext(s,c)};
 }
