@@ -672,12 +672,18 @@ function distillNormGrade(v){
   if(s === "sketch" || s === "batch" || s === "粗蒸" || s === "粗") return "batch";
   return null;
 }
-function distillGradeText(m){ return m === "batch" ? "粗蒸（sketch）" : "精蒸（full）"; }
+function distillGradeText(m){
+  if(m === "batch") return "粗蒸（sketch）";
+  if(m === "skeleton") return "骨架（skeleton）";
+  return "精蒸（full）";
+}
 function distillPkgMode(pkg, name){
-  return (pkg && pkg.distillModes && pkg.distillModes[name] === "batch") ? "batch" : "full";
+  var m = pkg && pkg.distillModes && pkg.distillModes[name];
+  return (m === "batch" || m === "skeleton") ? m : "full";
 }
 function distillPrepMode(prep, name){
-  return (prep && prep.charModes && prep.charModes[name] === "batch") ? "batch" : "full";
+  var m = prep && prep.charModes && prep.charModes[name];
+  return (m === "batch" || m === "skeleton") ? m : "full";
 }
 function distillDefaultMode(c){
   return (c && (c.importance || 0) >= DISTILL_FULL_MIN_IMPORTANCE) ? "full" : "batch";
@@ -781,6 +787,63 @@ async function cmdDistillCandidates(args){
 }
 
 /* ================= distill_set_grade ================= */
+function distillSyncPrepPlan(prep, name, grade){
+  if(!prep || !prep.plan || typeof prep.plan !== "object") return;
+  if(typeof DISTILL_UI !== "undefined" && DISTILL_UI && typeof DISTILL_UI.pyramidQuota === "function" &&
+     Array.isArray(prep.discovered) && prep.discovered.length){
+    var q = DISTILL_UI.pyramidQuota(prep.discovered, prep.selected || {}, prep.charModes || {}, prep.manualFine || {});
+    var oldByName = Object.create(null);
+    (Array.isArray(prep.plan.chars) ? prep.plan.chars : []).forEach(function(ci){
+      if(ci && ci.name) oldByName[ci.name] = ci;
+    });
+    var discByName = Object.create(null);
+    prep.discovered.forEach(function(d){ if(d && d.name) discByName[d.name] = d; });
+    prep.plan.chars = q.run.map(function(n){
+      var prev = oldByName[n];
+      var d = discByName[n] || prev || {};
+      return {
+        name: n,
+        importance: d.importance || 5,
+        count: d.count || 0,
+        aliases: d.aliases || [],
+        mode: q.modes[n] === "batch" ? "batch" : "full",
+        reason: (prev && prev.reason) || ("出现 " + (d.count || 0) + " 次，重要性 ★" + (d.importance || 5))
+      };
+    });
+    var modesCopy = {};
+    Object.keys(q.modes).forEach(function(k){ modesCopy[k] = q.modes[k]; });
+    prep.plan.modes = modesCopy;
+    prep.plan.manualFine = q.manualFine.slice();
+    prep.plan.quota = {
+      lead: q.lead.length,
+      supporting: q.supporting.length,
+      omitted: q.omitted.length,
+      manualFine: q.manualFine.length
+    };
+    return;
+  }
+  prep.plan.modes = (prep.plan.modes && typeof prep.plan.modes === "object") ? prep.plan.modes : {};
+  prep.plan.modes[name] = grade;
+  if(Array.isArray(prep.plan.chars)){
+    prep.plan.chars.forEach(function(ci){
+      if(ci && ci.name === name) ci.mode = grade;
+    });
+  }
+  var pmf = Array.isArray(prep.plan.manualFine) ? prep.plan.manualFine.filter(function(n){ return n !== name; }) : [];
+  if(grade === "full") pmf.push(name);
+  prep.plan.manualFine = pmf;
+}
+function distillPrepEffectiveMode(prep, name){
+  if(!prep) return null;
+  if(typeof DISTILL_UI !== "undefined" && DISTILL_UI && typeof DISTILL_UI.pyramidQuota === "function" &&
+     Array.isArray(prep.discovered) && prep.discovered.length){
+    var sel = Object.assign({}, prep.selected || {});
+    if(sel[name] !== true) sel[name] = true;
+    var q = DISTILL_UI.pyramidQuota(prep.discovered, sel, prep.charModes || {}, prep.manualFine || {});
+    if(q && q.modes && q.modes[name]) return q.modes[name];
+  }
+  return distillPrepMode(prep, name);
+}
 async function cmdDistillSetGrade(args){
   args = args || {};
   var name = String(args.name || "").trim();
@@ -795,39 +858,91 @@ async function cmdDistillSetGrade(args){
   var inPkg = pkgChars.some(function(c){ return c.name === name; });
   var inPrep = prepDisc.some(function(c){ return c.name === name; });
   if(!inPkg && !inPrep) return "找不到角色「" + name + "」：它不在当前蒸馏候选名单里。";
-  var old = inPkg ? distillPkgMode(pkg, name) : distillPrepMode(prep, name);
+  var old = inPrep ? distillPrepMode(prep, name) : distillPkgMode(pkg, name);
   var wrote = [];
   if(inPkg){
     pkg.distillModes = (pkg.distillModes && typeof pkg.distillModes === "object") ? pkg.distillModes : {};
     pkg.distillModes[name] = grade;
+    pkg.manualFine = (pkg.manualFine && typeof pkg.manualFine === "object") ? pkg.manualFine : {};
+    if(grade === "full") pkg.manualFine[name] = true;
+    else delete pkg.manualFine[name];
+    pkgChars.forEach(function(c){
+      if(c && c.name === name){
+        if(grade === "full") c.manualFine = true;
+        else delete c.manualFine;
+      }
+    });
     if(!distillPkgSave(pkg)) return "分级写入失败：剧本包存储不可写。";
-    wrote.push("剧本包 " + pkg.id + " 的 distillModes");
+    wrote.push("剧本包 " + pkg.id + " 的 distillModes/manualFine");
   }
   var prepKey = null;
   if(inPrep){
     prepKey = prep._key || distillPrepKey(prep.fileName);
     prep.charModes = (prep.charModes && typeof prep.charModes === "object") ? prep.charModes : {};
     prep.charModes[name] = grade;
+    prep.manualFine = (prep.manualFine && typeof prep.manualFine === "object") ? prep.manualFine : {};
+    if(grade === "full") prep.manualFine[name] = true;
+    else delete prep.manualFine[name];
+    distillSyncPrepPlan(prep, name, grade);
     prep.ts = Date.now();
     delete prep._key;
     if(!lsSetJSON(prepKey, prep)) return "分级写入失败：准备状态存储不可写。";
     wrote.push("准备状态 " + prepKey);
   }
-  /* 未完成会话的续蒸用的是 session.charModes（distill_ui.js:376），
-   * 改档必须同步，否则下次续蒸还是旧档位。 */
+  /* 未完成会话的续蒸用的是 session.charModes 与 session.manualFine，
+   * 改档必须双写，否则下次续蒸第 4+ full 仍被 3 人上限截回。 */
   var sessCtx = distillSessionCtx(pkg ? pkg.id : (prep && prep.pkgId));
   if(sessCtx){
     sessCtx.sess.charModes = (sessCtx.sess.charModes && typeof sessCtx.sess.charModes === "object") ? sessCtx.sess.charModes : {};
     sessCtx.sess.charModes[name] = grade;
+    sessCtx.sess.manualFine = (sessCtx.sess.manualFine && typeof sessCtx.sess.manualFine === "object") ? sessCtx.sess.manualFine : {};
+    if(grade === "full") sessCtx.sess.manualFine[name] = true;
+    else delete sessCtx.sess.manualFine[name];
     var sessOk = sessCtx.storeKey === DISTILL_SESSIONS_KEY
       ? lsSetJSON(sessCtx.storeKey, sessCtx.all)
       : lsSetJSON(sessCtx.storeKey, sessCtx.sess);
-    if(sessOk) wrote.push("未完成会话 charModes");
+    if(sessOk) wrote.push("未完成会话 charModes/manualFine");
     else wrote.push("未完成会话 charModes（写入失败）");
   }
-  var rb = null;
-  if(inPkg){ var p2 = distillPkgGet(pkg.id); rb = p2 ? distillPkgMode(p2, name) : null; }
-  if(prepKey){ var p3 = lsJSON(prepKey, null); if(p3) rb = distillPrepMode(p3, name); }
+  /* 同步内存向导状态 S（distill_start 直读内存 S，不同步会导致立即开跑仍取旧档位） */
+  var uiTarget = { pkgId: pkg ? pkg.id : (prep && prep.pkgId) || null, fileName: (prep && prep.fileName) || (pkg && pkg.novel) || null };
+  if(typeof DISTILL_UI !== "undefined" && DISTILL_UI && typeof DISTILL_UI.syncGrade === "function"){
+    var synced = DISTILL_UI.syncGrade(name, grade, uiTarget);
+    if(synced && synced.matched) wrote.push("界面内存状态 S");
+  }
+  /* 读回验真：校验持久化（含配额生效档位、manualFine、plan.modes）与内存 S 一致 */
+  var rb = null, mismatches = [];
+  if(inPkg){
+    var p2 = distillPkgGet(pkg.id);
+    var pkgMode = p2 ? distillPkgMode(p2, name) : null;
+    rb = pkgMode;
+    if(pkgMode !== grade) mismatches.push("剧本包档位=" + pkgMode);
+    var pkgMf = !!(p2 && p2.manualFine && p2.manualFine[name] === true);
+    if((grade === "full") !== pkgMf) mismatches.push("剧本包 manualFine=" + pkgMf);
+  }
+  if(prepKey){
+    var p3 = lsJSON(prepKey, null);
+    var prepEff = p3 ? distillPrepEffectiveMode(p3, name) : null;
+    rb = prepEff;
+    if(prepEff !== grade) mismatches.push("准备态配额生效档位=" + prepEff);
+    var prepMf = !!(p3 && p3.manualFine && p3.manualFine[name] === true);
+    if((grade === "full") !== prepMf) mismatches.push("准备态 manualFine=" + prepMf);
+    if(p3 && p3.plan && p3.plan.modes && p3.selected && p3.selected[name] === true && p3.plan.modes[name] !== grade)
+      mismatches.push("计划书 plan.modes=" + p3.plan.modes[name]);
+  }
+  if(typeof DISTILL_UI !== "undefined" && DISTILL_UI && typeof DISTILL_UI.readGrade === "function"){
+    var memRb = DISTILL_UI.readGrade(name, uiTarget);
+    if(memRb && memRb.matched){
+      rb = memRb.effectiveMode;
+      if(memRb.effectiveMode !== grade) mismatches.push("内存 S 生效档位=" + memRb.effectiveMode);
+      if((grade === "full") !== !!memRb.manualFine) mismatches.push("内存 S manualFine=" + !!memRb.manualFine);
+      if(memRb.planMode != null && memRb.selected && memRb.planMode !== grade)
+        mismatches.push("内存 S plan.modes=" + memRb.planMode);
+    }
+  }
+  if(mismatches.length){
+    return {err: "分级写入后读回验真未生效（期望 " + distillGradeText(grade) + "）：" + mismatches.join("；")};
+  }
   return "已把「" + name + "」从 " + distillGradeText(old) + " 改为 " + distillGradeText(grade) +
     "；写回 " + wrote.join("、") + "。读回：" + distillGradeText(rb) + "。";
 }

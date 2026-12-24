@@ -1327,6 +1327,48 @@ function modeSegHtml(c){
     <span data-cmode="full" data-cname="${escA(c.name)}"${m === "full" ? ` class="on"` : ""}>精蒸</span><span data-cmode="batch" data-cname="${escA(c.name)}"${m === "batch" ? ` class="on"` : ""}>速写</span><span data-cmode="skeleton" data-cname="${escA(c.name)}"${m === "skeleton" ? ` class="on"` : ""}>骨架</span>
   </div>`;
 }
+/* 计划书同步刷新：逐人/助手改档时同步更新 plan.modes / plan.chars / manualFine / quota */
+function _refreshPlanFromState(plan, discovered, selected, charModes, manualFine){
+  if(!plan || typeof plan !== "object") return;
+  var q = pyramidQuota(discovered, selected, charModes, manualFine);
+  var oldByName = dict(null);
+  (Array.isArray(plan.chars) ? plan.chars : []).forEach(function(ci){
+    if(ci && ci.name) oldByName[ci.name] = ci;
+  });
+  var discByName = dict(null);
+  (Array.isArray(discovered) ? discovered : []).forEach(function(d){
+    if(d && d.name) discByName[d.name] = d;
+  });
+  plan.chars = q.run.map(function(n){
+    var prev = oldByName[n];
+    var d = discByName[n] || prev || {};
+    return {
+      name: n,
+      importance: d.importance || 5,
+      count: d.count || 0,
+      aliases: d.aliases || [],
+      mode: q.modes[n] === "batch" ? "batch" : "full",
+      reason: (prev && prev.reason) || ("出现 " + (d.count || 0) + " 次，重要性 ★" + (d.importance || 5))
+    };
+  });
+  plan.modes = q.modes;
+  plan.manualFine = q.manualFine;
+  plan.quota = {
+    lead: q.lead.length,
+    supporting: q.supporting.length,
+    omitted: q.omitted.length,
+    manualFine: q.manualFine.length
+  };
+}
+function _matchesWizardTarget(target, name){
+  if(!S.discovered || !S.discovered.length) return false;
+  if(!S.discovered.some(function(c){ return c && c.name === name; })) return false;
+  if(!target) return true;
+  if(target.pkgId && S.pkg && S.pkg.id === target.pkgId) return true;
+  if(target.fileName && S.fileName && S.fileName === target.fileName) return true;
+  if(!target.pkgId && !target.fileName) return true;
+  return false;
+}
 /* 逐人档位切换：手动改 full 打标 manualFine（不受上限 3 拦截）；改 batch/skeleton 清标 */
 function setCharMode(name, mode){
   if(!name || (mode !== "full" && mode !== "batch" && mode !== "skeleton")) return false;
@@ -1335,8 +1377,32 @@ function setCharMode(name, mode){
   S.charModes[name] = mode;
   if(mode === "full") S.manualFine[name] = true;
   else delete S.manualFine[name];
+  if(S.plan) _refreshPlanFromState(S.plan, S.discovered, S.selected, S.charModes, S.manualFine);
   syncCharModes();
   return true;
+}
+/* 供助手命令同步当前内存向导 S（仅在目标书/包与内存 S 一致时更新），并返回配额读回 */
+function readGrade(name, target){
+  if(!name || !_matchesWizardTarget(target, name)) return {matched: false};
+  var sel = dict(S.selected);
+  var isSel = sel[name] === true;
+  if(!isSel) sel[name] = true;
+  var q = pyramidQuota(S.discovered, sel, S.charModes, S.manualFine);
+  return {
+    matched: true,
+    selected: isSel,
+    rawMode: (S.charModes && S.charModes[name]) || "full",
+    effectiveMode: q.modes[name] || "full",
+    manualFine: !!(S.manualFine && S.manualFine[name] === true),
+    planMode: (S.plan && S.plan.modes && S.plan.modes[name]) || null
+  };
+}
+function syncGrade(name, mode, target){
+  if(!name || (mode !== "full" && mode !== "batch" && mode !== "skeleton")) return {matched: false};
+  if(!_matchesWizardTarget(target, name)) return {matched: false};
+  setCharMode(name, mode);
+  if(S.step === 3 && S.plan) render();
+  return readGrade(name, target);
 }
 /* 档位变更后只刷分段高亮不重渲染（保滚动位置，同 syncSelection 口径），并落盘 */
 function syncCharModes(){
@@ -3869,7 +3935,8 @@ var api = {show: show, showHome: showHome, openProgress: openProgress, resumeDis
   // 纯函数，供 UI 与测试共用（不依赖 DOM）
   selectionTop: selectionTop, selectionMatch: selectionMatch,
   defaultCharModes: defaultCharModes, getPkgCharMode: getPkgCharMode,
-  setCharMode: setCharMode, isPkgManualFine: isPkgManualFine, setPkgManualFine: setPkgManualFine,
+  setCharMode: setCharMode, syncGrade: syncGrade, readGrade: readGrade,
+  isPkgManualFine: isPkgManualFine, setPkgManualFine: setPkgManualFine,
   pyramidRank: pyramidRank, pyramidQuota: pyramidQuota,
   pyramidModesFor: pyramidModesFor, pyramidHintText: pyramidHintText,
   /* 收纳层级 (S5/S7): 纯函数供 UI 与测试共用 */
