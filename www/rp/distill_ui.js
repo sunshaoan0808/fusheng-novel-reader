@@ -3657,6 +3657,33 @@ function importPkg(file){
       // 创建新包
       var pkg = DISTILL_PACKAGE.createPackage(novel + "(导入)");
       pkg.characters = san.characters;
+      /* 回填蒸馏档位与手动精蒸标记（按 F-I2/F-P2 白名单清洗，避免粗蒸徽标丢失、补蒸被误锁死） */
+      var safeName = typeof DISTILL_PACKAGE.safeCharName === "function"
+        ? DISTILL_PACKAGE.safeCharName
+        : function(x){ return (typeof x === "string" && x && x !== "__proto__" && x !== "constructor" && x !== "prototype") ? x : ""; };
+      if(data.meta.distillModes && typeof data.meta.distillModes === "object" && !Array.isArray(data.meta.distillModes)){
+        var impModes = dict(null), hasModes = false;
+        Object.keys(data.meta.distillModes).forEach(function(k){
+          var n = safeName(k);
+          var m = data.meta.distillModes[k];
+          if(n && (m === "full" || m === "batch" || m === "skeleton")){
+            impModes[n] = m;
+            hasModes = true;
+          }
+        });
+        if(hasModes) pkg.distillModes = impModes;
+      }
+      if(data.meta.manualFine && typeof data.meta.manualFine === "object" && !Array.isArray(data.meta.manualFine)){
+        var impMf = dict(null), hasMf = false;
+        Object.keys(data.meta.manualFine).forEach(function(k){
+          var n = safeName(k);
+          if(n && data.meta.manualFine[k] === true){
+            impMf[n] = true;
+            hasMf = true;
+          }
+        });
+        if(hasMf) pkg.manualFine = impMf;
+      }
       DISTILL_PACKAGE.updatePackage(pkg);
       // 导入角色卡（名字由 saveCharacterCard 再校验一遍，非法名不落盘）
       var cardsIn = (data.characters && typeof data.characters === "object" && !Array.isArray(data.characters)) ? data.characters : {};
