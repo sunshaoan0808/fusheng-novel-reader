@@ -1,5 +1,5 @@
-/* 分级蒸馏 UI 回归（2026-12-03）：
- * 场景一：选角步默认按戏份分级（importance>=7 精蒸、其余粗蒸）→ 逐人切换
+/* 分级蒸馏 UI 回归（2026-12-03；2026-12-24 对齐 quota1app 与账本精蒸内核）：
+ * 场景一：选角步默认按金字塔位次分级（前 1-3 名精蒸、第 4-15 名粗蒸、第 16+ 名骨架）→ 逐人切换
  * （含 label 内点击不连带翻转勾选）→ 全部精蒸/全部粗蒸一键 → 调回混合组合
  * → reload 后重新上传同书，prep 落盘恢复档位不丢 → 计划书带档位标 →
  * 开蒸后断言 distillNovel 收到的 charModes 与选择一致、包 meta 的
@@ -46,6 +46,27 @@ function fakeInstaller() {
     if (sys.indexOf("串名复核员") >= 0) return { content: "{}" };
     let req = null;
     try { req = JSON.parse(usr); } catch (e) {}
+    if (sys.indexOf("小说人物事实抽取器") >= 0 && req && Array.isArray(req.characters)) {
+      const QUOTES = {
+        "沈砚秋": "沈砚秋是临江沈家的长子，自幼习武，剑法在临江一带数一数二。",
+        "顾晚舟": "顾晚舟端着茶走进来，顾晚舟笑道：砚秋，今日又起这么早。",
+        "陆小七": "陆小七蹲在门边啃饼，陆小七含糊地说：少爷，今儿还去不去码头？",
+      };
+      const facts = req.characters.map(c => {
+        const n = typeof c === "string" ? c : (c && c.name);
+        return {
+          char: n, type: "identity",
+          statement: n + "是临江一带出场的关键人物",
+          quote: QUOTES[n] || (req.excerpt || "").slice(0, 30)
+        };
+      }).filter(f => f.char);
+      return { content: JSON.stringify({ facts, summary: { events: [], turning_points: [], hooks: [] }, entities: { locations: [], items: [] } }) };
+    }
+    if (sys.indexOf("小说人物档案合成器") >= 0) {
+      const m = usr.match(/^#\s*事实包:\s*([^\s(（]+)/);
+      const n = (m && m[1]) || "沈砚秋";
+      return { content: "## " + n + "\n- core_identity: 精蒸版：" + n + "是临江沈家举足轻重的人物（全套细档） [1]\n- life_experience: " + n + "自幼在临江长大，" + n + "经历过夜闯后园一事 [1]" };
+    }
     if (sys.indexOf("给定人物列表") >= 0 && req && req.characters) {
       const out = {};
       req.characters.forEach(n => {
@@ -107,16 +128,18 @@ let pkgId = null;
   await page.tap("#d_todiscover");
   await page.waitForSelector("[data-char]", { timeout: 30000 });
 
-  t("默认分级: 沈砚秋(★9)=精蒸", (await segOn(page, "沈砚秋")) === "full");
-  t("默认分级: 顾晚舟(★6)=粗蒸", (await segOn(page, "顾晚舟")) === "batch");
-  t("默认分级: 陆小七(★3)=粗蒸", (await segOn(page, "陆小七")) === "batch");
+  t("默认分级: 第1名 沈砚秋(★9)=精蒸", (await segOn(page, "沈砚秋")) === "full");
+  t("默认分级: 第2名 顾晚舟(★6)=精蒸", (await segOn(page, "顾晚舟")) === "full");
+  t("默认分级: 第3名 陆小七(★3)=精蒸", (await segOn(page, "陆小七")) === "full");
 
   /* 逐人切换，且不连带翻转勾选 */
   const chkBefore = await page.evaluate(() => document.querySelector('[data-char="顾晚舟"]').checked);
-  await page.tap('[data-cmode="full"][data-cname="顾晚舟"]');
-  t("逐人切换: 顾晚舟→精蒸", (await segOn(page, "顾晚舟")) === "full");
+  await page.tap('[data-cmode="batch"][data-cname="顾晚舟"]');
+  t("逐人切换: 顾晚舟→粗蒸", (await segOn(page, "顾晚舟")) === "batch");
   const chkAfter = await page.evaluate(() => document.querySelector('[data-char="顾晚舟"]').checked);
   t("切档位不连带翻转勾选", chkBefore === chkAfter, { chkBefore, chkAfter });
+  await page.tap('[data-cmode="full"][data-cname="顾晚舟"]');
+  t("逐人切换: 顾晚舟→精蒸", (await segOn(page, "顾晚舟")) === "full");
   await page.tap('[data-cmode="batch"][data-cname="沈砚秋"]');
   t("逐人切换: 沈砚秋→粗蒸", (await segOn(page, "沈砚秋")) === "batch");
 
@@ -191,15 +214,20 @@ let pkgId = null;
   const pkgView = await page.evaluate(() => {
     const cards = Array.from(document.querySelectorAll("[data-dact='openCharacter']"));
     const byName = {};
-    cards.forEach(c => { byName[c.getAttribute("data-dname")] = {
-      badge: !!c.querySelector(".dm-badge"),
-      upBtn: !!c.querySelector("[data-dact='upgradeChar']") }; });
+    cards.forEach(c => {
+      const box = c.closest(".card") || c;
+      byName[c.getAttribute("data-dname")] = {
+        badge: !!box.querySelector(".dm-badge"),
+        upBtn: !!box.querySelector("[data-dact='upgradeChar']") };
+    });
     return byName;
   });
   t("包详情: 粗蒸角色有标+补蒸按钮", !!(pkgView["顾晚舟"] && pkgView["顾晚舟"].badge && pkgView["顾晚舟"].upBtn), pkgView);
   t("包详情: 精蒸角色无标无按钮", !!(pkgView["沈砚秋"] && !pkgView["沈砚秋"].badge && !pkgView["沈砚秋"].upBtn), pkgView);
 
   await page.tap("[data-dact='upgradeChar'][data-dname='顾晚舟']");
+  await page.waitForSelector("#cfy_yes", { timeout: 10000 });
+  await page.tap("#cfy_yes");
   await page.waitForFunction((id) => {
     const pkg = DISTILL_PACKAGE.getPackage(id);
     return pkg && pkg.distillModes && pkg.distillModes["顾晚舟"] === "full";
