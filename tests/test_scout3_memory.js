@@ -40,6 +40,7 @@ const opts = {
   query: "今晚桥边北桥会面",
   scene: "桥边会面",
   presentCharacters: ["甲", "乙"],
+  history: [{mid: "m1", role: "user", content: "改到北桥"}],
   perspective: {world: "book", worldId: "book", characterIds: ["甲"]}
 };
 M.save("scout3", "甲", state());
