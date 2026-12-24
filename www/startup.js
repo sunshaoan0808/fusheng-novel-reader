@@ -41666,6 +41666,8 @@ var status=_judgeStatus(o), evidence=String(o.evidence == null ? "" : o.evidence
 /* Legacy-shaped test/stub responses still count as an independent pass only when identical. */
 var legacy=typeof o.achieved === "boolean" && !o.status && status;
 var supported=legacy ? (status === first.status && evidence === first.evidence) : o.supported === true && status === first.status;
+/* The second pass must validate the exact quote carried into the verdict and ledger. */
+if(first && first.evidence && evidence !== first.evidence) supported=false;
 if(evidence && !parseJudgeOutput(JSON.stringify({status:status,evidence:evidence,reason:o.reason}),transcript)) supported=false;
 return {supported:supported, status:status || "not_achieved", evidence:evidence, reason:String(o.reason || "").slice(0,200)};
 }

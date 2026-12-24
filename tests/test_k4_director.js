@@ -28,6 +28,12 @@ function context(){
   assert.strictEqual(r.status,"pending_confirmation","disagreement must never advance or pull back");
   assert.strictEqual(r.needsConfirmation,true);
   assert.strictEqual(r.conflictType,"commitment","pending verdict preserves the first-pass conflict category for the ledger");
+  let mismatchPass=0;
+  D._complete=async()=>++mismatchPass===1?
+    JSON.stringify({status:"deviated",conflict_type:"fact",player_action_type:"action",player_intent:"continue",target_id:"n1",evidence:"我没有去桥边。",reason:"偏离"}):
+    JSON.stringify({supported:true,status:"deviated",evidence:"天色渐暗。",reason:"另一个片段支持偏离"});
+  r=await D.judgeNode(node,history,{cfg:{base:"x",key:"k"}});
+  assert.strictEqual(r.status,"pending_confirmation","second pass must verify the exact evidence that will be recorded");
   D._complete=async()=>JSON.stringify({status:"deviated",conflict_type:"fact",player_action_type:"action",player_intent:"continue",target_id:"n1",evidence:"编造的证据",reason:"偏离"});
   r=await D.judgeNode(node,history,{cfg:{base:"x",key:"k"}});
   assert.strictEqual(r.status,"not_yet","unlocated evidence cannot confirm deviation");
@@ -55,5 +61,5 @@ function context(){
   assert.strictEqual(st.narrativeLedger.events[0].conflict_type,"commitment");
   assert.strictEqual(st.narrativeLedger.events[0].needs_confirmation,true);
   assert.strictEqual(P.load(st.id).narrativeLedger.events.length,1,"ledger persists in plotrun snapshot");
-  console.log("k4_director: 20 passed, 0 failed");
+  console.log("k4_director: 21 passed, 0 failed");
 })().catch(e=>{console.error(e.stack||e);process.exit(1);});
