@@ -433,5 +433,72 @@ t("2.6 UI 诊断接线：app_chat_settings.js 提供所知与权限审计视图�
     src.includes("getAuditLog");
 });
 
+t("2.7 APEX 预渲染块不绕过 perspective 隔离且不吞掉听闻/传闻标注", () => {
+  const { M } = makeEnv();
+  M.save("r_apex", "pool", {
+    migrated3: true, mood: null, short: [], long: "",
+    profile3: [], event3: [],
+    record3: [
+      { id: "r1", gist: "公开记录：清晨浇花", knowledge: { world: "r_apex", layer: "direct" } },
+      { id: "r2", gist: "主角私密：藏匿密旨", knowledge: { world: "private", characterIds: ["林黛玉"] } },
+      { id: "r3", gist: "听闻记录：王府夜宴", knowledge: { layer: "heard", source: "门房" } }
+    ]
+  });
+  const res = M.renderBudgeted("r_apex", "pool", 1000, {
+    apex: { text: "【记录】\n- 主角私密：藏匿密旨\n- 听闻记录：王府夜宴", items: 2 },
+    perspective: { world: "r_apex", worldId: "r_apex", characterIds: ["紫鹃"] }
+  });
+  return res.text.includes("清晨浇花") &&
+    !res.text.includes("藏匿密旨") &&
+    res.text.includes("听闻") && res.text.includes("门房");
+});
+
+t("2.8 UI 真渲染：promptDiag('knowledge') 渲染视角拦截/来源标注/审计留痕并转义 XSS，清空可用", () => {
+  const { ctx, A } = makeEnv();
+  A.clearAuditLog();
+  A.recordAudit({
+    scope: "r_ui", channel: "vars", path: "角色状态.林黛玉.好感", access: "restricted-write",
+    decision: "rejected", reason: "missing-evidence", detail: "缺少<img src=x onerror=alert(1)>证据",
+    current: 10, proposed: 30, finalValue: 10, evidence: ""
+  });
+  const view = { innerHTML: "" };
+  const titleEl = { innerHTML: "" };
+  const subEl = { textContent: "" };
+  ctx.view = view;
+  ctx.titleEl = titleEl;
+  ctx.subEl = subEl;
+  ctx.CHAT = { name: "林黛玉", runId: "r_ui" };
+  ctx.icon = () => "";
+  ctx.esc = s => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  ctx.jq = s => String(s || "");
+  ctx.rpToast = () => {};
+  ctx.scrollTo = () => {};
+  ctx.document = { body: { classList: { remove() {}, add() {} } }, getElementById: () => null };
+  ctx.__LAST_PROMPT__ = {
+    stats: { maxCtx: 8192, avail: 7000, sysTokens: 500, histTokens: 100, segTokens: {}, droppedSegs: [] },
+    assembly: {
+      segments: [], worldbookDiagnostics: [], memoryRows: [], historyKeep: [], historyDrop: [],
+      knowledgeFilter: {
+        perspective: { characterIds: ["林黛玉"], stageIdx: 0 },
+        filtered: [{ kind: "plotStage", id: "s2", label: "后续幕#2", reason: "sealed-future" }],
+        annotated: [{ kind: "memory", id: "e1", label: "北静王赠珠", layer: "heard", source: "紫鹃转述" }]
+      }
+    }
+  };
+  vm.runInContext(fs.readFileSync(WWW + "/js/app_chat_settings.js", "utf8"), ctx, { filename: "js/app_chat_settings.js" });
+  ctx.promptDiag("knowledge");
+  const html = view.innerHTML;
+  const renderedOk = html.includes("林黛玉") &&
+    html.includes("第 1 幕") &&
+    html.includes("sealed-future") &&
+    html.includes("紫鹃转述") &&
+    html.includes("missing-evidence") &&
+    !html.includes("<img src=x onerror=alert(1)>") &&
+    html.includes("&lt;img src=x onerror=alert(1)&gt;");
+  ctx.promptDiagClearAudit();
+  const clearedOk = A.getAuditLog().length === 0 && view.innerHTML.includes("暂无字段权限校验留痕");
+  return renderedOk && clearedOk;
+});
+
 console.log("scout1_knowledge_perms:", pass + " pass,", fail + " fail");
 process.exit(fail ? 1 : 0);

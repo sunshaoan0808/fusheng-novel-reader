@@ -35363,7 +35363,9 @@ if(typeof __travPersp.stageIdx !== "number" && __travStageIdx !== null) __travPe
 var __travKf = { perspective: __travPersp, filtered: [], annotated: [] };
 var __travWbDiag = [];
 __travWbDiag._annotated = __travKf.annotated;
-var wbFiltered = (P && P.loreForKnower) ? P.loreForKnower(wb, trav.charName, __travPersp, __travWbDiag) : wb;
+var wbFiltered = (P && P.loreForKnower)
+  ? (__travPersp ? P.loreForKnower(wb, trav.charName, __travPersp, __travWbDiag) : P.loreForKnower(wb, trav.charName))
+  : wb;
 __travWbDiag.forEach(function(d){
   __travKf.filtered.push({kind: "worldbook", id: d.id, label: d.name || d.title || "", reason: d.reason, layer: d.layer || "direct"});
 });
