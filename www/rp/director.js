@@ -275,7 +275,9 @@ var transcript = judgeTranscript(history);
 var intent = classifyIntent(transcript.user, node);
 if(intent.kind === "aside") return {ok:false, achieved:false, status:"aside", aside:true, evidence:intent.evidence, reason:intent.reason, source:"player"};
 if(intent.kind === "return_main") return {ok:false, achieved:false, status:"return_main", returnMain:true, evidence:intent.evidence, reason:intent.reason, source:"player"};
-if(intent.kind === "branch") return {ok:true, achieved:false, status:"branch", branchIntent:true, evidence:intent.evidence, reason:intent.reason, source:"player"};
+if(intent.kind === "branch") return {ok:true, achieved:false, status:"branch", branchIntent:true,
+  playerIntent:"branch_confirmed", confirmationResult:"branch_confirmed", evidence:intent.evidence,
+  reason:intent.reason, source:"player"};
 var cfg = opts.cfg || {};
 if(!cfg.base || !cfg.key)
 return {ok:false, achieved:false, status:"not_achieved", evidence:"", reason:"director_unavailable", error:true};

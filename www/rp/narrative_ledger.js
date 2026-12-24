@@ -11,7 +11,11 @@ var STATUS = ["achieved", "not_yet", "deviated"];
 var CONFLICT = ["none", "fact", "commitment", "player_input", "evidence_missing", "intentional_rewrite", "character_refusal"];
 var INTENT = ["unknown", "continue", "intentional_rewrite", "branch_confirmed"];
 var ACTION = ["unknown", "dialogue", "request", "action", "meta_confirmation", "uncertain"];
-var INTERVENTION = ["none", "topic_hook", "world_hint", "npc_influence", "consequence_preview", "temporary_block", "hard_refusal"];
+/* K5 names are canonical; the K1 names remain readable for old ledgers. */
+var INTERVENTION = ["none", "soft_hint", "soft_pullback", "confirm", "hard_refuse",
+  "topic_hook", "world_hint", "npc_influence", "consequence_preview", "temporary_block", "hard_refusal"];
+var CONFIRMATION_RESULT = ["branch_confirmed", "return_main", "observe"];
+var EVIDENCE_STRENGTH = ["none", "weak", "strong", "certain"];
 function fail(field){ throw new Error("narrative_ledger: " + field); }
 function object(value, field){
   if(!value || typeof value !== "object" || Array.isArray(value)) fail(field);
@@ -57,10 +61,15 @@ function normalizeEvent(input){
     needs_confirmation: bool(input.needs_confirmation, "needs_confirmation", false),
     player_confirmed: bool(input.player_confirmed, "player_confirmed", false),
     severity: input.severity === undefined ? 0 : integer(input.severity, "severity"),
+    severity_total: input.severity_total === undefined ? (input.severity === undefined ? 0 : integer(input.severity, "severity")) : integer(input.severity_total, "severity_total"),
+    evidence_strength: choice(input.evidence_strength, EVIDENCE_STRENGTH, "evidence_strength", "none"),
     intervention: choice(input.intervention, INTERVENTION, "intervention", "none"),
-    intervention_record: null
+    intervention_record: null,
+    confirmation_request: null,
+    confirmation_result: input.confirmation_result === undefined || input.confirmation_result === null ? null :
+      choice(input.confirmation_result, CONFIRMATION_RESULT, "confirmation_result"),
   };
-  if(out.severity > 3) fail("severity");
+  if(out.severity > 3 || out.severity_total < out.severity) fail("severity");
   var spans = input.evidence_spans === undefined ? [] : input.evidence_spans;
   if(!Array.isArray(spans)) fail("evidence_spans");
   out.evidence_spans = spans.map(function(span){
@@ -86,6 +95,17 @@ function normalizeEvent(input){
       out.intervention_record.message_id = text(record.message_id, "intervention message_id");
       if(ids.indexOf(record.message_id) < 0) fail("intervention message_id must be in message_ids");
     }
+  }
+  if(input.confirmation_request != null){
+    var request = object(input.confirmation_request, "confirmation_request");
+    if(!Array.isArray(request.options) || request.options.length !== 3) fail("confirmation_request options");
+    out.confirmation_request = {
+      options: request.options.map(function(option){ return text(option, "confirmation option"); }),
+      evidence: text(request.evidence, "confirmation evidence"),
+      reason: text(request.reason, "confirmation reason"),
+      target_id: text(request.target_id, "confirmation target_id")
+    };
+    if(out.confirmation_request.target_id !== out.target_id) fail("confirmation target_id mismatch");
   }
   if(out.intervention !== "none" && !out.intervention_record) fail("intervention_record required");
   if(out.intervention === "none" && out.intervention_record) fail("intervention_record requires intervention");
@@ -167,7 +187,9 @@ var api = {empty: empty, normalizeEvent: normalizeEvent, locateEvidence: locateE
   deserialize: deserialize, createStore: createStore,
   statuses: Object.freeze(STATUS.slice()), conflictTypes: Object.freeze(CONFLICT.slice()),
   playerIntents: Object.freeze(INTENT.slice()), playerActionTypes: Object.freeze(ACTION.slice()),
-  interventions: Object.freeze(INTERVENTION.slice())};
+  interventions: Object.freeze(INTERVENTION.slice()),
+  confirmationResults: Object.freeze(CONFIRMATION_RESULT.slice()),
+  evidenceStrengths: Object.freeze(EVIDENCE_STRENGTH.slice())};
 if(typeof module !== "undefined" && module.exports) module.exports = api;
 else root.RP_NARRATIVE_LEDGER = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);

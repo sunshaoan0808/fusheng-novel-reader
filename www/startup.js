@@ -41284,7 +41284,11 @@ var STATUS = ["achieved", "not_yet", "deviated"];
 var CONFLICT = ["none", "fact", "commitment", "player_input", "evidence_missing", "intentional_rewrite", "character_refusal"];
 var INTENT = ["unknown", "continue", "intentional_rewrite", "branch_confirmed"];
 var ACTION = ["unknown", "dialogue", "request", "action", "meta_confirmation", "uncertain"];
-var INTERVENTION = ["none", "topic_hook", "world_hint", "npc_influence", "consequence_preview", "temporary_block", "hard_refusal"];
+/* K5 names are canonical; the K1 names remain readable for old ledgers. */
+var INTERVENTION = ["none", "soft_hint", "soft_pullback", "confirm", "hard_refuse",
+  "topic_hook", "world_hint", "npc_influence", "consequence_preview", "temporary_block", "hard_refusal"];
+var CONFIRMATION_RESULT = ["branch_confirmed", "return_main", "observe"];
+var EVIDENCE_STRENGTH = ["none", "weak", "strong", "certain"];
 function fail(field){ throw new Error("narrative_ledger: " + field); }
 function object(value, field){
   if(!value || typeof value !== "object" || Array.isArray(value)) fail(field);
@@ -41330,10 +41334,15 @@ function normalizeEvent(input){
     needs_confirmation: bool(input.needs_confirmation, "needs_confirmation", false),
     player_confirmed: bool(input.player_confirmed, "player_confirmed", false),
     severity: input.severity === undefined ? 0 : integer(input.severity, "severity"),
+    severity_total: input.severity_total === undefined ? (input.severity === undefined ? 0 : integer(input.severity, "severity")) : integer(input.severity_total, "severity_total"),
+    evidence_strength: choice(input.evidence_strength, EVIDENCE_STRENGTH, "evidence_strength", "none"),
     intervention: choice(input.intervention, INTERVENTION, "intervention", "none"),
-    intervention_record: null
+    intervention_record: null,
+    confirmation_request: null,
+    confirmation_result: input.confirmation_result === undefined || input.confirmation_result === null ? null :
+      choice(input.confirmation_result, CONFIRMATION_RESULT, "confirmation_result"),
   };
-  if(out.severity > 3) fail("severity");
+  if(out.severity > 3 || out.severity_total < out.severity) fail("severity");
   var spans = input.evidence_spans === undefined ? [] : input.evidence_spans;
   if(!Array.isArray(spans)) fail("evidence_spans");
   out.evidence_spans = spans.map(function(span){
@@ -41359,6 +41368,17 @@ function normalizeEvent(input){
       out.intervention_record.message_id = text(record.message_id, "intervention message_id");
       if(ids.indexOf(record.message_id) < 0) fail("intervention message_id must be in message_ids");
     }
+  }
+  if(input.confirmation_request != null){
+    var request = object(input.confirmation_request, "confirmation_request");
+    if(!Array.isArray(request.options) || request.options.length !== 3) fail("confirmation_request options");
+    out.confirmation_request = {
+      options: request.options.map(function(option){ return text(option, "confirmation option"); }),
+      evidence: text(request.evidence, "confirmation evidence"),
+      reason: text(request.reason, "confirmation reason"),
+      target_id: text(request.target_id, "confirmation target_id")
+    };
+    if(out.confirmation_request.target_id !== out.target_id) fail("confirmation target_id mismatch");
   }
   if(out.intervention !== "none" && !out.intervention_record) fail("intervention_record required");
   if(out.intervention === "none" && out.intervention_record) fail("intervention_record requires intervention");
@@ -41440,7 +41460,9 @@ var api = {empty: empty, normalizeEvent: normalizeEvent, locateEvidence: locateE
   deserialize: deserialize, createStore: createStore,
   statuses: Object.freeze(STATUS.slice()), conflictTypes: Object.freeze(CONFLICT.slice()),
   playerIntents: Object.freeze(INTENT.slice()), playerActionTypes: Object.freeze(ACTION.slice()),
-  interventions: Object.freeze(INTERVENTION.slice())};
+  interventions: Object.freeze(INTERVENTION.slice()),
+  confirmationResults: Object.freeze(CONFIRMATION_RESULT.slice()),
+  evidenceStrengths: Object.freeze(EVIDENCE_STRENGTH.slice())};
 if(typeof module !== "undefined" && module.exports) module.exports = api;
 else root.RP_NARRATIVE_LEDGER = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);
@@ -41725,7 +41747,9 @@ var transcript = judgeTranscript(history);
 var intent = classifyIntent(transcript.user, node);
 if(intent.kind === "aside") return {ok:false, achieved:false, status:"aside", aside:true, evidence:intent.evidence, reason:intent.reason, source:"player"};
 if(intent.kind === "return_main") return {ok:false, achieved:false, status:"return_main", returnMain:true, evidence:intent.evidence, reason:intent.reason, source:"player"};
-if(intent.kind === "branch") return {ok:true, achieved:false, status:"branch", branchIntent:true, evidence:intent.evidence, reason:intent.reason, source:"player"};
+if(intent.kind === "branch") return {ok:true, achieved:false, status:"branch", branchIntent:true,
+  playerIntent:"branch_confirmed", confirmationResult:"branch_confirmed", evidence:intent.evidence,
+  reason:intent.reason, source:"player"};
 var cfg = opts.cfg || {};
 if(!cfg.base || !cfg.key)
 return {ok:false, achieved:false, status:"not_achieved", evidence:"", reason:"director_unavailable", error:true};
@@ -42116,6 +42140,7 @@ function start(runId, stageId){
     currentNodeId: null,
     completedNodeIds:[], choices: [], fate:{}, fateStreak:0, risky:{}, actorSeen:{},
     directorTrack:{mode:"main", mainSnapshot:null, sideLedger:[]},
+    severityState:{version:1, totals:{}, byNode:{}},
     startedAt:Date.now(), updatedAt:Date.now() };
   _ensureBranchInMemory(st);
   var first = nextNode(st);
@@ -42127,6 +42152,7 @@ function load(id){
   var st = lsGet(keyOf(id));
   if(!(st && st.v === 1)) return null;
   st = _ensureBranchInMemory(st);
+  _k5SeverityState(st);
   /* 旧版单节点/旧 nodeId 的存档升级迁移：currentNodeId 空但新幕还有未完成节点时
    * 重新挂到 nextNode，避免一进幕就被判“已走完”直接跳下一幕。 */
   if(!st.currentNodeId){
@@ -42521,13 +42547,18 @@ function _directorAnchor(state, node){
   return {stageId:node.stageId || state.stageId || "", stageTitle:"", nodeId:node.id || "", nodeTitle:node.title || "",
     goal:cut(node.goal || node.intent || "", 160), actors:(node.actorIds || []).slice(0,8), unfulfilledHooks:[]};
 }
-function _recordDirectorLedger(state, node, verdict, disposition, counted){
+function _recordDirectorLedger(state, node, verdict, disposition, counted, k5EventId){
   if(!state) return null;
   var ledger = state.directorLedger || (state.directorLedger = []);
+  if(k5EventId){
+    for(var i=0;i<ledger.length;i++) if(ledger[i].k5EventId === k5EventId) return ledger[i];
+  }
+  var k5 = state.lastNarrativeEvent || {};
   var rec = {nodeId:node && node.id || state.currentNodeId || "", stageId:state.stageId || "",
     round:(state.directorRound || 0) + 1, status:verdict && verdict.status || "not_achieved",
     evidence:String(verdict && verdict.evidence || "").slice(0,240), disposition:disposition || "wait",
-    counted:counted !== false, anchor:_directorAnchor(state,node), at:Date.now()};
+    counted:counted !== false, severity:Number(k5.severity) || 0, severityTotal:Number(k5.severity_total) || 0,
+    intervention:k5.intervention || "none", anchor:_directorAnchor(state,node), at:Date.now(), k5EventId:k5EventId || ""};
   state.directorRound = rec.round; ledger.push(rec);
   if(ledger.length > 40) ledger.splice(0, ledger.length - 40);
   state.lastDirectorDecision = rec;
@@ -42619,6 +42650,42 @@ function _noteAdvance(state, nodeId, result){
     }, (state && state.id) || (state && state.runId) || "plotrun");
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
+function _k5SeverityState(state){
+  var ledger = state && state.narrativeLedger, out = {version:1, totals:{}, byNode:{}};
+  var events = ledger && Array.isArray(ledger.events) ? ledger.events : [];
+  events.forEach(function(event){
+    if(!event || !event.target_id) return;
+    var id = String(event.target_id), row = out.byNode[id] || (out.byNode[id] = {
+      total:0, count:0, branch_confirmed:false, return_main_confirmed:false
+    });
+    if(event.player_intent === "branch_confirmed" ||
+       (event.conflict_type === "intentional_rewrite" && event.player_confirmed)) row.branch_confirmed = true;
+    if(event.confirmation_result === "return_main") row.return_main_confirmed = true;
+    if(event.conflict_type === "intentional_rewrite" || event.player_intent === "branch_confirmed") return;
+    var severity = Number(event.severity) || 0;
+    if(event.status === "deviated" && severity > 0){ row.total += severity; row.count++; }
+  });
+  Object.keys(out.byNode).forEach(function(id){ out.totals[id] = out.byNode[id].total; });
+  if(state) state.severityState = out;
+  return out;
+}
+function _k5EvidenceStrength(conflict, hit, status){
+  if(!hit || status !== "deviated") return hit ? "weak" : "none";
+  return conflict === "fact" ? "certain" : "strong";
+}
+function _k5Severity(conflict, strength, repeated){
+  var base = {fact:2, commitment:1, player_input:1, character_refusal:1,
+    evidence_missing:0, none:1}[conflict];
+  if(base === undefined) base = 1;
+  if(conflict === "fact" && strength === "certain") base = 3;
+  if(repeated && base > 0) base += 1;
+  return Math.max(0, Math.min(3, base));
+}
+function _k5Confirmation(targetId, evidence, reason){
+  return {options:["回主线","走分支","继续观察"], evidence:String(evidence || "证据已定位"),
+    reason:String(reason || "累计严重度达到确认阈值"), target_id:String(targetId)};
+}
+function _k5RebuildSeverity(state){ return _k5SeverityState(state); }
 function _appendNarrativeVerdict(state, node, verdict, history){
   try{
     var L = (typeof RP_NARRATIVE_LEDGER !== "undefined") ? RP_NARRATIVE_LEDGER : null;
@@ -42626,13 +42693,26 @@ function _appendNarrativeVerdict(state, node, verdict, history){
     var rows = Array.isArray(history) ? history : [], entries = [];
     rows.forEach(function(m, i){
       if(!m || (m.role !== "user" && m.role !== "assistant") || typeof m.content !== "string" || !m.content.trim()) return;
-      entries.push({id:String(m.id || ("plotrun:" + state.id + ":" + i)), content:m.content, role:m.role});
+      entries.push({id:String(m.id || ("plotrun:" + state.id + ":" + i)), content:m.content, role:m.role,
+        providedId:m.id != null && String(m.id) !== ""});
     });
-    if(!entries.length) entries.push({id:"plotrun:" + state.id + ":empty",content:"（无本轮原文）",role:"system"});
+    if(!entries.length) entries.push({id:"plotrun:" + state.id + ":empty",content:"（无本轮原文）",role:"system",providedId:false});
+    var targetId = String(node && node.id || state.currentNodeId || "unknown");
+    /* Explicit message IDs identify a replayable turn. Legacy callers without IDs
+     * retain their historical per-attempt behavior for compatibility. */
+    var turnPart = entries.every(function(m){return m.providedId;}) ? entries.map(function(m){return m.id;}).join(",") : String(state.directorRound || 0);
+    var turnId = "plotrun:" + state.id + ":" + targetId + ":" + turnPart;
+    var eventId = turnId + ":verdict";
+    _k5SeverityState(state);
+    var old = state.narrativeLedger && state.narrativeLedger.events && state.narrativeLedger.events.find(function(e){return e.event_id === eventId;});
+    state.lastNarrativeEventWasReplay = !!old;
+    if(old){ state.lastNarrativeEvent = old; return old; }
     var quote = String(verdict && verdict.evidence || "").trim(), source = verdict && verdict.source;
     var hit = quote ? entries.find(function(m){return m.content.indexOf(quote) >= 0 && (!source || (source === "player" ? m.role === "user" : m.role === "assistant"));}) : null;
-    var status = verdict && verdict.status;
-    var intentional = status === "branch" || !!(verdict && verdict.branchIntent);
+    var rawStatus = verdict && verdict.status, intentional = rawStatus === "branch" || !!(verdict && verdict.branchIntent) ||
+      String(verdict && verdict.conflictType || "") === "intentional_rewrite" ||
+      verdict && (verdict.playerIntent === "intentional_rewrite" || verdict.playerIntent === "branch_confirmed");
+    var status = rawStatus;
     if(status === "achieved" || status === "allowed") status = "achieved";
     else if(intentional) status = hit ? "deviated" : "not_yet";
     else if(status === "deviated" || status === "diverged") status = hit ? "deviated" : "not_yet";
@@ -42640,17 +42720,42 @@ function _appendNarrativeVerdict(state, node, verdict, history){
     var conflict = intentional ? "intentional_rewrite" : String(verdict && verdict.conflictType || "none");
     if(L.conflictTypes.indexOf(conflict) < 0) conflict = status === "not_yet" && !hit ? "evidence_missing" : "none";
     if(status === "not_yet" && !hit && conflict === "none") conflict = "evidence_missing";
-    var n = state.narrativeLedger ? state.narrativeLedger.events.length : 0;
-    var spans = hit ? [{message_id:hit.id,quote:quote}] : [];
-    var event = {event_id:"plotrun:" + state.id + ":" + String(state.directorRound || 0) + ":" + String(n),
-      turn_id:"plotrun:" + state.id + ":" + String(state.directorRound || 0), message_ids:entries.map(function(m){return m.id;}),
-      target_id:String(node && node.id || state.currentNodeId || "unknown"),
+    var row = state.severityState.byNode[targetId] || {total:0,count:0,branch_confirmed:false,return_main_confirmed:false};
+    var branchConfirmed = intentional && (rawStatus === "branch" || !!(verdict && verdict.branchIntent) ||
+      verdict && verdict.playerIntent === "branch_confirmed");
+    var suppressed = row.branch_confirmed && !branchConfirmed;
+    var strength = _k5EvidenceStrength(conflict, hit, status);
+    var severity = (status === "deviated" && !intentional && !suppressed) ? _k5Severity(conflict, strength, row.count > 0) : 0;
+    var total = row.total + severity, intervention = "none";
+    if(status === "deviated" && !intentional && !suppressed && severity > 0){
+      if(conflict === "fact" && strength === "certain") intervention = "hard_refuse";
+      else if(row.return_main_confirmed) intervention = "soft_pullback";
+      else if(total >= 3 || (severity >= 2 && String(verdict && verdict.playerIntent || "unknown") === "unknown")) intervention = "confirm";
+      else intervention = "soft_hint";
+    }
+    var confirmation = null;
+    if(intervention === "confirm" || intervention === "hard_refuse" || (verdict && verdict.needsConfirmation))
+      confirmation = _k5Confirmation(targetId, quote || "证据不足，需玩家确认意图",
+        intervention === "hard_refuse" ? "不可变事实冲突，需玩家确认后续意图" :
+        (intervention === "confirm" ? "累计严重度达到确认阈值" : "两次裁定未能一致"));
+    var confirmationResult = branchConfirmed ? "branch_confirmed" :
+      (rawStatus === "return_main" || verdict && verdict.returnMain ? "return_main" : null);
+    var playerIntent = branchConfirmed ? "branch_confirmed" :
+      (verdict && ["continue","intentional_rewrite","branch_confirmed"].indexOf(verdict.playerIntent) >= 0 ? verdict.playerIntent : "unknown");
+    var event = {event_id:eventId, turn_id:turnId, message_ids:entries.map(function(m){return m.id;}),
+      target_id:targetId,
       player_action_type:verdict && ["dialogue","request","action","meta_confirmation","uncertain"].indexOf(verdict.playerActionType) >= 0 ? verdict.playerActionType : "unknown",
-      player_intent:intentional ? "branch_confirmed" : (verdict && ["continue","intentional_rewrite","branch_confirmed"].indexOf(verdict.playerIntent) >= 0 ? verdict.playerIntent : "unknown"),
-      status:status, conflict_type:conflict, evidence_spans:spans, confidence:hit ? 0.75 : 0,
-      needs_confirmation:!!(verdict && verdict.needsConfirmation), player_confirmed:intentional, severity:status === "deviated" && !intentional ? 1 : 0, intervention:"none"};
+      player_intent:playerIntent, status:status, conflict_type:conflict, evidence_spans:hit ? [{message_id:hit.id,quote:quote}] : [],
+      confidence:hit ? 0.75 : 0, needs_confirmation:!!(verdict && verdict.needsConfirmation) || intervention === "confirm",
+      player_confirmed:branchConfirmed, severity:severity, severity_total:total,
+      evidence_strength:strength, intervention:intervention, confirmation_request:confirmation,
+      confirmation_result:confirmationResult,
+      intervention_record:intervention === "none" ? null : {reason_code:"k5_" + intervention, target_id:targetId, message_id:hit && hit.id}};
     state.narrativeLedger = L.append(state.narrativeLedger || L.empty(), event, entries);
-    return event;
+    var saved = state.narrativeLedger.events.find(function(e){return e.event_id === eventId;}) || event;
+    state.lastNarrativeEvent = saved;
+    _k5SeverityState(state);
+    return saved;
   }catch(e){ console.warn('[fusheng]', e && e.message || e); return null; }
 }
 async function judgeAdvance(state, nodeId, history, opts){
@@ -42730,36 +42835,63 @@ async function judgeAdvance(state, nodeId, history, opts){
   }
   /* 玩家明确改命/确认分岔：直接认账进入既有 branch 语义，不计偏离。 */
   if(verdictStatus === "branch" || verdict.branchIntent){
-    _activateUserBranch(state, node);
+    _k5SeverityState(state);
+    var branchRow = state.severityState.byNode[nodeId] || {};
+    if(!branchRow.branch_confirmed) _activateUserBranch(state, node);
     var branchResult = _res(ruleId, true, {reason:"branch_intent", status:"branch", counted:false,
       evidence:Object.assign({}, base, {source:"player", quote:quote, branchConfirmed:true})});
-    branchResult.counted = false; branchResult.branchIntent = true;
-    _recordDirectorLedger(state, node, {status:"branch", evidence:quote, reason:"branch_intent", source:"player"}, "confirm_branch", false);
+    branchResult.counted = false; branchResult.branchIntent = true; branchResult.intervention = "none";
+    _recordDirectorLedger(state, node, {status:"branch", evidence:quote, reason:"branch_intent", source:"player"}, "confirm_branch", false,
+      state.lastNarrativeEvent && state.lastNarrativeEvent.event_id);
     _judgmentRecord(state, nodeId, branchResult, verdict); _noteAdvance(state, nodeId, branchResult);
     return branchResult;
   }
   /* 两次裁定不一致只进待确认，不累积偏离、不拉回、不推进。 */
   if(verdictStatus === "pending_confirmation" || (verdict && verdict.needsConfirmation)){
+    var pendingEvent = state.lastNarrativeEvent || {};
     var pending = _res(ruleId, false, {reason:verdict.reason || "second_judge_disagreed", status:"pending_confirmation",
       counted:false, needsConfirmation:true, retry:"confirm_adjudication",
       evidence:Object.assign({}, base, {source:verdict.source || "none", quote:quote, conflictType:verdict.conflictType || "evidence_missing"})});
     pending.disposition = "pending_confirmation";
-    _recordDirectorLedger(state, node, verdict, "pending_confirmation", false);
+    pending.intervention = pendingEvent.intervention || "none";
+    pending.confirmationRequest = pendingEvent.confirmation_request || null;
+    _recordDirectorLedger(state, node, verdict, "pending_confirmation", false, pendingEvent.event_id);
     _judgmentRecord(state, nodeId, pending, verdict); _noteAdvance(state, nodeId, pending);
     return pending;
   }
-  /* 偏离必须有本轮引文；连续两轮后给选择卡，第一轮只给软拉回素材。 */
+  /* K5：严重度和干预由已落账事件决定；确认卡只交给玩家，不替玩家选。 */
   if((verdictStatus === "deviated" || verdictStatus === "diverged") && quote && !(verdict && verdict.guard)){
+    var event = state.lastNarrativeEvent || {}, intervention = event.intervention || "soft_hint";
+    _k5SeverityState(state);
+    if(state.severityState.byNode[nodeId] && state.severityState.byNode[nodeId].branch_confirmed && event.player_intent !== "branch_confirmed"){
+      var branchLocked = _res(ruleId, false, {reason:"branch_confirmed", status:"branch_confirmed", counted:false,
+        retry:"", evidence:Object.assign({}, base, {source:"branch", quote:quote, branchConfirmed:true})});
+      branchLocked.intervention = "none"; branchLocked.branchConfirmed = true;
+      _recordDirectorLedger(state, node, {status:"branch_confirmed", evidence:quote, reason:"branch_confirmed", source:"branch"},
+        "branch_confirmed", false, event.event_id);
+      _judgmentRecord(state, nodeId, branchLocked, verdict); _noteAdvance(state, nodeId, branchLocked);
+      return branchLocked;
+    }
     var streaks = state.divergenceRounds || (state.divergenceRounds = {});
     streaks[nodeId] = (streaks[nodeId] || 0) + 1;
-    var disp = streaks[nodeId] >= 2 ? "choice_card" : "soft_pull";
-    var divResult = _res(ruleId, false, {reason:"diverged", status:"diverged", counted:true,
-      retry:disp === "choice_card" ? "choose_pullback_or_branch" : "continue_scene",
-      evidence:Object.assign({}, base, {source:verdict.source || "none", quote:quote, divergenceRound:streaks[nodeId]})});
-    divResult.disposition = disp; divResult.diverged = true;
+    if(!event.event_id && streaks[nodeId] >= 2) intervention = "confirm";
+    var isConfirm = intervention === "confirm", isHard = intervention === "hard_refuse";
+    /* disposition keeps scout6's old soft_pull label; intervention is the K5 contract. */
+    var disp = isConfirm ? "choice_card" : (intervention === "soft_hint" ? "soft_pull" : intervention);
+    var divResult = _res(ruleId, false, {reason:isHard ? "hard_refuse" : "diverged",
+      status:isHard ? "hard_refused" : "diverged", counted:true,
+      retry:(isConfirm || isHard) ? "confirm_adjudication" : "continue_scene",
+      evidence:Object.assign({}, base, {source:verdict.source || "none", quote:quote,
+        divergenceRound:streaks[nodeId], severity:event.severity || 0, severityTotal:event.severity_total || 0})});
+    divResult.disposition = disp; divResult.intervention = intervention; divResult.diverged = true;
     divResult.anchor = _directorAnchor(state,node);
-    divResult.recoveryCard = disp === "choice_card" ? {title:"要回到当前主线吗？", options:["拉回主线","确认分岔"], nodeId:nodeId} : null;
-    _recordDirectorLedger(state, node, verdict, disp, true);
+    divResult.needsConfirmation = isConfirm || isHard;
+    divResult.confirmationRequest = (isConfirm || isHard) ? (event.confirmation_request || null) : null;
+    divResult.recoveryCard = (isConfirm || isHard) ? {title:"请确认这次意图", options:(event.confirmation_request && event.confirmation_request.options) ||
+      (event.event_id ? ["回主线","走分支","继续观察"] : ["拉回主线","确认分岔"]), nodeId:nodeId,
+      evidence:event.confirmation_request && event.confirmation_request.evidence || quote,
+      reason:event.confirmation_request && event.confirmation_request.reason || "累计严重度达到确认阈值"} : null;
+    _recordDirectorLedger(state, node, verdict, disp, true, event.event_id);
     _judgmentRecord(state, nodeId, divResult, verdict); _noteAdvance(state, nodeId, divResult);
     return divResult;
   }
@@ -42952,11 +43084,17 @@ function directorBlock(state, opts){
   if(state.directorTrack && state.directorTrack.mode === "aside")
     lines.push("【暂离主线】玩家已明确进入闲逛/日常/支线状态；保留当前主线锚点，不强拉、不判偏离。支线事实、关系变化与承诺只记在支线轨迹，回归时按可合并状态认账，不泄漏封存后续幕。");
   var _lastDir = state.lastDirectorDecision;
-  if(_lastDir && _lastDir.status === "diverged"){
-    lines.push("【导演·软拉回】本轮偏离证据：" + cut(_lastDir.evidence || "", 180));
-    lines.push("只注入纠偏素材：让在场人物围绕当前节点目标「" + cut(_anchor.goal, 80) + "」和未兑现钩子「" + cut((_anchor.unfulfilledHooks || []).join("、"), 100) + "」自然回应；不得替玩家行动、表态或决定，不得硬切场景。");
-    if(_lastDir.disposition === "choice_card")
-      lines.push("【偏离选择卡】请把选择权交给玩家：拉回主线 / 确认分岔。玩家确认分岔后按既有 branch 状态认账，不再拉回。");
+  if(_lastDir && (_lastDir.status === "diverged" || _lastDir.status === "hard_refused")){
+    var _intervention = _lastDir.intervention || (_lastDir.disposition === "choice_card" ? "confirm" : "soft_hint");
+    var _label = _intervention === "hard_refuse" ? "硬拒绝" : (_intervention === "confirm" ? "意图确认" :
+      (_intervention === "soft_pullback" ? "软拉回" : "软提示"));
+    lines.push("【导演·" + _label + "】本轮偏离证据：" + cut(_lastDir.evidence || "", 180));
+    if(_intervention === "hard_refuse")
+      lines.push("只说明不可变事实冲突及其证据；不得替玩家改写意图或强行推进其他路线。");
+    else
+      lines.push("只注入纠偏素材：让在场人物围绕当前节点目标「" + cut(_anchor.goal, 80) + "」和未兑现钩子「" + cut((_anchor.unfulfilledHooks || []).join("、"), 100) + "」自然回应；不得替玩家行动、表态或决定，不得硬切场景。");
+    if(_intervention === "confirm" || _intervention === "hard_refuse" || _lastDir.disposition === "choice_card")
+      lines.push("【偏离确认卡】请把选择权交给玩家：回主线（确认后允许软拉回） / 走分支 / 继续观察。玩家确认分岔后按既有 branch 状态认账，不再报警或拉回。");
   }
   /* intent 一律截断并标注改编化用，绝不整段照搬（防剧透式背书） */
   lines.push("事件概要（改编化用，绝不照搬原文）： " + cut(node.intent, 200));
@@ -43259,6 +43397,7 @@ var api = {
   absenceOf: absenceOf, absenceNames: absenceNames, stageActorsOf: stageActorsOf,
   settlementFor:settlementFor, transitionFor:transitionFor,
   bookEnding:bookEnding, ngPlusFor:ngPlusFor, recordNgPlus:recordNgPlus, ngPlusBlock:ngPlusBlock,
+  rebuildSeverity:_k5RebuildSeverity,
   _cut:cut
 };
 return api;
