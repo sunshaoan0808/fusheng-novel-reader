@@ -3582,12 +3582,20 @@ function lorePlacedText(loreRes, anchor){
   return "\n" + loreRes.placed[anchor];
 }
 
+function defaultRelationGoal(r){
+  var summary = String(r && (r.relationship_summary || r.summary) || "");
+  var type = String(r && r.type || "").toLowerCase();
+  if(type === "negative" || type === "complicated" || /裂痕|敌意|紧张|防备|误会/.test(summary))
+    return "找机会澄清未解的芥蒂";
+  if(type === "positive" || /信任|和解|亲近|交好|投契/.test(summary))
+    return "找机会延续这次靠近";
+  return "找机会确认彼此的态度";
+}
 function pickRelations(relations, name, perspective, kfDiag){
   if(!relations || !relations.length) return "";
-  /* P1-6: 动态关系层由 AGENT_RELATIONS.merged 追加在数组末尾，旧 slice(0,5)
-   * 会把它整层截掉。这里动态优先，组内保持原顺序，再取前 5。 */
+  /* 有向 pairwise：只注入当前视角“我对他人”的账目；反向账目留给对方视角，避免串线。 */
   var list = relations.filter(function(r){
-    if(!r || (r.source_character !== name && r.target_character !== name)) return false;
+    if(!r || r.source_character !== name) return false;
     var acc = _evalKnowledgeAccess(r, perspective);
     if(!acc.ok){
       if(kfDiag) kfDiag.filtered.push({kind: "relation", id: (r.source_character || "") + "-" + (r.target_character || ""), label: r.relationship_summary || "", reason: acc.reason, layer: acc.layer});
@@ -3599,9 +3607,18 @@ function pickRelations(relations, name, perspective, kfDiag){
     return d || (a.i - b.i);
   }).slice(0, 5).map(function(x){ return x.r; });
   return list.map(function(r){
-    var other = r.source_character === name ? r.target_character : r.source_character;
-    var line = "- 与" + other + "：" + (r.relationship_summary || r.type || "");
-    return _annotateKnowledgeText(line, r);
+    var other = r.target_character;
+    var closeness = r.closeness != null ? r.closeness : (r.score != null ? r.score : "未记录");
+    var trust = r.trust != null ? r.trust : "未记录";
+    var tension = r.tension != null ? r.tension : "未记录";
+    var unresolved = r.unresolved || r.unfinished || "无";
+    var goal = r.goal || r.nextGoal;
+    if(typeof goal === "string") goal = {text: goal, status: "open"};
+    if(!goal) goal = {text: defaultRelationGoal(r), status: "open"};
+    var lines = ["- 与" + other + "：" + (r.relationship_summary || r.type || ""),
+      "  关系状态：亲疏=" + closeness + "；信任=" + trust + "；张力=" + tension + "；未了=" + unresolved];
+    if(goal && goal.status === "open" && goal.text) lines.push("  下次相处小目标：" + String(goal.text).slice(0, 100));
+    return _annotateKnowledgeText(lines.join("\n"), r);
   }).join("\n");
 }
 
@@ -4836,7 +4853,8 @@ function buildMessages(card, ctx, budget){
     (card.scenario ? "\n世界设定：" + String(card.scenario).trim() : "") + lorePlacedText(loreRes, "background"));
   var rel = pickRelations(ctx.relations, name, __resolvedPerspective, __kfDiag);
   var studyText = studyPromptFor(ctx.runId || (ctx.memBudgeted && ctx.memBudgeted.runId), name);
-  add("relations", rel ? "【人物关系】\n" + rel + "\n" + REL_CONSTRAINT : "");
+  var relationPrompt = rel ? "【人物关系】\n" + rel + "\n" + REL_CONSTRAINT : "";
+  add("relations", relationPrompt);
   add("study", studyText);
   add("lore", loreRes.text ? loreRes.text + "\n" + LORE_CONSTRAINT : "");
 
@@ -4849,20 +4867,22 @@ function buildMessages(card, ctx, budget){
   var __hardReserve = 0;
   if(memSeg && !blueprint().memory) __hardReserve += estTokens("【长期记忆】\n" + MEM_CONSTRAINT);
   if(ctx.epistemicText) __hardReserve += estTokens(String(ctx.epistemicText));
-  if(rel && !blueprint().relations) __hardReserve += estTokens("【人物关系】\n" + REL_CONSTRAINT);
+  var __relationReserve = relationPrompt && !blueprint().relations ? estTokens(relationPrompt) : 0;
   for(var i = 0; i < perm.length; i++){
     var sg = perm[i], t = estTokens(sg.text);
     var srcPath = SEG_SOURCE[sg.kind] || ("prompt.js→" + sg.kind);
     var chosenText = sg.text;
-    var sgAvail = sg.kind === "core" ? Math.max(0, avail - used - __hardReserve) : Math.max(0, avail - used);
+    /* 关系四元组是硬段：普通段先让出它所需的预算；装不下时关系段自身才压缩并给出原因码。 */
+    var sgLimit = sg.kind === "relations" ? avail : Math.max(0, avail - __relationReserve);
+    var sgAvail = sg.kind === "core" ? Math.max(0, sgLimit - used - __hardReserve) : Math.max(0, sgLimit - used);
     if((sg.kind === "core" && t > sgAvail) ||
-       (used + t > avail && (sg.kind === "memory" || sg.kind === "relations"))){
+       (used + t > sgLimit && (sg.kind === "memory" || sg.kind === "relations"))){
       var hardSuffix = sg.kind === "memory" ? [MEM_CONSTRAINT, ctx.epistemicText || ""]
-        : (sg.kind === "relations" ? [REL_CONSTRAINT] : []);
-      chosenText = clipTokens(sg.text, sg.kind === "core" ? sgAvail : Math.max(0, avail - used), hardSuffix);
+        : (sg.kind === "relations" ? [REL_CONSTRAINT, "关系状态降级原因码：RELATION_BUDGET_COMPACT"] : []);
+      chosenText = clipTokens(sg.text, sg.kind === "core" ? sgAvail : Math.max(0, sgLimit - used), hardSuffix);
       t = estTokens(chosenText);
     }
-    if(!chosenText || used + t > avail){
+    if(!chosenText || used + t > sgLimit){
       dropped.push(sg.kind);
       segments.push({role: "system", kind: sg.kind, sourcePath: srcPath, tokens: estTokens(sg.text),
         text: sg.text, included: false, reason: "over-budget", merged: true});
@@ -39071,6 +39091,15 @@ function merged(runId, staticRels, cardName, history){
       target_character: d.b,
       relationship_summary: d.summary,
       type: d.type || "",
+      score: d.score,
+      closeness: d.closeness != null ? d.closeness : d.score,
+      trust: d.trust,
+      tension: d.tension,
+      unresolved: d.unresolved || d.unfinished || "",
+      goal: d.goal || d.nextGoal || null,
+      knowledge: d.knowledge,
+      evidence: d.evidence || "",
+      eventId: d.eventId || d.sourceEventId || "",
       _dynamic: true,
       _locked: !!d.locked
     };
@@ -39079,7 +39108,42 @@ function merged(runId, staticRels, cardName, history){
 }
 
 function relKey(a, b){
-  return [a, b].sort().join("|");
+  /* 有向 pairwise：甲对乙与乙对甲是两条独立账目。 */
+  return String(a == null ? "" : a) + "\u0000" + String(b == null ? "" : b);
+}
+function goalTextFor(rel){
+  var type = String(rel && rel.type || "").toLowerCase();
+  if(type === "negative" || type === "complicated" || /裂痕|敌意|紧张|防备|误会/.test(String(rel && rel.summary || "")))
+    return "找机会澄清未解的芥蒂";
+  if(type === "positive" || /信任|和解|亲近|交好|投契/.test(String(rel && rel.summary || "")))
+    return "找机会延续这次靠近";
+  return "找机会确认彼此的态度";
+}
+function ensureGoal(runId, cardName, a, b){
+  var dyn = getDyn(runId, cardName), ex = dyn.find(function(d){ return relKey(d.a, d.b) === relKey(a, b); });
+  if(!ex) return null;
+  var now = Date.now(), g = ex.goal || ex.nextGoal;
+  if(g && typeof g === "string") g = {text: g, status: "open"};
+  if(g && g.status === "open" && (g.due == null || Number(g.due) > now)) return g;
+  if(g && g.status === "open" && Number(g.due) <= now) g.status = "expired", g.expiredAt = now;
+  var next = {text: goalTextFor(ex), status: "open", createdAt: now, updatedAt: now};
+  ex.goal = next;
+  delete ex.nextGoal;
+  setDyn(runId, cardName, dyn);
+  return next;
+}
+function updateGoal(runId, cardName, a, b, action, patch){
+  var dyn = getDyn(runId, cardName), ex = dyn.find(function(d){ return relKey(d.a, d.b) === relKey(a, b); });
+  if(!ex) return null;
+  var g = ex.goal || ex.nextGoal || {text: goalTextFor(ex), status: "open"};
+  if(typeof g === "string") g = {text:g, status:"open"};
+  var act = String(action || "").toLowerCase();
+  if(act === "complete" || act === "completed" || act === "done") { g.status = "completed"; g.completedAt = Date.now(); }
+  else if(act === "expire" || act === "expired") { g.status = "expired"; g.expiredAt = Date.now(); }
+  else if(act === "reopen" || act === "open") { g.status = "open"; g.updatedAt = Date.now(); }
+  if(patch && typeof patch === "object") Object.keys(patch).forEach(function(k){ if(k !== "status") g[k] = patch[k]; });
+  ex.goal = g; delete ex.nextGoal; setDyn(runId, cardName, dyn);
+  return g;
 }
 
 /* 后台检测关系变化 (每 6 轮跑一次) */
@@ -39109,8 +39173,9 @@ async function detectChanges(runId, name, history, callChat, cfg){
         "只报告：关系亲密度显著变化、新建立的关系、关系破裂。\n" +
         "不要报告：一次性情绪、已有关系中无变化的。\n" +
         (lockedPairs ? "以下关系已锁定，不要动：" + lockedPairs + "\n" : "") +
-        "每条可带 sourceMsgId，使用对话中的消息 id 作为出处。\n" +
-        "返回 JSON 数组，最多2条: [{\"a\":\"人物A\",\"b\":\"人物B\",\"summary\":\"关系描述\",\"type\":\"positive/neutral/negative/complicated\"}]\n" +
+        "a→b 是 a 的态度，绝不推断反向；closeness/trust/tension 为0..100，每轮变化不超过5。\n" +
+        "必须给 evidence 本轮原文摘录及 sourceMsgId；unresolved 是未了事项，goal 是下一次可执行相处行动。\n" +
+        "返回 JSON 数组，最多2条: [{\"a\":\"人物A\",\"b\":\"人物B\",\"summary\":\"关系描述\",\"type\":\"positive/neutral/negative/complicated\",\"evidence\":\"原文\"}]\n" +
         "无变化返回 []。只返回 JSON。"},
       {role: "user", content: recent}
     ], 0.3);
@@ -39123,35 +39188,23 @@ async function detectChanges(runId, name, history, callChat, cfg){
     changes.slice(0, 2).forEach(function(c){
       if(!c.a || !c.b || !c.summary) return;
       var k = relKey(c.a, c.b);
-      // 锁定的跳过并留痕
-      var existing = dyn.find(function(d){ return relKey(d.a, d.b) === k; });
-      if(existing && existing.locked){
-        if(typeof RP_ADJUDICATE !== "undefined" && RP_ADJUDICATE && typeof RP_ADJUDICATE.recordAudit === "function"){
-          RP_ADJUDICATE.recordAudit({
-            scope: keyOf(runId, name), channel: "relations", path: "关系." + c.a + "-" + c.b,
-            access: "read", decision: "rejected", reason: "permission-readonly",
-            detail: "关系已锁定，拒绝模型改写", current: existing.summary, proposed: c.summary, finalValue: existing.summary, evidence: ""
-          });
-        }
-        return;
-      }
+      var sources = history.slice(-10);
+      var source = sources.find(function(m){ return c.sourceMsgId != null && String(m.mid || m.id) === String(c.sourceMsgId); });
+      var result = proposeChange(runId, name, Object.assign({}, c, {
+        evidence: c.evidence || (source && source.content) || "",
+        eventId: c.eventId || c.sourceMsgId || ""
+      }), {transcript: sources.map(function(m){ return m.content || ""; }).join("\n")});
+      if(!result.ok) return;
+      var saved = getDyn(runId, name);
+      var existing = saved.find(function(d){ return relKey(d.a, d.b) === k; });
       var src = typeof RP_MEM !== "undefined" && RP_MEM.sourceRefForEntry
-        ? RP_MEM.sourceRefForEntry(c, {sources: history.slice(-10)}, {
-          from: history.slice(-10)[0] && (history.slice(-10)[0].mid || history.slice(-10)[0].id),
+        ? RP_MEM.sourceRefForEntry(c, {sources: sources}, {
+          from: sources[0] && (sources[0].mid || sources[0].id),
           to: history.length && (history[history.length - 1].mid || history[history.length - 1].id)
         }) : null;
-      if(existing){
-        existing.src = src || undefined;
-        existing.summary = c.summary;
-        existing.type = c.type || existing.type;
-        existing.updated = Date.now();
-      }else{
-        dyn.push({a: c.a, b: c.b, summary: c.summary,
-          type: c.type || "neutral", locked: false, updated: Date.now(), src: src || undefined});
-      }
+      if(existing && src){ existing.src = src; setDyn(runId, name, saved); }
       updated++;
     });
-    if(updated) setDyn(runId, name, dyn);
     return {updated: updated};
   }catch(e){ return {updated: 0}; }
 }
@@ -39186,15 +39239,16 @@ function proposeChange(runId, cardName, proposal, opts){
   opts = opts || {};
   var a = String(proposal.a || "").trim(), b = String(proposal.b || "").trim();
   var summary = String(proposal.summary || "").trim();
-  var scope = String(opts.scope || keyOf(runId, cardName));
+  var scope = String(opts.scope || String(runId) + "::" + String(cardName || ""));
   var path = "关系." + (a || "?") + "-" + (b || "?");
   var adj = (typeof RP_ADJUDICATE !== "undefined" && RP_ADJUDICATE) ? RP_ADJUDICATE : null;
   var evidence = String(proposal.evidence || opts.evidence || "").trim();
+  var eventId = String(proposal.eventId || proposal.sourceMsgId || opts.eventId || opts.sourceEventId || "");
   function reject(reason, detail, access, curVal, propVal){
     var rec = (adj && typeof adj.recordAudit === "function") ? adj.recordAudit({
       scope: scope, channel: "relations", path: path, access: access || "restricted-write",
       decision: "rejected", reason: reason, detail: detail || reason,
-      current: curVal, proposed: propVal, finalValue: curVal, evidence: evidence
+      current: curVal, proposed: propVal, finalValue: curVal, evidence: evidence, eventId: eventId
     }) : null;
     return { ok: false, reason: reason, detail: detail || reason, auditEntry: rec };
   }
@@ -39204,6 +39258,9 @@ function proposeChange(runId, cardName, proposal, opts){
   var existing = dyn.find(function(d){ return relKey(d.a, d.b) === k; });
   if(existing && existing.locked){
     return reject("permission-readonly", "该关系已被用户锁定（只读）", "read", existing.summary, summary);
+  }
+  if(opts.transcript == null || String(opts.transcript).trim() === ""){
+    return reject("missing-evidence", "关系变更缺少本轮对话原文", "restricted-write", existing ? existing.summary : "", summary);
   }
   if(adj && typeof adj.verifyEvidence === "function"){
     var evRes = adj.verifyEvidence(evidence, opts.transcript);
@@ -39223,10 +39280,27 @@ function proposeChange(runId, cardName, proposal, opts){
       value: proposal.delta != null ? proposal.delta : proposal.value,
       delta: proposal.delta,
       current: proposal.current != null ? proposal.current : (existing && typeof existing.score === "number" ? existing.score : 0),
-      evidence: evidence, channel: "relations"
-    }, { policies: opts.policies, transcript: opts.transcript, scope: scope });
+      evidence: evidence, eventId: eventId, channel: "relations"
+    }, { policies: opts.policies, transcript: opts.transcript, scope: scope, eventId: eventId });
     if(!vr.ok) return { ok: false, reason: vr.reason, detail: vr.detail, auditEntry: vr.auditEntry };
     acceptedScore = vr.acceptedValue;
+  }
+  var values = {};
+  var fields = {closeness:"亲密度", trust:"信任", tension:"敌意"};
+  var relationPolicies = opts.policies || {};
+  ["亲密度", "信任", "敌意"].forEach(function(label){
+    var pp = path + "." + label;
+    if(!Object.prototype.hasOwnProperty.call(relationPolicies, pp))
+      relationPolicies[pp] = {access:"restricted-write", min:0, max:100, maxDelta:5, requireEvidence:true};
+  });
+  for(var field in fields){
+    if(proposal[field] == null) continue;
+    if(!adj || !adj.validateFieldWrite) return reject("validator-unavailable", "关系数值校验器不可用");
+    var checked = adj.validateFieldWrite({path:path + "." + fields[field], value:proposal[field],
+      current:existing && existing[field] != null ? existing[field] : 0,
+      evidence:evidence, eventId:eventId, channel:"relations"}, {policies:relationPolicies, transcript:opts.transcript, scope:scope, recordAudit:false, eventId:eventId});
+    if(!checked.ok) return reject(checked.reason, checked.detail, checked.access, existing && existing[field], proposal[field]);
+    values[field] = checked.acceptedValue;
   }
   if(existing){
     existing.summary = summary;
@@ -39239,8 +39313,18 @@ function proposeChange(runId, cardName, proposal, opts){
     if(acceptedScore !== null) item.score = acceptedScore;
     dyn.push(item);
   }
+  var finalItem = existing || item;
+  Object.keys(values).forEach(function(f){ finalItem[f] = values[f]; });
+  if(proposal.unresolved != null) finalItem.unresolved = String(proposal.unresolved).slice(0, 160);
+  if(proposal.knowledge) finalItem.knowledge = JSON.parse(JSON.stringify(proposal.knowledge));
+  finalItem.eventId = eventId;
+  if(proposal.goal) finalItem.goal = {text:String(proposal.goal.text || proposal.goal).slice(0, 100), status:"open", updatedAt:Date.now()};
   setDyn(runId, cardName, dyn);
-  return { ok: true, reason: "accepted", score: acceptedScore };
+  ensureGoal(runId, cardName, a, b);
+  var rec = adj && adj.recordAudit ? adj.recordAudit({scope:scope, channel:"relations", path:path,
+    access:"restricted-write", decision:"accepted", reason:"accepted", current:null, proposed:proposal,
+    finalValue:finalItem, evidence:evidence, eventId:finalItem.eventId}) : null;
+  return { ok: true, reason: "accepted", score: acceptedScore, auditEntry:rec };
 }
 
 return {
@@ -39249,6 +39333,8 @@ return {
   merged: merged,
   detectChanges: detectChanges,
   proposeChange: proposeChange,
+  ensureGoal: ensureGoal,
+  updateGoal: updateGoal,
   setLock: setLock,
   isLocked: isLocked,
   setEnabled: setEnabled
@@ -47643,6 +47729,7 @@ var RP_ADJUDICATE = (function () {
       current: entry.current !== undefined ? entry.current : null,
       proposed: entry.proposed !== undefined ? entry.proposed : null,
       finalValue: entry.finalValue !== undefined ? entry.finalValue : null,
+      eventId: String(entry.eventId || entry.sourceEventId || ""),
       evidence: String(entry.evidence || "").slice(0, 160)
     };
     list.push(rec);
@@ -47780,13 +47867,14 @@ var RP_ADJUDICATE = (function () {
     var evidence = String(proposal.evidence != null ? proposal.evidence : (opts.evidence != null ? opts.evidence : "")).trim();
     var scope = String(opts.scope || opts.auditScope || "");
     var channel = String(proposal.channel || opts.channel || "field");
+    var eventId = String(proposal.eventId || proposal.sourceEventId || opts.eventId || opts.sourceEventId || "");
     var doAudit = opts.recordAudit !== false;
 
     function reject(reason, detail) {
       var rec = doAudit ? recordAudit({
         scope: scope, channel: channel, path: path, access: policy.access,
         decision: "rejected", reason: reason, detail: detail || reason,
-        current: cur, proposed: proposedVal, finalValue: cur, evidence: evidence
+        current: cur, proposed: proposedVal, finalValue: cur, evidence: evidence, eventId: eventId
       }) : null;
       return {
         ok: false, access: policy.access, path: path, current: cur, proposed: proposedVal,
@@ -47847,7 +47935,7 @@ var RP_ADJUDICATE = (function () {
       decision: clamped ? "clamped" : "accepted",
       reason: clamped ? "clamped-to-policy" : "accepted",
       detail: clamped ? "超幅/越界已按规则裁定" : "通过受限写校验",
-      current: cur, proposed: proposedVal, finalValue: finalVal, evidence: evidence
+      current: cur, proposed: proposedVal, finalValue: finalVal, evidence: evidence, eventId: eventId
     }) : null;
     return {
       ok: true, access: policy.access, path: path, current: cur, proposed: proposedVal,

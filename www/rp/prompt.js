@@ -724,12 +724,20 @@ function lorePlacedText(loreRes, anchor){
   return "\n" + loreRes.placed[anchor];
 }
 
+function defaultRelationGoal(r){
+  var summary = String(r && (r.relationship_summary || r.summary) || "");
+  var type = String(r && r.type || "").toLowerCase();
+  if(type === "negative" || type === "complicated" || /裂痕|敌意|紧张|防备|误会/.test(summary))
+    return "找机会澄清未解的芥蒂";
+  if(type === "positive" || /信任|和解|亲近|交好|投契/.test(summary))
+    return "找机会延续这次靠近";
+  return "找机会确认彼此的态度";
+}
 function pickRelations(relations, name, perspective, kfDiag){
   if(!relations || !relations.length) return "";
-  /* P1-6: 动态关系层由 AGENT_RELATIONS.merged 追加在数组末尾，旧 slice(0,5)
-   * 会把它整层截掉。这里动态优先，组内保持原顺序，再取前 5。 */
+  /* 有向 pairwise：只注入当前视角“我对他人”的账目；反向账目留给对方视角，避免串线。 */
   var list = relations.filter(function(r){
-    if(!r || (r.source_character !== name && r.target_character !== name)) return false;
+    if(!r || r.source_character !== name) return false;
     var acc = _evalKnowledgeAccess(r, perspective);
     if(!acc.ok){
       if(kfDiag) kfDiag.filtered.push({kind: "relation", id: (r.source_character || "") + "-" + (r.target_character || ""), label: r.relationship_summary || "", reason: acc.reason, layer: acc.layer});
@@ -741,9 +749,18 @@ function pickRelations(relations, name, perspective, kfDiag){
     return d || (a.i - b.i);
   }).slice(0, 5).map(function(x){ return x.r; });
   return list.map(function(r){
-    var other = r.source_character === name ? r.target_character : r.source_character;
-    var line = "- 与" + other + "：" + (r.relationship_summary || r.type || "");
-    return _annotateKnowledgeText(line, r);
+    var other = r.target_character;
+    var closeness = r.closeness != null ? r.closeness : (r.score != null ? r.score : "未记录");
+    var trust = r.trust != null ? r.trust : "未记录";
+    var tension = r.tension != null ? r.tension : "未记录";
+    var unresolved = r.unresolved || r.unfinished || "无";
+    var goal = r.goal || r.nextGoal;
+    if(typeof goal === "string") goal = {text: goal, status: "open"};
+    if(!goal) goal = {text: defaultRelationGoal(r), status: "open"};
+    var lines = ["- 与" + other + "：" + (r.relationship_summary || r.type || ""),
+      "  关系状态：亲疏=" + closeness + "；信任=" + trust + "；张力=" + tension + "；未了=" + unresolved];
+    if(goal && goal.status === "open" && goal.text) lines.push("  下次相处小目标：" + String(goal.text).slice(0, 100));
+    return _annotateKnowledgeText(lines.join("\n"), r);
   }).join("\n");
 }
 
@@ -1978,7 +1995,8 @@ function buildMessages(card, ctx, budget){
     (card.scenario ? "\n世界设定：" + String(card.scenario).trim() : "") + lorePlacedText(loreRes, "background"));
   var rel = pickRelations(ctx.relations, name, __resolvedPerspective, __kfDiag);
   var studyText = studyPromptFor(ctx.runId || (ctx.memBudgeted && ctx.memBudgeted.runId), name);
-  add("relations", rel ? "【人物关系】\n" + rel + "\n" + REL_CONSTRAINT : "");
+  var relationPrompt = rel ? "【人物关系】\n" + rel + "\n" + REL_CONSTRAINT : "";
+  add("relations", relationPrompt);
   add("study", studyText);
   add("lore", loreRes.text ? loreRes.text + "\n" + LORE_CONSTRAINT : "");
 
@@ -1991,20 +2009,22 @@ function buildMessages(card, ctx, budget){
   var __hardReserve = 0;
   if(memSeg && !blueprint().memory) __hardReserve += estTokens("【长期记忆】\n" + MEM_CONSTRAINT);
   if(ctx.epistemicText) __hardReserve += estTokens(String(ctx.epistemicText));
-  if(rel && !blueprint().relations) __hardReserve += estTokens("【人物关系】\n" + REL_CONSTRAINT);
+  var __relationReserve = relationPrompt && !blueprint().relations ? estTokens(relationPrompt) : 0;
   for(var i = 0; i < perm.length; i++){
     var sg = perm[i], t = estTokens(sg.text);
     var srcPath = SEG_SOURCE[sg.kind] || ("prompt.js→" + sg.kind);
     var chosenText = sg.text;
-    var sgAvail = sg.kind === "core" ? Math.max(0, avail - used - __hardReserve) : Math.max(0, avail - used);
+    /* 关系四元组是硬段：普通段先让出它所需的预算；装不下时关系段自身才压缩并给出原因码。 */
+    var sgLimit = sg.kind === "relations" ? avail : Math.max(0, avail - __relationReserve);
+    var sgAvail = sg.kind === "core" ? Math.max(0, sgLimit - used - __hardReserve) : Math.max(0, sgLimit - used);
     if((sg.kind === "core" && t > sgAvail) ||
-       (used + t > avail && (sg.kind === "memory" || sg.kind === "relations"))){
+       (used + t > sgLimit && (sg.kind === "memory" || sg.kind === "relations"))){
       var hardSuffix = sg.kind === "memory" ? [MEM_CONSTRAINT, ctx.epistemicText || ""]
-        : (sg.kind === "relations" ? [REL_CONSTRAINT] : []);
-      chosenText = clipTokens(sg.text, sg.kind === "core" ? sgAvail : Math.max(0, avail - used), hardSuffix);
+        : (sg.kind === "relations" ? [REL_CONSTRAINT, "关系状态降级原因码：RELATION_BUDGET_COMPACT"] : []);
+      chosenText = clipTokens(sg.text, sg.kind === "core" ? sgAvail : Math.max(0, sgLimit - used), hardSuffix);
       t = estTokens(chosenText);
     }
-    if(!chosenText || used + t > avail){
+    if(!chosenText || used + t > sgLimit){
       dropped.push(sg.kind);
       segments.push({role: "system", kind: sg.kind, sourcePath: srcPath, tokens: estTokens(sg.text),
         text: sg.text, included: false, reason: "over-budget", merged: true});
