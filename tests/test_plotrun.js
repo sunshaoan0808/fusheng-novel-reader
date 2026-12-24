@@ -264,6 +264,45 @@ await t("directorBlock：无演员节点不输出人物锚（不空钉）", ()=>
   assert.ok(blk.indexOf("【时空锚】") >= 0, "时空锚仍在（幕背景与演员无关）");
 });
 
+await t("改命失效事件：跳过原著节点并解除其依赖，不等待/强放行", async ()=>{
+  const { ctx, P } = mkCtx(WC);
+  vm.runInContext(fs.readFileSync(WWW + "/rp/plotbranch.js", "utf8"), ctx);
+  const st = P.start("wctest", "stage-00");
+  P.completeNode(st, "event-e0", "上山");
+  st.branch = {active:true, state:"branch", mode:"rewrite", brokenAnchors:[],
+    invalidatedEventIds:["event-e1"], replacements:[], divergedAt:"event-e1"};
+  P.save(st);
+  const next = P.nextNode(st);
+  assert.strictEqual(next && next.id, "event-e2", "失效 e1 后应走可用替代节点 e2");
+  let directorCalls = 0;
+  ctx.RP_DIRECTOR = { judgeNode: async ()=>{ directorCalls++; return {ok:false, evidence:""}; } };
+  const r = await P.judgeAdvance(st, "event-e1", [], {});
+  assert.strictEqual(r.ok, true, "失效节点应直接转入分支推进");
+  assert.strictEqual(r.reason, "invalidated");
+  assert.strictEqual(directorCalls, 0, "失效节点不应等待导演裁定");
+  assert.ok(!st.waitRounds || st.waitRounds["event-e1"] === undefined, "失效节点不应累计等待轮次");
+  P.completeNode(st, "event-e1", "不应复活");
+  assert.strictEqual(st.completedNodeIds.indexOf("event-e1"), -1, "失效事件不得记为已发生");
+  assert.strictEqual(st.currentNodeId, "event-e2", "完成判定后游标应落到替代节点");
+});
+await t("改命失效事件：已死角色节点不复活", ()=>{
+  const WCdead = { directorDefinitions: [{ stages:[{id:"s", title:"分支", nodeIds:["dead-event","live-event"]}],
+    nodes:[
+      {id:"dead-event", stageId:"s", title:"死者复归", intent:"死者复归。", actorIds:["actor-dead"], execution:"background", dependsOn:[]},
+      {id:"live-event", stageId:"s", title:"幸存者前行", intent:"幸存者前行。", actorIds:["actor-live"], execution:"background", dependsOn:["dead-event"]}
+    ], characters:[{id:"actor-dead",name:"已死者"},{id:"actor-live",name:"幸存者"}]
+  }]};
+  const { P } = mkCtx(WCdead);
+  const st = P.start("wctest", "s");
+  st.worldTick = {actors:{"actor-dead":{alive:false}, "actor-live":{alive:true}}};
+  st.branch = {active:true, state:"branch", mode:"rewrite", brokenAnchors:[], invalidatedEventIds:[], replacements:[]};
+  P.save(st);
+  assert.strictEqual(P.nextNode(st) && P.nextNode(st).id, "live-event");
+  P.completeNode(st, "dead-event");
+  assert.strictEqual(st.completedNodeIds.indexOf("dead-event"), -1, "已死角色事件不得记为已发生");
+  assert.strictEqual(st.currentNodeId, "live-event");
+});
+
 console.log("\n" + n + " pass, 0 fail");
 })().catch(e=>{ console.error("FAIL:", e); process.exit(1); });
 
