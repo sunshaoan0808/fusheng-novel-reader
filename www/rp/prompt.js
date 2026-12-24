@@ -1801,7 +1801,8 @@ function buildMessages(card, ctx, budget){
     memRes = RP_MEM.renderBudgeted(ctx.memBudgeted.runId, ctx.memBudgeted.name,
       memBudget, {cardId: ctx.memBudgeted.cardId, novel: ctx.memBudgeted.novel,
         temporal: ctx.memBudgeted.temporal, query: ctx.memBudgeted.query,
-        apex: ctx.memBudgeted.apex, history: ctx.memBudgeted.rawHistory});
+        apex: ctx.memBudgeted.apex, history: ctx.memBudgeted.rawHistory,
+        perspective: ctx.memBudgeted.perspective});
   }
   var memRows = memoryRowsFor(memRes, ctx, estTokens);
   var memSeg = memRes ? memRes.text : (ctx.memory || "");

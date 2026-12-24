@@ -75,9 +75,11 @@ t("端到端: mapHistory 后仍保留合法来源并隔离改删与私密记忆"
     profile3: [
       {id: "valid", text: "合法记忆：北桥之约", src: {msgId: valid.mid, stamp: M.sourceStamp(valid)}},
       {id: "changed", text: "失效记忆：南桥之约", src: {msgId: changedAtWrite.mid, stamp: M.sourceStamp(changedAtWrite)}},
-      {id: "deleted", text: "失效记忆：会带信物", src: {msgId: deletedAtWrite.mid, stamp: M.sourceStamp(deletedAtWrite)}}
+      {id: "deleted", text: "失效记忆：会带信物", src: {msgId: deletedAtWrite.mid, stamp: M.sourceStamp(deletedAtWrite)}},
+      {id: "private", text: "乙的私密画像", knowledge: {world: "private", characterIds: ["乙"]}}
     ],
-    event3: [],
+    event3: [{id: "private-perm", topic: "乙的永久秘密", state: "不可泄漏", perm: true,
+      knowledge: {world: "private", characterIds: ["乙"]}}],
     record3: []
   });
   const mapped = Chat.mapHistory(rawHistory);
@@ -90,7 +92,9 @@ t("端到端: mapHistory 后仍保留合法来源并隔离改删与私密记忆"
   const system = built.messages.filter(m => m.role === "system").map(m => m.content).join("\n");
   return system.includes("合法记忆：北桥之约") &&
     !system.includes("失效记忆：南桥之约") &&
-    !system.includes("失效记忆：会带信物");
+    !system.includes("失效记忆：会带信物") &&
+    !system.includes("乙的私密画像") &&
+    !system.includes("乙的永久秘密");
 });
 t("valid source and unstamped legacy remain in prompt", () => {
   const st = {...next, profile3: [...next.profile3, {id: 99, text: "旧画像"}]};
