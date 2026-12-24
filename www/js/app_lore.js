@@ -38,6 +38,66 @@ const saveLore = (runId, arr)=>{
   try{ RP_SCOPE.write(loreKey(runId), arr); return true; }
   catch(e){ rpToastOnce(isQuotaErr(e) ? "存储空间已满，世界书保存失败" : "世界书保存失败"); return false; }
 };
+/* 世界书双层只读接口：个人层覆盖蒸馏/导入层同触发词条目。
+ * 个人层对象仍按原样落盘；layer/overrides 只写在合并结果，便于 UI 展示且不污染来源。 */
+function loreLayerKeys(e){
+  e = e || {};
+  var raw = [];
+  [e.key, e.keys, e.trigger_keywords].forEach(function(v){
+    if(Array.isArray(v)) raw = raw.concat(v); else if(v != null) raw.push(v);
+  });
+  return raw.map(function(x){ return String(x == null ? "" : x).trim().toLowerCase(); }).filter(Boolean);
+}
+function loreLayerId(e, i){ return String((e && (e.id || e.uid)) || "lower-" + i); }
+function loreLayerOverlap(a, b){
+  var ak = loreLayerKeys(a), bk = loreLayerKeys(b), seen = {};
+  ak.forEach(function(k){ seen[k] = 1; });
+  return bk.some(function(k){ return !!seen[k]; });
+}
+function mergeLoreLayers(personal, lower){
+  var top = (Array.isArray(personal) ? personal : []).filter(Boolean);
+  var base = (Array.isArray(lower) ? lower : []).filter(Boolean);
+  var covered = {};
+  base.forEach(function(b, i){
+    var bid = loreLayerId(b, i);
+    if(top.some(function(u){ return loreLayerOverlap(u, b); })) covered[bid] = 1;
+  });
+  var out = top.map(function(e){
+    var x = Object.assign({}, e); x.layer = "personal";
+    x.overrides = base.filter(function(b, i){ return loreLayerOverlap(e, b); }).map(function(b, i){ return loreLayerId(b, i); });
+    return x;
+  });
+  base.forEach(function(e, i){
+    var id = loreLayerId(e, i);
+    if(covered[id]) return;
+    var x = Object.assign({}, e); x.layer = "distilled"; x.overrides = [];
+    out.push(x);
+  });
+  return out;
+}
+function lowerLoreFor(runId){
+  try{
+    var run = (((window.__DATA__ || {}).runs || {})[runId]) || {};
+    var out = [];
+    [run.worldbook, run.worldBook, run.worldBookEntries].forEach(function(v){ if(Array.isArray(v)) out = out.concat(v); });
+    var wc = window["__WORLDCARD_" + runId];
+    if(wc && Array.isArray(wc.worldBookEntries)) out = out.concat(wc.worldBookEntries);
+    return out.filter(Boolean);
+  }catch(e){ return []; }
+}
+window.ND_LORE_LAYERS = {
+  keys: loreLayerKeys,
+  merge: mergeLoreLayers,
+  lowerFor: lowerLoreFor,
+  restore: function(personal, lowerId, lower){
+    var base = Array.isArray(lower) ? lower : [];
+    return (Array.isArray(personal) ? personal : []).filter(function(e){
+      if(!e) return false;
+      var explicit = Array.isArray(e.overrideOf) && e.overrideOf.indexOf(String(lowerId)) >= 0;
+      return !(explicit || (base.some(function(b, i){ return loreLayerId(b, i) === String(lowerId) && loreLayerOverlap(e, b); })));
+    });
+  }
+};
 const loreBack = {to:null};
 window.loreEditor = (runId, backTo)=>{
 __backAction = ()=>loreGoBack();
@@ -71,20 +131,30 @@ function renderLoreList(runId){
 const __kp = __scrollKeepBegin("lore|" + runId);
 __backAction = ()=>loreGoBack();
 const arr = getLore(runId);
+const lower = lowerLoreFor(runId);
+const __ir = loreImportReportCache[runId] || null;
 const __dr = loreDryrunCache[runId] || null;
+const __lowerRows = lower.map((e, i)=>{
+  const lowerId = String(e.id || e.uid || "lower-" + i);
+  const n = normLore(e, i);
+  const covered = arr.some(u=>loreLayerOverlap(u, e));
+  return `<div class="card"><div class="row"><div style="flex:1"><div class="name">${esc(loreTitle(n,i))} <span class="badge">蒸馏层</span>${covered ? ' <span class="badge warn">已被个人覆盖</span>' : ""}</div><div class="meta">只读下层 · 触发词：${esc((n.key||[]).join("、")||"无")} · 约 ${RP_PROMPT.estTokens(n.content||"")} tok</div></div></div>${covered ? `<div class="btnrow" style="margin-top:8px"><button class="btn ghost" onclick="loreRestoreLower('${jq(runId)}','${jq(lowerId)}')">撤销覆盖，恢复这条下层</button></div>` : ""}</div>`;
+}).join("");
 view.innerHTML = `<button class="back" onclick="loreGoBack()">${icon("back")} 返回</button>
 <div class="btnrow" style="margin-bottom:10px"><button class="btn" onclick="loreForm('${jq(runId)}')">${icon("plus")} 新增条目</button><button class="btn ghost" onclick="loreDryRun('${jq(runId)}')">${icon("chart")} 试跑 / 触发诊断</button><button class="btn" onclick="importStLore('${jq(runId)}')">导入 ST 世界书</button><button class="btn ghost" onclick="exportStLore('${jq(runId)}')">导出 ST 世界书</button></div>
-<div class="hint">自建条目和蒸馏产出的世界书一起参与关键词触发（常驻条目每轮必进），存在本机。列表顺序即优先级（越靠上越强），用 ↑↓ 调整。</div>
+<div class="hint">个人层优先覆盖蒸馏层同触发词条目；下层被覆盖时仍在这里可见，并可撤销覆盖。常驻条目会受单轮数量与总预算限制。</div>
+${__ir ? `<div class="hint">最近导入报告：成功 ${__ir.success.length} 项 · 跳过 ${__ir.skipped.length} 项 · 降级 ${__ir.degraded.length} 项${__ir.skipped.concat(__ir.degraded).map(x=>" · " + esc(x.reason)).join("")}</div>` : ""}
 ${__dr ? `<div class="hint">上次试跑：<b>${esc(__dr.sample.replace(/\s+/g, " ").slice(0, 30) || "（空）")}${__dr.sample.length > 30 ? "…" : ""}</b> · 注入 ${__dr.selected.length}/${__dr.diagnostics.length} 条 · 约 ${__dr.used}/${__dr.budget} tok <button class="btn ghost" style="padding:2px 8px" onclick="loreDryRun('${jq(runId)}')">重跑</button></div>` : ""}
 ${arr.length ? "" : `<div class="empty">还没有世界书条目<br><button class="btn" style="margin-top:10px" onclick="loreForm('${jq(runId)}')">${icon("plus")} 去创建第一条</button></div>`}
 ${arr.map((e,i)=>{
 const n = normLore(e,i);
 const grp = (n.inclusionGroup||[]).join("、");
+const __overTxt = lower.some(x=>loreLayerOverlap(e, x)) ? ' <span class="badge warn">覆盖蒸馏层</span>' : "";
 /* AIRP C: 试跑结论按条目 id 回显（只读缓存, 不写存储） */
 const __d = __dr && __dr.byId ? __dr.byId[n.id] : null;
 const __dTxt = __d ? `<div class="meta" style="color:var(--warn)">试跑·${esc(LORE_REASON_LABEL[__d.reason] || __d.reason)}${__d.reason === "matched" ? (" · 约" + __d.tokens + " tok") : ""}${__d.primaryHits && __d.primaryHits.length ? " · 命中词：" + esc(__d.primaryHits.concat(__d.secondaryHits || []).join("、")) : ""}</div>` : "";
 return `<div class="card"><div class="row"><div style="flex:1">
-<div class="name">${esc(loreTitle(n,i))} ${n.constant?'<span class="badge warn">常驻</span>':""} ${!n.enabled?'<span class="badge">停用</span>':""}${grp?` <span class="badge">互斥组:${esc(grp)}</span>`:""}</div>${__dTxt}
+<div class="name">${esc(loreTitle(n,i))} ${n.constant?'<span class="badge warn">常驻</span>':""} ${!n.enabled?'<span class="badge">停用</span>':""}${grp?` <span class="badge">互斥组:${esc(grp)}</span>`:""}${__overTxt}</div>${__dTxt}
 <div class="meta">${(n.knowers&&n.knowers.length)?`🔒 知情：${esc(n.knowers.join("、"))} · `:""}触发词：${esc((n.key||[]).join("、")||"无")} · P${n.priority} · 概率 ${n.probability}%${n.minMessages?` · ${n.minMessages}条后激活`:""}${n.placement!=="default"?` · 锚定:${esc(n.placement)}`:""} · 约 ${RP_PROMPT.estTokens(n.content||"")} tok</div>
 </div></div>
 <div class="btnrow" style="margin-top:8px">
@@ -93,7 +163,7 @@ return `<div class="card"><div class="row"><div style="flex:1">
 <button class="btn ghost" onclick="loreForm('${jq(runId)}',${jq(i)})">编辑</button>
 <button class="btn ghost" onclick="loreToggle('${jq(runId)}',${jq(i)})">${!n.enabled?"启用":"停用"}</button>
 <button class="btn danger" onclick="loreDel('${jq(runId)}',${jq(i)})">删除</button>
-</div></div>`;}).join("") || `<div class="empty">还没有自建条目<br><button class="btn" style="margin-top:10px" onclick="loreForm('${jq(runId)}')">新增第一条</button></div>`}`;
+</div></div>`;}).join("") || `<div class="empty">还没有自建条目<br><button class="btn" style="margin-top:10px" onclick="loreForm('${jq(runId)}')">新增第一条</button></div>`}${__lowerRows}`;
 __scrollKeepEnd(__kp);
 }
 /* 上移/下移: 交换位置后重算 priority=index+1 (Janitor: priority 由排序派生, 无数字输入框) */
@@ -107,6 +177,12 @@ saveLore(runId, a); renderLoreList(runId);
 };
 window.loreGoBack = ()=>{ loreBack.to==="chat" ? showChat() : setTab("more"); };
 window.loreToggle = (runId, i)=>{ const a = getLore(runId); const it = a[i]; if(!it) return; it.enabled = it.enabled===false ? true : false; saveLore(runId, a); renderLoreList(runId); };
+window.loreRestoreLower = (runId, lowerId)=>{
+  const a = getLore(runId), next = window.ND_LORE_LAYERS.restore(a, lowerId, lowerLoreFor(runId));
+  if(next.length === a.length){ rpToast("这条下层没有个人覆盖"); return; }
+  if(!saveLore(runId, next)) return;
+  renderLoreList(runId); rpToast("已撤销个人覆盖，下层条目恢复");
+};
 /* SillyTavern 世界书(JSON, entries 字典) -> 本机条目 (字段映射见 RP_LOREBOOK.importST, 规格 1.5) */
 /* 老兜底: RP_LOREBOOK 未加载时用 */
 function stLoreToEntries(d){
@@ -123,6 +199,23 @@ constant: !!e.constant, enabled: !e.disable, id: "st"+Date.now()+Math.floor(Math
 });
 return out.length ? out : null;
 }
+const loreImportReportCache = {};
+function convertStLoreWithReport(d){
+  const raw = d && d.entries;
+  const list = Array.isArray(raw) ? raw : (raw && typeof raw === "object" ? Object.keys(raw).map(k=>raw[k]) : []);
+  const report = {success:[], skipped:[], degraded:[]};
+  list.forEach((e, i)=>{
+    if(!e || !String(e.content || e.entry || e.text || "").trim()) report.skipped.push({index:i, reason:"缺少正文，已跳过"});
+    const p = e && e.position;
+    if(p != null && !([0,1,2,3,4].indexOf(p) >= 0 || ["before_char","after_char","before_an","after_an"].indexOf(String(p).toLowerCase()) >= 0))
+      report.degraded.push({index:i, reason:"插入位置无法映射，已降级为默认位置"});
+    if(e && String(e.content || e.entry || e.text || "").trim()) report.success.push({index:i, reason:"已转换为本机世界书条目"});
+  });
+  let imported = null;
+  try{ imported = (typeof RP_LOREBOOK !== "undefined") ? RP_LOREBOOK.importST(d) : stLoreToEntries(d); }catch(e){ imported = null; }
+  return {imported: imported || [], report: report};
+}
+window.convertStLoreWithReport = convertStLoreWithReport;
 window.importStLore = (runId)=>{
 const inp = document.createElement("input"); inp.type = "file"; inp.accept = ".json,application/json";
 inp.onchange = ()=>{
@@ -131,13 +224,15 @@ const rd = new FileReader();
 rd.onload = ()=>{
 try{
 const d = JSON.parse(rd.result);
-const es = (typeof RP_LOREBOOK !== "undefined") ? RP_LOREBOOK.importST(d) : stLoreToEntries(d);
-if(!es){ rpToast("解析失败: 不是 ST 世界书格式"); return; }
+const converted = convertStLoreWithReport(d);
+const es = converted.imported;
+if(!es || !es.length){ rpToast("解析失败: 不是 ST 世界书格式；已跳过 " + converted.report.skipped.length + " 条"); return; }
 let a = getLore(runId); es.forEach(function(e){ a.push(e); });
 if(typeof RP_LOREBOOK !== "undefined") a = RP_LOREBOOK.normalizeAll(a);
 if(!saveLore(runId, a)) return; /* 写失败(配额等)不当报成功, saveLore 已弹失败提示 */
+loreImportReportCache[runId] = converted.report;
 renderLoreList(runId);
-rpToast("已导入 " + es.length + " 条世界书");
+rpToast("已导入 " + es.length + " 条世界书；导入报告：成功 " + converted.report.success.length + " 条，跳过 " + converted.report.skipped.length + " 条，降级 " + converted.report.degraded.length + " 条");
 }catch(e){ rpToast("解析失败: " + e.message); }
 };
 rd.readAsText(f);
@@ -370,8 +465,12 @@ prioritizeInclusion: $("#l_prioin").checked, placement: $("#l_place").value,
 placementPosition: $("#l_placepos").value, depth: depth,
 priority: (_ix==null ? a.length+1 : _ix+1)};
 if(!e.content){ rpToast("内容不能为空"); return; }
+const _lower = lowerLoreFor(runId);
+const _overrides = _lower.filter(x=>loreLayerOverlap(e, x)).map((x,k)=>loreLayerId(x, _lower.indexOf(x)));
+if(_overrides.length) e.overrideOf = _overrides;
 if(_ix==null) a.push(e); else a[_ix] = e;
-saveLore(runId, a); renderLoreList(runId);
+if(!saveLore(runId, a)) return;
+renderLoreList(runId);
 if(i==null) achvUnlock("lore_1");
 };
 

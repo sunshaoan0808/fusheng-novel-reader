@@ -23,6 +23,18 @@ var EVENT_FIELD_LABELS = {
 };
 
 var LORE_MAX_HITS = 8; /* 单次注入上限: 按 priority 取前 N, 避免触发泛滥 */
+var LORE_CONSTANT_MAX = 4; /* 常驻条目独立数量闸，防止常驻吞掉所有触发预算 */
+function capConstantEntries(list, diagMap){
+  var count = 0;
+  return list.filter(function(e){
+    if(!e.constant) return true;
+    count++;
+    if(count <= LORE_CONSTANT_MAX) return true;
+    var d = diagMap && diagMap[e.id];
+    if(d){ d.selected = false; d.reason = "constant-limit"; }
+    return false;
+  });
+}
 
 function num(v, d){ v = parseFloat(v); return isFinite(v) ? v : d; }
 function str(v){ return v == null ? "" : String(v); }
@@ -547,7 +559,7 @@ function build(entries, textOrMessages, budgetTokens, msgCount, estFn, opts){
   var matched = res.matched;
   var diagMap = {};
   res.diags.forEach(function(d){ diagMap[d.id] = d; });
-  var lines = [], lineDiags = [], placed = {}, hits = [], placedHits = [];
+  var lines = [], lineDiags = [], placed = {}, hits = [], placedHits = [], used = 0;
   /* 可选有界递归扫描：初始命中条目的 content 里若命中另一条世界书关键词，
    * 再带入下一层；默认 maxDepth=2 / maxExtra=4，防止条目链无限膨胀。
    * 未传 opts.recursive 或关闭时行为与旧版完全一致。 */
@@ -583,15 +595,21 @@ function build(entries, textOrMessages, budgetTokens, msgCount, estFn, opts){
       }
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  matched = capConstantEntries(matched, diagMap);
   matched.forEach(function(e){
     var d = diagMap[e.id];
     var line = "- 《" + (e.name || "无标题") + "》：" + e.content;
     var tok = estFn(line);
     if(d) d.tokens = tok;
-    if(hits.length + placedHits.length >= LORE_MAX_HITS){
+    if(hits.length >= LORE_MAX_HITS){
       if(d && d.selected){ d.selected = false; d.reason = "hit-limit"; }
       return;
     }
+    if(used + tok > budgetTokens){
+      if(d){ d.selected = false; d.reason = "budget-exceeded"; d.tokens = tok; }
+      return;
+    }
+    used += tok;
     var anchor = PLACEMENT_ANCHOR[e.placement];
     if(anchor){
       var cur = placed[anchor] || "";
@@ -604,28 +622,10 @@ function build(entries, textOrMessages, budgetTokens, msgCount, estFn, opts){
     }
     hits.push({title: e.name || "无标题", probability: e.probability, priority: e.priority});
   });
-  /* 无条目级 budget (Janitor 无此字段): 只按总预算裁剪默认段 */
-  var used = 0, keptLines = [], keptDiags = [], keptIdx = [];
-  for(var i = 0; i < lines.length; i++){
-    var t = estFn(lines[i]);
-    if(used + t > budgetTokens){
-      var bd = lineDiags[i];
-      if(bd){ bd.selected = false; bd.reason = "budget-exceeded"; bd.tokens = t; }
-      continue;
-    }
-    used += t; keptLines.push(lines[i]); keptIdx.push(i);
-    if(lineDiags[i]) keptDiags.push(lineDiags[i]);
-  }
-  var keptHits = [];
-  var di = 0;
-  hitIndexLoop:
-  for(var hi = 0; hi < hits.length; hi++){
-    if(keptIdx[di] === hi){ keptHits.push(hits[hi]); di++; }
-  }
-  keptHits = keptHits.concat(placedHits);
-  /* 预算只影响默认段；placed 条目本来直插对应段，不受默认预算裁剪 */
-  return {text: keptLines.join("\n"), placed: placed, hits: keptHits, diagnostics: res.diags,
-    used: used, budget: budgetTokens, hitLimit: LORE_MAX_HITS};
+  var keptHits = hits.slice();
+  /* 预算覆盖默认段与锚定段，used 只统计最终接受的每条正文一次，避免 placed 重复计数 */
+  return {text: lines.join("\n"), placed: placed, hits: keptHits, diagnostics: res.diags,
+    used: used, budget: budgetTokens, hitLimit: LORE_MAX_HITS, constantLimit: LORE_CONSTANT_MAX};
 }
 
 /* ===== 试跑 (dry run): 同一匹配内核, 但确定性 + 逐条原因, 不写任何状态 =====
@@ -707,6 +707,7 @@ function dryRun(entries, textOrMessages, opts){
     if(!e.inclusionGroup.length) return true;
     return e.inclusionGroup.every(function(g){ return groupWinner[g] === e; });
   });
+  kept = capConstantEntries(kept, diagMap);
   var keptSet = {};
   kept.forEach(function(e){ keptSet[e.id] = 1; });
   pre.forEach(function(e){
@@ -715,40 +716,35 @@ function dryRun(entries, textOrMessages, opts){
     if(keptSet[e.id]){
       d.reason = "matched"; d.selected = true;
       d.hits = (d.primaryHits || []).concat(d.secondaryHits || []);
-    } else d.reason = "group-filtered";
+    } else if(d.reason !== "constant-limit") d.reason = "group-filtered";
   });
-  /* 单轮上限 + 预算裁剪: 与 build 同序同算法 */
-  var lines = [], lineDiags = [], placed = {}, slotCount = 0;
+  /* 单轮上限 + 总预算裁剪: 默认段与锚定段共用同一计数 */
+  var lines = [], placed = {}, slotCount = 0, used = 0, out = [];
   kept.forEach(function(e){
     var d = diagMap[e.id];
     var line = "- 《" + (e.name || "无标题") + "》：" + e.content;
+    var tk = estTokens(line);
     if(slotCount >= LORE_MAX_HITS){
       if(d){ d.selected = false; d.reason = "hit-limit"; }
       return;
     }
-    slotCount++;
+    if(used + tk > budgetTokens){
+      if(d){ d.selected = false; d.reason = "budget-exceeded"; d.tokens = tk; }
+      return;
+    }
+    used += tk; slotCount++;
     var anchor = PLACEMENT_ANCHOR[e.placement];
     if(anchor){
       var cur = placed[anchor] || "";
       placed[anchor] = e.placementPosition === "before"
         ? line + (cur ? "\n" + cur : "")
         : (cur ? cur + "\n" : "") + line;
-    }else{ lines.push(line); lineDiags.push(d); }
+    }else{ lines.push(line); }
   });
-  var used = 0, out = [];
-  for(var i = 0; i < lines.length; i++){
-    var tk = estTokens(lines[i]);
-    if(used + tk > budgetTokens){
-      var bd = lineDiags[i];
-      if(bd){ bd.selected = false; bd.reason = "budget-exceeded"; bd.tokens = tk; }
-      continue;
-    }
-    used += tk; out.push(lines[i]);
-  }
   return {
     sample: plainText, isMessages: !!isMessages, knower: knower, msgCount: msgCount,
-    budget: budgetTokens, used: used, hitLimit: LORE_MAX_HITS, hitCount: slotCount,
-    text: out.join("\n"), placed: placed, diagnostics: diags,
+    budget: budgetTokens, used: used, hitLimit: LORE_MAX_HITS, constantLimit: LORE_CONSTANT_MAX, hitCount: slotCount,
+    text: lines.join("\n"), placed: placed, diagnostics: diags,
     selected: diags.filter(function(d){ return d.selected; }).map(function(d){
       return {id: d.id, name: d.name, title: d.title, tokens: d.tokens,
         sourcePath: d.sourcePath, hits: d.hits, placement: d.placement};
@@ -942,6 +938,7 @@ return {
   PLACEMENT_ANCHOR: PLACEMENT_ANCHOR,
   EVENT_FIELD_LABELS: EVENT_FIELD_LABELS,
   LORE_MAX_HITS: LORE_MAX_HITS,
+  LORE_CONSTANT_MAX: LORE_CONSTANT_MAX,
   RECURSIVE_KEY: RECURSIVE_KEY,
   normalizeRecursiveCfg: normalizeRecursiveCfg,
   loadRecursiveCfg: loadRecursiveCfg,
