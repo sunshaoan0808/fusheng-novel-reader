@@ -116,5 +116,13 @@ t("装配透视保留闸判定、表达方式、冲突和双轨统计", () => {
     built.lastAssembly.memoryApplicability && built.lastAssembly.memoryApplicability.tracks.episodic > 0;
 });
 
+t("裸 query 只作排序信号，不硬淘汰连续性记忆（清安录 Q1/Q8）", () => {
+  const st = M.get("scout3", "甲");
+  const far = st.profile3.find(x => x.id === "far");
+  const bare = M.assessApplicability(far, {query: "今晚去桥边赴约", history: opts.history, perspective: opts.perspective});
+  const scoped = M.assessApplicability(far, opts);
+  return bare.ok === true && scoped.reason === "irrelevant";
+});
+
 console.log("scout3_memory:", pass + " pass,", fail + " fail");
 process.exit(fail ? 1 : 0);

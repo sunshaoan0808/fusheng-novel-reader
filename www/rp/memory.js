@@ -386,13 +386,20 @@ words.forEach(function(w){ if(!seen[w]){ seen[w] = 1; out.push(w); } });
 return out;
 }
 function memoryRelevance(entry, opts){
+opts = opts || {};
+/* 相关性硬闸只认显式适用性上下文（场景/话题/当前任务/在场人物）。
+ * 裸 query 是用户本轮原话，只作排序/表达信号：拿它硬淘汰会把与本句无共同
+ * bigram 的连续性记忆（人名关系/旧约/细节）整批误杀（清安录 Q1/Q8 回归）。 */
+var explicitCtx = [opts.scene, opts.topic, opts.currentTask, opts.task,
+  Array.isArray(opts.presentCharacters) ? opts.presentCharacters.join(" ") : opts.presentCharacters]
+  .filter(function(x){ return x != null && String(x).trim(); }).join(" ");
 var ctx = memoryContextText(opts);
 /* 纯时间/疑问套话不构成主题，不能借适用性闸淘汰三库的通用连续性记忆。
  * 具体场景词仍保留，用于拦截真正无关的旧事。 */
 var query = String(ctx || "").replace(/之前|以前|那次|那天|当时|后来|然后|发生|什么|怎么|哪里|哪个|是否|已经|现在|上次|昨天|前天|经过|事情|告诉|知道|记得|时间/g, " ");
 var terms = memoryTerms(query), text = String(memoryEntryText(entry)).toLowerCase(), hits = 0;
 terms.forEach(function(t){ if(text.indexOf(t) >= 0) hits++; });
-return {hasContext: terms.length > 0, hits: hits, terms: terms};
+return {hasContext: memoryTerms(explicitCtx).length > 0 && terms.length > 0, hits: hits, terms: terms};
 }
 function memoryContinuity(entry){
 if(!entry || typeof entry !== "object") return false;
