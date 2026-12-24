@@ -155,6 +155,7 @@ var RP_ADJUDICATE = (function () {
       current: entry.current !== undefined ? entry.current : null,
       proposed: entry.proposed !== undefined ? entry.proposed : null,
       finalValue: entry.finalValue !== undefined ? entry.finalValue : null,
+      eventId: String(entry.eventId || entry.sourceEventId || ""),
       evidence: String(entry.evidence || "").slice(0, 160)
     };
     list.push(rec);
@@ -292,13 +293,14 @@ var RP_ADJUDICATE = (function () {
     var evidence = String(proposal.evidence != null ? proposal.evidence : (opts.evidence != null ? opts.evidence : "")).trim();
     var scope = String(opts.scope || opts.auditScope || "");
     var channel = String(proposal.channel || opts.channel || "field");
+    var eventId = String(proposal.eventId || proposal.sourceEventId || opts.eventId || opts.sourceEventId || "");
     var doAudit = opts.recordAudit !== false;
 
     function reject(reason, detail) {
       var rec = doAudit ? recordAudit({
         scope: scope, channel: channel, path: path, access: policy.access,
         decision: "rejected", reason: reason, detail: detail || reason,
-        current: cur, proposed: proposedVal, finalValue: cur, evidence: evidence
+        current: cur, proposed: proposedVal, finalValue: cur, evidence: evidence, eventId: eventId
       }) : null;
       return {
         ok: false, access: policy.access, path: path, current: cur, proposed: proposedVal,
@@ -359,7 +361,7 @@ var RP_ADJUDICATE = (function () {
       decision: clamped ? "clamped" : "accepted",
       reason: clamped ? "clamped-to-policy" : "accepted",
       detail: clamped ? "超幅/越界已按规则裁定" : "通过受限写校验",
-      current: cur, proposed: proposedVal, finalValue: finalVal, evidence: evidence
+      current: cur, proposed: proposedVal, finalValue: finalVal, evidence: evidence, eventId: eventId
     }) : null;
     return {
       ok: true, access: policy.access, path: path, current: cur, proposed: proposedVal,
