@@ -5,7 +5,7 @@ function t(name, fn) { try { fn(require("../www/rp/relation_state.js")); pass++;
   catch (e) { fail++; console.error("FAIL - " + name + ": " + e.message); } }
 const legacy = {min:0, max:100, initial:30, thresholds:[20,40,60,80], levelNames:["陌生","平淡","熟悉","亲密","倾心"], data:{甲:38,乙:85}};
 const source = {event_id:"message:m1", kind:"dialogue", message_id:"m1"};
-const change = (id, values) => ({id, source, duration:5, changes:[{name:"甲", values}]});
+const change = (id, values) => ({id, source:{...source}, duration:5, changes:[{name:"甲", values}]});
 function memory() { const m = new Map(); return {getItem:k=>m.has(k)?m.get(k):null, setItem:(k,v)=>m.set(k,String(v)), m}; }
 
 t("旧 FavorEngine 全量无损迁移", R => {
@@ -93,5 +93,34 @@ t("损坏/未来 schema 与写入失败显式报错、不覆盖旧数据", R => 
 t("浏览器全局导出且没有时钟/随机依赖", R => {
   const ctx={}; vm.createContext(ctx); vm.runInContext(fs.readFileSync("www/rp/relation_state.js","utf8"),ctx); assert.equal(typeof ctx.RP_RELATION_STATE.migrate,"function");
   const code=fs.readFileSync("www/rp/relation_state.js","utf8"); assert(!/Date\.now|Math\.random|setInterval|setTimeout/.test(code));
+});
+t("迁移覆盖阶段边界，不改变已有等级配置", R => {
+  const F=require("../www/rp/status.js").FavorEngine;
+  for(const v of [0,19.99,20,39.99,40,59.99,60,79.99,80,100]) {
+    const old={...legacy,data:{甲:v}}, b=F(old), a=F(old); b.restore(old); const s=R.migrate(old);
+    a.restore({...old,data:{甲:s.relations.甲.relation_base}}); assert.deepStrictEqual(a.levelOf("甲"),b.levelOf("甲"));
+  }
+});
+t("特殊人物名与作用域无原型污染或分隔符撞键", R => {
+  const s=R.migrate(JSON.parse('{"data":{"__proto__":12,"constructor":13}}')); assert.equal(s.relations.__proto__.relation_base,12);
+  const n=R.apply(s,change("special",{mood:1})); assert.equal(n.relations.constructor.relation_base,13); assert.equal({}.relation_base,undefined);
+  const store=R.createStore(memory()); assert.notEqual(store.key("a|b","c"),store.key("a","b|c")); assert.notEqual(store.key("imported","甲"),store.key("imported","乙"));
+});
+t("相同 ID 同内容不同键序仍幂等", R => {
+  const e=change("order",{mood:2,guard:3}), s=R.apply(R.migrate(legacy),e);
+  const same={changes:[{values:{guard:3,mood:2},name:"甲"}],source:{kind:"dialogue",message_id:"m1",event_id:"message:m1"},id:"order",duration:5}; assert.deepStrictEqual(R.apply(s,same),s);
+});
+t("进程重建后 JSON 持久化回放一致", R => {
+  const m=memory(), store=R.createStore(m); store.save("r","甲",R.migrate(legacy)); store.commit("r","甲",change("persist1",{mood:3}));
+  const next=R.createStore(m).commit("r","甲",change("persist2",{guard:8})); assert.deepStrictEqual(next,R.replay(R.migrate(legacy),[change("persist1",{mood:3}),change("persist2",{guard:8})]));
+});
+t("账本来源覆盖伪造字段，导入来源不一致拒绝", R => {
+  const s=R.apply(R.migrate(legacy),{id:"origin",source,duration:2,impact_event:[{id:"i",source:{event_id:"fake",kind:"fake"},source_event_id:"fake",duration:100}]});
+  assert.deepStrictEqual(s.impact_event[0].source,source); assert.equal(s.impact_event[0].duration,2); s.impact_event[0].source.kind="fake"; assert.throws(()=>R.migrate(s),/provenance/);
+});
+t("迁移读写失败不会回退覆盖、commit 失败不返回成功", R => {
+  const m=memory(), store=R.createStore(m); store.save("r","甲",R.migrate(legacy)); const raw=m.getItem(store.key("r","甲"));
+  const broken={getItem:k=>m.getItem(k),setItem:()=>{throw Error("quota");}}; assert.throws(()=>R.createStore(broken).commit("r","甲",change("fail",{mood:1})),/quota/); assert.equal(m.getItem(store.key("r","甲")),raw);
+  assert.throws(()=>R.createStore({getItem:()=>{throw Error("denied");},setItem:()=>{}}).load("r","甲"),/denied/);
 });
 console.log(`relation_state: ${pass} pass, ${fail} fail`); process.exitCode=fail?1:0;
