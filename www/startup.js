@@ -41745,7 +41745,7 @@ var secondRaw = await callLLM(cfg, [{role:"system", content:verifyJudgePrompt(no
 var second = parseSecondJudge(secondRaw, transcript, d);
 if(!second || !second.supported){
   return {ok:false, achieved:false, diverged:false, status:"pending_confirmation", needsConfirmation:true,
-    conflictType:"evidence_missing", evidence:d.evidence, source:d.source || "none", reason:"second_judge_disagreed",
+    conflictType:d.conflictType || "evidence_missing", evidence:d.evidence, source:d.source || "none", reason:"second_judge_disagreed",
     firstStatus:d.status, secondStatus:second && second.status || "unknown", targetId:String(node && node.id || "")};
 }
 return {ok:d.status === "achieved", achieved:d.status === "achieved", diverged:d.status === "deviated", status:d.status,

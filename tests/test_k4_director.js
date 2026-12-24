@@ -27,6 +27,7 @@ function context(){
   r=await D.judgeNode(node,history,{cfg:{base:"x",key:"k"}});
   assert.strictEqual(r.status,"pending_confirmation","disagreement must never advance or pull back");
   assert.strictEqual(r.needsConfirmation,true);
+  assert.strictEqual(r.conflictType,"commitment","pending verdict preserves the first-pass conflict category for the ledger");
   D._complete=async()=>JSON.stringify({status:"deviated",conflict_type:"fact",player_action_type:"action",player_intent:"continue",target_id:"n1",evidence:"编造的证据",reason:"偏离"});
   r=await D.judgeNode(node,history,{cfg:{base:"x",key:"k"}});
   assert.strictEqual(r.status,"not_yet","unlocated evidence cannot confirm deviation");
