@@ -150,6 +150,14 @@ function renderPreviewHTML(result, opts){
   var policy = own(POLICY_LABEL, m.spoiler_policy) ? POLICY_LABEL[m.spoiler_policy] : POLICY_LABEL.sealed;
   var wall = characterWall(result);
   var risks = riskLines(result);
+  var ir = isObj(result.importReport) ? result.importReport : null;
+  var reportLines = [];
+  if(ir){
+    (Array.isArray(ir.success) ? ir.success : []).forEach(function(x){ reportLines.push("成功：" + (x.reason || x.kind)); });
+    (Array.isArray(ir.skipped) ? ir.skipped : []).forEach(function(x){ reportLines.push("跳过：" + (x.reason || x.kind)); });
+    (Array.isArray(ir.degraded) ? ir.degraded : []).forEach(function(x){ reportLines.push("降级：" + (x.reason || x.kind)); });
+  }
+  var reportHtml = reportLines.length ? `<div class="fspk-section"><div class="fspk-sect">导入转换报告</div><ul class="fspk-risks">${reportLines.map(function(x){ return `<li>${esc(x)}</li>`; }).join("")}</ul></div>` : "";
 
   var coverUrl = safeCoverUrl(opts.coverUrl);
   var coverHtml = coverUrl
@@ -192,6 +200,7 @@ function renderPreviewHTML(result, opts){
     <div class="fspk-sect">风险提示</div>
     <ul class="fspk-risks">${riskHtml}</ul>
   </div>
+  ${reportHtml}
   <div class="fspk-note">防剧透≠保密：剧本包在本机以明文存放，会解包的人能看到后续剧情；
     ${esc(policy)} 只能防误扫和手滑，不防逆向。作者未验证——包里的一切内容都按陌生人发来的网页对待。</div>
   <div class="fspk-actions">

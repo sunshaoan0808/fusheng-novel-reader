@@ -196,8 +196,31 @@ function isImagePath(p){
   return /^img\//i.test(p) || /^cover\.(png|jpe?g|webp|svg)$/i.test(p) || SVG_EXT_RE.test(p);
 }
 
+/* 导入转换报告：把成功、跳过和降级都变成可读数据，供预览卡和落盘入口共用。 */
+function buildImportReport(result){
+  result = result || {};
+  var data = result.data || {}, warnings = Array.isArray(result.warnings) ? result.warnings : [];
+  var report = {success: [], skipped: [], degraded: []};
+  if(isObj(data.run)) report.success.push({kind: "run", count: 1, reason: "run.json 已读取"});
+  else report.skipped.push({kind: "run", reason: "缺少或未读取 data/run.json"});
+  if(Array.isArray(data.cards)) report.success.push({kind: "card", count: data.cards.length, reason: "角色卡已转换"});
+  else report.skipped.push({kind: "card", reason: "缺少或未读取 data/cards.json"});
+  var wb = data.worldcard && Array.isArray(data.worldcard.worldBookEntries) ? data.worldcard.worldBookEntries.length : 0;
+  if(!wb && data.run && Array.isArray(data.run.worldbook)) wb = data.run.worldbook.length;
+  if(wb) report.success.push({kind: "worldbook", count: wb, reason: "世界书条目已转换"});
+  else if(data.worldcard || (data.run && data.run.worldbook)) report.skipped.push({kind: "worldbook", reason: "世界卡没有可转换条目"});
+  warnings.forEach(function(w){
+    if(!w || !w.code) return;
+    var detail = String(w.detail || w.code);
+    if(w.code === "missing_json") report.skipped.push({kind: "file", reason: detail});
+    else if(w.code === "external_urls" || w.code === "instruction_text" || w.code === "long_field" || w.code === "unknown_enum" || w.code === "sealed_ignored")
+      report.degraded.push({kind: "content", reason: detail});
+  });
+  return report;
+}
+
 /* ── 主入口 ──
- * parsePack(bytes, opts?) → {manifest, files:Map<string,Uint8Array>, warnings[], data, stats}
+ * parsePack(bytes, opts?) → {manifest, files:Map<string,Uint8Array>, warnings[], data, stats, importReport}
  * opts: {app_vcode, inflateRaw, maxWorldbookEntries}（inflateRaw 仅测试/兼容注入） */
 async function parsePack(bytes, opts){
   opts = opts || {};
@@ -328,7 +351,7 @@ async function parsePack(bytes, opts){
   if(manifest.rating === "mature") ctx.warn("mature", "内容分级为 mature（作者自报）");
   ctx.warn("author_unverified", "作者未验证（MVP 无签名，name 只是自报字符串）");
 
-  return {
+  var result = {
     manifest: manifest,
     files: files,
     warnings: warnings,
@@ -341,6 +364,8 @@ async function parsePack(bytes, opts){
       nWorldbook: (data2.worldcard && Array.isArray(data2.worldcard.worldBookEntries) ? data2.worldcard.worldBookEntries.length : 0)
     }
   };
+  result.importReport = buildImportReport(result);
+  return result;
 }
 
 /* 入口小工具（浏览器）：File/Blob → ArrayBuffer → parsePack；不落盘 */
@@ -359,6 +384,7 @@ var API = {
   sniffImage: sniffImage, looksLikeZip: looksLikeZip,
   deepClean: deepClean, cleanManifest: cleanManifest,
   checkManifestFiles: checkManifestFiles, checkImageEntry: checkImageEntry,
+  buildImportReport: buildImportReport,
   parseJson: parseJson, parsePack: parsePack, parseFile: parseFile
 };
 if(typeof window !== "undefined") window.FSPK_IMPORT = API;
