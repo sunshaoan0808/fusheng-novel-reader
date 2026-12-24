@@ -150,24 +150,33 @@ entries.forEach(function(e){ (e.role === "user" ? user : assistant).push(e.text)
 return {user:user.join("\n"), assistant:assistant.join("\n"),
  text:entries.map(function(e){ return e.text; }).join("\n"), entries:entries};
 }
-function judgePrompt(node, transcript){
-var conds = (node && node.conditions || []).map(function(c){
-return String(c && c.description != null ? c.description : c || "").trim();
-}).filter(Boolean).slice(0, 6);
-return "你是剧情节点判幕导演，只判断当前节点状态，不写正文。\n" +
-"当前节点：" + String(node && node.title || "") + "\n" +
-"节点意图：" + String(node && node.intent || "").slice(0, 240) + "\n" +
+function _refText(node, opts){
+opts = opts || {};
+var conds = (node && node.conditions || []).map(function(c){ return String(c && c.description != null ? c.description : c || "").trim(); }).filter(Boolean).slice(0, 6);
+var commitments = [].concat(node && node.commitments || [], node && node.promises || [], opts.commitments || []).map(function(c){ return String(c && (c.text || c.description) || c || "").trim(); }).filter(Boolean).slice(0, 8);
+return "参考节点：" + String(node && node.id || "") + " / " + String(node && node.title || "") + "\n" +
+"节点目标：" + String(node && (node.goal || node.intent) || "").slice(0, 240) + "\n" +
 (conds.length ? "节点条件：" + conds.join("；") + "\n" : "") +
-"本轮玩家输入：\n" + (transcript.user || "（无）") + "\n" +
-"本轮扮演回复：\n" + (transcript.assistant || "（无）") + "\n" +
-"状态只能是 achieved（达成）、not_achieved（正常未达成）或 diverged（未明示暂离、却绕开当前节点目标/人物离场/提前泄漏）；" +
-"玩家明确说要改命、分岔或另走一条线时用 branchIntent，不得判 diverged；玩家明确闲逛、日常或支线探索时用 aside，不得判 diverged。" +
-"偏离和达成都必须给本轮原文逐字引文；引文不在本轮文本中，或没有引文时只能输出 not_achieved。\n" +
-"只输出 JSON：{\"status\":\"achieved|not_achieved|diverged\",\"evidence\":\"本轮原文引文\",\"reason\":\"简短理由\",\"aside\":false,\"branchIntent\":false}";
+(commitments.length ? "已知承诺：" + commitments.join("；") + "\n" : "");
+}
+function judgePrompt(node, transcript, opts){
+return "你是剧情节点语义抽取器，只分析本轮证据，不推进状态、不写正文。\n" + _refText(node, opts) +
+"本轮玩家输入：\n" + (transcript.user || "（无）") + "\n本轮扮演回复：\n" + (transcript.assistant || "（无）") + "\n" +
+"阶段一只抽取固定 schema。status=achieved|not_yet|deviated；conflict_type=none|fact|commitment|player_input|evidence_missing|intentional_rewrite|character_refusal；" +
+"player_action_type=unknown|dialogue|request|action|meta_confirmation|uncertain；player_intent=unknown|continue|intentional_rewrite|branch_confirmed；" +
+"target_id 必须是参考节点 id；evidence 是本轮逐字原句。没有证据、证据不足或只是在等待时 status=not_yet/conflict_type=evidence_missing，严禁确认偏离。" +
+"明确改命应为 intentional_rewrite，角色合理拒绝不得记为偏离。只输出 JSON：{\"status\":\"not_yet\",\"conflict_type\":\"evidence_missing\",\"player_action_type\":\"unknown\",\"player_intent\":\"unknown\",\"target_id\":\"节点id\",\"evidence\":\"\",\"reason\":\"简述\"}";
+}
+function verifyJudgePrompt(node, transcript, first){
+return "你是第二位独立剧情裁定者。复核阶段一结论是否被原文语义支持；不能补造事实。\n" + _refText(node) +
+"本轮原文：\n" + transcript.text + "\n阶段一结构化结果：" + JSON.stringify(first) + "\n" +
+"若状态或冲突类型不被原文明确支持，必须输出 supported=false，并给出你认为成立的 status。无证据不能确认偏离。只输出 JSON：{\"supported\":true,\"status\":\"achieved|not_yet|deviated\",\"evidence\":\"原文引文\",\"reason\":\"简述\"}";
 }
 function _judgeStatus(o){
 var s = String(o && o.status || "").toLowerCase();
-if(s === "achieved" || s === "diverged" || s === "not_achieved") return s;
+if(s === "achieved") return s;
+if(s === "deviated" || s === "diverged") return "diverged";
+if(s === "not_yet" || s === "not_achieved") return "not_achieved";
 if(typeof (o && o.achieved) === "boolean") return o.achieved ? "achieved" : "not_achieved";
 return "";
 }
@@ -196,7 +205,19 @@ if((status === "achieved" || status === "diverged") && !evidence)
 return {status:"not_achieved", achieved:false, diverged:false, evidence:"", reason:"evidence_guard", guard:true};
 return {status:status, achieved:status === "achieved", diverged:status === "diverged",
   aside:!!o.aside, branchIntent:!!o.branchIntent, evidence:evidence,
-  reason:reason || status, source:source};
+  reason:reason || status, source:source, conflictType:String(o.conflict_type || "none"),
+  playerActionType:String(o.player_action_type || "unknown"), playerIntent:String(o.player_intent || "unknown"),
+  targetId:String(o.target_id || "")};
+}
+function parseSecondJudge(text, transcript, first){
+var m = String(text || "").match(/\{[\s\S]*\}/); if(!m) return null;
+var o; try{ o=JSON.parse(m[0]); }catch(e){ return null; }
+var status=_judgeStatus(o), evidence=String(o.evidence == null ? "" : o.evidence).trim();
+/* Legacy-shaped test/stub responses still count as an independent pass only when identical. */
+var legacy=typeof o.achieved === "boolean" && !o.status && status;
+var supported=legacy ? (status === first.status && evidence === first.evidence) : o.supported === true && status === first.status;
+if(evidence && !parseJudgeOutput(JSON.stringify({status:status,evidence:evidence,reason:o.reason}),transcript)) supported=false;
+return {supported:supported, status:status || "not_achieved", evidence:evidence, reason:String(o.reason || "").slice(0,200)};
 }
 function _intentText(text){ return String(text == null ? "" : text).replace(/[\s\u3000]+/g, "").slice(0, 1000); }
 function classifyIntent(text, node){
@@ -257,11 +278,29 @@ var cfg = opts.cfg || {};
 if(!cfg.base || !cfg.key)
 return {ok:false, achieved:false, status:"not_achieved", evidence:"", reason:"director_unavailable", error:true};
 try{
-var raw = await callLLM(cfg, [{role:"system", content:judgePrompt(node, transcript)}]);
+var raw = await callLLM(cfg, [{role:"system", content:judgePrompt(node, transcript, opts)}]);
 var d = parseJudgeOutput(raw, transcript);
-if(!d) return {ok:false, achieved:false, status:"not_achieved", evidence:"", reason:"director_invalid", error:true};
-return {ok:d.status === "achieved", achieved:d.status === "achieved", diverged:d.status === "diverged", status:d.status,
-source:d.source || "none", evidence:d.evidence, reason:d.reason, guard:!!d.guard, aside:!!d.aside, branchIntent:!!d.branchIntent};
+if(!d) return {ok:false, achieved:false, status:"not_yet", conflictType:"evidence_missing", evidence:"", reason:"director_invalid", error:true};
+var allowedConflicts = ["none","fact","commitment","player_input","evidence_missing","intentional_rewrite","character_refusal"];
+var allowedActions = ["unknown","dialogue","request","action","meta_confirmation","uncertain"];
+var allowedIntents = ["unknown","continue","intentional_rewrite","branch_confirmed"];
+if(allowedConflicts.indexOf(d.conflictType) < 0 || allowedActions.indexOf(d.playerActionType) < 0 || allowedIntents.indexOf(d.playerIntent) < 0 || (d.targetId && d.targetId !== String(node && node.id || "")))
+  return {ok:false, achieved:false, status:"not_yet", conflictType:"evidence_missing", evidence:"", reason:"director_schema_invalid", guard:true};
+if(d.guard) return {ok:false, achieved:false, diverged:false, status:"not_yet", conflictType:"evidence_missing", evidence:"", reason:"evidence_guard", guard:true};
+if(d.status === "deviated" && (!d.evidence || d.conflictType === "evidence_missing"))
+  return {ok:false, achieved:false, diverged:false, status:"not_yet", conflictType:"evidence_missing", evidence:"", reason:"evidence_missing", guard:true};
+if(d.status === "achieved" && !d.evidence)
+  return {ok:false, achieved:false, diverged:false, status:"not_yet", conflictType:"evidence_missing", evidence:"", reason:"evidence_missing", guard:true};
+var secondRaw = await callLLM(cfg, [{role:"system", content:verifyJudgePrompt(node, transcript, d)}]);
+var second = parseSecondJudge(secondRaw, transcript, d);
+if(!second || !second.supported){
+  return {ok:false, achieved:false, diverged:false, status:"pending_confirmation", needsConfirmation:true,
+    conflictType:"evidence_missing", evidence:d.evidence, source:d.source || "none", reason:"second_judge_disagreed",
+    firstStatus:d.status, secondStatus:second && second.status || "unknown", targetId:String(node && node.id || "")};
+}
+return {ok:d.status === "achieved", achieved:d.status === "achieved", diverged:d.status === "deviated", status:d.status,
+source:d.source || "none", evidence:d.evidence, reason:d.reason, guard:!!d.guard, aside:!!d.aside, branchIntent:!!d.branchIntent,
+conflictType:d.conflictType, playerActionType:d.playerActionType, playerIntent:d.playerIntent, targetId:d.targetId || String(node && node.id || "")};
 }catch(e){
 return {ok:false, achieved:false, status:"not_achieved", evidence:"", reason:"director_error", error:true};
 }
@@ -472,7 +511,7 @@ keyOf: keyOf, get: get, save: save, ensure: ensure, reset: reset,
 getNpc: getNpc,
 enabled: enabled, gcfg: gcfg, directorModel: directorModel,
 sovereignOk: sovereignOk, parseOutput: parseOutput,
-judgeTranscript: judgeTranscript, judgePrompt: judgePrompt, parseJudgeOutput: parseJudgeOutput, classifyIntent: classifyIntent,
+judgeTranscript: judgeTranscript, judgePrompt: judgePrompt, verifyJudgePrompt: verifyJudgePrompt, parseJudgeOutput: parseJudgeOutput, classifyIntent: classifyIntent,
 validateOptions: validateOptions, validateCandidate: validateCandidate, anchorFor: anchorFor, renderAnchor: renderAnchor,
 judgeNode: judgeNode,
 scheduleDelayed: scheduleDelayed, fireDue: fireDue,

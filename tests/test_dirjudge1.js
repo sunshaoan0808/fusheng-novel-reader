@@ -36,7 +36,7 @@ const t = async (name, fn) => { await fn(); console.log("ok -", name); };
   await t("每轮调用导演并阻断无关文本", async()=>{
     reply = JSON.stringify({achieved:false,evidence:"",reason:"本轮没有完成守城"});
     const r = await P.judgeAdvance(st, "e1", [{role:"user",content:"我想喝茶"},{role:"assistant",content:"城外仍然喧闹。"}], {cfg:{base:"x",key:"k"}});
-    assert.strictEqual(calls, 1);
+    assert.strictEqual(calls, 2, "two-stage adjudication runs extraction and independent verification");
     assert.strictEqual(r.ok, false);
     assert.strictEqual(r.reason, "director");
     assert.strictEqual(st.currentNodeId, "e1");
@@ -68,7 +68,7 @@ const t = async (name, fn) => { await fn(); console.log("ok -", name); };
       {role:"user",content:"我选择守住城门"},
       {role:"assistant",content:"守军开始加固城门。"}
     ],{fromOption:true,cfg:{base:"x",key:"k"}});
-    assert.strictEqual(optionCalls, 1);
+    assert.strictEqual(optionCalls, 2, "option judgment also uses two stages");
     assert.strictEqual(r.ok, true);
     assert.strictEqual(r.evidence.source, "player");
   });
