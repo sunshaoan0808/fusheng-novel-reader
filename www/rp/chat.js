@@ -699,7 +699,12 @@ function promptWorldbook(run, runId, card, name, gateCi){
    * 定 priority, 蒸馏/卡条目在场时则由 userLore 的高带 priority 保证优先;
    * 去重同题同文时也保留用户那份 (用户改过的为准)。 */
   var visiting = !!(card && card.visitor);
-  var all = userLore(runId, name).concat((run.worldbook || []), visiting ? [] : ((card && card.worldbook) || []));
+  var personalLore = userLore(runId, name);
+  var lowerLore = (run.worldbook || []).concat(visiting ? [] : ((card && card.worldbook) || []));
+  /* 世界书双层：个人层同 key/触发词覆盖下层；合并只读，不写改蒸馏/卡片来源。 */
+  var all = (typeof window !== "undefined" && window.ND_LORE_LAYERS && typeof window.ND_LORE_LAYERS.merge === "function")
+    ? window.ND_LORE_LAYERS.merge(personalLore, lowerLore)
+    : personalLore.concat(lowerLore);
   /* 名称标签自动启停：当前预设/世界标题的 activeTags 不满足条目名称里的
    * 【标签】条件时跳过该条目；无标签条目保持原行为，不写回存储。 */
   try{
