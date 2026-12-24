@@ -520,10 +520,21 @@ function roleplayOptIssue(card){
   return "";
 }
 function parseAnyOptCard(text){
-  return parseOptCard(text) || parseSuotCard(text)
+  var card = parseOptCard(text) || parseSuotCard(text)
     || ((typeof parseOptionsCard === "function") ? parseOptionsCard(text) : null)
     || ((typeof parseRoleplayCard === "function") ? parseRoleplayCard(text) : null)
     || ((typeof parsePlainOptCard === "function") ? parsePlainOptCard(text) : null);
+  /* scout6：选项卡进入渲染前再过一次真差异门；原文 full 保留，透视记录剔除原因。 */
+  try{
+    if(card && typeof RP_DIRECTOR !== "undefined" && RP_DIRECTOR && typeof RP_DIRECTOR.validateOptions === "function"){
+      var checked = RP_DIRECTOR.validateOptions(card.options, {min:2});
+      card.options = checked.options;
+      card.optionValidation = checked;
+      if(card.titles && card.titles.length > card.options.length) card.titles = card.titles.slice(0, card.options.length);
+      if(card.options.length < 2) return null;
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return card;
 }
 /* 换一批的结果回灌：只替换同一条消息里的选项块，正文原样保留。
  * 解析失败/新块为空时原样返回，调用方据此按失败处理。 */

@@ -1412,15 +1412,22 @@ return `<div class="card"><div class="empty">${esc(msg)}</div></div>`;
 function promptDiagPlotDecision(asm){
 const d = asm && asm.plotDecision;
 if(!d) return `<div class="card"><div class="name" style="font-size:calc(14px * var(--fs))">剧情判定</div><div class="empty">本轮暂无剧情节点判定</div></div>`;
-const status = d.ok ? (d.status === "forced" ? "死锁保险放行" : "允许推进") : "等待玩家行动";
+const status = d.status === "diverged" ? "偏离·软拉回" : d.status === "choice_card" ? "偏离·交回选择权"
+  : d.status === "aside" ? "暂离主线·保留锚点" : d.status === "branch" ? "用户改命·已认账"
+  : d.ok ? (d.status === "forced" ? "死锁保险放行" : "允许推进") : "等待玩家行动";
 const missing = Array.isArray(d.missing) && d.missing.length
   ? d.missing.map(x=>esc(x)).join("；") : "—";
 let evidence = "—";
 try{ evidence = esc(JSON.stringify(d.evidence || {}, null, 2)); }catch(e){ evidence = "—"; }
+const dc = d.directorControl || {};
+const a = dc.anchor || {};
+const ledger = Array.isArray(dc.divergenceLedger) ? dc.divergenceLedger : [];
+const anchorText = a.nodeId ? `<div class="kv">主线锚点：${esc(a.stageTitle || a.stageId || "")} · ${esc(a.nodeTitle || a.nodeId)} · 目标：${esc(a.goal || "未记录")} · 未兑现钩子：${esc((a.unfulfilledHooks || []).join("、") || "无")}</div>` : "";
+const ledgerText = ledger.length ? `<div class="kv">偏离账：${ledger.map(x=>esc((x.status||"") + " / " + (x.disposition||"") + " / " + (x.evidence||""))).join("；")}</div>` : "";
 return `<div class="card"><div class="name" style="font-size:calc(14px * var(--fs))">剧情判定</div>`
 + `<div class="storow"><span>结果</span><span>${esc(status)}</span></div>`
 + `<div class="storow"><span>理由</span><span>${promptDiagReason({}, d.reason)}</span></div>`
-+ `<div class="kv">缺失条件：${missing}</div>`
++ anchorText + ledgerText + `<div class="kv">缺失条件：${missing}</div>`
 + `<pre style="white-space:pre-wrap;font-size:calc(12px * var(--fs));background:var(--card2);color:var(--ink-dim);border:1px solid var(--line);border-radius:8px;padding:8px;margin:6px 0 0">证据：${evidence}</pre></div>`;
 }
 function promptDiagOverview(asm, s, lp){

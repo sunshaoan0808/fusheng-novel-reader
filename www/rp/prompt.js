@@ -2749,6 +2749,7 @@ function buildMessages(card, ctx, budget){
     memoryApplicability: memRes && memRes.memoryApplicability ? memRes.memoryApplicability : null,
     knowledgeFilter: __kfDiag,
     plotDecision: getPlotDecision(),
+    directorControl: (getPlotDecision() && getPlotDecision().directorControl) || null,
     droppedSegs: dropped.slice(),
     totals: {sysTokens: used, histTokens: hUsed, messagesTokens: __msgTokens,
       messageCount: messages.length},
