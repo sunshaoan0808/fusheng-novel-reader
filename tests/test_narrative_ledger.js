@@ -30,7 +30,7 @@ const deviated = {
   player_intent: "unknown",
   status: "deviated",
   conflict_type: "commitment",
-  evidence_spans: [{ message_id: "m-user-8", quote: "我转身离开，不再赴约。", start: 0, end: 12 }],
+  evidence_spans: [{ message_id: "m-user-8", quote: "我转身离开，不再赴约。", start: 0, end: 11 }],
   confidence: 0.81,
   needs_confirmation: true,
   intervention: "topic_hook",
@@ -94,21 +94,34 @@ assert.throws(() => Ledger.normalizeEvent(Object.assign({}, event, {
 // Same turn may contain independent verdicts for different targets.
 const sameTurn = Ledger.append(Ledger.append(Ledger.append(Ledger.empty(), event),
   Object.assign({}, notYet, {event_id: "turn-7:waiting", turn_id: "turn-7", target_id: "waiting"})),
-  Object.assign({}, deviated, {event_id: "turn-7:departure", turn_id: "turn-7", target_id: "departure"}));
+  Object.assign({}, deviated, {event_id: "turn-7:departure", turn_id: "turn-7", target_id: "departure", intervention_record: Object.assign({}, deviated.intervention_record, {target_id: "departure"})}));
 assert.deepStrictEqual(sameTurn.events.map(e => e.status), ["achieved", "not_yet", "deviated"]);
 const messages = [{id: "m-assistant-7", content: "她终于打开了门。"}, {id: "m-user-8", content: "我转身离开，不再赴约。"}];
 const located = Ledger.locateEvidence(event, messages);
-assert.deepStrictEqual(located.evidence_spans[0], {message_id: "m-assistant-7", quote: "她终于打开了门。", start: 0, end: 9});
-assert.strictEqual(Ledger.append(Ledger.empty(), deviated, messages).events[0].evidence_spans[0].end, 12);
+assert.deepStrictEqual(located.evidence_spans[0], {message_id: "m-assistant-7", quote: "她终于打开了门。", start: 0, end: 8});
+assert.strictEqual(Ledger.append(Ledger.empty(), deviated, messages).events[0].evidence_spans[0].end, 11);
 assert.throws(() => Ledger.locateEvidence(event, []), /message not found/);
 assert.throws(() => Ledger.locateEvidence(event, [{id: "m-assistant-7", content: "她没有开门"}]), /quote not found/);
 assert.throws(() => Ledger.locateEvidence(Object.assign({}, event, {evidence_spans: [{message_id: "m-assistant-7", quote: "门", start: 0, end: 1}]}), messages), /offset/);
 assert.throws(() => Ledger.locateEvidence(event, [messages[0], messages[0]]), /duplicate message/);
+assert.throws(() => Ledger.locateEvidence(event, [{id: "m-assistant-7", content: "她终于打开了门。她终于打开了门。"}]), /ambiguous quote/);
+assert.strictEqual(Ledger.locateEvidence(Object.assign({}, event, {evidence_spans: [{message_id: "m-assistant-7", quote: "她终于打开了门。", start: 8, end: 16}]}), [{id: "m-assistant-7", content: "她终于打开了门。她终于打开了门。"}]).evidence_spans[0].start, 8);
 assert.throws(() => Ledger.normalizeEvent(Object.assign({}, deviated, {evidence_spans: []})), /deviated.*evidence/);
 for (const patch of [{confidence: 2}, {confidence: NaN}, {needs_confirmation: "false"}, {player_confirmed: "yes"}, {conflict_type: "invented"}, {player_intent: "invented"}, {player_action_type: "invented"}, {intervention: "invented"}, {turn_id: ""}, {message_ids: []}, {severity: 4}]) {
   assert.throws(() => Ledger.normalizeEvent(Object.assign({}, event, patch)));
 }
 assert.throws(() => Ledger.normalizeEvent(Object.assign({}, deviated, {intervention_record: null})), /intervention_record/);
+for (const intervention of Ledger.interventions.filter(x => x !== "none")) {
+  assert.strictEqual(Ledger.normalizeEvent(Object.assign({}, deviated, {intervention})).intervention, intervention);
+}
+const intentional = Ledger.append(led3, Object.assign({}, deviated, {
+  event_id: "turn-8:confirmed-branch", player_action_type: "meta_confirmation",
+  player_intent: "branch_confirmed", player_confirmed: true, needs_confirmation: false,
+  conflict_type: "intentional_rewrite", severity: 3, intervention: "none", intervention_record: null
+}));
+assert.strictEqual(intentional.events[3].player_confirmed, true);
+assert.strictEqual(intentional.events[2].needs_confirmation, true);
+assert.deepStrictEqual(Ledger.deserialize(Ledger.serialize(intentional)), intentional);
 assert.throws(() => Ledger.normalizeEvent(Object.assign({}, deviated, {intervention_record: {reason_code: "why", target_id: "other"}})), /target_id/);
 assert.throws(() => Ledger.deserialize('{"schema_version":2,"events":[]}'), /schema_version/);
 assert.throws(() => Ledger.deserialize('{"schema_version":1,"events":{}}'), /events/);
