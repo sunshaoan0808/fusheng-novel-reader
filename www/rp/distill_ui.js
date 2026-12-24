@@ -11,6 +11,7 @@ var S = {
   selected: {},     // 选中的角色名
   charModes: {},    // 分级蒸馏档位: {角色名: "full" 精蒸 | "batch" 速写 | "skeleton" 骨架}，选角步逐人可改
   manualFine: {},   // 用户手动改选为 full 的角色标记（绕过自动上限 3）
+  plan: null,
   pkg: null,
   running: false,   // 镜像: 是否有任一 run 在跑 (syncRunning 维护)
   viewPkgId: null,  // 进度详情页正在看哪个包的 run
@@ -25,6 +26,7 @@ var S = {
  * run = {pkgId, novel, fileName, chunks, depth, chars, paused, aborted,
  *        stageState, lastProg, arbAccum, doneChars, saveCkpt} */
 var RUNS = {};
+var planGenSeq = 0;   /* 计划书生成代次：返回/重生成/开跑均递增，防迟到 LLM 响应写回旧计划 */
 /* F-P2（安全审计 P2）: 角色名一律来自导入包/落盘 JSON，直接作对象键会被
  * "__proto__" 等名字改写原型。统一用 null 原型字典：违禁名也只是普通键。 */
 function dict(src){
@@ -1560,6 +1562,11 @@ async function onGenPlan(){
   var quota = pyramidQuota(S.discovered, S.selected, S.charModes, S.manualFine);
   var chars = quota.run;
   if(!chars.length){ rpToast("请至少选一个角色"); return; }
+  /* 清掉旧计划再渲染加载态：等待 LLM 期间不暴露旧计划书和可点的 #d_confirm，
+   * 落盘同步清 plan 防刷新还魂；用代次防返回/重生成后迟到响应覆盖新状态。 */
+  var genSeq = ++planGenSeq;
+  S.plan = null;
+  savePrep();
   S.step = 3; render();
 
   // 生成推荐理由 (LLM)
@@ -1584,6 +1591,7 @@ async function onGenPlan(){
       ci.reason = "出现 " + ci.count + " 次，重要性 ★" + ci.importance;
     });
   }
+  if(genSeq !== planGenSeq) return;
 
   // 预估
   /* 调用量估算 (2026-10-18 之后的口径):
@@ -1903,7 +1911,13 @@ function wire(){
   var cf = document.getElementById("d_confirm");
   if(cf) cf.addEventListener("click", onStartDistill);
   var bp = document.getElementById("d_backplan");
-  if(bp) bp.addEventListener("click", function(){ S.step = 2; render(); });
+  if(bp) bp.addEventListener("click", function(){
+    planGenSeq++;
+    S.plan = null;
+    S.step = 2;
+    savePrep();
+    render();
+  });
 }
 
 /* 编码自适应：先按 UTF-8 严格解码，失败回退 GB18030（覆盖 GBK）。
@@ -1928,6 +1942,8 @@ function onFile(e){
     S.selected = dict(null);
     S.charModes = dict(null);
     S.manualFine = dict(null);
+    planGenSeq++;
+    S.plan = null;
     S.pkg = null;
     document.getElementById("d_fileinfo").textContent =
       file.name + " · " + S.text.length + " 字 · " + S.chunks.length + " 块";
@@ -1981,6 +1997,8 @@ async function runDiscover(){
       savedSel, defaultPickCount(S.discovered.length, savedPickCount(), 12));
     S.charModes = dict(null);
     S.manualFine = dict(null);
+    planGenSeq++;
+    S.plan = null;
     ensureCharModes();   /* 档位默认按排序位次分级，逐人可在选角步改 */
     // 创建剧本包
     S.pkg = DISTILL_PACKAGE.createPackage(S.fileName);
@@ -2004,16 +2022,14 @@ async function onStartDistill(){
       : Object.keys(S.selected || {}).filter(function(k){ return S.selected[k]; });
     return names.map(function(n){ return byName[n] || {name: n, aliases: [], importance: 5}; });
   })();
+  planGenSeq++;
   var quota = pyramidQuota(pool, S.selected, S.charModes, S.manualFine);
-  var allowed = dict(null);
-  quota.run.forEach(function(n){ allowed[n] = true; });
-  var planned = S.plan ? S.plan.chars.map(function(c){ return c.name; }) : quota.run.slice();
-  var chars = planned.filter(function(n){ return allowed[n]; });
-  var plannedModes = (S.plan && S.plan.modes) || quota.modes;
+  var chars = quota.run.slice();
+  var plannedModes = quota.modes;
   var runManualFine = dict(null);
   (quota.manualFine || []).forEach(function(n){ runManualFine[n] = true; });
-  /* 分级蒸馏：按计划的逐人档位组装 charModes（没记录的一律 full，
-   * 与引擎默认口径一致）。传了 charModes 引擎即走分流路径。 */
+  /* 分级蒸馏：按最新配额结果组装 charModes（防残留旧 S.plan 覆盖刚修改的档位或名单）。
+   * 传了 charModes 引擎即走分流路径。 */
   var charModes = dict(null);
   chars.forEach(function(n){ charModes[n] = plannedModes[n] === "batch" ? "batch" : "full"; });
   var depth = S.depth || "full";
