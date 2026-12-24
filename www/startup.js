@@ -5607,6 +5607,7 @@ function buildMessages(card, ctx, budget){
     memoryApplicability: memRes && memRes.memoryApplicability ? memRes.memoryApplicability : null,
     knowledgeFilter: __kfDiag,
     plotDecision: getPlotDecision(),
+    directorControl: (getPlotDecision() && getPlotDecision().directorControl) || null,
     droppedSegs: dropped.slice(),
     totals: {sysTokens: used, histTokens: hUsed, messagesTokens: __msgTokens,
       messageCount: messages.length},
@@ -15488,7 +15489,7 @@ function roleplayOptCardsInstr(count, mood, evilAdult){
     "...\n" +
     "```\n" +
     "</roleplay_options>\n" +
-    "要求: 给出 4-6 个选项(当前希望约 " + n + " 个; 所有选项合计约 100-200 个中文字), 每行一个 \"短标题: 动作内容\"; 邪恶响应项的标题必须以【邪恶】开头(仅作程序校验标记, 渲染时会剥离不显示), 其余选项标题按内容自拟, 不要直接写类型名, 其余标题也不要带【邪恶响应】等类型前缀, 各选项的标题和内容都必须彼此不同; " +
+    "要求: 给出 4-6 个选项(当前希望约 " + n + " 个; 所有选项合计约 100-200 个中文字), 每行一个 \"短标题: 动作内容\"; 邪恶响应项的标题必须以【邪恶】开头(仅作程序校验标记, 渲染时会剥离不显示), 其余选项标题按内容自拟, 不要直接写类型名, 其余标题也不要带【邪恶响应】等类型前缀, 各选项的标题和内容都必须彼此不同；每个选项必须改变至少一项代价、关系后果、信息揭示方向或承诺状态，不能只是同义改写； " +
     "世界观约束(硬性): 只能使用当前作品已有的设定与力量等级, 不得跨题材引入作品没有的超自然体系; 低武/历史/现实题材不得出现幽灵、法术、超能力、玄幻、系统、魔法、红光、黑气等超自然现象; 东方作品不得出现西幻的恶魔契约、魔法阵、龙、精灵、吸血鬼、克苏鲁等元素; 只有当前作品本身明确存在相应设定时才可使用; " +
     "内容要接续当前剧情并符合角色人设, 除最多 1 个“另一角色视角”选项外, 其余选项的动作主语必须是玩家“我”的主动行动, 不要把选项写成其他角色替玩家行动; 不要写 <user> 占位符; " +
     "选项方向要分散, 可轮换这些叙事手法: 普通推进、跳过场景、冲突升级、意料之外但逻辑成立、另一角色视角、社交媒体/舆论、利用场景物件、突转、暧昧推进; " +
@@ -15510,7 +15511,7 @@ function optCardsInstr(count, mood, pack, evilAdult){
   "<small>\n{一句引导语, 如: 请选择你的下一步行动}\n" +
   lines.join("\n") + "\n" +
   "tips: \"{一句俏皮话}\"\n</small>\n" +
-  "要求: 选项简短精炼、各有区别、能推动不同剧情走向, 包括积极和消极方向; " +
+  "要求: 选项简短精炼、各有区别、能推动不同剧情走向, 包括积极和消极方向; 每个选项必须改变至少一项代价、关系后果、信息揭示方向或承诺状态，禁止同义改写的假选项; " +
   "方向要求: " + count + " 个选项方向必须分散——至少 1 个是直接对抗/拒绝/冷处理/离开(如回绝、拆穿、甩门就走), 至少 1 个是试探或追问; 禁止全部写成顺从、讨好、缓和、顺着对方; 玩家踩到对方底线且未道歉/补救时, 不要给「对方立刻原谅你」这类选项; " + moodLine +
   "除 small 标签块外不要输出多余包裹。";
 }
@@ -41426,15 +41427,22 @@ function judgePrompt(node, transcript){
 var conds = (node && node.conditions || []).map(function(c){
 return String(c && c.description != null ? c.description : c || "").trim();
 }).filter(Boolean).slice(0, 6);
-return "你是剧情节点判幕导演，只判断当前节点是否已经达成，不写正文。\n" +
+return "你是剧情节点判幕导演，只判断当前节点状态，不写正文。\n" +
 "当前节点：" + String(node && node.title || "") + "\n" +
 "节点意图：" + String(node && node.intent || "").slice(0, 240) + "\n" +
 (conds.length ? "节点条件：" + conds.join("；") + "\n" : "") +
 "本轮玩家输入：\n" + (transcript.user || "（无）") + "\n" +
 "本轮扮演回复：\n" + (transcript.assistant || "（无）") + "\n" +
-"判定规则：只有本轮文本明确完成当前节点时 achieved 才能为 true；不能凭标题关键词、旧对话或推测放行。" +
-"evidence 必须逐字摘录本轮文本中的一段，不能改写；未达成时 evidence 为空字符串。\n" +
-"只输出 JSON：{\"achieved\":true或false,\"evidence\":\"本轮原文引文\",\"reason\":\"简短理由\"}";
+"状态只能是 achieved（达成）、not_achieved（正常未达成）或 diverged（未明示暂离、却绕开当前节点目标/人物离场/提前泄漏）；" +
+"玩家明确说要改命、分岔或另走一条线时用 branchIntent，不得判 diverged；玩家明确闲逛、日常或支线探索时用 aside，不得判 diverged。" +
+"偏离和达成都必须给本轮原文逐字引文；引文不在本轮文本中，或没有引文时只能输出 not_achieved。\n" +
+"只输出 JSON：{\"status\":\"achieved|not_achieved|diverged\",\"evidence\":\"本轮原文引文\",\"reason\":\"简短理由\",\"aside\":false,\"branchIntent\":false}";
+}
+function _judgeStatus(o){
+var s = String(o && o.status || "").toLowerCase();
+if(s === "achieved" || s === "diverged" || s === "not_achieved") return s;
+if(typeof (o && o.achieved) === "boolean") return o.achieved ? "achieved" : "not_achieved";
+return "";
 }
 function parseJudgeOutput(text, transcript){
 if(!text) return null;
@@ -41442,40 +41450,93 @@ var m = String(text).match(/\{[\s\S]*\}/);
 if(!m) return null;
 var o;
 try{ o = JSON.parse(m[0]); }catch(e){ return null; }
-if(typeof o.achieved !== "boolean") return null;
+var status = _judgeStatus(o);
+if(!status) return null;
 var rawEvidence = String(o.evidence == null ? "" : o.evidence).trim();
 var evidence = rawEvidence.slice(0, 240);
 var reason = String(o.reason == null ? "" : o.reason).trim().slice(0, 200);
 var entries = transcript && Array.isArray(transcript.entries) ? transcript.entries : [];
-var source = "none";
+var source = "none", hit = null;
 if(evidence){
-  var hit = null;
   entries.some(function(e){
     if(e && e.text.indexOf(rawEvidence) >= 0){ hit = e; return true; }
     return false;
   });
-  if(!hit)
-    return {achieved:false, evidence:evidence, reason:"evidence_guard", guard:true};
+  if(!hit) return {status:"not_achieved", achieved:false, diverged:false, evidence:evidence, reason:"evidence_guard", guard:true};
   source = hit.role === "user" ? "player" : "assistant";
 }
-if(o.achieved && !evidence)
-return {achieved:false, evidence:"", reason:"evidence_guard", guard:true};
-return {achieved:o.achieved, evidence:evidence, reason:reason || (o.achieved ? "achieved" : "not_achieved"), source:source};
+if((status === "achieved" || status === "diverged") && !evidence)
+return {status:"not_achieved", achieved:false, diverged:false, evidence:"", reason:"evidence_guard", guard:true};
+return {status:status, achieved:status === "achieved", diverged:status === "diverged",
+  aside:!!o.aside, branchIntent:!!o.branchIntent, evidence:evidence,
+  reason:reason || status, source:source};
 }
+function _intentText(text){ return String(text == null ? "" : text).replace(/[\s\u3000]+/g, "").slice(0, 1000); }
+function classifyIntent(text, node){
+var s = _intentText(text), title = _intentText(node && node.title);
+if(!s) return {kind:"none", counted:false, evidence:""};
+var branch = /改命|分岔|分支|另走一条线|另走一条路|不按原著|改变命运|确认分岔|走自己的线|不走主线/.test(s);
+if(branch) return {kind:"branch", counted:false, evidence:String(text).trim().slice(0, 240), reason:"explicit_branch_intent"};
+var ret = /回归主线|回到主线|继续主线|拉回主线|回归当前剧情/.test(s);
+if(ret) return {kind:"return_main", counted:false, evidence:String(text).trim().slice(0, 240), reason:"explicit_return_main"};
+var aside = /暂离主线|离开主线|闲逛|逛逛|日常|支线探索|先做别的|先不推进|不推进主线|歇一会|休息一下/.test(s);
+if(aside) return {kind:"aside", counted:false, evidence:String(text).trim().slice(0, 240), reason:"explicit_aside"};
+return {kind:"scene", counted:true, evidence:"", title:title};
+}
+function _optionNorm(s){ return String(s == null ? "" : s).toLowerCase().replace(/[\s\u3000，。！？、：:；;,.!?“”‘’「」『』（）()【】\[\]{}]/g, ""); }
+function _optionSimilarity(a, b){
+var x=_optionNorm(a), y=_optionNorm(b); if(!x || !y) return 0;
+if(x === y) return 1;
+if(x.indexOf(y)>=0 || y.indexOf(x)>=0){
+  var longer = x.length >= y.length ? x : y;
+  if(/代价|后果|关系|信任|受伤|风险|揭示|信息|承诺|拒绝|离开|承担|改命|分岔|秘密|线索/.test(longer)) return 0.35;
+  return 1;
+}
+var hit=0, seen={}; for(var i=0;i<x.length;i++){ var g=x.slice(i,i+2); if(g.length===2) seen[g]=1; }
+var total=0; for(var j=0;j<y.length;j++){ var h=y.slice(j,j+2); if(h.length===2){ total++; if(seen[h]) hit++; } }
+return total ? hit / Math.max(total, Object.keys(seen).length) : 0;
+}
+function validateOptions(options, opts){
+opts=opts||{}; var min=Math.max(2, Number(opts.min)||2), out=[], removed=[];
+(Array.isArray(options)?options:[]).forEach(function(v){
+  var text=String(v==null?"":v).trim(); if(!text) return;
+  var dup=-1; for(var i=0;i<out.length;i++) if(_optionSimilarity(text,out[i])>=0.82){dup=i;break;}
+  if(dup>=0){ removed.push({option:text, kept:out[dup], reasonCode:"duplicate_option"}); return; }
+  out.push(text);
+});
+return {ok:out.length>=min, options:out, removed:removed, reasonCodes:removed.map(function(x){return x.reasonCode;})};
+}
+function validateCandidate(candidate, context){
+var c=candidate||{}, x=context||{}, codes=[];
+if(c.factConsistent===false || (Array.isArray(c.factIds) && c.factIds.some(function(id){return !(x.facts&&x.facts[id]);}))) codes.push("fact_inconsistent");
+if(c.knowledgeAllowed===false || (Array.isArray(c.knowledgeIds) && c.knowledgeIds.some(function(id){return !(x.knowledge&&x.knowledge[id]);}))) codes.push("knowledge_forbidden");
+if(c.relationAllowed===false || (c.relation && x.relations && Number(x.relations.trust||0)<Number(c.relation.minTrust||0))) codes.push("relation_forbidden");
+if(c.memoryApplicable===false || (Array.isArray(c.memoryIds) && c.memoryIds.some(function(id){return !(x.memory&&x.memory[id]);}))) codes.push("memory_inapplicable");
+return {ok:codes.length===0, reasonCodes:codes, candidate:c};
+}
+function anchorFor(node, info){
+info=info||{}; var hooks=info.unfulfilledHooks || node && (node.unfulfilledHooks || node.hooks || node.foreshadowing) || [];
+return {stageId:String(info.stageId || node && node.stageId || ""), stageTitle:String(info.stageTitle||""), nodeId:String(node&&node.id||""), nodeTitle:String(node&&node.title||""), goal:String(info.stageGoal || node&& (node.goal||node.mainGoal) || node&&node.intent || "").slice(0,160), actors:(node&& (node.actorNames||node.actorIds) || []).slice(0,8).map(String), unfulfilledHooks:(Array.isArray(hooks)?hooks:[]).slice(0,8).map(String)};
+}
+function renderAnchor(a){ a=a||{}; return "【主线锚点】幕："+(a.stageTitle||a.stageId||"未知")+"；节点："+(a.nodeTitle||a.nodeId||"未知")+"；目标："+(a.goal||"未记录")+"；在场人物："+((a.actors||[]).join("、")||"未记录")+"；未兑现钩子："+((a.unfulfilledHooks||[]).join("、")||"无"); }
 async function judgeNode(node, history, opts){
 opts = opts || {};
 var transcript = judgeTranscript(history);
+var intent = classifyIntent(transcript.user, node);
+if(intent.kind === "aside") return {ok:false, achieved:false, status:"aside", aside:true, evidence:intent.evidence, reason:intent.reason, source:"player"};
+if(intent.kind === "return_main") return {ok:false, achieved:false, status:"return_main", returnMain:true, evidence:intent.evidence, reason:intent.reason, source:"player"};
+if(intent.kind === "branch") return {ok:true, achieved:false, status:"branch", branchIntent:true, evidence:intent.evidence, reason:intent.reason, source:"player"};
 var cfg = opts.cfg || {};
 if(!cfg.base || !cfg.key)
-return {ok:false, achieved:false, evidence:"", reason:"director_unavailable", error:true};
+return {ok:false, achieved:false, status:"not_achieved", evidence:"", reason:"director_unavailable", error:true};
 try{
 var raw = await callLLM(cfg, [{role:"system", content:judgePrompt(node, transcript)}]);
 var d = parseJudgeOutput(raw, transcript);
-if(!d) return {ok:false, achieved:false, evidence:"", reason:"director_invalid", error:true};
-return {ok:!!d.achieved, achieved:!!d.achieved, evidence:d.evidence, reason:d.reason,
-source:d.source || "none", guard:!!d.guard};
+if(!d) return {ok:false, achieved:false, status:"not_achieved", evidence:"", reason:"director_invalid", error:true};
+return {ok:d.status === "achieved", achieved:d.status === "achieved", diverged:d.status === "diverged", status:d.status,
+source:d.source || "none", evidence:d.evidence, reason:d.reason, guard:!!d.guard, aside:!!d.aside, branchIntent:!!d.branchIntent};
 }catch(e){
-return {ok:false, achieved:false, evidence:"", reason:"director_error", error:true};
+return {ok:false, achieved:false, status:"not_achieved", evidence:"", reason:"director_error", error:true};
 }
 }
 
@@ -41684,7 +41745,9 @@ keyOf: keyOf, get: get, save: save, ensure: ensure, reset: reset,
 getNpc: getNpc,
 enabled: enabled, gcfg: gcfg, directorModel: directorModel,
 sovereignOk: sovereignOk, parseOutput: parseOutput,
-judgeTranscript: judgeTranscript, judgePrompt: judgePrompt, parseJudgeOutput: parseJudgeOutput, judgeNode: judgeNode,
+judgeTranscript: judgeTranscript, judgePrompt: judgePrompt, parseJudgeOutput: parseJudgeOutput, classifyIntent: classifyIntent,
+validateOptions: validateOptions, validateCandidate: validateCandidate, anchorFor: anchorFor, renderAnchor: renderAnchor,
+judgeNode: judgeNode,
 scheduleDelayed: scheduleDelayed, fireDue: fireDue,
 buildPrompt: buildPrompt, recentText: recentText, simLine: simLine, castRosterText: castRosterText,
 renderBrief: renderBrief, renderEventBlock: renderEventBlock,
@@ -41834,6 +41897,7 @@ function start(runId, stageId){
   var st = { v:1, id:newId(), runId:runId, stageId:stageId,
     currentNodeId: null,
     completedNodeIds:[], choices: [], fate:{}, fateStreak:0, risky:{}, actorSeen:{},
+    directorTrack:{mode:"main", mainSnapshot:null, sideLedger:[]},
     startedAt:Date.now(), updatedAt:Date.now() };
   _ensureBranchInMemory(st);
   var first = nextNode(st);
@@ -42177,7 +42241,16 @@ function _advanceEval(state, nodeId, text, opts, apply){
 }
 /* 纯诊断：假设这次推进会发生什么、缺什么（不修改 state、不落盘、不写审计）。 */
 function explainAdvance(state, nodeId, text, opts){
-  return _advanceEval(state, nodeId, text, opts, false);
+  var r = _advanceEval(state, nodeId, text, opts, false);
+  try{
+    var node = state && nodeById(state.runId, nodeId);
+    if(node){
+      r.directorControl = {anchor:_directorAnchor(state,node),
+        divergenceLedger:(state.directorLedger || []).slice(-8),
+        lastDecision:state.lastDirectorDecision || null};
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return r;
 }
 function canAdvance(state, nodeId, text, opts){
   var r = _advanceEval(state, nodeId, text, opts, true);
@@ -42204,10 +42277,12 @@ function _judgmentRecord(state, nodeId, result, verdict){
   var rec = {
     nodeId: nodeId,
     achieved: !!(result && result.ok),
-    status: result && result.ok ? "allowed" : "blocked",
+    status: (result && result.status) || (result && result.ok ? "allowed" : "blocked"),
+    disposition: result && result.disposition || "",
+    counted: result && result.counted !== false,
     reason: result && result.reason || "",
-    evidence: result && result.evidence && result.evidence.quote || "",
-    source: result && result.evidence && result.evidence.source || "director",
+    evidence: result && result.evidence && result.evidence.quote || (verdict && verdict.evidence) || "",
+    source: result && result.evidence && result.evidence.source || (verdict && verdict.source) || "director",
     error: !!(verdict && verdict.error),
     detail: verdict && verdict.reason || "",
     at: Date.now()
@@ -42216,6 +42291,103 @@ function _judgmentRecord(state, nodeId, result, verdict){
   if(list.length > 40) list.splice(0, list.length - 40);
   state.lastNodeJudgment = rec;
   save(state);
+}
+function _directorAnchor(state, node){
+  try{
+    if(typeof RP_DIRECTOR !== "undefined" && RP_DIRECTOR && typeof RP_DIRECTOR.anchorFor === "function"){
+      var stage = stageById(state.runId, state.stageId) || {};
+      return RP_DIRECTOR.anchorFor(node, {stageId:stage.id, stageTitle:stage.title, stageGoal:stage.goal,
+        unfulfilledHooks: stage.unfulfilledHooks || stage.hooks || node.unfulfilledHooks || node.hooks || []});
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return {stageId:node.stageId || state.stageId || "", stageTitle:"", nodeId:node.id || "", nodeTitle:node.title || "",
+    goal:cut(node.goal || node.intent || "", 160), actors:(node.actorIds || []).slice(0,8), unfulfilledHooks:[]};
+}
+function _recordDirectorLedger(state, node, verdict, disposition, counted){
+  if(!state) return null;
+  var ledger = state.directorLedger || (state.directorLedger = []);
+  var rec = {nodeId:node && node.id || state.currentNodeId || "", stageId:state.stageId || "",
+    round:(state.directorRound || 0) + 1, status:verdict && verdict.status || "not_achieved",
+    evidence:String(verdict && verdict.evidence || "").slice(0,240), disposition:disposition || "wait",
+    counted:counted !== false, anchor:_directorAnchor(state,node), at:Date.now()};
+  state.directorRound = rec.round; ledger.push(rec);
+  if(ledger.length > 40) ledger.splice(0, ledger.length - 40);
+  state.lastDirectorDecision = rec;
+  return rec;
+}
+function _activateUserBranch(state, node){
+  try{
+    var pb = _pbApi();
+    if(pb && typeof pb.recordBreak === "function"){
+      var r = pb.recordBreak(state, {kind:"event_prevented", refId:node.id, label:node.title || node.id,
+        nodeId:node.id, eventIds:[node.id], at:new Date().toISOString()});
+      if(r && r.ok){
+        state.branch = r.state.branch;
+        if(!Array.isArray(state.branch.invalidatedEventIds)) state.branch.invalidatedEventIds = [];
+        if(state.branch.invalidatedEventIds.indexOf(node.id) < 0) state.branch.invalidatedEventIds.push(node.id);
+        state.branch.active = true; state.branch.state = "branch";
+        return;
+      }
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  state.branch = {active:true, state:"branch", mode:"rewrite", brokenAnchors:[{kind:"event_prevented",refId:node.id,
+    label:node.title || node.id,nodeId:node.id,eventIds:[node.id],at:new Date().toISOString()}], invalidatedEventIds:[node.id], replacements:[]};
+}
+function _cloneTrackValue(v){
+  try{ return JSON.parse(JSON.stringify(v == null ? null : v)); }catch(e){ return v == null ? null : v; }
+}
+function _enterAside(state, node, evidence){
+  var tr = state.directorTrack || (state.directorTrack = {mode:"main", mainSnapshot:null, sideLedger:[]});
+  if(tr.mode !== "aside"){
+    tr.mode = "aside";
+    tr.mainSnapshot = {worldTick:_cloneTrackValue(state.worldTick), branch:_cloneTrackValue(state.branch),
+      nodeId:state.currentNodeId, stageId:state.stageId, at:Date.now()};
+  }
+  tr.sideLedger = Array.isArray(tr.sideLedger) ? tr.sideLedger : [];
+  tr.sideLedger.push({type:"aside", nodeId:node && node.id || state.currentNodeId || "", evidence:String(evidence || "").slice(0,240), at:Date.now()});
+  if(tr.sideLedger.length > 20) tr.sideLedger.splice(0, tr.sideLedger.length - 20);
+}
+function _returnFromAside(state, node, evidence){
+  var tr = state.directorTrack;
+  if(!tr || tr.mode !== "aside" || !tr.mainSnapshot){
+    if(tr) tr.mode = "main";
+    return {merged:false, sideLedger:[]};
+  }
+  var side = state.worldTick, snap = tr.mainSnapshot, main = _cloneTrackValue(snap.worldTick);
+  if(main && side && typeof main === "object" && typeof side === "object"){
+    main.actors = main.actors && typeof main.actors === "object" ? main.actors : {};
+    var sa = side.actors && typeof side.actors === "object" ? side.actors : {};
+    Object.keys(sa).forEach(function(id){
+      if(!main.actors[id]) main.actors[id] = _cloneTrackValue(sa[id]);
+      else ["knowledge","relations","commitments","facts","goals","plan"].forEach(function(k){
+        if(sa[id] && sa[id][k] !== undefined) main.actors[id][k] = _cloneTrackValue(sa[id][k]);
+      });
+    });
+    /* 事件图/封存剧情始终以主线快照为准；支线影响只通过 sideLedger 可查。 */
+    if(snap.worldTick && snap.worldTick.events !== undefined) main.events = _cloneTrackValue(snap.worldTick.events);
+    main.asideLedger = (main.asideLedger || []).concat([{nodeId:node && node.id || state.currentNodeId || "",
+      evidence:String(evidence || "").slice(0,240), at:Date.now()}]).slice(-20);
+    state.worldTick = main;
+  }else if(main !== null) state.worldTick = main;
+  tr.mode = "main";
+  tr.sideLedger = (tr.sideLedger || []).concat([{type:"return_main", nodeId:node && node.id || state.currentNodeId || "",
+    evidence:String(evidence || "").slice(0,240), at:Date.now()}]).slice(-20);
+  tr.mainSnapshot = null;
+  return {merged:true, sideLedger:tr.sideLedger.slice(-20)};
+}
+function _candidateGate(state, node){
+  try{
+    if(typeof RP_DIRECTOR === "undefined" || !RP_DIRECTOR || typeof RP_DIRECTOR.validateCandidate !== "function") return null;
+    var c = node && (node.directorCandidate || node.intervention || node.candidate);
+    if(!c) return null;
+    var wt = state && state.worldTick || {};
+    var ctx = state && state.directorContext || {};
+    if(!ctx.facts) ctx.facts = wt.facts || {};
+    if(!ctx.knowledge) ctx.knowledge = wt.knowledge || {};
+    if(!ctx.relations) ctx.relations = wt.relations || {};
+    if(!ctx.memory) ctx.memory = wt.memory || {};
+    return RP_DIRECTOR.validateCandidate(c, ctx);
+  }catch(e){ return {ok:false, reasonCodes:["candidate_gate_error"], candidate:null}; }
 }
 function _noteAdvance(state, nodeId, result){
   var R = _rules();
@@ -42240,6 +42412,15 @@ async function judgeAdvance(state, nodeId, history, opts){
       evidence:{nodeId:nodeId, runId:state.runId, nodeFound:false}});
   var base = {nodeId:node.id, title:node.title || "", stageId:node.stageId || state.stageId || "",
     execution:node.execution || ""};
+  var candidateCheck = _candidateGate(state, node);
+  if(candidateCheck && !candidateCheck.ok){
+    var blockedCandidate = _res(ruleId, false, {reason:"candidate_blocked", status:"candidate_blocked", counted:true,
+      missing:candidateCheck.reasonCodes || [], retry:"repair_candidate", evidence:Object.assign({}, base,
+        {source:"director", reasonCodes:candidateCheck.reasonCodes || []})});
+    _recordDirectorLedger(state, node, {status:"candidate_blocked", evidence:"", reason:(candidateCheck.reasonCodes || []).join(",")}, "candidate_blocked", true);
+    _judgmentRecord(state, nodeId, blockedCandidate, {reason:"candidate_blocked"}); _noteAdvance(state, nodeId, blockedCandidate);
+    return blockedCandidate;
+  }
   if(state.currentNodeId !== nodeId)
     return _res(ruleId, false, {reason:"stale", status:"blocked", retry:"current_node",
       evidence:Object.assign({}, base, {guard:"state_changed"})});
@@ -42272,7 +42453,53 @@ async function judgeAdvance(state, nodeId, history, opts){
     _judgmentRecord(state, nodeId, stale, verdict); _noteAdvance(state, nodeId, stale); return stale;
   }
   var quote = verdict && String(verdict.evidence || "").trim();
+  var verdictStatus = verdict && verdict.status || (verdict && verdict.achieved ? "achieved" : "not_achieved");
   var reason = "director";
+  /* 明示暂离：保留锚点，不累计偏离，也不强拉；支线状态另轨记账。 */
+  if(verdictStatus === "aside" || verdict.aside){
+    _enterAside(state, node, quote);
+    var asideResult = _res(ruleId, false, {reason:"explicit_aside", status:"aside", counted:false,
+      retry:"return_to_mainline_when_ready", evidence:Object.assign({}, base, {source:"player", quote:quote, preservedAnchor:true})});
+    asideResult.counted = false; asideResult.anchor = _directorAnchor(state,node);
+    _recordDirectorLedger(state, node, {status:"aside", evidence:quote, reason:"explicit_aside", source:"player"}, "preserve_anchor", false);
+    _judgmentRecord(state, nodeId, asideResult, verdict); _noteAdvance(state, nodeId, asideResult);
+    return asideResult;
+  }
+  if(verdictStatus === "return_main" || verdict.returnMain){
+    var merged = _returnFromAside(state, node, quote);
+    var returnResult = _res(ruleId, false, {reason:"return_main", status:"return_main", counted:false,
+      retry:"continue_scene", evidence:Object.assign({}, base, {source:"player", quote:quote, merged:!!merged.merged})});
+    returnResult.counted = false; returnResult.merged = !!merged.merged;
+    _recordDirectorLedger(state, node, {status:"return_main", evidence:quote, reason:"return_main", source:"player"}, "return_main", false);
+    _judgmentRecord(state, nodeId, returnResult, verdict); _noteAdvance(state, nodeId, returnResult);
+    return returnResult;
+  }
+  /* 玩家明确改命/确认分岔：直接认账进入既有 branch 语义，不计偏离。 */
+  if(verdictStatus === "branch" || verdict.branchIntent){
+    _activateUserBranch(state, node);
+    var branchResult = _res(ruleId, true, {reason:"branch_intent", status:"branch", counted:false,
+      evidence:Object.assign({}, base, {source:"player", quote:quote, branchConfirmed:true})});
+    branchResult.counted = false; branchResult.branchIntent = true;
+    _recordDirectorLedger(state, node, {status:"branch", evidence:quote, reason:"branch_intent", source:"player"}, "confirm_branch", false);
+    _judgmentRecord(state, nodeId, branchResult, verdict); _noteAdvance(state, nodeId, branchResult);
+    return branchResult;
+  }
+  /* 偏离必须有本轮引文；连续两轮后给选择卡，第一轮只给软拉回素材。 */
+  if(verdictStatus === "diverged" && quote && !(verdict && verdict.guard)){
+    var streaks = state.divergenceRounds || (state.divergenceRounds = {});
+    streaks[nodeId] = (streaks[nodeId] || 0) + 1;
+    var disp = streaks[nodeId] >= 2 ? "choice_card" : "soft_pull";
+    var divResult = _res(ruleId, false, {reason:"diverged", status:"diverged", counted:true,
+      retry:disp === "choice_card" ? "choose_pullback_or_branch" : "continue_scene",
+      evidence:Object.assign({}, base, {source:verdict.source || "none", quote:quote, divergenceRound:streaks[nodeId]})});
+    divResult.disposition = disp; divResult.diverged = true;
+    divResult.anchor = _directorAnchor(state,node);
+    divResult.recoveryCard = disp === "choice_card" ? {title:"要回到当前主线吗？", options:["拉回主线","确认分岔"], nodeId:nodeId} : null;
+    _recordDirectorLedger(state, node, verdict, disp, true);
+    _judgmentRecord(state, nodeId, divResult, verdict); _noteAdvance(state, nodeId, divResult);
+    return divResult;
+  }
+  if(state.divergenceRounds && state.divergenceRounds[nodeId]) delete state.divergenceRounds[nodeId];
   var ok = !!(verdict && verdict.ok && quote);
   if(verdict && verdict.guard) { ok = false; reason = "evidence_guard"; }
   else if(verdict && verdict.error) { ok = false; reason = verdict.reason || "director_error"; }
@@ -42288,6 +42515,7 @@ async function judgeAdvance(state, nodeId, history, opts){
     if(!state.waitRounds) state.waitRounds = {};
     state.waitRounds[nodeId] = ((state.waitRounds[nodeId] || 0) + 1);
   }else if(state.waitRounds) delete state.waitRounds[nodeId];
+  _recordDirectorLedger(state, node, verdict, ok ? "advance" : "wait", true);
   _judgmentRecord(state, nodeId, result, verdict);
   _noteAdvance(state, nodeId, result);
   return result;
@@ -42449,6 +42677,23 @@ function directorBlock(state, opts){
     return lines.join("\n");
   }
   lines.push("【剧情节点】" + (stage ? "（" + stage.title + "）" : "") + "当前事件：" + cut(node.title, 40));
+  var _anchor = _directorAnchor(state, node);
+  try{
+    if(typeof RP_DIRECTOR !== "undefined" && RP_DIRECTOR && typeof RP_DIRECTOR.renderAnchor === "function")
+      lines.push(RP_DIRECTOR.renderAnchor(_anchor));
+    else lines.push("【主线锚点】幕：" + (_anchor.stageTitle || _anchor.stageId || "未知") + "；节点：" +
+      (_anchor.nodeTitle || _anchor.nodeId || "未知") + "；目标：" + (_anchor.goal || "未记录") + "；在场人物：" +
+      ((_anchor.actors || []).join("、") || "未记录") + "；未兑现钩子：" + ((_anchor.unfulfilledHooks || []).join("、") || "无"));
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  if(state.directorTrack && state.directorTrack.mode === "aside")
+    lines.push("【暂离主线】玩家已明确进入闲逛/日常/支线状态；保留当前主线锚点，不强拉、不判偏离。支线事实、关系变化与承诺只记在支线轨迹，回归时按可合并状态认账，不泄漏封存后续幕。");
+  var _lastDir = state.lastDirectorDecision;
+  if(_lastDir && _lastDir.status === "diverged"){
+    lines.push("【导演·软拉回】本轮偏离证据：" + cut(_lastDir.evidence || "", 180));
+    lines.push("只注入纠偏素材：让在场人物围绕当前节点目标「" + cut(_anchor.goal, 80) + "」和未兑现钩子「" + cut((_anchor.unfulfilledHooks || []).join("、"), 100) + "」自然回应；不得替玩家行动、表态或决定，不得硬切场景。");
+    if(_lastDir.disposition === "choice_card")
+      lines.push("【偏离选择卡】请把选择权交给玩家：拉回主线 / 确认分岔。玩家确认分岔后按既有 branch 状态认账，不再拉回。");
+  }
   /* intent 一律截断并标注改编化用，绝不整段照搬（防剧透式背书） */
   lines.push("事件概要（改编化用，绝不照搬原文）： " + cut(node.intent, 200));
   var conds = node.conditions || [], cd = [], i;
