@@ -849,7 +849,7 @@ function postInstructions(name, pov, person){
 
 /* 三条反编造约束：经典与 ST 两条组装路径共用同一份文案，避免 ST 静默变松。 */
 var MEM_CONSTRAINT = "(约束：引用记忆时只能用上面列出的内容，不得编造未提及的往事细节。)";
-var REL_CONSTRAINT = "(约束：不得编造上面未列出的人物关系；阶段门、底线、心情与戒备共同决定行为，不能用高好感绕过阶段门或底线。)";
+var REL_CONSTRAINT = "(约束：不得编造上面未列出的人物关系。阶段门、底线、心情与戒备共同决定行为，不能用高好感绕过阶段门或底线。)";
 var REL_STAGE_GATE_COMPACT = "关系状态降级原因码：STAGE_GATE_BUDGET_COMPACT（阶段门摘要因预算裁剪，按代码裁决，不得自行放宽）";
 var LORE_CONSTRAINT = "(约束：世界书只作为背景参考，不得编造书中未记载的设定细节。)";
 
