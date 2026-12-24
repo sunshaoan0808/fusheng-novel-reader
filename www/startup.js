@@ -16406,6 +16406,7 @@ async function send(runId, name, text, opts){
     worldbook: promptWorldbook(run, runId, card, name, ((typeof effectiveChapterIdxOf === "function" ? effectiveChapterIdxOf(run, opts) : -1) >= 0 ? effectiveChapterIdxOf(run, opts) : null)), relations: (typeof AGENT_RELATIONS !== "undefined" ? AGENT_RELATIONS.merged(runId, (typeof relationsAt === "function" ? relationsAt(run, (typeof keyEventsCutOf === "function" ? keyEventsCutOf(run, opts) : 1)) : run.relations), name) : run.relations),
     memory: memPrompt, memTasks: memTasks, emotionText: opts.emotionText || "", epistemicText: opts.epistemicText || "",
     memBudgeted: memCtxFor(runId, name, card, run.novel, temporal, text, apex, null, h),
+    perspective: {world: runId, worldId: runId, characterIds: [name]},
     arc: arcText,
     keyEventsStage: (typeof keyEventsStageOf === "function" ? keyEventsStageOf(run, opts) : "early"),
     keyEventsCut: (typeof keyEventsCutOf === "function" ? keyEventsCutOf(run, opts) : 1),
@@ -16624,7 +16625,7 @@ async function send(runId, name, text, opts){
   try{
     if(typeof RP_WIRING !== "undefined"){
       wireRes = await RP_WIRING.settleReply(reply, {runId: runId, name: name,
-        varScope: varScopeFor(card, runId, name, "single")});
+        userText: text, varScope: varScopeFor(card, runId, name, "single")});
       if(wireRes && wireRes.cleanText && wireRes.cleanText !== reply) reply = wireRes.cleanText;
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -16886,6 +16887,7 @@ async function regenerate(runId, name, opts){
     memory: RP_MEM.renderBudgeted ? "" : RP_MEM.renderPrompt(mem),
     memTasks: RP_TASKS.renderPrompt(runId, name, lastUserText),
     memBudgeted: memCtxFor(runId, name, card, run.novel, temporalRe, lastUserText, apexRe, null, h.slice(0, upto)),
+    perspective: {world: runId, worldId: runId, characterIds: [name]},
     arc: arcTextRe,
     keyEventsStage: (typeof keyEventsStageOf === "function" ? keyEventsStageOf(run, opts) : "early"),
     keyEventsCut: (typeof keyEventsCutOf === "function" ? keyEventsCutOf(run, opts) : 1),
@@ -17231,6 +17233,7 @@ async function genOneSpeaker(runId, run, members, speaker, text, h, opts, budget
     memTasks: RP_TASKS.renderPrompt(groupMemRunId, speaker, text),
     memBudgeted: memCtxFor(groupMemRunId, speaker, activeCard, run.novel, temporalSpk, text, apexSpk,
       {world: runId, worldId: runId, characterIds: [speaker]}, regenHist),
+    perspective: {world: runId, worldId: runId, characterIds: [speaker]},
     arc: arcTextSpk,
     keyEventsStage: (typeof keyEventsStageOf === "function" ? keyEventsStageOf(run, opts) : "early"),
     keyEventsCut: (typeof keyEventsCutOf === "function" ? keyEventsCutOf(run, opts) : 1),
@@ -17935,9 +17938,9 @@ async function sendTraverse(travId, text, opts){
   var parsed = RP_TRAVERSE.parseWsBlock(reply);
   if(parsed.patch){
     var st = RP_TRAVERSE.getState(travId);
-    /* ws favor 先过裁定层（一二期遗留收编），裁定值才合并落账 */
-    if(RP_TRAVERSE.adjudicateFavor) parsed.patch = RP_TRAVERSE.adjudicateFavor(travId, st, parsed.patch);
-    RP_TRAVERSE.saveState(travId, RP_TRAVERSE.mergeState(st, parsed.patch));
+    /* ws favor 先过裁定层（一二期遗留收编 + scout1 审计留痕），裁定值才合并落账 */
+    if(RP_TRAVERSE.adjudicateFavor) parsed.patch = RP_TRAVERSE.adjudicateFavor(travId, st, parsed.patch, {replyText: parsed.clean || reply, userText: text, scope: "trav:" + travId});
+    RP_TRAVERSE.saveState(travId, RP_TRAVERSE.mergeState(st, parsed.patch, {scope: "trav:" + travId}));
   }
   reply = parsed.clean || reply;
 
@@ -34654,17 +34657,45 @@ function travLedgerLoad(travId){
   led.restore(all[travId] || {});
   return { all: all, led: led };
 }
-function adjudicateFavor(travId, st, patch){
+function adjudicateFavor(travId, st, patch, opts){
   if(!patch || !patch.favor || typeof patch.favor !== "object") return patch;
   if(typeof RP_ADJUDICATE === "undefined" || !RP_ADJUDICATE.createLedger) return patch;
+  opts = opts || {};
   var cur = (st && st.favor) || {};
   var pack = travLedgerLoad(travId);
   var out = {};
+  var scope = String(opts.scope || ("trav:" + travId));
+  var transcript = opts.transcript != null ? String(opts.transcript)
+    : [opts.userText || "", opts.replyText || ""].filter(Boolean).join("\n");
+  var patchEvidence = String(patch.evidence || opts.evidence || "").trim();
   Object.keys(patch.favor).forEach(function(k){
     var v = parseInt(patch.favor[k], 10);
     if(isNaN(v)) return;
     var c = (typeof cur[k] === "number" && isFinite(cur[k])) ? cur[k] : 0;
-    var res = pack.led.propose({ name: k, current: c, delta: v - c, source: "text", milestone: false });
+    var itemEv = patchEvidence || (patch.favorEvidence && patch.favorEvidence[k]) || "";
+    if((opts.requireEvidence || itemEv) && typeof RP_ADJUDICATE.verifyEvidence === "function"){
+      var evCheck = RP_ADJUDICATE.verifyEvidence(itemEv, transcript);
+      if(!evCheck.ok){
+        if(typeof RP_ADJUDICATE.recordAudit === "function"){
+          RP_ADJUDICATE.recordAudit({
+            scope: scope, channel: "trav-ws", path: "角色状态." + k + ".好感", access: "restricted-write",
+            decision: "rejected", reason: evCheck.reason, detail: "穿越 <ws> 好感变更未通过证据校验",
+            current: c, proposed: v, finalValue: c, evidence: itemEv
+          });
+        }
+        return;
+      }
+    }
+    var rawDelta = v - c;
+    var res = pack.led.propose({ name: k, current: c, delta: rawDelta, source: "text", milestone: false });
+    if(res.value !== v && typeof RP_ADJUDICATE.recordAudit === "function"){
+      RP_ADJUDICATE.recordAudit({
+        scope: scope, channel: "trav-ws", path: "角色状态." + k + ".好感", access: "restricted-write",
+        decision: "clamped", reason: Math.abs(rawDelta) > (RP_ADJUDICATE.TEXT_CAP || 5) ? "delta-exceeded" : "stage-gate",
+        detail: "提议值 " + v + " 裁定为 " + res.value,
+        current: c, proposed: v, finalValue: res.value, evidence: itemEv
+      });
+    }
     out[k] = res.value;
   });
   pack.all[travId] = pack.led.snapshot();
@@ -34674,8 +34705,10 @@ function adjudicateFavor(travId, st, patch){
   p2.favor = out;
   return p2;
 }
-function mergeState(st, patch){
+function mergeState(st, patch, opts){
 if(!patch) return st;
+opts = opts || {};
+var scope = String(opts.scope || "");
 ["date", "loc", "progress"].forEach(function(k){
 if(patch[k]!= null && String(patch[k]).trim()!== "") st[k] = String(patch[k]).trim();
 });
@@ -34693,9 +34726,23 @@ if(it && st.items.indexOf(it) < 0) st.items.push(it);
 st.items = st.items.filter(function(x){ return x!== String(it).trim();});
 });
 if(patch.flags && typeof patch.flags === "object"){
-/* v37: AI 返回的 flags 键空间无界，逐轮累积会撑爆存储。限单轮 20 键、键名 40 字、值 200 字。 */
+/* v37: AI 返回的 flags 键空间无界，逐轮累积会撑爆存储。限单轮 20 键、键名 40 字、值 200 字。
+ * scout1: 权限为 none/read 的封存/蓝图/底牌/只读 flag 一律拦截并留痕。 */
 Object.keys(patch.flags).slice(0, 20).forEach(function(k){
 var key = String(k).slice(0, 40);
+if(typeof RP_ADJUDICATE !== "undefined" && RP_ADJUDICATE && typeof RP_ADJUDICATE.resolveFieldPolicy === "function"){
+  var fpol = RP_ADJUDICATE.resolveFieldPolicy("flags." + key, opts.policies, "restricted-write");
+  if(fpol && (fpol.access === "none" || fpol.access === "read")){
+    if(typeof RP_ADJUDICATE.recordAudit === "function"){
+      RP_ADJUDICATE.recordAudit({
+        scope: scope, channel: "trav-flags", path: "flags." + key, access: fpol.access,
+        decision: "rejected", reason: fpol.access === "none" ? "permission-none" : "permission-readonly",
+        detail: "禁止通过 <ws> flags 写入受保护字段", current: st.flags[key], proposed: patch.flags[k], finalValue: st.flags[key], evidence: ""
+      });
+    }
+    return;
+  }
+}
 var v = patch.flags[k];
 if(typeof v === "string" && v.length > 200) v = v.slice(0, 200);
 st.flags[key] = v;
@@ -35296,8 +35343,68 @@ var k = (e && (e.title || "") + "￨" + (e.content || e.rules || "")).slice(0, 2
 if(!seen[k]){ seen[k] = 1; wb2.push(e); }
 });
 wb = wb2;
-var loreRes = (P && wb.length) ? P.buildLore((P.loreForKnower ? P.loreForKnower(wb, trav.charName) : wb), recentText, Math.min(900, Math.floor(avail * 0.15))) : null;
+var __travStageIdx = (typeof ctx.currentStageIdx === "number" && isFinite(ctx.currentStageIdx)) ? ctx.currentStageIdx : null;
+if(__travStageIdx === null && trav.plotrunId && typeof RP_PLOTRUN !== "undefined"){
+  try{
+    var __pstK = RP_PLOTRUN.load(trav.plotrunId);
+    if(__pstK){
+      var __ssK = RP_PLOTRUN.allStages ? RP_PLOTRUN.allStages(__pstK.runId) : [];
+      var __siK = __ssK.findIndex(function(x){ return x && x.id === __pstK.stageId; });
+      if(__siK >= 0) __travStageIdx = __siK;
+    }
+  }catch(e){}
+}
+var __travPersp = (ctx.perspective && typeof ctx.perspective === "object") ? ctx.perspective : {
+  world: trav.worldId || trav.id, worldId: trav.worldId || trav.id,
+  characterIds: trav.charName ? [trav.charName] : [],
+  stageIdx: __travStageIdx, role: "character"
+};
+if(typeof __travPersp.stageIdx !== "number" && __travStageIdx !== null) __travPersp.stageIdx = __travStageIdx;
+var __travKf = { perspective: __travPersp, filtered: [], annotated: [] };
+var __travWbDiag = [];
+__travWbDiag._annotated = __travKf.annotated;
+var wbFiltered = (P && P.loreForKnower) ? P.loreForKnower(wb, trav.charName, __travPersp, __travWbDiag) : wb;
+__travWbDiag.forEach(function(d){
+  __travKf.filtered.push({kind: "worldbook", id: d.id, label: d.name || d.title || "", reason: d.reason, layer: d.layer || "direct"});
+});
+var loreRes = (P && wbFiltered.length) ? P.buildLore(wbFiltered, recentText, Math.min(900, Math.floor(avail * 0.15))) : null;
 if(loreRes && loreRes.text) add("「世界书」\n" + loreRes.text, 70);
+/* 封存后续幕与角色所知事件按视角过滤 */
+var __M = (typeof RP_MEM !== "undefined" && RP_MEM && RP_MEM.knowledgeAccess) ? RP_MEM : null;
+if(Array.isArray(ctx.plotStages) && ctx.plotStages.length){
+  var __psLines = [];
+  ctx.plotStages.forEach(function(s, si){
+    if(!s || typeof s !== "object") return;
+    var sIdx = typeof s.stageIdx === "number" ? s.stageIdx : si;
+    var acc = __M ? __M.knowledgeAccess({sealed: s.sealed === true, stageIdx: sIdx, knowledge: s.knowledge}, __travPersp)
+      : {ok: !(s.sealed === true || (__travStageIdx !== null && sIdx > __travStageIdx)), reason: "sealed-future", layer: "director"};
+    if(!acc.ok){
+      __travKf.filtered.push({kind: "plotStage", id: s.id || ("stage#" + sIdx), label: "后续幕#" + (sIdx + 1), reason: acc.reason, layer: acc.layer});
+      return;
+    }
+    var stt = String(s.title || ("第" + (sIdx + 1) + "幕")).trim();
+    var sms = String(s.summary || s.description || "").trim();
+    __psLines.push("- " + stt + (sms ? "：" + sms : ""));
+  });
+  if(__psLines.length) add("【当前可见幕次】\n" + __psLines.join("\n"), 7.5);
+}
+if(Array.isArray(ctx.plotEvents) && ctx.plotEvents.length){
+  var __peLines = [];
+  ctx.plotEvents.forEach(function(ev, ei){
+    if(!ev || typeof ev !== "object") return;
+    var acc = __M ? __M.knowledgeAccess(ev, __travPersp) : {ok: !ev.sealed, reason: "sealed-future", layer: "direct", source: ""};
+    if(!acc.ok){
+      __travKf.filtered.push({kind: "plotEvent", id: ev.id || ("event#" + ei), label: String(ev.text || ev.topic || "").slice(0, 40), reason: acc.reason, layer: acc.layer});
+      return;
+    }
+    var txt = String(ev.text || ((ev.topic || "") + (ev.state ? "——" + ev.state : ""))).trim();
+    if(!txt) return;
+    var ann = __M ? __M.annotateByKnowledge(txt, ev) : txt;
+    if(acc.layer === "heard" || acc.layer === "rumor") __travKf.annotated.push({kind: "plotEvent", id: ev.id || ei, label: txt.slice(0, 40), layer: acc.layer, source: acc.source || ""});
+    __peLines.push("- " + ann);
+  });
+  if(__peLines.length) add("【角色所知事件】（听闻与传闻仅代表消息来源，不得当作角色亲历事实）\n" + __peLines.join("\n"), 18);
+}
 var stTxt = "「当前世界状态」" + stateLine(st) +
 (st.progress? "\n剧情进度：" + st.progress: "") +
 (st.items.length? "\n随身物品：" + st.items.join("、"): "");
@@ -35410,6 +35517,7 @@ messages: pmsgs,
 stats: {maxCtx: maxCtx, avail: avail, sysTokens: pUsed, histTokens: hr.hUsed,
 histKept: hr.hist.length, histDropped: hr.hDropped, preset: "穿越", stPreset: stP.name},
 preview: pmsgs.map(function(mm){ return "[" + mm.role + "]\n" + mm.content; }).join("\n\n"),
+knowledgeFilter: __travKf
 };
 }
 
@@ -35435,6 +35543,7 @@ messages: messages,
 stats: {maxCtx: maxCtx, avail: avail, sysTokens: used, histTokens: hr2.hUsed,
 histKept: hr2.hist.length, histDropped: hr2.hDropped, preset: "穿越"},
 preview: sysParts.join("\n\n") + "\n\n" + post2,
+knowledgeFilter: __travKf
 };
 }
 
@@ -39010,9 +39119,18 @@ async function detectChanges(runId, name, history, callChat, cfg){
     changes.slice(0, 2).forEach(function(c){
       if(!c.a || !c.b || !c.summary) return;
       var k = relKey(c.a, c.b);
-      // 锁定的跳过
+      // 锁定的跳过并留痕
       var existing = dyn.find(function(d){ return relKey(d.a, d.b) === k; });
-      if(existing && existing.locked) return;
+      if(existing && existing.locked){
+        if(typeof RP_ADJUDICATE !== "undefined" && RP_ADJUDICATE && typeof RP_ADJUDICATE.recordAudit === "function"){
+          RP_ADJUDICATE.recordAudit({
+            scope: keyOf(runId, name), channel: "relations", path: "关系." + c.a + "-" + c.b,
+            access: "read", decision: "rejected", reason: "permission-readonly",
+            detail: "关系已锁定，拒绝模型改写", current: existing.summary, proposed: c.summary, finalValue: existing.summary, evidence: ""
+          });
+        }
+        return;
+      }
       var src = typeof RP_MEM !== "undefined" && RP_MEM.sourceRefForEntry
         ? RP_MEM.sourceRefForEntry(c, {sources: history.slice(-10)}, {
           from: history.slice(-10)[0] && (history.slice(-10)[0].mid || history.slice(-10)[0].id),
@@ -39058,11 +39176,75 @@ function setEnabled(on){
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 
+/* 受限关系变更提议入口：校验锁定(read) + 证据 + 数值幅度/范围(restricted-write)并留痕 */
+function proposeChange(runId, cardName, proposal, opts){
+  proposal = proposal || {};
+  opts = opts || {};
+  var a = String(proposal.a || "").trim(), b = String(proposal.b || "").trim();
+  var summary = String(proposal.summary || "").trim();
+  var scope = String(opts.scope || keyOf(runId, cardName));
+  var path = "关系." + (a || "?") + "-" + (b || "?");
+  var adj = (typeof RP_ADJUDICATE !== "undefined" && RP_ADJUDICATE) ? RP_ADJUDICATE : null;
+  var evidence = String(proposal.evidence || opts.evidence || "").trim();
+  function reject(reason, detail, access, curVal, propVal){
+    var rec = (adj && typeof adj.recordAudit === "function") ? adj.recordAudit({
+      scope: scope, channel: "relations", path: path, access: access || "restricted-write",
+      decision: "rejected", reason: reason, detail: detail || reason,
+      current: curVal, proposed: propVal, finalValue: curVal, evidence: evidence
+    }) : null;
+    return { ok: false, reason: reason, detail: detail || reason, auditEntry: rec };
+  }
+  if(!a || !b || !summary) return reject("invalid-proposal", "缺少关系双方或摘要", "restricted-write", null, proposal);
+  var dyn = getDyn(runId, cardName);
+  var k = relKey(a, b);
+  var existing = dyn.find(function(d){ return relKey(d.a, d.b) === k; });
+  if(existing && existing.locked){
+    return reject("permission-readonly", "该关系已被用户锁定（只读）", "read", existing.summary, summary);
+  }
+  if(adj && typeof adj.verifyEvidence === "function"){
+    var evRes = adj.verifyEvidence(evidence, opts.transcript);
+    if(!evRes.ok){
+      return reject(evRes.reason, evRes.reason === "missing-evidence" ? "关系变更缺少本轮对话证据" : "关系变更证据未出现在本轮原文中",
+        "restricted-write", existing ? existing.summary : "", summary);
+    }
+  } else if(evidence.replace(/\s+/g, "").length < 2){
+    return reject("missing-evidence", "关系变更缺少本轮对话证据", "restricted-write", existing ? existing.summary : "", summary);
+  }
+  var acceptedScore = null;
+  if((proposal.delta != null || proposal.value != null) && adj && typeof adj.validateFieldWrite === "function"){
+    var numPath = path + ".关系值";
+    var vr = adj.validateFieldWrite({
+      path: numPath,
+      op: proposal.delta != null ? "delta" : "replace",
+      value: proposal.delta != null ? proposal.delta : proposal.value,
+      delta: proposal.delta,
+      current: proposal.current != null ? proposal.current : (existing && typeof existing.score === "number" ? existing.score : 0),
+      evidence: evidence, channel: "relations"
+    }, { policies: opts.policies, transcript: opts.transcript, scope: scope });
+    if(!vr.ok) return { ok: false, reason: vr.reason, detail: vr.detail, auditEntry: vr.auditEntry };
+    acceptedScore = vr.acceptedValue;
+  }
+  if(existing){
+    existing.summary = summary;
+    existing.type = proposal.type || existing.type;
+    existing.evidence = evidence;
+    if(acceptedScore !== null) existing.score = acceptedScore;
+    existing.updated = Date.now();
+  }else{
+    var item = { a: a, b: b, summary: summary, type: proposal.type || "neutral", locked: false, updated: Date.now(), evidence: evidence };
+    if(acceptedScore !== null) item.score = acceptedScore;
+    dyn.push(item);
+  }
+  setDyn(runId, cardName, dyn);
+  return { ok: true, reason: "accepted", score: acceptedScore };
+}
+
 return {
   getDyn: getDyn,
   setDyn: setDyn, /* P1-9: 回溯时恢复动态关系快照 */
   merged: merged,
   detectChanges: detectChanges,
+  proposeChange: proposeChange,
   setLock: setLock,
   isLocked: isLocked,
   setEnabled: setEnabled
@@ -47397,16 +47579,342 @@ var RP_ADJUDICATE = (function () {
     var t = str.trim();
     return { num: parseFloat(m[1]), isDelta: t.charAt(0) === "+" || t.charAt(0) === "-" };
   }
+  var FIELD_ACCESS = { NONE: "none", READ: "read", RESTRICTED_WRITE: "restricted-write" };
+  var AUDIT_STORAGE_KEY = "nd_field_audit_v1";
+  var AUDIT_MAX = 100;
+  var _memAudit = [];
+  var _auditSeq = 0;
+
+  var NONE_PATH_RE = /(?:封存|后续幕|未来蓝图|蓝图|底牌|隐藏真相|反派意图|未解锁伏笔|导演私密|sealed|future_act|blueprint|secret_card|trump_card|hidden_truth|villain_intent|unrevealed|director_only|gm_secret)/i;
+  var READ_PATH_RE = /(?:当前幕|剧情阶段|关系阶段|角色身份|已揭晓|只读|act_title|relation_stage|story_stage|readonly|locked)/i;
+  var REL_NUM_PATH_RE = /(?:好感度?|信任度?|亲密度?|敬意|敌意|怀疑度?|亏欠|裂痕|关系值|关系分|羁绊|声望|favor|trust|affection|intimacy|respect|hostility|suspicion|debt|bond|reputation)/i;
+
+  function _normPath(p) {
+    var s = String(p == null ? "" : p).trim();
+    if (!s) return "";
+    if (s.charAt(0) === "/") {
+      s = s.replace(/^\/+/, "").split("/").filter(Boolean)
+        .map(function (x) { return x.replace(/~1/g, "/").replace(/~0/g, "~"); }).join(".");
+    }
+    if (s.indexOf("stat_data.") === 0) s = s.slice(10);
+    return s;
+  }
+  function _unsafeKey(k) {
+    k = String(k == null ? "" : k);
+    return k === "__proto__" || k === "constructor" || k === "prototype";
+  }
+  function _loadAudit() {
+    try {
+      if (typeof localStorage !== "undefined") {
+        var raw = localStorage.getItem(AUDIT_STORAGE_KEY);
+        if (raw) {
+          var arr = JSON.parse(raw);
+          if (Array.isArray(arr)) { _memAudit = arr.slice(-AUDIT_MAX); return _memAudit; }
+        }
+      }
+    } catch (e) {}
+    return _memAudit;
+  }
+  function _saveAudit(list) {
+    _memAudit = list.slice(-AUDIT_MAX);
+    try {
+      if (typeof localStorage !== "undefined") {
+        localStorage.setItem(AUDIT_STORAGE_KEY, JSON.stringify(_memAudit));
+      }
+    } catch (e) {}
+  }
+  function recordAudit(entry) {
+    if (!entry || typeof entry !== "object") return null;
+    var list = _loadAudit().slice();
+    var rec = {
+      id: "fa" + Date.now().toString(36) + (++_auditSeq).toString(36),
+      ts: Date.now(),
+      scope: String(entry.scope || ""),
+      channel: String(entry.channel || "field"),
+      path: _normPath(entry.path || ""),
+      access: String(entry.access || ""),
+      decision: String(entry.decision || "rejected"),
+      reason: String(entry.reason || ""),
+      detail: String(entry.detail || "").slice(0, 160),
+      current: entry.current !== undefined ? entry.current : null,
+      proposed: entry.proposed !== undefined ? entry.proposed : null,
+      finalValue: entry.finalValue !== undefined ? entry.finalValue : null,
+      evidence: String(entry.evidence || "").slice(0, 160)
+    };
+    list.push(rec);
+    _saveAudit(list);
+    return rec;
+  }
+  function getAuditLog(filter) {
+    var list = _loadAudit().slice();
+    if (!filter || typeof filter !== "object") return list;
+    return list.filter(function (x) {
+      if (filter.scope && x.scope !== filter.scope) return false;
+      if (filter.decision && x.decision !== filter.decision) return false;
+      if (filter.reason && x.reason !== filter.reason) return false;
+      if (filter.path && x.path !== _normPath(filter.path)) return false;
+      return true;
+    });
+  }
+  function clearAuditLog(scope) {
+    if (!scope) {
+      _saveAudit([]);
+      return;
+    }
+    var keep = _loadAudit().filter(function (x) { return x.scope !== scope; });
+    _saveAudit(keep);
+  }
+
+  function _normalizeAccess(a) {
+    var s = String(a == null ? "" : a).trim().toLowerCase();
+    if (s === "none" || s === "hidden" || s === "sealed" || s === "director") return FIELD_ACCESS.NONE;
+    if (s === "read" || s === "readonly" || s === "read-only") return FIELD_ACCESS.READ;
+    if (s === "restricted-write" || s === "restricted" || s === "write") return FIELD_ACCESS.RESTRICTED_WRITE;
+    return "";
+  }
+  function _matchRuleKey(path, pattern) {
+    var p = _normPath(path), pat = _normPath(pattern);
+    if (!pat) return false;
+    if (pat === p) return true;
+    if (pat.indexOf("*.") === 0) {
+      var suf = pat.slice(2);
+      return p === suf || p.slice(-suf.length - 1) === "." + suf;
+    }
+    if (pat.slice(-2) === ".*") {
+      var pre = pat.slice(0, -2);
+      return p === pre || p.indexOf(pre + ".") === 0;
+    }
+    return false;
+  }
+  function resolveFieldPolicy(path, customPolicies, defaultAccess) {
+    var p = _normPath(path);
+    var custom = null;
+    if (customPolicies && typeof customPolicies === "object") {
+      if (Object.prototype.hasOwnProperty.call(customPolicies, p)) {
+        custom = customPolicies[p];
+      } else {
+        var keys = Object.keys(customPolicies);
+        for (var i = 0; i < keys.length; i++) {
+          if (_matchRuleKey(p, keys[i])) { custom = customPolicies[keys[i]]; break; }
+        }
+      }
+    }
+    if (custom != null) {
+      var co = typeof custom === "string" ? { access: custom } : custom;
+      var ca = _normalizeAccess(co.access) || FIELD_ACCESS.READ;
+      return {
+        path: p,
+        access: ca,
+        min: isFinite(Number(co.min)) ? Number(co.min) : (ca === FIELD_ACCESS.RESTRICTED_WRITE ? 0 : null),
+        max: isFinite(Number(co.max)) ? Number(co.max) : (ca === FIELD_ACCESS.RESTRICTED_WRITE ? 100 : null),
+        maxDelta: isFinite(Number(co.maxDelta)) ? Math.abs(Number(co.maxDelta)) : (ca === FIELD_ACCESS.RESTRICTED_WRITE ? TEXT_CAP : null),
+        requireEvidence: co.requireEvidence !== undefined ? !!co.requireEvidence : (ca === FIELD_ACCESS.RESTRICTED_WRITE),
+        allowedValues: Array.isArray(co.allowedValues) ? co.allowedValues.slice() : (Array.isArray(co.enum) ? co.enum.slice() : null),
+        explicit: true
+      };
+    }
+    var segs = p.split(".");
+    var leaf = segs[segs.length - 1] || p;
+    if (NONE_PATH_RE.test(p)) {
+      return { path: p, access: FIELD_ACCESS.NONE, min: null, max: null, maxDelta: null, requireEvidence: false, allowedValues: null, explicit: false };
+    }
+    if (READ_PATH_RE.test(p)) {
+      return { path: p, access: FIELD_ACCESS.READ, min: null, max: null, maxDelta: null, requireEvidence: false, allowedValues: null, explicit: false };
+    }
+    if (REL_NUM_PATH_RE.test(leaf) || REL_NUM_PATH_RE.test(p)) {
+      return { path: p, access: FIELD_ACCESS.RESTRICTED_WRITE, min: 0, max: 100, maxDelta: TEXT_CAP, requireEvidence: true, allowedValues: null, explicit: false };
+    }
+    var defAcc = _normalizeAccess(defaultAccess) || FIELD_ACCESS.READ;
+    return {
+      path: p,
+      access: defAcc,
+      min: null,
+      max: null,
+      maxDelta: defAcc === FIELD_ACCESS.RESTRICTED_WRITE ? TEXT_CAP : null,
+      requireEvidence: defAcc === FIELD_ACCESS.RESTRICTED_WRITE,
+      allowedValues: null,
+      explicit: false
+    };
+  }
+
+  function _normEvidenceText(s) {
+    return String(s == null ? "" : s).replace(/\s+/g, "").trim();
+  }
+  function verifyEvidence(evidence, transcript) {
+    var ev = String(evidence == null ? "" : evidence).trim();
+    var evNorm = _normEvidenceText(ev);
+    if (evNorm.length < 2) return { ok: false, reason: "missing-evidence" };
+    if (transcript != null && String(transcript).trim() !== "") {
+      var trNorm = _normEvidenceText(transcript);
+      if (trNorm.indexOf(evNorm) < 0) return { ok: false, reason: "fabricated-evidence" };
+    }
+    return { ok: true, reason: "verified" };
+  }
+
+  /* 通用状态字段写入校验（none / read / restricted-write）：
+   * proposal: { path, op, value, delta, current, evidence, channel }
+   * opts: { policies, transcript, defaultAccess, clampOnExceed, scope, recordAudit, schema } */
+  function validateFieldWrite(proposal, opts) {
+    proposal = proposal || {};
+    opts = opts || {};
+    var path = _normPath(proposal.path || "");
+    var policy = resolveFieldPolicy(path, opts.policies || (opts.schema && opts.schema.permissions), opts.defaultAccess);
+    /* schema.bounds 若存在则覆盖默认范围 */
+    if (opts.schema && opts.schema.bounds && opts.schema.bounds[path]) {
+      var sb = opts.schema.bounds[path];
+      if (isFinite(Number(sb.min))) policy.min = Number(sb.min);
+      if (isFinite(Number(sb.max))) policy.max = Number(sb.max);
+    }
+    var cur = proposal.current;
+    var op = String(proposal.op || "replace").toLowerCase();
+    var proposedVal = proposal.value;
+    if (op === "delta") {
+      var d0 = Number(proposal.delta != null ? proposal.delta : proposal.value);
+      var base0 = (cur == null || cur === "" || !isFinite(Number(cur))) ? 0 : Number(cur);
+      proposedVal = isFinite(d0) ? (base0 + d0) : NaN;
+    }
+    var evidence = String(proposal.evidence != null ? proposal.evidence : (opts.evidence != null ? opts.evidence : "")).trim();
+    var scope = String(opts.scope || opts.auditScope || "");
+    var channel = String(proposal.channel || opts.channel || "field");
+    var doAudit = opts.recordAudit !== false;
+
+    function reject(reason, detail) {
+      var rec = doAudit ? recordAudit({
+        scope: scope, channel: channel, path: path, access: policy.access,
+        decision: "rejected", reason: reason, detail: detail || reason,
+        current: cur, proposed: proposedVal, finalValue: cur, evidence: evidence
+      }) : null;
+      return {
+        ok: false, access: policy.access, path: path, current: cur, proposed: proposedVal,
+        acceptedValue: cur, delta: 0, reason: reason, detail: detail || reason,
+        evidence: evidence, auditEntry: rec
+      };
+    }
+
+    if (!path) return reject("invalid-path", "字段路径为空");
+    if (policy.access === FIELD_ACCESS.NONE) {
+      return reject("permission-none", "字段权限为 none（模型不可见、禁止写入）");
+    }
+    if (policy.access === FIELD_ACCESS.READ) {
+      return reject("permission-readonly", "字段权限为 read（只读，禁止模型修改）");
+    }
+    /* restricted-write: 校验证据 -> 类型/枚举 -> 单轮幅度 -> 范围 */
+    if (policy.requireEvidence) {
+      var evRes = verifyEvidence(evidence, opts.transcript);
+      if (!evRes.ok) {
+        return reject(evRes.reason, evRes.reason === "missing-evidence" ? "缺少本轮对话证据" : "提议证据未出现在本轮对话原文中");
+      }
+    }
+    if (policy.allowedValues && policy.allowedValues.length) {
+      if (policy.allowedValues.indexOf(proposedVal) < 0 && policy.allowedValues.indexOf(String(proposedVal)) < 0) {
+        return reject("invalid-enum", "提议值不在允许枚举内");
+      }
+    }
+    var isNumericField = (policy.min !== null || policy.max !== null || policy.maxDelta !== null ||
+      op === "delta" || typeof cur === "number" || typeof proposedVal === "number");
+    var finalVal = proposedVal;
+    var delta = 0;
+    var clamped = false;
+    if (isNumericField) {
+      var numProp = Number(proposedVal);
+      if (!isFinite(numProp)) return reject("invalid-value", "数值字段收到非法数字");
+      var numCur = (cur == null || cur === "" || !isFinite(Number(cur))) ? 0 : Number(cur);
+      delta = numProp - numCur;
+      if (policy.maxDelta !== null && Math.abs(delta) > policy.maxDelta) {
+        if (opts.clampOnExceed) {
+          delta = delta > 0 ? policy.maxDelta : -policy.maxDelta;
+          finalVal = numCur + delta;
+          clamped = true;
+        } else {
+          return reject("delta-exceeded", "单轮变动幅度 " + delta + " 超过上限 ±" + policy.maxDelta);
+        }
+      }
+      if (policy.min !== null && finalVal < policy.min) {
+        if (opts.clampOnExceed) { finalVal = policy.min; delta = finalVal - numCur; clamped = true; }
+        else return reject("out-of-range", "目标值 " + finalVal + " 低于下限 " + policy.min);
+      }
+      if (policy.max !== null && finalVal > policy.max) {
+        if (opts.clampOnExceed) { finalVal = policy.max; delta = finalVal - numCur; clamped = true; }
+        else return reject("out-of-range", "目标值 " + finalVal + " 高于上限 " + policy.max);
+      }
+    }
+    var recOk = (doAudit && (clamped || opts.recordAccepted !== false)) ? recordAudit({
+      scope: scope, channel: channel, path: path, access: policy.access,
+      decision: clamped ? "clamped" : "accepted",
+      reason: clamped ? "clamped-to-policy" : "accepted",
+      detail: clamped ? "超幅/越界已按规则裁定" : "通过受限写校验",
+      current: cur, proposed: proposedVal, finalValue: finalVal, evidence: evidence
+    }) : null;
+    return {
+      ok: true, access: policy.access, path: path, current: cur, proposed: proposedVal,
+      acceptedValue: finalVal, delta: delta, clamped: clamped,
+      reason: clamped ? "clamped-to-policy" : "accepted",
+      detail: clamped ? "已裁定" : "通过", evidence: evidence, auditEntry: recOk
+    };
+  }
+
+  /* 注入侧权限过滤：彻底剥离 none 字段，标记 read / restricted-write 字段 */
+  function filterStateForPrompt(obj, opts) {
+    opts = opts || {};
+    var policies = opts.policies || (opts.schema && opts.schema.permissions) || null;
+    var defaultAccess = opts.defaultAccess || FIELD_ACCESS.READ;
+    var hidden = [], readOnly = [], restricted = [];
+    function walk(node, prefix) {
+      if (!node || typeof node !== "object" || Array.isArray(node)) return node;
+      var out = {};
+      var keys = Object.keys(node);
+      for (var i = 0; i < keys.length; i++) {
+        var k = keys[i];
+        if (_unsafeKey(k)) continue;
+        var path = prefix ? (prefix + "." + k) : k;
+        var pol = resolveFieldPolicy(path, policies, defaultAccess);
+        if (pol.access === FIELD_ACCESS.NONE) {
+          hidden.push({ path: path, reason: "permission-none" });
+          continue;
+        }
+        var v = node[k];
+        if (v && typeof v === "object" && !Array.isArray(v)) {
+          var sub = walk(v, path);
+          if (sub && Object.keys(sub).length) out[k] = sub;
+        } else {
+          out[k] = v;
+          if (pol.access === FIELD_ACCESS.READ) readOnly.push(path);
+          else if (pol.access === FIELD_ACCESS.RESTRICTED_WRITE) {
+            restricted.push({ path: path, min: pol.min, max: pol.max, maxDelta: pol.maxDelta, requireEvidence: pol.requireEvidence });
+          }
+        }
+      }
+      return out;
+    }
+    var visible = (obj && typeof obj === "object" && !Array.isArray(obj)) ? walk(obj, "") : {};
+    return { visible: visible, hidden: hidden, readOnly: readOnly, restricted: restricted };
+  }
+
   function sanitizeZone(zone, opts) {
     var out = {};
     if (!zone || typeof zone !== "object") return out;
     opts = opts || {};
     var favorOf = typeof opts.favorOf === "function" ? opts.favorOf : function () { return 0; };
     var ledger = opts.ledger || null;
+    var scope = String(opts.auditScope || opts.scope || "");
+    var zoneEvidence = String(zone["证据"] || zone.evidence || opts.evidence || "").trim();
     var want = {}; /* name -> 期望增量合计 */
     Object.keys(zone).forEach(function (key) {
+      if (key === "证据" || key === "evidence") return;
       var name = parseZoneKey(key);
-      if (name === null) return;
+      if (name === null) {
+        /* 企图在 <status> 中写 none/read 关键字段时拦截留痕 */
+        var pol = resolveFieldPolicy(key, opts.policies, null);
+        if (pol.access === FIELD_ACCESS.NONE || pol.access === FIELD_ACCESS.READ) {
+          var rejRec = recordAudit({
+            scope: scope, channel: "status-zone", path: key, access: pol.access,
+            decision: "rejected", reason: pol.access === FIELD_ACCESS.NONE ? "permission-none" : "permission-readonly",
+            detail: "status 区块不允许修改该权限字段", current: null, proposed: zone[key], finalValue: null, evidence: zoneEvidence
+          });
+          if (Array.isArray(opts.rejected) && rejRec) opts.rejected.push(rejRec);
+        }
+        return;
+      }
       if (name === "") { if (!opts.defaultTarget) return; name = opts.defaultTarget; }
       var p = extractNum(zone[key]);
       if (!p) return;
@@ -47414,9 +47922,32 @@ var RP_ADJUDICATE = (function () {
       want[name] = (want[name] || 0) + delta;
     });
     Object.keys(want).forEach(function (name) {
+      var cur = favorOf(name) || 0;
+      var rawDelta = want[name];
+      if (opts.requireEvidence || zoneEvidence) {
+        var evCheck = verifyEvidence(zoneEvidence, opts.transcript);
+        if (!evCheck.ok) {
+          var rEv = recordAudit({
+            scope: scope, channel: "status-zone", path: "角色状态." + name + ".好感", access: FIELD_ACCESS.RESTRICTED_WRITE,
+            decision: "rejected", reason: evCheck.reason, detail: "好感变更未通过证据校验",
+            current: cur, proposed: cur + rawDelta, finalValue: cur, evidence: zoneEvidence
+          });
+          if (Array.isArray(opts.rejected) && rEv) opts.rejected.push(rEv);
+          return;
+        }
+      }
       var res = ledger
-        ? ledger.propose({ name: name, current: favorOf(name) || 0, delta: want[name], source: "text", milestone: false })
-        : { delta: Math.max(-TEXT_CAP, Math.min(TEXT_CAP, Math.round(want[name]))) };
+        ? ledger.propose({ name: name, current: cur, delta: rawDelta, source: "text", milestone: false })
+        : { delta: Math.max(-TEXT_CAP, Math.min(TEXT_CAP, Math.round(rawDelta))), value: clamp100(cur + Math.max(-TEXT_CAP, Math.min(TEXT_CAP, Math.round(rawDelta)))) };
+      if (Math.round(rawDelta) !== res.delta) {
+        recordAudit({
+          scope: scope, channel: "status-zone", path: "角色状态." + name + ".好感", access: FIELD_ACCESS.RESTRICTED_WRITE,
+          decision: "clamped", reason: Math.abs(rawDelta) > TEXT_CAP ? "delta-exceeded" : "stage-gate",
+          detail: "提议增量 " + Math.round(rawDelta) + " 裁定为 " + res.delta,
+          current: cur, proposed: cur + Math.round(rawDelta), finalValue: res.value != null ? res.value : cur + res.delta,
+          evidence: zoneEvidence
+        });
+      }
       if (res.delta) out[name + "好感"] = (res.delta > 0 ? "+" : "") + res.delta;
     });
     return out;
@@ -47425,8 +47956,12 @@ var RP_ADJUDICATE = (function () {
   return {
     THRESHOLDS: THRESHOLDS, STAGES: STAGES,
     TEXT_CAP: TEXT_CAP, EVENT_CAP: EVENT_CAP, RELEASE_AT: RELEASE_AT,
+    FIELD_ACCESS: FIELD_ACCESS,
     stageOf: stageOf, stageIndexOf: stageIndexOf, stageName: stageName,
-    createLedger: createLedger, sanitizeZone: sanitizeZone
+    createLedger: createLedger, sanitizeZone: sanitizeZone,
+    resolveFieldPolicy: resolveFieldPolicy, verifyEvidence: verifyEvidence,
+    validateFieldWrite: validateFieldWrite, filterStateForPrompt: filterStateForPrompt,
+    recordAudit: recordAudit, getAuditLog: getAuditLog, clearAuditLog: clearAuditLog
   };
 })();
 
@@ -47640,7 +48175,10 @@ var RP_WIRING = (function () {
         zoneStatus = RP_ADJ.sanitizeZone(zoneStatus, {
           defaultTarget: ctx.name || undefined,
           favorOf: function (n) { return engine.favorOf(n); },
-          ledger: led
+          ledger: led,
+          auditScope: key,
+          transcript: [ctx.userText || "", ctx.cleanText || ""].filter(Boolean).join("\n"),
+          requireEvidence: !!ctx.requireEvidence
         });
         persistLedger(key);
       }
@@ -47959,10 +48497,18 @@ var RP_WIRING = (function () {
           chatMode: opts.chatMode || "", members: opts.members, travId: opts.travId || ""});
       }
     } catch (_es) {}
+    var __varRejected = [];
     try {
       if (typeof RP_VARS !== "undefined" && RP_VARS && typeof RP_VARS.applyReply === "function" && typeof rawText === "string") {
-        var __ar = RP_VARS.applyReply(rawText, { runId: opts.runId || "", name: opts.name || "", scope: __varScope, schema: __varSchema });
+        var __vTranscript = [opts.userText || "", rawText.replace(/<(?:updatevariable|update|status|scene|cg|diary|actions|check)\b[^>]*>[\s\S]*?<\/(?:updatevariable|update|status|scene|cg|diary|actions|check)>/gi, "")].filter(Boolean).join("\n");
+        var __ar = RP_VARS.applyReply(rawText, {
+          runId: opts.runId || "", name: opts.name || "", scope: __varScope, schema: __varSchema,
+          permissions: opts.permissions || (__varSchema && __varSchema.permissions),
+          enforcePermissions: opts.enforcePermissions,
+          transcript: __vTranscript
+        });
         if (__ar && __ar.scope) __varScope = __ar.scope;
+        if (__ar && Array.isArray(__ar.rejected) && __ar.rejected.length) __varRejected = __ar.rejected;
         if (__ar && __ar.changed && typeof RP_VARS.routeNotice === "function") {
           var __wb = (__card && __card.worldbook) || null;
           if (__wb) __varNotice = RP_VARS.routeNotice(__ar.vars, __wb, __varScope, opts.runId || "", __varSchema);
@@ -47970,7 +48516,10 @@ var RP_WIRING = (function () {
       }
     } catch (e) { console.warn("[fusheng]", e && e.message || e); }
     function __withVar(p) {
-      if (__varNotice && p) { p.notices = (p.notices || []).concat([__varNotice]); }
+      if (p) {
+        if (__varNotice) { p.notices = (p.notices || []).concat([__varNotice]); }
+        if (__varRejected.length) { p.varRejected = __varRejected; }
+      }
       return p;
     }
     function __withBgm(p) {
@@ -47988,6 +48537,7 @@ var RP_WIRING = (function () {
     }
     var ctx = {
       runId: opts.runId || "", name: opts.name || "", rawText: rawText,
+      userText: opts.userText || "", requireEvidence: !!opts.requireEvidence,
       skipFavor: !!opts.skipFavor,
       revertFavor: Array.isArray(opts.revertFavor) ? opts.revertFavor : []
     };

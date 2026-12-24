@@ -102,9 +102,18 @@ async function detectChanges(runId, name, history, callChat, cfg){
     changes.slice(0, 2).forEach(function(c){
       if(!c.a || !c.b || !c.summary) return;
       var k = relKey(c.a, c.b);
-      // 锁定的跳过
+      // 锁定的跳过并留痕
       var existing = dyn.find(function(d){ return relKey(d.a, d.b) === k; });
-      if(existing && existing.locked) return;
+      if(existing && existing.locked){
+        if(typeof RP_ADJUDICATE !== "undefined" && RP_ADJUDICATE && typeof RP_ADJUDICATE.recordAudit === "function"){
+          RP_ADJUDICATE.recordAudit({
+            scope: keyOf(runId, name), channel: "relations", path: "关系." + c.a + "-" + c.b,
+            access: "read", decision: "rejected", reason: "permission-readonly",
+            detail: "关系已锁定，拒绝模型改写", current: existing.summary, proposed: c.summary, finalValue: existing.summary, evidence: ""
+          });
+        }
+        return;
+      }
       var src = typeof RP_MEM !== "undefined" && RP_MEM.sourceRefForEntry
         ? RP_MEM.sourceRefForEntry(c, {sources: history.slice(-10)}, {
           from: history.slice(-10)[0] && (history.slice(-10)[0].mid || history.slice(-10)[0].id),
@@ -150,11 +159,75 @@ function setEnabled(on){
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 
+/* 受限关系变更提议入口：校验锁定(read) + 证据 + 数值幅度/范围(restricted-write)并留痕 */
+function proposeChange(runId, cardName, proposal, opts){
+  proposal = proposal || {};
+  opts = opts || {};
+  var a = String(proposal.a || "").trim(), b = String(proposal.b || "").trim();
+  var summary = String(proposal.summary || "").trim();
+  var scope = String(opts.scope || keyOf(runId, cardName));
+  var path = "关系." + (a || "?") + "-" + (b || "?");
+  var adj = (typeof RP_ADJUDICATE !== "undefined" && RP_ADJUDICATE) ? RP_ADJUDICATE : null;
+  var evidence = String(proposal.evidence || opts.evidence || "").trim();
+  function reject(reason, detail, access, curVal, propVal){
+    var rec = (adj && typeof adj.recordAudit === "function") ? adj.recordAudit({
+      scope: scope, channel: "relations", path: path, access: access || "restricted-write",
+      decision: "rejected", reason: reason, detail: detail || reason,
+      current: curVal, proposed: propVal, finalValue: curVal, evidence: evidence
+    }) : null;
+    return { ok: false, reason: reason, detail: detail || reason, auditEntry: rec };
+  }
+  if(!a || !b || !summary) return reject("invalid-proposal", "缺少关系双方或摘要", "restricted-write", null, proposal);
+  var dyn = getDyn(runId, cardName);
+  var k = relKey(a, b);
+  var existing = dyn.find(function(d){ return relKey(d.a, d.b) === k; });
+  if(existing && existing.locked){
+    return reject("permission-readonly", "该关系已被用户锁定（只读）", "read", existing.summary, summary);
+  }
+  if(adj && typeof adj.verifyEvidence === "function"){
+    var evRes = adj.verifyEvidence(evidence, opts.transcript);
+    if(!evRes.ok){
+      return reject(evRes.reason, evRes.reason === "missing-evidence" ? "关系变更缺少本轮对话证据" : "关系变更证据未出现在本轮原文中",
+        "restricted-write", existing ? existing.summary : "", summary);
+    }
+  } else if(evidence.replace(/\s+/g, "").length < 2){
+    return reject("missing-evidence", "关系变更缺少本轮对话证据", "restricted-write", existing ? existing.summary : "", summary);
+  }
+  var acceptedScore = null;
+  if((proposal.delta != null || proposal.value != null) && adj && typeof adj.validateFieldWrite === "function"){
+    var numPath = path + ".关系值";
+    var vr = adj.validateFieldWrite({
+      path: numPath,
+      op: proposal.delta != null ? "delta" : "replace",
+      value: proposal.delta != null ? proposal.delta : proposal.value,
+      delta: proposal.delta,
+      current: proposal.current != null ? proposal.current : (existing && typeof existing.score === "number" ? existing.score : 0),
+      evidence: evidence, channel: "relations"
+    }, { policies: opts.policies, transcript: opts.transcript, scope: scope });
+    if(!vr.ok) return { ok: false, reason: vr.reason, detail: vr.detail, auditEntry: vr.auditEntry };
+    acceptedScore = vr.acceptedValue;
+  }
+  if(existing){
+    existing.summary = summary;
+    existing.type = proposal.type || existing.type;
+    existing.evidence = evidence;
+    if(acceptedScore !== null) existing.score = acceptedScore;
+    existing.updated = Date.now();
+  }else{
+    var item = { a: a, b: b, summary: summary, type: proposal.type || "neutral", locked: false, updated: Date.now(), evidence: evidence };
+    if(acceptedScore !== null) item.score = acceptedScore;
+    dyn.push(item);
+  }
+  setDyn(runId, cardName, dyn);
+  return { ok: true, reason: "accepted", score: acceptedScore };
+}
+
 return {
   getDyn: getDyn,
   setDyn: setDyn, /* P1-9: 回溯时恢复动态关系快照 */
   merged: merged,
   detectChanges: detectChanges,
+  proposeChange: proposeChange,
   setLock: setLock,
   isLocked: isLocked,
   setEnabled: setEnabled

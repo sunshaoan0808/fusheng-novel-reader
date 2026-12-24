@@ -2173,6 +2173,7 @@ async function send(runId, name, text, opts){
     worldbook: promptWorldbook(run, runId, card, name, ((typeof effectiveChapterIdxOf === "function" ? effectiveChapterIdxOf(run, opts) : -1) >= 0 ? effectiveChapterIdxOf(run, opts) : null)), relations: (typeof AGENT_RELATIONS !== "undefined" ? AGENT_RELATIONS.merged(runId, (typeof relationsAt === "function" ? relationsAt(run, (typeof keyEventsCutOf === "function" ? keyEventsCutOf(run, opts) : 1)) : run.relations), name) : run.relations),
     memory: memPrompt, memTasks: memTasks, emotionText: opts.emotionText || "", epistemicText: opts.epistemicText || "",
     memBudgeted: memCtxFor(runId, name, card, run.novel, temporal, text, apex, null, h),
+    perspective: {world: runId, worldId: runId, characterIds: [name]},
     arc: arcText,
     keyEventsStage: (typeof keyEventsStageOf === "function" ? keyEventsStageOf(run, opts) : "early"),
     keyEventsCut: (typeof keyEventsCutOf === "function" ? keyEventsCutOf(run, opts) : 1),
@@ -2391,7 +2392,7 @@ async function send(runId, name, text, opts){
   try{
     if(typeof RP_WIRING !== "undefined"){
       wireRes = await RP_WIRING.settleReply(reply, {runId: runId, name: name,
-        varScope: varScopeFor(card, runId, name, "single")});
+        userText: text, varScope: varScopeFor(card, runId, name, "single")});
       if(wireRes && wireRes.cleanText && wireRes.cleanText !== reply) reply = wireRes.cleanText;
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -2653,6 +2654,7 @@ async function regenerate(runId, name, opts){
     memory: RP_MEM.renderBudgeted ? "" : RP_MEM.renderPrompt(mem),
     memTasks: RP_TASKS.renderPrompt(runId, name, lastUserText),
     memBudgeted: memCtxFor(runId, name, card, run.novel, temporalRe, lastUserText, apexRe, null, h.slice(0, upto)),
+    perspective: {world: runId, worldId: runId, characterIds: [name]},
     arc: arcTextRe,
     keyEventsStage: (typeof keyEventsStageOf === "function" ? keyEventsStageOf(run, opts) : "early"),
     keyEventsCut: (typeof keyEventsCutOf === "function" ? keyEventsCutOf(run, opts) : 1),
@@ -2998,6 +3000,7 @@ async function genOneSpeaker(runId, run, members, speaker, text, h, opts, budget
     memTasks: RP_TASKS.renderPrompt(groupMemRunId, speaker, text),
     memBudgeted: memCtxFor(groupMemRunId, speaker, activeCard, run.novel, temporalSpk, text, apexSpk,
       {world: runId, worldId: runId, characterIds: [speaker]}, regenHist),
+    perspective: {world: runId, worldId: runId, characterIds: [speaker]},
     arc: arcTextSpk,
     keyEventsStage: (typeof keyEventsStageOf === "function" ? keyEventsStageOf(run, opts) : "early"),
     keyEventsCut: (typeof keyEventsCutOf === "function" ? keyEventsCutOf(run, opts) : 1),
@@ -3702,9 +3705,9 @@ async function sendTraverse(travId, text, opts){
   var parsed = RP_TRAVERSE.parseWsBlock(reply);
   if(parsed.patch){
     var st = RP_TRAVERSE.getState(travId);
-    /* ws favor 先过裁定层（一二期遗留收编），裁定值才合并落账 */
-    if(RP_TRAVERSE.adjudicateFavor) parsed.patch = RP_TRAVERSE.adjudicateFavor(travId, st, parsed.patch);
-    RP_TRAVERSE.saveState(travId, RP_TRAVERSE.mergeState(st, parsed.patch));
+    /* ws favor 先过裁定层（一二期遗留收编 + scout1 审计留痕），裁定值才合并落账 */
+    if(RP_TRAVERSE.adjudicateFavor) parsed.patch = RP_TRAVERSE.adjudicateFavor(travId, st, parsed.patch, {replyText: parsed.clean || reply, userText: text, scope: "trav:" + travId});
+    RP_TRAVERSE.saveState(travId, RP_TRAVERSE.mergeState(st, parsed.patch, {scope: "trav:" + travId}));
   }
   reply = parsed.clean || reply;
 

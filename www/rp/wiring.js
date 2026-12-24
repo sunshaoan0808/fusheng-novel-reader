@@ -203,7 +203,10 @@ var RP_WIRING = (function () {
         zoneStatus = RP_ADJ.sanitizeZone(zoneStatus, {
           defaultTarget: ctx.name || undefined,
           favorOf: function (n) { return engine.favorOf(n); },
-          ledger: led
+          ledger: led,
+          auditScope: key,
+          transcript: [ctx.userText || "", ctx.cleanText || ""].filter(Boolean).join("\n"),
+          requireEvidence: !!ctx.requireEvidence
         });
         persistLedger(key);
       }
@@ -522,10 +525,18 @@ var RP_WIRING = (function () {
           chatMode: opts.chatMode || "", members: opts.members, travId: opts.travId || ""});
       }
     } catch (_es) {}
+    var __varRejected = [];
     try {
       if (typeof RP_VARS !== "undefined" && RP_VARS && typeof RP_VARS.applyReply === "function" && typeof rawText === "string") {
-        var __ar = RP_VARS.applyReply(rawText, { runId: opts.runId || "", name: opts.name || "", scope: __varScope, schema: __varSchema });
+        var __vTranscript = [opts.userText || "", rawText.replace(/<(?:updatevariable|update|status|scene|cg|diary|actions|check)\b[^>]*>[\s\S]*?<\/(?:updatevariable|update|status|scene|cg|diary|actions|check)>/gi, "")].filter(Boolean).join("\n");
+        var __ar = RP_VARS.applyReply(rawText, {
+          runId: opts.runId || "", name: opts.name || "", scope: __varScope, schema: __varSchema,
+          permissions: opts.permissions || (__varSchema && __varSchema.permissions),
+          enforcePermissions: opts.enforcePermissions,
+          transcript: __vTranscript
+        });
         if (__ar && __ar.scope) __varScope = __ar.scope;
+        if (__ar && Array.isArray(__ar.rejected) && __ar.rejected.length) __varRejected = __ar.rejected;
         if (__ar && __ar.changed && typeof RP_VARS.routeNotice === "function") {
           var __wb = (__card && __card.worldbook) || null;
           if (__wb) __varNotice = RP_VARS.routeNotice(__ar.vars, __wb, __varScope, opts.runId || "", __varSchema);
@@ -533,7 +544,10 @@ var RP_WIRING = (function () {
       }
     } catch (e) { console.warn("[fusheng]", e && e.message || e); }
     function __withVar(p) {
-      if (__varNotice && p) { p.notices = (p.notices || []).concat([__varNotice]); }
+      if (p) {
+        if (__varNotice) { p.notices = (p.notices || []).concat([__varNotice]); }
+        if (__varRejected.length) { p.varRejected = __varRejected; }
+      }
       return p;
     }
     function __withBgm(p) {
@@ -551,6 +565,7 @@ var RP_WIRING = (function () {
     }
     var ctx = {
       runId: opts.runId || "", name: opts.name || "", rawText: rawText,
+      userText: opts.userText || "", requireEvidence: !!opts.requireEvidence,
       skipFavor: !!opts.skipFavor,
       revertFavor: Array.isArray(opts.revertFavor) ? opts.revertFavor : []
     };
