@@ -3605,6 +3605,7 @@ async function sendTraverse(travId, text, opts){
    * 命中则重写一次，重写提示同时禁代写/禁替玩家执行打算消费/禁凭空资源。 */
   try{
     var _oocHit = null;
+    var _contHit = null;
     var _travCardO = null;
     try{ _travCardO = (typeof RP_TRAVERSE.travCard === "function") ? RP_TRAVERSE.travCard(trav) : null; }catch(e){}
     if(typeof RP_OOC !== "undefined" && RP_OOC.check){
@@ -3632,11 +3633,25 @@ async function sendTraverse(travId, text, opts){
     if(!_oocHit && trav.mode === "soul" && typeof RP_TRAVERSE.soulSplitCheck === "function"){
       _oocHit = RP_TRAVERSE.soulSplitCheck(RP_TRAVERSE.parseWsBlock(reply).clean || reply, trav.charName || "");
     }
-    if(_oocHit && (_oocHit.id === "user-action" || _oocHit.id === "soul-split")){
+    /* 场景连续性硬校验：上一轮已在场/在家的角色，本轮不能再写成刚进门/刚回来/再次入场。 */
+    if(typeof RP_TRAVERSE.sceneContinuityCheck === "function"){
       try{
-        var _fixInstr = (_oocHit.id === "soul-split")
-          ? "（刚才那段把玩家扮演的角色写成了第三人称/另一个人。玩家就是「" + (trav.charName || "该角色") + "」，与你叙事里的「你」是同一个人。请重写：旁白称呼玩家一律用「你」，不得把" + (trav.charName || "该角色") + "写成在场的第三方或第二个角色，也不要让 NPC 同时面对「你」和该角色两个人；保留剧情推进，仍按原格式输出正文与 <ws>。）"
-          : "（刚才那段替玩家行动/说话/做决定了，出戏了。请重写这一段：只写环境与其他人物，绝不描写玩家动作、台词、心理或决定，不替玩家执行打算或消费，不凭空给玩家物品钱财；保留剧情推进，仍按原格式输出正文与 <ws>。）";
+        var __prevCont = RP_TRAVERSE.continuityFromHistory ? RP_TRAVERSE.continuityFromHistory(h) : null;
+        var __contText = (typeof _cleanForOoc !== "undefined" && _cleanForOoc) ? _cleanForOoc : ((RP_TRAVERSE.parseWsBlock(reply).clean) || reply);
+        _contHit = RP_TRAVERSE.sceneContinuityCheck(__prevCont, __contText);
+      }catch(e){ _contHit = null; }
+    }
+    var _oocRewrite = !!(_oocHit && (_oocHit.id === "user-action" || _oocHit.id === "soul-split"));
+    if(_oocRewrite || _contHit){
+      try{
+        var _fixInstr = _oocRewrite
+          ? ((_oocHit.id === "soul-split")
+              ? "（刚才那段把玩家扮演的角色写成了第三人称/另一个人。玩家就是「" + (trav.charName || "该角色") + "」，与你叙事里的「你」是同一个人。请重写：旁白称呼玩家一律用「你」，不得把" + (trav.charName || "该角色") + "写成在场的第三方或第二个角色，也不要让 NPC 同时面对「你」和该角色两个人；保留剧情推进，仍按原格式输出正文与 <ws>。）"
+              : "（刚才那段替玩家行动/说话/做决定了，出戏了。请重写这一段：只写环境与其他人物，绝不描写玩家动作、台词、心理或决定，不替玩家执行打算或消费，不凭空给玩家物品钱财；保留剧情推进，仍按原格式输出正文与 <ws>。）")
+          : "";
+        if(_contHit){
+          _fixInstr += "（场景连续性穿帮：上一轮结尾「" + (_contHit.name || "某角色") + "」已经在场/在家，这一轮却又写成刚进门/刚从外面回来/再次入场。请重写这一段：不要让上一轮已经在场的人重复入场；人物位置与时间只能从上一轮结尾向前推进。只有上一轮明确写了 TA 离开，或本轮明确写出第二天/换场，才允许重新入场。保留剧情推进，仍按原格式输出正文与 <ws>。）";
+        }
         var _fixMsgs = b.messages.concat([
           {role: "assistant", content: reply},
           {role: "user", content: _fixInstr}

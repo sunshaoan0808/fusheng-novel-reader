@@ -17275,6 +17275,7 @@ async function sendTraverse(travId, text, opts){
    * 命中则重写一次，重写提示同时禁代写/禁替玩家执行打算消费/禁凭空资源。 */
   try{
     var _oocHit = null;
+    var _contHit = null;
     var _travCardO = null;
     try{ _travCardO = (typeof RP_TRAVERSE.travCard === "function") ? RP_TRAVERSE.travCard(trav) : null; }catch(e){}
     if(typeof RP_OOC !== "undefined" && RP_OOC.check){
@@ -17302,11 +17303,25 @@ async function sendTraverse(travId, text, opts){
     if(!_oocHit && trav.mode === "soul" && typeof RP_TRAVERSE.soulSplitCheck === "function"){
       _oocHit = RP_TRAVERSE.soulSplitCheck(RP_TRAVERSE.parseWsBlock(reply).clean || reply, trav.charName || "");
     }
-    if(_oocHit && (_oocHit.id === "user-action" || _oocHit.id === "soul-split")){
+    /* 场景连续性硬校验：上一轮已在场/在家的角色，本轮不能再写成刚进门/刚回来/再次入场。 */
+    if(typeof RP_TRAVERSE.sceneContinuityCheck === "function"){
       try{
-        var _fixInstr = (_oocHit.id === "soul-split")
-          ? "（刚才那段把玩家扮演的角色写成了第三人称/另一个人。玩家就是「" + (trav.charName || "该角色") + "」，与你叙事里的「你」是同一个人。请重写：旁白称呼玩家一律用「你」，不得把" + (trav.charName || "该角色") + "写成在场的第三方或第二个角色，也不要让 NPC 同时面对「你」和该角色两个人；保留剧情推进，仍按原格式输出正文与 <ws>。）"
-          : "（刚才那段替玩家行动/说话/做决定了，出戏了。请重写这一段：只写环境与其他人物，绝不描写玩家动作、台词、心理或决定，不替玩家执行打算或消费，不凭空给玩家物品钱财；保留剧情推进，仍按原格式输出正文与 <ws>。）";
+        var __prevCont = RP_TRAVERSE.continuityFromHistory ? RP_TRAVERSE.continuityFromHistory(h) : null;
+        var __contText = (typeof _cleanForOoc !== "undefined" && _cleanForOoc) ? _cleanForOoc : ((RP_TRAVERSE.parseWsBlock(reply).clean) || reply);
+        _contHit = RP_TRAVERSE.sceneContinuityCheck(__prevCont, __contText);
+      }catch(e){ _contHit = null; }
+    }
+    var _oocRewrite = !!(_oocHit && (_oocHit.id === "user-action" || _oocHit.id === "soul-split"));
+    if(_oocRewrite || _contHit){
+      try{
+        var _fixInstr = _oocRewrite
+          ? ((_oocHit.id === "soul-split")
+              ? "（刚才那段把玩家扮演的角色写成了第三人称/另一个人。玩家就是「" + (trav.charName || "该角色") + "」，与你叙事里的「你」是同一个人。请重写：旁白称呼玩家一律用「你」，不得把" + (trav.charName || "该角色") + "写成在场的第三方或第二个角色，也不要让 NPC 同时面对「你」和该角色两个人；保留剧情推进，仍按原格式输出正文与 <ws>。）"
+              : "（刚才那段替玩家行动/说话/做决定了，出戏了。请重写这一段：只写环境与其他人物，绝不描写玩家动作、台词、心理或决定，不替玩家执行打算或消费，不凭空给玩家物品钱财；保留剧情推进，仍按原格式输出正文与 <ws>。）")
+          : "";
+        if(_contHit){
+          _fixInstr += "（场景连续性穿帮：上一轮结尾「" + (_contHit.name || "某角色") + "」已经在场/在家，这一轮却又写成刚进门/刚从外面回来/再次入场。请重写这一段：不要让上一轮已经在场的人重复入场；人物位置与时间只能从上一轮结尾向前推进。只有上一轮明确写了 TA 离开，或本轮明确写出第二天/换场，才允许重新入场。保留剧情推进，仍按原格式输出正文与 <ws>。）";
+        }
         var _fixMsgs = b.messages.concat([
           {role: "assistant", content: reply},
           {role: "user", content: _fixInstr}
@@ -31992,6 +32007,88 @@ out.push(typeof RP_GROUP !== "undefined" && RP_GROUP.factPackage ? RP_GROUP.fact
 }
 return out.slice(0, 8).join("\n");
 }
+/* 场景连续性：从上一轮（当前 user 消息之前最近的 assistant）提取终场
+ * 地点/在场人物/结尾动作，供下一轮 prompt 注入 + 生成后硬校验共用。 */
+function _sceneOfMessage(m){
+  if(!m || typeof m !== "object") return null;
+  if(m.scene && typeof m.scene === "object") return m.scene;
+  try{
+    if(typeof parseSceneTail === "function"){
+      var r = parseSceneTail(String(m.content || ""));
+      if(r && r.card) return r.card;
+    }
+  }catch(e){}
+  return null;
+}
+function _continuityPrevFromHistory(history){
+  try{
+    if(!Array.isArray(history) || !history.length) return null;
+    var end = history.length;
+    /* 若末尾是当前玩家的新输入，上一轮终场应看它之前 */
+    for(var u = history.length - 1; u >= 0; u--){
+      if(history[u] && history[u].role === "user"){ end = u; break; }
+    }
+    var lastA = null, place = "", present = [];
+    for(var i = end - 1; i >= 0; i--){
+      var m = history[i];
+      if(!m || m.role !== "assistant") continue;
+      if(!lastA) lastA = m;
+      var sc = _sceneOfMessage(m);
+      if(sc){
+        if(!present.length && Array.isArray(sc.present) && sc.present.length) present = sc.present.map(function(x){ return String(x || "").trim(); }).filter(Boolean);
+        if(!place && sc.place) place = String(sc.place || "").trim();
+      }
+      if(present.length && place) break;
+    }
+    if(!lastA) return null;
+    var text = String(lastA.content || "");
+    text = text.replace(/<small>[\s\S]*$/i, "").replace(/<ws>[\s\S]*$/i, "")
+      .replace(/<scene>[\s\S]*?<\/scene>/gi, " ").replace(/<diary>[\s\S]*?<\/diary>/gi, " ")
+      .replace(/<!--[\s\S]*?-->/g, " ").replace(/<[^>]*>/g, " ")
+      .replace(/\s+/g, " ").trim();
+    var tail = text.slice(-220);
+    if(!present.length && !place && !tail) return null;
+    return {place: place, present: present, tail: tail};
+  }catch(e){ return null; }
+}
+function continuityBriefForHistory(history){
+  var c = _continuityPrevFromHistory(history);
+  if(!c) return "";
+  var lines = ["【上一轮终场状态（连续性硬核对）】"];
+  if(c.place) lines.push("- 地点：" + c.place);
+  if(c.present.length) lines.push("- 已在场：" + c.present.join("、"));
+  if(c.tail) lines.push("- 上一轮结尾：" + c.tail);
+  lines.push("- 同一角色上一轮已经在该地点/在场时，本轮不得再写成刚进门、刚从外面回来或再次入场；人物位置与时间只能从上一轮结尾向前推进。除非上一轮结尾明确写了 TA 离开，或本轮明确写出时间跳跃/换场，否则不得让已在场角色重复登场。");
+  return lines.join("\n");
+}
+/* 生成后硬校验：上轮已在场的角色，本轮正文若又写「提桶进门/刚回来/再次入场」、
+ * 且没有时间跳跃或上一轮离开的明确依据，返回命中项（供 sendTraverse 重写一次）。 */
+function sceneContinuityCheck(prev, reply){
+  try{
+    if(!prev || !Array.isArray(prev.present) || !prev.present.length) return null;
+    var text = String(reply || "");
+    text = text.replace(/<small>[\s\S]*$/i, "").replace(/<ws>[\s\S]*$/i, "")
+      .replace(/<!--[\s\S]*?-->/g, " ").replace(/<[^>]*>/g, " ");
+    /* 引号内是台词，允许回忆/转述；只看旁白 */
+    var narr = text.replace(/[“「『][^”」』]*[”」』]/g, " ");
+    if(/(?:第二天|次日|翌日|几天后|数日后|一周后|半个月后|一个月后|过了[一二两三四五六七八九十数几]{0,3}(?:天|日|周|个月|年)|时间一晃|时光飞逝)/.test(narr)) return null;
+    var reentry = /(?:提(?:着|桶|筐|篮)?[^。！？]{0,6}(?:进|回)|拎[^。！？]{0,6}(?:进|回)|推门|推开了?门|开门|拉开.{0,4}门|走进|走了进来|跨进|踏入|迈进|进了?家门?|进门|回到家|回到家里|回来了?|刚回来|刚从外面|从外面.{0,6}(?:进|回))/;
+    var leaveRe = /(?:离开|出门|出去|走了|不在家|不在屋|下楼去|回单位|下地|外出|送出门|送到门外)/;
+    for(var i = 0; i < prev.present.length; i++){
+      var nm = String(prev.present[i] || "").trim();
+      if(!nm) continue;
+      var nmPat = nm.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      var nearRe = new RegExp(nmPat + "[^。！？]{0,10}" + reentry.source + "|" + reentry.source + "[^。！？]{0,12}" + nmPat);
+      if(!nearRe.test(narr)) continue;
+      /* 上一轮结尾若明确写 TA 离开，本轮回来不算穿帮 */
+      var tail = String(prev.tail || "");
+      var leftRe = new RegExp(nmPat + "[^。！？]{0,12}" + leaveRe.source + "|" + leaveRe.source + "[^。！？]{0,10}" + nmPat);
+      if(tail && leftRe.test(tail)) continue;
+      return {id:"scene-reentry", name:nm, reason:"上一轮已在场/在家的「" + nm + "」本轮又被写成刚进门/刚回来/再次入场"};
+    }
+    return null;
+  }catch(e){ return null; }
+}
 function postInstructions(trav){
 var except = trav.mode === "soul"? "（除玩家扮演的" + trav.charName + "之外）": "";
 var s = "「穿越规则」\n" +
@@ -32094,6 +32191,8 @@ return {hist: hist, hUsed: hUsed, hDropped: hDropped};
 }
 function travPost(extra){
 var post = postInstructions(trav);
+var __cont = continuityBriefForHistory(ctx && ctx.history);
+if(__cont) post += "\n\n" + __cont;
 /* P0 卡兼容: 卡片 post_history_instructions 拼到 post-history 位置 (ST 语义) */
 if(tcard && tcard.postHistoryInstructions) post += "\n" + String(tcard.postHistoryInstructions).trim();
 if(extra) post += "\n\n" + extra;
@@ -32439,6 +32538,8 @@ defaultState: defaultState, getState: getState, saveState: saveState,
 parseWsBlock: parseWsBlock, mergeState: mergeState, adjudicateFavor: adjudicateFavor, stateLine: stateLine,
 anchorsFor: anchorsFor,
 identityBlock: identityBlock, castBriefs: castBriefs, postInstructions: postInstructions,
+continuityFromHistory: _continuityPrevFromHistory, continuityBriefForHistory: continuityBriefForHistory,
+sceneContinuityCheck: sceneContinuityCheck,
 buildMessages: buildMessages, identityOneLiner: identityOneLiner,
 travCard: function(trav){ return soulCard(trav); },
 genOpening: genOpening, offlineOpening: offlineOpening, stripSceneMeta: stripSceneMeta,

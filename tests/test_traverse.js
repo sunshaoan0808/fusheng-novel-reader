@@ -153,6 +153,24 @@ t("魂穿开场确定性且不写系统元信息", !soulOpeningCalled && op.inde
   t("旧值 party 无 charName → body", T.newSession({mode:"party", worldKind:"book", worldId:"r1"}).mode === "body");
   t("空 mode 兜底 soul", T.newSession({worldKind:"book", worldId:"r1"}).mode === "soul");
 }
+/* ── 场景连续性状态 + 硬校验 (2026-12-23) ── */
+{
+  const hist = [
+    {role:"assistant", content:"爸爸坐在桌边刮鱼鳞，妈妈在灶前。", scene:{place:"家里客厅", present:["爸爸","妈妈"]}},
+    {role:"user", content:"我去帮妈妈做饭"}
+  ];
+  const prev = T.continuityFromHistory(hist);
+  t("连续性提取上一轮地点/在场", prev && prev.place === "家里客厅" && prev.present.indexOf("爸爸") >= 0 && prev.tail.indexOf("刮鱼鳞") >= 0);
+  const hit = T.sceneContinuityCheck(prev, "爸爸提桶进了家门，把桶放在地上。");
+  t("连续性校验识别重复入场", hit && hit.name === "爸爸");
+  t("连续性校验放行第二天/换场", !T.sceneContinuityCheck(prev, "第二天，爸爸提桶进了家门。"));
+  const leavePrev = {place:"家里", present:["爸爸"], tail:"爸爸出门去买菜了。"};
+  t("上一轮明确离开则放行回来", !T.sceneContinuityCheck(leavePrev, "爸爸提着桶进了家门。"));
+  t("不在场角色进门不算穿帮", !T.sceneContinuityCheck({place:"家里", present:["妈妈"], tail:"妈妈在灶前。"}, "爸爸提桶进了家门。"));
+  const cb2 = T.buildMessages(sess, {history:hist, memory:"", worldbook:[]}, {maxContext:8192});
+  const postb = cb2.messages[cb2.messages.length-1].content;
+  t("prompt 注入上一轮终场状态", postb.indexOf("上一轮终场状态") >= 0 && postb.indexOf("已在场：爸爸、妈妈") >= 0 && postb.indexOf("刮鱼鳞") >= 0);
+}
 console.log(`traverse: ${pass} pass, ${fail} fail`);
 process.exit(fail? 1: 0);
 })();
