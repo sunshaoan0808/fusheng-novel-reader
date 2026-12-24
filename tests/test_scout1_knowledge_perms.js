@@ -213,7 +213,7 @@ t("1.4 听闻/传闻事件注入带来源标注，且在合并更新中不升级
     { layer: "direct", source: "当场亲眼目击" }
   );
 
-  let ws = WT.createState({ actors: [{ id: "a_daiyu", name: "林黛玉" }] });
+  let ws = WT.normalizeState({ actors: { a_daiyu: { id: "a_daiyu", name: "林黛玉" } } });
   let ar1 = WT.addKnowledge(ws, "a_daiyu", { id: "k1", text: "薛家议亲", source: "rumor" });
   ws = ar1.state;
   let ar2 = WT.addKnowledge(ws, "a_daiyu", { id: "k1", text: "薛家议亲（又听说）", source: "traveler" });

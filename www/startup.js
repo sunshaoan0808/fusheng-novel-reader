@@ -3384,18 +3384,138 @@ function bpDiff(a, b){
   return out;
 }
 
-function loreForKnower(worldbook, knowerName){
+function _evalKnowledgeAccess(entry, perspective){
+  if(typeof RP_MEM !== "undefined" && RP_MEM && typeof RP_MEM.knowledgeAccess === "function"){
+    return RP_MEM.knowledgeAccess(entry, perspective);
+  }
+  /* 无 RP_MEM 加载时的兜底：至少挡住 sealed/director/future stage/secretCard */
+  if(!entry || typeof entry !== "object") return {ok: true, reason: "selected", layer: "direct", source: ""};
+  var k = (entry.knowledge && typeof entry.knowledge === "object") ? entry.knowledge : {};
+  var dirView = !!(perspective && (perspective.omniscient === true || perspective.role === "director" || perspective.mode === "director"));
+  if(dirView) return {ok: true, reason: "selected", layer: String(k.layer || entry.layer || "direct"), source: String(k.source || "")};
+  var sealed = entry.sealed === true || k.sealed === true;
+  var stIdx = typeof k.stageIdx === "number" ? k.stageIdx : (typeof entry.stageIdx === "number" ? entry.stageIdx : null);
+  var curSt = perspective && typeof perspective.stageIdx === "number" ? perspective.stageIdx : null;
+  if(sealed || (stIdx != null && curSt != null && stIdx > curSt)) return {ok: false, reason: "sealed-future", layer: "director", source: ""};
+  var layer = String(k.layer || entry.layer || "").toLowerCase();
+  if(layer === "director" || layer === "omniscient" || layer === "导演" || layer === "导演全知") return {ok: false, reason: "director-only", layer: "director", source: ""};
+  if(entry.secretCard === true || k.secretCard === true){
+    var ids = (perspective && Array.isArray(perspective.characterIds)) ? perspective.characterIds : [];
+    var owner = String(k.owner || entry.owner || "");
+    var allowed = Array.isArray(k.characterIds) ? k.characterIds : (owner ? [owner] : []);
+    if(!allowed.length || !ids.some(function(id){ return allowed.indexOf(id) >= 0; }))
+      return {ok: false, reason: "secret-card", layer: layer || "direct", source: ""};
+  }
+  return {ok: true, reason: "selected", layer: layer || "direct", source: String(k.source || "")};
+}
+function _annotateKnowledgeText(text, entry){
+  if(typeof RP_MEM !== "undefined" && RP_MEM && typeof RP_MEM.annotateByKnowledge === "function"){
+    return RP_MEM.annotateByKnowledge(text, entry);
+  }
+  var acc = _evalKnowledgeAccess(entry, null);
+  var s = String(text == null ? "" : text);
+  if(acc.layer === "heard" && s.indexOf("【听闻") < 0)
+    return s + " 【听闻" + (acc.source ? "·来源：" + acc.source : "") + "；非亲历，勿当作亲历事实】";
+  if(acc.layer === "rumor" && s.indexOf("【传闻") < 0)
+    return s + " 【传闻" + (acc.source ? "·来源：" + acc.source : "") + "；未经证实，勿当作亲历事实】";
+  return s;
+}
+function resolvePerspective(card, ctx){
+  ctx = ctx || {};
+  var base = (ctx.perspective && typeof ctx.perspective === "object") ? ctx.perspective
+    : ((ctx.memBudgeted && ctx.memBudgeted.perspective && typeof ctx.memBudgeted.perspective === "object") ? ctx.memBudgeted.perspective : null);
+  var out = {};
+  if(base) Object.keys(base).forEach(function(k){ out[k] = base[k]; });
+  var rid = out.worldId || out.world || ctx.runId || (ctx.memBudgeted && ctx.memBudgeted.runId) || "";
+  if(rid && !out.worldId) out.worldId = rid;
+  if(rid && !out.world) out.world = rid;
+  var nm = (card && card.name) || ctx.name || (ctx.memBudgeted && ctx.memBudgeted.name) || "";
+  if((!Array.isArray(out.characterIds) || !out.characterIds.length) && nm) out.characterIds = [String(nm)];
+  if(typeof out.stageIdx !== "number" && typeof ctx.currentStageIdx === "number" && isFinite(ctx.currentStageIdx)){
+    out.stageIdx = ctx.currentStageIdx;
+  }
+  return out;
+}
+function loreForKnower(worldbook, knowerName, perspective, diagOut){
   if(!Array.isArray(worldbook) || !worldbook.length) return worldbook;
   try{
     if(typeof RP_TAGS !== "undefined" && RP_TAGS && typeof RP_TAGS.filterWorldbook === "function")
       worldbook = RP_TAGS.filterWorldbook(worldbook);
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var nm = String(knowerName || "").trim();
-  return worldbook.filter(function(e){
-    var ks = (e && Array.isArray(e.knowers)) ? e.knowers : [];
-    if(!ks.length) return true;
-    return nm && ks.indexOf(nm) >= 0;
-  });
+  var persp = perspective || (nm ? {characterIds: [nm]} : null);
+  var out = [];
+  for(var i = 0; i < worldbook.length; i++){
+    var e = worldbook[i];
+    if(!e) continue;
+    var ks = Array.isArray(e.knowers) ? e.knowers : [];
+    if(ks.length && (!nm || ks.indexOf(nm) < 0)){
+      if(diagOut) diagOut.push({id: e.id != null ? e.id : ("wb#" + i), name: e.title || e.name || "", title: e.title || e.name || "",
+        sourcePath: "lorebook#" + (e.id != null ? e.id : i), selected: false, reason: "knower-filtered", tokens: 0, kind: "worldbook"});
+      continue;
+    }
+    var acc = _evalKnowledgeAccess(e, persp);
+    if(!acc.ok){
+      if(diagOut) diagOut.push({id: e.id != null ? e.id : ("wb#" + i), name: e.title || e.name || "", title: e.title || e.name || "",
+        sourcePath: "lorebook#" + (e.id != null ? e.id : i), selected: false, reason: acc.reason, tokens: 0, kind: "worldbook", layer: acc.layer});
+      continue;
+    }
+    if(acc.layer === "heard" || acc.layer === "rumor"){
+      var c = {};
+      Object.keys(e).forEach(function(k){
+        if(k === "__proto__" || k === "constructor" || k === "prototype") return;
+        c[k] = e[k];
+      });
+      if(typeof c.content === "string" && c.content) c.content = _annotateKnowledgeText(c.content, e);
+      else if(typeof c.rules === "string" && c.rules) c.rules = _annotateKnowledgeText(c.rules, e);
+      if(diagOut && diagOut._annotated) diagOut._annotated.push({kind: "worldbook", id: e.id != null ? e.id : i, label: e.title || e.name || "", layer: acc.layer, source: acc.source});
+      out.push(c);
+    }else{
+      out.push(e);
+    }
+  }
+  return out;
+}
+function filterPlotStagesForPerspective(stages, perspective, kfDiag){
+  if(!Array.isArray(stages) || !stages.length) return "";
+  var lines = [];
+  for(var i = 0; i < stages.length; i++){
+    var s = stages[i];
+    if(!s || typeof s !== "object") continue;
+    var stIdx = typeof s.stageIdx === "number" ? s.stageIdx : i;
+    var probe = {sealed: s.sealed === true, stageIdx: stIdx, knowledge: s.knowledge || null};
+    var acc = _evalKnowledgeAccess(probe, perspective);
+    if(!acc.ok){
+      if(kfDiag) kfDiag.filtered.push({kind: "plotStage", id: s.id || ("stage#" + stIdx), label: "后续幕#" + (stIdx + 1), reason: acc.reason, layer: acc.layer});
+      continue;
+    }
+    var title = String(s.title || ("第" + (stIdx + 1) + "幕")).trim();
+    var summary = String(s.summary || s.description || "").trim();
+    lines.push("- " + title + (summary ? "：" + summary : ""));
+  }
+  return lines.length ? ("【当前可见幕次】\n" + lines.join("\n")) : "";
+}
+function filterPlotEventsForPerspective(events, perspective, kfDiag){
+  if(!Array.isArray(events) || !events.length) return "";
+  var lines = [];
+  for(var i = 0; i < events.length; i++){
+    var ev = events[i];
+    if(!ev || typeof ev !== "object") continue;
+    var acc = _evalKnowledgeAccess(ev, perspective);
+    var label = String(ev.title || ev.topic || ev.text || ev.id || ("event#" + i)).slice(0, 40);
+    if(!acc.ok){
+      if(kfDiag) kfDiag.filtered.push({kind: "plotEvent", id: ev.id || ("event#" + i), label: label, reason: acc.reason, layer: acc.layer});
+      continue;
+    }
+    var txt = String(ev.text || ((ev.topic || "") + (ev.state ? "——" + ev.state : ""))).trim();
+    if(!txt) continue;
+    var annotated = _annotateKnowledgeText(txt, ev);
+    if((acc.layer === "heard" || acc.layer === "rumor") && kfDiag){
+      kfDiag.annotated.push({kind: "plotEvent", id: ev.id || ("event#" + i), label: label, layer: acc.layer, source: acc.source});
+    }
+    lines.push("- " + annotated);
+  }
+  return lines.length ? ("【角色所知事件】（听闻与传闻仅代表消息来源，不得当作角色亲历事实）\n" + lines.join("\n")) : "";
 }
 /* 二期验货配套：世界规则类条目（power_system）改常驻注入——关键词触发
  * 在预算压力下会静默丢条目（SillyTavern 教训），世界规则丢一条就穿帮。
@@ -3465,19 +3585,26 @@ function lorePlacedText(loreRes, anchor){
   return "\n" + loreRes.placed[anchor];
 }
 
-function pickRelations(relations, name){
+function pickRelations(relations, name, perspective, kfDiag){
   if(!relations || !relations.length) return "";
   /* P1-6: 动态关系层由 AGENT_RELATIONS.merged 追加在数组末尾，旧 slice(0,5)
    * 会把它整层截掉。这里动态优先，组内保持原顺序，再取前 5。 */
   var list = relations.filter(function(r){
-    return r.source_character === name || r.target_character === name;
+    if(!r || (r.source_character !== name && r.target_character !== name)) return false;
+    var acc = _evalKnowledgeAccess(r, perspective);
+    if(!acc.ok){
+      if(kfDiag) kfDiag.filtered.push({kind: "relation", id: (r.source_character || "") + "-" + (r.target_character || ""), label: r.relationship_summary || "", reason: acc.reason, layer: acc.layer});
+      return false;
+    }
+    return true;
   }).map(function(r, i){ return {r: r, i: i}; }).sort(function(a, b){
     var d = ((b.r && b.r._dynamic) ? 1 : 0) - ((a.r && a.r._dynamic) ? 1 : 0);
     return d || (a.i - b.i);
   }).slice(0, 5).map(function(x){ return x.r; });
   return list.map(function(r){
     var other = r.source_character === name ? r.target_character : r.source_character;
-    return "- 与" + other + "：" + (r.relationship_summary || r.type || "");
+    var line = "- 与" + other + "：" + (r.relationship_summary || r.type || "");
+    return _annotateKnowledgeText(line, r);
   }).join("\n");
 }
 
@@ -4444,7 +4571,9 @@ function buildMessages(card, ctx, budget){
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   /* 暗线池（RP_DARKLINES）注入：无在册暗线时为空串、不产生段；有 active items 时
-   * 注入含 truth 的 GM 侧摘要（仅 prompt 内给 GM 参考，不得直接向玩家说出真相）。 */
+   * 注入含 truth 的 GM 侧摘要（角色受限视角 role==="character" 时仅注入表象 surface，绝不泄 GM 真相）。 */
+  var __resolvedPerspective = resolvePerspective(card, ctx);
+  var __kfDiag = { perspective: __resolvedPerspective, filtered: [], annotated: [] };
   var __darklinesText = "";
   try{
     if(typeof RP_DARKLINES !== "undefined" && RP_DARKLINES &&
@@ -4455,9 +4584,10 @@ function buildMessages(card, ctx, budget){
         var __dkstate = RP_DARKLINES.load(__dkscope);
         var __dkitems = RP_DARKLINES.activeItems(__dkstate) || [];
         if(__dkitems.length){
-          var __dksummary = String(RP_DARKLINES.summary(__dkstate, {includeTruth: true}) || "");
+          var __dkCharOnly = !!(__resolvedPerspective && (__resolvedPerspective.role === "character" || __resolvedPerspective.strict === true));
+          var __dksummary = String(RP_DARKLINES.summary(__dkstate, {includeTruth: !__dkCharOnly}) || "");
           if(__dksummary){
-            __darklinesText = "【在册暗线（GM 侧资料，不得直接向玩家说出真相；按需留线头）】\n" + __dksummary;
+            __darklinesText = (__dkCharOnly ? "【可见异样表象】\n" : "【在册暗线（GM 侧资料，不得直接向玩家说出真相；按需留线头）】\n") + __dksummary;
           }
         }
       }
@@ -4613,10 +4743,19 @@ function buildMessages(card, ctx, budget){
       }
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  var loreRes = buildLore(loreForKnower(__wbEval, name), histForLore, loreBudget, histForLore.length);
+  var __wbPreDiag = [];
+  __wbPreDiag._annotated = __kfDiag.annotated;
+  var loreRes = buildLore(loreForKnower(__wbEval, name, __resolvedPerspective, __wbPreDiag), histForLore, loreBudget, histForLore.length);
   var loreHitTitles = loreRes.hits;
   var loreHitDetails = loreRes.hitDetails || null;
-  var loreDiagnostics = loreRes.diagnostics || [];
+  var loreDiagnostics = __wbPreDiag.concat(loreRes.diagnostics || []);
+  __wbPreDiag.forEach(function(d){
+    __kfDiag.filtered.push({kind: "worldbook", id: d.id, label: d.name || d.title || "", reason: d.reason, layer: d.layer || "direct"});
+  });
+  var __plotStagesText = filterPlotStagesForPerspective(ctx.plotStages || ctx.plotBlueprint, __resolvedPerspective, __kfDiag);
+  var __plotEventsText = filterPlotEventsForPerspective(ctx.plotEvents || ctx.worldEvents, __resolvedPerspective, __kfDiag);
+  if(__plotStagesText) __outlineText = [__outlineText, __plotStagesText].filter(Boolean).join("\n\n");
+  if(__plotEventsText) __gmEventText = [__gmEventText, __plotEventsText].filter(Boolean).join("\n\n");
 
   add("quick", __quickText);
   add("selfcheck", __selfcheckText);
@@ -4663,9 +4802,17 @@ function buildMessages(card, ctx, budget){
       memBudget, {cardId: ctx.memBudgeted.cardId, novel: ctx.memBudgeted.novel,
         temporal: ctx.memBudgeted.temporal, query: ctx.memBudgeted.query,
         apex: ctx.memBudgeted.apex, history: ctx.memBudgeted.rawHistory,
-        perspective: ctx.memBudgeted.perspective});
+        perspective: ctx.memBudgeted.perspective || __resolvedPerspective});
   }
   var memRows = memoryRowsFor(memRes, ctx, estTokens);
+  memRows.forEach(function(r){
+    if(!r) return;
+    if(!r.selected && ["perspective-filtered", "sealed-future", "director-only", "secret-card"].indexOf(r.reason) >= 0){
+      __kfDiag.filtered.push({kind: "memory", id: r.id, label: String(r.text || "").slice(0, 40), reason: r.reason, layer: r.knowledgeLayer || "direct"});
+    }else if(r.selected && (r.knowledgeLayer === "heard" || r.knowledgeLayer === "rumor")){
+      __kfDiag.annotated.push({kind: "memory", id: r.id, label: String(r.text || "").slice(0, 40), layer: r.knowledgeLayer, source: r.knowledgeSource || ""});
+    }
+  });
   var memSeg = memRes ? memRes.text : (ctx.memory || "");
   var memTasks = ctx.memTasks || "";
   if(memSeg && memTasks) memSeg += "\n" + memTasks;
@@ -4690,7 +4837,7 @@ function buildMessages(card, ctx, budget){
   add("background", "【背景】\n" + renderFields(card, LAYERS.background, __keStage, __keCut) +
     keyEventsText(card, __keStage, __keCut) +
     (card.scenario ? "\n世界设定：" + String(card.scenario).trim() : "") + lorePlacedText(loreRes, "background"));
-  var rel = pickRelations(ctx.relations, name);
+  var rel = pickRelations(ctx.relations, name, __resolvedPerspective, __kfDiag);
   var studyText = studyPromptFor(ctx.runId || (ctx.memBudgeted && ctx.memBudgeted.runId), name);
   add("relations", rel ? "【人物关系】\n" + rel + "\n" + REL_CONSTRAINT : "");
   add("study", studyText);
@@ -5436,6 +5583,7 @@ function buildMessages(card, ctx, budget){
     historyDrop: hDrop,
     worldbookDiagnostics: loreDiagnostics,
     memoryRows: memRows,
+    knowledgeFilter: __kfDiag,
     plotDecision: getPlotDecision(),
     droppedSegs: dropped.slice(),
     totals: {sysTokens: used, histTokens: hUsed, messagesTokens: __msgTokens,
@@ -8042,31 +8190,187 @@ if(!p) return [];
 var vals = [p.worldId, p.runId, p.world];
 return vals.filter(function(x){ return x != null && x !== ""; }).map(function(x){ return String(x); });
 }
-function knowledgeVisible(entry, perspective){
-var k = entry && entry.knowledge;
-if(k == null || !perspective) return true; /* 旧条目默认 world 兼容 */
+var KNOWLEDGE_LAYERS = ["direct", "heard", "rumor", "director"];
+var KNOWLEDGE_LAYER_LABELS = {direct: "亲历", heard: "听闻", rumor: "传闻", director: "导演全知"};
+var RUMOR_SRC_RE = /传闻|谣言|风声|坊间|道听途说|未经证实|流言|rumor|rumour|gossip|hearsay/i;
+var HEARD_SRC_RE = /听闻|听说|告知|转述|旅人|旁人|别人说|据说|推查|heard|told|traveler|secondhand|investigation/i;
+var DIRECT_SRC_RE = /亲历|目击|亲眼|当场|亲身|witness|direct|firsthand|experienced/i;
+var PRIVATE_WORLD_WORDS = ["private", "secret", "角色", "私密", "personal"];
+var SHARED_WORLD_WORDS = ["shared", "public", "world", "global", "共享", "公开"];
+
+function normalizeLayerName(raw){
+var s = String(raw == null ? "" : raw).trim().toLowerCase();
+if(!s) return "";
+if(["direct", "witness", "experienced", "firsthand", "亲历", "目击", "亲眼"].indexOf(s) >= 0) return "direct";
+if(["heard", "told", "traveler", "secondhand", "investigation", "听闻", "告知", "转述", "听说", "推查"].indexOf(s) >= 0) return "heard";
+if(["rumor", "rumour", "gossip", "hearsay", "suspect", "传闻", "谣言", "风声", "坊间", "道听途说"].indexOf(s) >= 0) return "rumor";
+if(["director", "omniscient", "gm", "sealed", "secret_blueprint", "导演", "导演全知", "全知", "封存", "底牌"].indexOf(s) >= 0) return "director";
+return "";
+}
+function knowledgeLayerLabel(layer){
+return KNOWLEDGE_LAYER_LABELS[normalizeLayerName(layer) || "direct"] || "亲历";
+}
+function normalizeKnowledge(entryOrK){
+var isEntry = entryOrK && typeof entryOrK === "object" && (
+  Object.prototype.hasOwnProperty.call(entryOrK, "knowledge") ||
+  Object.prototype.hasOwnProperty.call(entryOrK, "text") ||
+  Object.prototype.hasOwnProperty.call(entryOrK, "topic") ||
+  Object.prototype.hasOwnProperty.call(entryOrK, "gist") ||
+  Object.prototype.hasOwnProperty.call(entryOrK, "content")
+);
+var k = isEntry ? entryOrK.knowledge : entryOrK;
 if(typeof k === "string" || typeof k === "boolean") k = {world: k};
-if(!k || typeof k !== "object") return true;
+var obj = (k && typeof k === "object") ? k : {};
+var rawLayer = obj.layer != null ? obj.layer : (obj.level != null ? obj.level : (isEntry && entryOrK.layer != null ? entryOrK.layer : ""));
+var source = String(obj.source != null ? obj.source : (isEntry && entryOrK.knowledgeSource != null ? entryOrK.knowledgeSource : "")).trim();
+var sealed = !!(obj.sealed === true || (isEntry && entryOrK.sealed === true));
+var secretCard = !!(obj.secretCard === true || (isEntry && entryOrK.secretCard === true) ||
+  ["secret_card", "trump_card", "hidden_agenda", "底牌"].indexOf(String(obj.kind || "").toLowerCase()) >= 0);
+var stageIdx = typeof obj.stageIdx === "number" && isFinite(obj.stageIdx) ? obj.stageIdx
+  : (isEntry && typeof entryOrK.stageIdx === "number" && isFinite(entryOrK.stageIdx) ? entryOrK.stageIdx
+  : (typeof obj.unlockStageIdx === "number" && isFinite(obj.unlockStageIdx) ? obj.unlockStageIdx
+  : (isEntry && typeof entryOrK.unlockStageIdx === "number" && isFinite(entryOrK.unlockStageIdx) ? entryOrK.unlockStageIdx : null)));
+var layer = normalizeLayerName(rawLayer);
+if(sealed || layer === "director"){
+  layer = "director";
+}else if(!layer){
+  if(source && RUMOR_SRC_RE.test(source)) layer = "rumor";
+  else if(source && HEARD_SRC_RE.test(source)) layer = "heard";
+  else layer = "direct";
+}else if(layer === "direct" && source && RUMOR_SRC_RE.test(source) && !DIRECT_SRC_RE.test(source)){
+  layer = "rumor";
+}
+var world = obj.world;
+var isPrivate = !!(obj.private === true || obj.secret === true || world === false ||
+  (world != null && PRIVATE_WORLD_WORDS.indexOf(String(world).toLowerCase()) >= 0));
+var owner = String(obj.owner || obj.subject || (isEntry && (entryOrK.owner || entryOrK.subject)) || "").trim();
+var characterIds = Array.isArray(obj.characterIds)
+  ? obj.characterIds.map(function(x){ return String(x); }).filter(Boolean)
+  : [];
+if(!characterIds.length && owner && (isPrivate || secretCard)) characterIds = [owner];
+return {
+  layer: layer,
+  world: world,
+  characterIds: characterIds,
+  owner: owner,
+  source: source,
+  sealed: sealed,
+  stageIdx: stageIdx,
+  secretCard: secretCard,
+  isPrivate: isPrivate,
+  explicit: !!(k != null || sealed || secretCard || stageIdx != null || rawLayer)
+};
+}
+function isDirectorPerspective(p){
+if(!p || typeof p !== "object") return false;
+return p.omniscient === true || p.role === "director" || p.mode === "director";
+}
+function perspectiveStageIdx(p){
+if(!p || typeof p !== "object") return null;
+if(typeof p.stageIdx === "number" && isFinite(p.stageIdx)) return p.stageIdx;
+if(typeof p.currentStageIdx === "number" && isFinite(p.currentStageIdx)) return p.currentStageIdx;
+return null;
+}
+function knowledgeAccess(entry, perspective){
+var nk = normalizeKnowledge(entry);
+if(!nk.explicit) return {ok: true, reason: "selected", layer: nk.layer, source: nk.source};
+var dirView = isDirectorPerspective(perspective);
+if(dirView) return {ok: true, reason: "selected", layer: nk.layer, source: nk.source};
+/* 1. 封存后续幕：sealed 或 stageIdx 超过当前幕，绝不进入非导演视角 */
+var curStage = perspectiveStageIdx(perspective);
+if(nk.sealed || (nk.stageIdx != null && curStage != null && nk.stageIdx > curStage)){
+  return {ok: false, reason: "sealed-future", layer: "director", source: nk.source};
+}
+/* 2. 导演全知层：绝不进入角色上下文（即使未传 perspective 也拦截，防止裸调用漏给角色） */
+if(nk.layer === "director"){
+  return {ok: false, reason: "director-only", layer: "director", source: nk.source};
+}
+/* 3. 角色底牌：仅所属本人可见，他人/配角/无 perspective 一律拦截 */
+if(nk.secretCard){
+  var scIds = perspectiveIds(perspective);
+  if(!nk.characterIds.length || !scIds.some(function(id){ return nk.characterIds.indexOf(id) >= 0; })){
+    return {ok: false, reason: "secret-card", layer: nk.layer, source: nk.source};
+  }
+}
+if(!perspective) return {ok: true, reason: "selected", layer: nk.layer, source: nk.source};
 var ids = perspectiveIds(perspective), worlds = perspectiveWorlds(perspective);
-var world = k.world;
-var privateWorld = world === false || ["private", "secret", "角色", "私密", "personal"].indexOf(String(world || "").toLowerCase()) >= 0;
-if(privateWorld && !ids.length) return false;
-if(Array.isArray(k.characterIds) && k.characterIds.length){
-var allowed = k.characterIds.map(function(x){ return String(x); });
-if(!ids.some(function(id){ return allowed.indexOf(id) >= 0; })) return false;
+/* 4. 私密记忆隔离：无明确授权名单时一律不可见，修补旧代码 privateWorld+空characterIds 漏给配角的漏洞 */
+if(nk.isPrivate){
+  if(!ids.length || !nk.characterIds.length) return {ok: false, reason: "perspective-filtered", layer: nk.layer, source: nk.source};
+  if(!ids.some(function(id){ return nk.characterIds.indexOf(id) >= 0; }))
+    return {ok: false, reason: "perspective-filtered", layer: nk.layer, source: nk.source};
+}else if(nk.characterIds.length){
+  if(!ids.some(function(id){ return nk.characterIds.indexOf(id) >= 0; }))
+    return {ok: false, reason: "perspective-filtered", layer: nk.layer, source: nk.source};
 }
-/* world 也可以是具体世界/run id；shared/public/true 表示所有同一世界的视角。 */
-if(world != null && !privateWorld && typeof world !== "boolean"){
-var ws = String(world), shared = ["shared", "public", "world", "global", "共享", "公开"].indexOf(ws.toLowerCase()) >= 0;
-if(!shared && worlds.length && worlds.indexOf(ws) < 0) return false;
+/* 5. 世界边界：非共享世界 ID 与当前视角不符时拦截 */
+if(nk.world != null && !nk.isPrivate && typeof nk.world !== "boolean"){
+  var ws = String(nk.world), shared = SHARED_WORLD_WORDS.indexOf(ws.toLowerCase()) >= 0;
+  if(!shared && worlds.length && worlds.indexOf(ws) < 0)
+    return {ok: false, reason: "perspective-filtered", layer: nk.layer, source: nk.source};
 }
-return true;
+return {ok: true, reason: "selected", layer: nk.layer, source: nk.source};
+}
+function knowledgeVisible(entry, perspective){
+return knowledgeAccess(entry, perspective).ok;
+}
+function annotateByKnowledge(text, entry){
+var s = String(text == null ? "" : text);
+if(!s) return s;
+var nk = normalizeKnowledge(entry);
+if(nk.layer === "heard"){
+  if(s.indexOf("【听闻") >= 0) return s;
+  return s + " 【听闻" + (nk.source ? "·来源：" + nk.source : "") + "；非亲历，勿当作亲历事实】";
+}
+if(nk.layer === "rumor"){
+  if(s.indexOf("【传闻") >= 0) return s;
+  return s + " 【传闻" + (nk.source ? "·来源：" + nk.source : "") + "；未经证实，勿当作亲历事实】";
+}
+return s;
+}
+/* 听闻/传闻防误升级为亲历：旧条目为 heard/rumor 时，除非新写入显式声明 direct 且来源非传闻/转述词，否则保持原分层。 */
+function mergeKnowledgeLayer(prevK, nextK){
+if(prevK == null && nextK == null) return null;
+if(prevK == null) return cloneEvidence(nextK);
+var p = normalizeKnowledge(prevK);
+if(nextK == null) return cloneEvidence(prevK);
+var nextObj = (typeof nextK === "object" && !Array.isArray(nextK)) ? nextK : {world: nextK};
+var n = normalizeKnowledge(nextObj);
+var explicitNextLayer = normalizeLayerName(nextObj.layer != null ? nextObj.layer : nextObj.level);
+var out = cloneEvidence(typeof prevK === "object" && !Array.isArray(prevK) ? prevK : {}) || {};
+for(var k in nextObj) if(Object.prototype.hasOwnProperty.call(nextObj, k)) out[k] = cloneEvidence(nextObj[k]);
+if(p.layer === "director" || n.layer === "director"){
+  out.layer = "director";
+}else if(p.layer === "rumor" || p.layer === "heard"){
+  var nextSrc = String(nextObj.source || "").trim();
+  var srcIsRumor = !!(nextSrc && RUMOR_SRC_RE.test(nextSrc) && !DIRECT_SRC_RE.test(nextSrc));
+  var srcIsHeard = !!(nextSrc && HEARD_SRC_RE.test(nextSrc) && !DIRECT_SRC_RE.test(nextSrc));
+  var allowDirect = explicitNextLayer === "direct" && !srcIsRumor && !srcIsHeard && (!!nextSrc ? !RUMOR_SRC_RE.test(nextSrc) : false);
+  if(allowDirect){
+    out.layer = "direct";
+    out.upgradedFrom = p.layer;
+  }else if(p.layer === "rumor" && explicitNextLayer === "heard" && !srcIsRumor){
+    out.layer = "heard";
+    out.upgradedFrom = "rumor";
+  }else{
+    out.layer = p.layer;
+    if(!out.source && p.source) out.source = p.source;
+    else if(p.source && (!nextSrc || !explicitNextLayer)) out.source = p.source;
+  }
+}else{
+  out.layer = explicitNextLayer || n.layer || p.layer;
+}
+if(p.sealed) out.sealed = true;
+if(p.secretCard) out.secretCard = true;
+if(!out.source && p.source) out.source = p.source;
+return out;
 }
 function memoryVisibility(entry, perspective){
 if(!entry || entry.deleted || entry.void || entry.status === "deleted") return {ok: false, reason: "deleted"};
 if(entry.pending || entry.status === "pending") return {ok: false, reason: "pending"};
-if(!knowledgeVisible(entry, perspective)) return {ok: false, reason: "perspective-filtered"};
-return {ok: true, reason: "selected"};
+var acc = knowledgeAccess(entry, perspective);
+if(!acc.ok) return {ok: false, reason: acc.reason, layer: acc.layer};
+return {ok: true, reason: "selected", layer: acc.layer, source: acc.source};
 }
 
 /* token 估算 (与 RP_PROMPT.estTokens 同公式: 1 汉字 ≈ 1.6 token) */
@@ -8364,6 +8668,9 @@ var ns = ((m.state ? m.state + "；" : "") + state).slice(0, 200);
 var mg = {topic: m.topic, t_anchor: m.t_anchor || ta, state: ns, merged: (m.merged || 1) + 1, kind: kind || m.kind || ""};
 copyEvidence(mg, m);
 copyEvidence(mg, ev);
+if(m.knowledge != null || (ev && ev.knowledge != null)){
+  mg.knowledge = mergeKnowledgeLayer(m.knowledge, ev && ev.knowledge);
+}
 inheritCitation(mg, m);
 applyCitation(mg, ev, citationEvidence, citationAudit);
 mg.src = sourceRefForEntry(ev, citationEvidence, msgRange) || undefined;
@@ -8728,15 +9035,17 @@ E3 = validSourceRows(E3, "recent", "event3");
 R3 = validSourceRows(R3, "similar", "record3");
 function addMemoryRow(entry, pool, kind, text, selected, reason, ix){
 var id = entry && entry.id != null ? entry.id : (kind + "#" + ix);
+var nk = normalizeKnowledge(entry);
 var row = {id: id, pool: pool, sourcePath: "memory#" + kind + ":" + id,
-  text: text, tokens: estTokens(text), selected: !!selected, reason: reason || (selected ? "selected" : "budget-exceeded")};
+  text: text, tokens: estTokens(text), selected: !!selected, reason: reason || (selected ? "selected" : "budget-exceeded"),
+  knowledgeLayer: nk.layer, knowledgeSource: nk.source || ""};
 if(entry && entry.knowledge != null) row.knowledge = cloneEvidence(entry.knowledge);
 if(entry && entry.quote != null) row.quote = cloneEvidence(entry.quote);
 memoryRows.push(row);
 return row;
 }
-function addFilteredRow(entry, pool, kind, text, ix){
-return addMemoryRow(entry, pool, kind, text, false, "perspective-filtered", ix);
+function addFilteredRow(entry, pool, kind, text, ix, reason){
+return addMemoryRow(entry, pool, kind, text, false, reason || "perspective-filtered", ix);
 }
 /* S-4 召回指示器: 记录每段命中的标签(取【】标题), 供气泡 🧠 角标展示"这次想起了什么" */
 var hitLabels = [];
@@ -8780,14 +9089,19 @@ for(var ei = 0; ei < eperm.length; ei++){
 var ex = eperm[ei];
 var pt = "- " + (ex.t_anchor ? ex.t_anchor + " " : "") + String(ex.topic || "") +
 (ex.state ? "——" + ex.state : "") + " 【永久】";
-if(!knowledgeVisible(ex, perspective)){ addFilteredRow(ex, "important", "event3", pt, ei); continue; }
+var exAcc = knowledgeAccess(ex, perspective);
+if(!exAcc.ok){ addFilteredRow(ex, "important", "event3", pt, ei, exAcc.reason); continue; }
+pt = annotateByKnowledge(pt, ex);
 var pl2 = addImp("perm", pt, false);
+addMemoryRow(ex, "important", "event3", pt, !!pl2, pl2 ? "selected" : "budget-exceeded", ei);
 if(pl2) permLines.push(pl2);
 }
 }
 for(var pi = 0; pi < pinned.length; pi++){
 var pm = pinned[pi], ptxt = fmtItem(pm);
-if(!knowledgeVisible(pm, perspective)){ addFilteredRow(pm, "important", "short", ptxt, pi); continue; }
+var pmAcc = knowledgeAccess(pm, perspective);
+if(!pmAcc.ok){ addFilteredRow(pm, "important", "short", ptxt, pi, pmAcc.reason); continue; }
+ptxt = annotateByKnowledge(ptxt, pm);
 var pl = addImp("pin", ptxt, false);
 addMemoryRow(pm, "important", "short", ptxt, !!pl, pl ? "selected" : "budget-exceeded", pi);
 if(pl) pinLines.push(pl);
@@ -8797,7 +9111,9 @@ if(lean){
 var fpin = P3.filter(function(e){ return e && e.fact && e.pin; });
 for(var fi2 = 0; fi2 < fpin.length; fi2++){
 var fe = fpin[fi2], fline = "- " + String(fe.text || "");
-if(!knowledgeVisible(fe, perspective)){ addFilteredRow(fe, "important", "profile3", fline, fi2); continue; }
+var feAcc = knowledgeAccess(fe, perspective);
+if(!feAcc.ok){ addFilteredRow(fe, "important", "profile3", fline, fi2, feAcc.reason); continue; }
+fline = annotateByKnowledge(fline, fe);
 var fl2 = addImp("factpin", fline, false);
 addMemoryRow(fe, "important", "profile3", fline, !!fl2, fl2 ? "selected" : "budget-exceeded", fi2);
 if(fl2) factPinLines.push(fl2);
@@ -8811,7 +9127,9 @@ var qe = p3arr[qi];
 if(qe.fromPin) continue;
 if(qe.pin) continue; /* 置顶条目已在【置顶事实】段单列 */
 var qline = "- " + String(qe.text || "");
-if(!knowledgeVisible(qe, perspective)){ addFilteredRow(qe, "important", "profile3", qline, qi); continue; }
+var qeAcc = knowledgeAccess(qe, perspective);
+if(!qeAcc.ok){ addFilteredRow(qe, "important", "profile3", qline, qi, qeAcc.reason); continue; }
+qline = annotateByKnowledge(qline, qe);
 var ql = addImp("profile", qline, false);
 addMemoryRow(qe, "important", "profile3", qline, !!ql, ql ? "selected" : "budget-exceeded", qi);
 if(ql) profLines.push(ql);
@@ -8856,7 +9174,9 @@ for(var rei = 0; rei < evSrc.length; rei++){
 var evx = evSrc[rei];
 var et = "- " + (evx.t_anchor ? evx.t_anchor + " " : "") + String(evx.topic || "") +
 (evx.state ? "——" + evx.state : "");
-if(!knowledgeVisible(evx, perspective)){ addFilteredRow(evx, "recent", "event3", et, rei); continue; }
+var evAcc = knowledgeAccess(evx, perspective);
+if(!evAcc.ok){ addFilteredRow(evx, "recent", "event3", et, rei, evAcc.reason); continue; }
+et = annotateByKnowledge(et, evx);
 var en = estTokens(et), evSelected = en <= recLeft;
 if(evSelected){ recLines.push(et); recLeft -= en;
 pools.recent.tokens += en; pools.recent.items++; }
@@ -8867,7 +9187,9 @@ if(recLines.length) pushSec("recent", (relHit ? "【事件】(相关优先)\n" :
 }else{
 for(var ri = 0; ri < rest.length; ri++){
 var rm = rest[ri], rt = fmtItem(rm);
-if(!knowledgeVisible(rm, perspective)){ addFilteredRow(rm, "recent", "short", rt, ri); continue; }
+var rmAcc = knowledgeAccess(rm, perspective);
+if(!rmAcc.ok){ addFilteredRow(rm, "recent", "short", rt, ri, rmAcc.reason); continue; }
+rt = annotateByKnowledge(rt, rm);
 var rn = estTokens(rt), rSelected = rn <= recLeft;
 if(rSelected){ recLines.push(rt); recLeft -= rn;
 pools.recent.tokens += rn; pools.recent.items++; }
@@ -8906,9 +9228,15 @@ else { pools.similar.dropped = 1; addMemoryRow({id: "long"}, "similar", "long", 
  * legacy 种子(由旧 long 迁移)不单独渲染, 仍走上面的"占位"路径。
  * APEX-MEM: chat.js 的 apexFor 已做人物收窄 + 检索时冲突消解, 这里直接渲染干净版本。 */
 var apexBlock = (apex && opts.apex && opts.apex.text) ? opts.apex : null;
-/* Pre-rendered APEX text is opaque. If any current record is stale, use the
- * validated R3 path instead, never inject an unchecked precomputed block. */
-if(apexBlock && (st.record3 || []).some(function(r){ return sourceStatus(r, evidenceHistory) === "invalid"; })) apexBlock = null;
+/* Pre-rendered APEX text is opaque. If any current record is stale, filtered by perspective,
+ * or needs heard/rumor source annotation, fall back to the validated R3 path. */
+if(apexBlock && (st.record3 || []).some(function(r){
+  if(sourceStatus(r, evidenceHistory) === "invalid") return true;
+  var acc = knowledgeAccess(r, perspective);
+  if(!acc.ok) return true;
+  if(acc.layer === "heard" || acc.layer === "rumor") return true;
+  return false;
+})) apexBlock = null;
 if(apexBlock){
 pools.similar.source = (tInfo ? "时序切片+" : "") + "记录库·版本链";
 var abn = estTokens(apexBlock.text);
@@ -8929,7 +9257,9 @@ for(var gi = 0; gi < rec3src.length; gi++){
 var gr = rec3src[gi];
 var gt = "- " + String(gr.gist || "") +
 ((gr.msg_from || gr.msg_to) ? "（原文 " + (gr.msg_from || "?") + "→" + (gr.msg_to || "?") + "）" : "");
-if(!knowledgeVisible(gr, perspective)){ addFilteredRow(gr, "similar", "record3", gt, gi); continue; }
+var grAcc = knowledgeAccess(gr, perspective);
+if(!grAcc.ok){ addFilteredRow(gr, "similar", "record3", gt, gi, grAcc.reason); continue; }
+gt = annotateByKnowledge(gt, gr);
 var gn = estTokens(gt), gSelected = gn <= gLeft;
 if(gSelected){ gLines.push(gt); gLeft -= gn;
 pools.similar.tokens += gn; pools.similar.items++; }
@@ -8961,8 +9291,9 @@ return {text: memoryText, pools: pools, hits: hitLabels, memoryRows: memoryRows}
 }
 
 /* 状态渲染成 prompt 段 (置顶记忆优先, 永不遗忘) [遗留路径: prompt.js 无 RP_MEM.renderBudgeted 时的兜底] */
-function renderPrompt(st){
+function renderPrompt(st, opts){
 if(!st) return "";
+var persp = (opts && opts.perspective) || null;
 var out = "";
 if(st.mood && st.mood.state){
 out += "【当前心境】" + st.mood.state;
@@ -8970,12 +9301,14 @@ if(st.mood.filter) out += "——" + st.mood.filter;
 out += "\n";
 }
 if(st.short && st.short.length){
-var pinned = st.short.filter(function(m){ return m.pin; });
-var rest = st.short.filter(function(m){ return !m.pin; });
+var vis = st.short.filter(function(m){ return knowledgeAccess(m, persp).ok; });
+var fmt = function(m){ return annotateByKnowledge(fmtItem(m), m); };
+var pinned = vis.filter(function(m){ return m.pin; });
+var rest = vis.filter(function(m){ return !m.pin; });
 if(pinned.length)
-out += "【置顶记忆】(永不遗忘, 回答时优先参考)\n" + pinned.map(fmtItem).join("\n") + "\n";
+out += "【置顶记忆】(永不遗忘, 回答时优先参考)\n" + pinned.map(fmt).join("\n") + "\n";
 if(rest.length)
-out += "【近期记忆】(旧→新)\n" + rest.map(fmtItem).join("\n") + "\n";
+out += "【近期记忆】(旧→新)\n" + rest.map(fmt).join("\n") + "\n";
 }
 if(st.long) out += "【长远印象】" + st.long + "\n";
 return out;
@@ -9444,7 +9777,11 @@ collectPaused: collectPaused, setCollectPaused: setCollectPaused,
 memStatusKey: memStatusKey, getMemStatus: getMemStatus, setMemStatus: setMemStatus,
 memStatusLine: memStatusLine,
 /* Crossline archive reuses the same AIRP D1 visibility decisions as prompt rendering. */
-knowledgeVisible: knowledgeVisible, memoryVisibility: memoryVisibility};
+KNOWLEDGE_LAYERS: KNOWLEDGE_LAYERS, KNOWLEDGE_LAYER_LABELS: KNOWLEDGE_LAYER_LABELS,
+knowledgeLayerLabel: knowledgeLayerLabel, normalizeKnowledge: normalizeKnowledge,
+knowledgeAccess: knowledgeAccess, knowledgeVisible: knowledgeVisible,
+annotateByKnowledge: annotateByKnowledge, mergeKnowledgeLayer: mergeKnowledgeLayer,
+memoryVisibility: memoryVisibility};
 })();
 
 ;
@@ -41628,8 +41965,28 @@ function branchInfoOf(state){
     return {active:active, api:pb, events:evs, inv:inv, st:st};
   }catch(e){ return {active:false, api:null, events:[], inv:false}; }
 }
-function directorBlock(state){
+function sealedFutureStages(state){
+  if(!state || !state.runId) return [];
+  var ss = stagesOf(state.runId);
+  var idx = ss.findIndex(function(x){ return x && x.id === state.stageId; });
+  if(idx < 0) return [];
+  var out = [];
+  for(var i = idx + 1; i < ss.length; i++){
+    if(ss[i] && ss[i].id) out.push({ id: ss[i].id, stageIdx: i, sealed: true });
+  }
+  return out;
+}
+function directorBlock(state, opts){
   if(!state || !state.currentNodeId) return "";
+  opts = opts || {};
+  var _persp = opts.perspective || null;
+  var _dirView = !!(_persp && (_persp.omniscient === true || _persp.role === "director" || _persp.mode === "director"));
+  var _viewIds = [];
+  if(_persp && !_dirView){
+    var rawIds = _persp.characterIds || _persp.characters || _persp.names || _persp.name;
+    if(Array.isArray(rawIds)) _viewIds = rawIds.map(function(x){ return String(x); }).filter(Boolean);
+    else if(rawIds != null && rawIds !== "") _viewIds = [String(rawIds)];
+  }
   var node = nodeById(state.runId, state.currentNodeId);
   if(!node) return "";
   var stage = stageById(state.runId, state.stageId);
@@ -41689,11 +42046,15 @@ function directorBlock(state){
   /* 易跑偏警示（二期验货）：本节点曾查出重度问题，导演素材里追加收紧 */
   if(state.risky && state.risky[node.id])
     lines.push("注意：本节点此前出现过跑偏（剧透/越阶），本轮务必严守以上素材与禁令，不要自由发挥后续剧情。");
-  /* NPC 目标线（四期）：当前演员的图谋（按幕门控解锁）+ 里程碑 beat */
+  /* NPC 目标线（四期）：当前演员的图谋（按幕门控解锁）+ 里程碑 beat；
+   * 角色视角下只放行当前视角角色本人的图谋底牌，不把他人底牌塞进非本人上下文。 */
   if(typeof RP_SCHEME !== "undefined" && RP_SCHEME.linesFor){
     var _sIdx = stagesOf(state.runId).findIndex(function(x){ return x.id === state.stageId; });
     if(_sIdx >= 0){
       var _scNames = actorNames(state.runId, node); /* 本函数内 actors 是原始 actorIds（带前缀），图谋按人物名查 */
+      if(_viewIds.length){
+        _scNames = _scNames.filter(function(nm){ return _viewIds.indexOf(nm) >= 0; });
+      }
       var _scLines = RP_SCHEME.linesFor(state.runId, _scNames, _sIdx, 2);
       if(_scLines.length)
         lines.push("【人物图谋（各有算盘）】\n" + _scLines.join("\n")
@@ -41927,7 +42288,7 @@ var api = {
   nextNode:nextNode, completeNode:completeNode, revertLast:revertLast, progress:progress, isFinished:isFinished,
   canAdvance:canAdvance, judgeAdvance:judgeAdvance, hasPlayerChoice:hasPlayerChoice, explainAdvance:explainAdvance, nodeMatch:nodeMatch, ADVANCE_MAX_WAIT:ADVANCE_MAX_WAIT,
   currentNode:currentNode, stageOf:stageOf,
-  directorBlock:directorBlock, choicesFor:choicesFor, bansFor:bansFor,
+  directorBlock:directorBlock, sealedFutureStages:sealedFutureStages, choicesFor:choicesFor, bansFor:bansFor,
   decisionNode:decisionNode,
   hudHTML:hudHTML, listStages:listStages, latestFor:latestFor, allStates:allStates,
   nodeById:nodeById, stageById:stageById, actorsOf:actorsOf,

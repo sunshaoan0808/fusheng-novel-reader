@@ -335,8 +335,21 @@ function derivePlanId(plan){
   return safeId(first.id) || safeId(first.label) || "";
 }
 
+function layerOfFact(source, rawLayer, sealed){
+  if(sealed) return "director";
+  var rl = cleanStr(rawLayer).toLowerCase();
+  if(rl === "director" || rl === "omniscient" || rl === "sealed" || rl === "导演" || rl === "导演全知") return "director";
+  if(rl === "rumor" || rl === "rumour" || rl === "传闻" || rl === "谣言") return "rumor";
+  if(rl === "heard" || rl === "traveler" || rl === "investigation" || rl === "听闻" || rl === "告知") return "heard";
+  if(rl === "direct" || rl === "witness" || rl === "亲历" || rl === "目击") return "direct";
+  var s = cleanStr(source).toLowerCase();
+  if(s === "rumor" || /传闻|谣言|风声|坊间|rumor|rumour|gossip/.test(s)) return "rumor";
+  if(s === "traveler" || s === "investigation" || /听闻|听说|告知|转述|旅人|traveler|heard|told/.test(s)) return "heard";
+  if(s === "director" || s === "sealed" || /导演|封存/.test(s)) return "director";
+  return "direct";
+}
 function normalizeFact(raw, fallbackId, meta, defaultDay){
-  var id = "", text = "", tags = [], source = "", day = defaultDay, confidence = 0.8;
+  var id = "", text = "", tags = [], source = "", day = defaultDay, confidence = 0.8, rawLayer = "", sealed = false, stageIdx = null;
   if(typeof raw === "string" || typeof raw === "number"){
     text = safeStr(raw, 500);
     if(!text) return null;
@@ -348,6 +361,10 @@ function normalizeFact(raw, fallbackId, meta, defaultDay){
     if(!text && id) text = id;
     tags = listStrs(ownGet(raw, "tags"), 50);
     source = safeStr(ownGet(raw, "source"), 40);
+    rawLayer = safeStr(ownGet(raw, "layer"), 30);
+    sealed = ownGet(raw, "sealed") === true;
+    var stRaw = safeNum(ownGet(raw, "stageIdx"), NaN);
+    if(isFinite(stRaw)) stageIdx = Math.floor(stRaw);
     var d = safeNum(ownGet(raw, "day"), NaN);
     if(isFinite(d)) day = Math.max(0, Math.floor(d));
     var rc = ownGet(raw, "confidence");
@@ -368,6 +385,11 @@ function normalizeFact(raw, fallbackId, meta, defaultDay){
     }
     var ms = ownGet(meta, "source");
     if(ms != null && cleanStr(ms)) source = safeStr(ms, 40);
+    var ml = ownGet(meta, "layer");
+    if(ml != null && cleanStr(ml)) rawLayer = safeStr(ml, 30);
+    if(ownGet(meta, "sealed") === true) sealed = true;
+    var mst = safeNum(ownGet(meta, "stageIdx"), NaN);
+    if(isFinite(mst)) stageIdx = Math.floor(mst);
     var md = safeNum(ownGet(meta, "day"), NaN);
     if(isFinite(md)) day = Math.max(0, Math.floor(md));
     var mc = ownGet(meta, "confidence");
@@ -380,14 +402,18 @@ function normalizeFact(raw, fallbackId, meta, defaultDay){
   if(!source) source = KNOW_SOURCE.witness;
   var dn = safeNum(day, 0);
   if(!isFinite(dn) || dn < 0) dn = 0;
-  return {
+  var out = {
     id: id,
     text: text || id,
     tags: tags,
     source: source,
+    layer: layerOfFact(source, rawLayer, sealed),
     day: Math.floor(dn),
     confidence: confidence
   };
+  if(sealed) out.sealed = true;
+  if(stageIdx !== null) out.stageIdx = stageIdx;
+  return out;
 }
 function normalizeKnowledgeMap(raw, defaultDay){
   var out = {};
@@ -876,6 +902,7 @@ function addKnowledge(state, actorId, fact, meta){
     var rawFactObj = isObj(fact);
     var metaObj = isObj(meta);
     var hasSource = (rawFactObj && hasOwn(fact, "source")) || (metaObj && hasOwn(meta, "source"));
+    var hasLayer = (rawFactObj && hasOwn(fact, "layer")) || (metaObj && hasOwn(meta, "layer"));
     var hasDay = (rawFactObj && hasOwn(fact, "day")) || (metaObj && hasOwn(meta, "day"));
     var hasTags = (rawFactObj && hasOwn(fact, "tags")) || (metaObj && hasOwn(meta, "tags"));
     var hasConf = (rawFactObj && hasOwn(fact, "confidence")) || (metaObj && hasOwn(meta, "confidence"));
@@ -883,6 +910,22 @@ function addKnowledge(state, actorId, fact, meta){
     if(!hasDay && typeof prev.day === "number") f.day = prev.day;
     if(!hasTags && prev.tags) f.tags = prev.tags.slice();
     if(!hasConf && typeof prev.confidence === "number") f.confidence = prev.confidence;
+    var prevLayer = prev.layer || layerOfFact(prev.source, "", prev.sealed);
+    /* 防误升级：旧条目是 rumor/heard 时，除非新写入显式声明 witness/direct，绝不静默升格为亲历 */
+    if(prevLayer === "director" || f.layer === "director"){
+      f.layer = "director";
+    } else if(prevLayer === "rumor" || prevLayer === "heard"){
+      var explicitDirect = (hasLayer && f.layer === "direct") || (hasSource && cleanStr(f.source).toLowerCase() === "witness");
+      if(explicitDirect && f.layer === "direct"){
+        f.upgradedFrom = prevLayer;
+      } else if(prevLayer === "rumor" && f.layer === "heard"){
+        f.layer = "heard";
+        f.upgradedFrom = "rumor";
+      } else {
+        f.layer = prevLayer;
+        if(!hasSource && prev.source) f.source = prev.source;
+      }
+    }
   }
   if(prev && sameFact(prev, f)){
     return { ok: true, state: base, added: false, updated: false, fact: prev };
@@ -2181,6 +2224,38 @@ function spreadInformed(world, opts){
   }
 }
 
+function knowledgePromptFor(state, actorId, opts){
+  opts = isObj(opts) ? opts : {};
+  var st = normalizeState(state);
+  var aid = safeId(actorId);
+  if(!aid || !hasOwn(st.actors, aid)) return "";
+  var actor = st.actors[aid];
+  var curStage = typeof opts.stageIdx === "number" && isFinite(opts.stageIdx) ? opts.stageIdx : null;
+  var dirView = opts.role === "director" || opts.omniscient === true;
+  var srcLabel = { traveler: "旅人告知", investigation: "推查所得", rumor: "坊间传闻", witness: "亲眼目击" };
+  var keys = Object.keys(actor.knowledge || {}).sort();
+  var lines = [];
+  for(var i = 0; i < keys.length; i++){
+    var f = actor.knowledge[keys[i]];
+    if(!f || !f.text) continue;
+    var layer = f.layer || layerOfFact(f.source, "", f.sealed);
+    if(!dirView){
+      if(f.sealed || layer === "director") continue;
+      if(curStage !== null && typeof f.stageIdx === "number" && f.stageIdx > curStage) continue;
+    }
+    var srcText = srcLabel[f.source] || f.source || "";
+    if(layer === "rumor"){
+      lines.push("- " + f.text + " 【传闻" + (srcText ? "·来源：" + srcText : "") + "；未经证实，勿当作亲历事实】");
+    } else if(layer === "heard"){
+      lines.push("- " + f.text + " 【听闻" + (srcText ? "·来源：" + srcText : "") + "；非亲历，勿当作亲历事实】");
+    } else {
+      lines.push("- " + f.text + " 【亲历】");
+    }
+  }
+  if(!lines.length) return "";
+  return "【角色所知：" + (actor.name || aid) + "】（仅限该角色已获知信息；听闻与传闻须按转述/风声对待，不得当作亲历事实）\n" + lines.join("\n");
+}
+
 var api = {
   VERSION: VERSION,
   EVENT_STATUS: EVENT_STATUS,
@@ -2188,6 +2263,7 @@ var api = {
   normalizeState: normalizeState,
   ensureWorld: ensureWorld,
   addKnowledge: addKnowledge,
+  knowledgePromptFor: knowledgePromptFor,
   whoKnows: whoKnows,
   setGoal: setGoal,
   setPlan: setPlan,
