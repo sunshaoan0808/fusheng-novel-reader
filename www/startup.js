@@ -41849,21 +41849,45 @@ function latestFor(runId, stageId){
 }
 
 /* ---------- 推进（纯规则） ---------- */
+/* 分支失效事件和已死亡演员都从可推进图中移除。失效依赖视为已断开的边，
+ * 这样不会把玩家重新送回原著事件，也不会让它的下游永远等不到依赖。 */
+function _nodeUnavailableReason(state, node){
+  if(!state || !node || !node.id) return "";
+  try{
+    var bi = branchInfoOf(state);
+    if(bi && bi.api && bi.st && typeof bi.api.canAdvanceEvent === "function"
+       && !bi.api.canAdvanceEvent(bi.st, node.id, bi.events)) return "invalidated";
+    var evs = state.worldTick && state.worldTick.events;
+    var ev = evs && evs[node.id];
+    if(ev && ev.status === "invalidated") return "invalidated";
+    var actors = state.worldTick && state.worldTick.actors;
+    var actorIds = node.actorIds || [];
+    for(var i = 0; i < actorIds.length; i++){
+      var actor = actors && actors[actorIds[i]];
+      if(actor && actor.alive === false) return "actor_dead";
+    }
+  }catch(e){ return ""; }
+  return "";
+}
+function _nodeUnavailable(state, node){ return !!_nodeUnavailableReason(state, node); }
 function nextNode(state){
   if(!state) return null;
   var nodes = stageNodes(state.runId, state.stageId);
-  var done = {}, inStage = {}, cids = state.completedNodeIds || [], i, j, k;
+  var done = {}, unavailable = {}, inStage = {}, cids = state.completedNodeIds || [], i, j, k;
   for(i=0;i<cids.length;i++) done[cids[i]] = true;
-  for(i=0;i<nodes.length;i++) if(nodes[i] && nodes[i].id) inStage[nodes[i].id] = true;
+  for(i=0;i<nodes.length;i++) if(nodes[i] && nodes[i].id){
+    inStage[nodes[i].id] = true;
+    if(_nodeUnavailable(state, nodes[i])) unavailable[nodes[i].id] = true;
+  }
   for(j=0;j<nodes.length;j++){
     var n = nodes[j];
-    if(!n || !n.id || done[n.id]) continue;
+    if(!n || !n.id || done[n.id] || unavailable[n.id]) continue;
     var deps = n.dependsOn || [], ok = true;
     /* 跨幕依赖不阻塞（2026-12-01 实玩回归抓到）：事件 DAG 是全书因果图，
        后幕节点大量依赖前幕事件；选幕进场 = 前幕已是既成事实（其内容已由
-       节点 conditions 以「已发生」呈现）。只有同幕依赖才构成推进门槛，
-       否则 stage-02 39 个节点里 22 个带跨幕依赖、走满 13 个必然死锁。 */
-    for(k=0;k<deps.length;k++) if(inStage[deps[k]] && !done[deps[k]]){ ok = false; break; }
+       节点 conditions 以「已发生」呈现）。只有同幕依赖才构成推进门槛；失效/死亡
+       依赖已从当前因果图移除，不能再形成等待。 */
+    for(k=0;k<deps.length;k++) if(inStage[deps[k]] && !done[deps[k]] && !unavailable[deps[k]]){ ok = false; break; }
     if(ok) return n;
   }
   return null; /* 本幕走完 */
@@ -42088,6 +42112,18 @@ async function judgeAdvance(state, nodeId, history, opts){
   if(state.currentNodeId !== nodeId)
     return _res(ruleId, false, {reason:"stale", status:"blocked", retry:"current_node",
       evidence:Object.assign({}, base, {guard:"state_changed"})});
+  /* 改命后的原著事件已经从因果图移除：直接交给 completeNode 做分支跳转，
+   * 不调用导演、不累计 waitRounds，也不靠 ADVANCE_MAX_WAIT 强行放行原事件。 */
+  var unavailableReason = _nodeUnavailableReason(state, node);
+  if(unavailableReason){
+    var redirected = _res(ruleId, true, {reason:unavailableReason, status:"redirected",
+      evidence:Object.assign({}, base, {source:"branch", skipped:true, unavailable:unavailableReason,
+        nextNodeId:(nextNode(state) && nextNode(state).id) || null})});
+    if(state.waitRounds) delete state.waitRounds[nodeId];
+    _judgmentRecord(state, nodeId, redirected, null);
+    _noteAdvance(state, nodeId, redirected);
+    return redirected;
+  }
   if(node.execution !== "foreground"){
     var bg = _res(ruleId, true, {reason:"background", status:"allowed", evidence:base});
     _judgmentRecord(state, nodeId, bg, null); _noteAdvance(state, nodeId, bg); return bg;
@@ -42134,6 +42170,18 @@ function hasPlayerChoice(result){
 }
 function completeNode(state, nodeId, choice){
   if(!state || !nodeId) return state;
+  /* 失效事件/死者事件只完成一次分支跳转，不写入 completedNodeIds，避免把
+   * “未发生”伪装成“已发生”，并让后续逻辑误以为角色或事件复活。 */
+  var unavailableReason = _nodeUnavailableReason(state, nodeById(state.runId, nodeId));
+  if(unavailableReason){
+    if(state.waitRounds) delete state.waitRounds[nodeId];
+    var redirected = nextNode(state);
+    if(!redirected){
+      if(_hasStageGoalGate(state) || !_autoAdvanceState(state)) state.currentNodeId = null;
+    }else state.currentNodeId = redirected.id;
+    save(state);
+    return state;
+  }
   var cids = state.completedNodeIds || (state.completedNodeIds = []);
   var newlyCompleted = cids.indexOf(nodeId) < 0;
   if(newlyCompleted) cids.push(nodeId);
@@ -47756,6 +47804,13 @@ var RP_ADJUDICATE = (function () {
     _saveAudit(keep);
   }
 
+  /* Snapshot integration: sync the read-through cache, without re-adjudicating entries. */
+  function refreshAuditSnapshot() {
+    var raw = typeof localStorage !== "undefined" ? localStorage.getItem(AUDIT_STORAGE_KEY) : null;
+    var list = raw ? JSON.parse(raw) : [];
+    _memAudit = Array.isArray(list) ? list.slice(-AUDIT_MAX) : [];
+  }
+
   function _normalizeAccess(a) {
     var s = String(a == null ? "" : a).trim().toLowerCase();
     if (s === "none" || s === "hidden" || s === "sealed" || s === "director") return FIELD_ACCESS.NONE;
@@ -48053,7 +48108,8 @@ var RP_ADJUDICATE = (function () {
     createLedger: createLedger, sanitizeZone: sanitizeZone,
     resolveFieldPolicy: resolveFieldPolicy, verifyEvidence: verifyEvidence,
     validateFieldWrite: validateFieldWrite, filterStateForPrompt: filterStateForPrompt,
-    recordAudit: recordAudit, getAuditLog: getAuditLog, clearAuditLog: clearAuditLog
+    recordAudit: recordAudit, getAuditLog: getAuditLog, clearAuditLog: clearAuditLog,
+    refreshAuditSnapshot: refreshAuditSnapshot
   };
 })();
 
@@ -48684,6 +48740,10 @@ var RP_WIRING = (function () {
   }
 
   return {
+    /* Snapshot integration only: storage is restored by the save transaction first. */
+    refreshLedgerSnapshots: function (keys) {
+      (keys || []).forEach(function (key) { ledgers.delete(key); });
+    },
     settleReply: settleReply,
     cleanSelfcheckReply: cleanSelfcheckReply,
     selfcheckModeInline: selfcheckModeInline,
