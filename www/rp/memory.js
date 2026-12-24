@@ -386,9 +386,13 @@ words.forEach(function(w){ if(!seen[w]){ seen[w] = 1; out.push(w); } });
 return out;
 }
 function memoryRelevance(entry, opts){
-var ctx = memoryContextText(opts), terms = memoryTerms(ctx), text = String(memoryEntryText(entry)).toLowerCase(), hits = 0;
+var ctx = memoryContextText(opts);
+/* 纯时间/疑问套话不构成主题，不能借适用性闸淘汰三库的通用连续性记忆。
+ * 具体场景词仍保留，用于拦截真正无关的旧事。 */
+var query = String(ctx || "").replace(/之前|以前|那次|那天|当时|后来|然后|发生|什么|怎么|哪里|哪个|是否|已经|现在|上次|昨天|前天|经过|事情|告诉|知道|记得|时间/g, " ");
+var terms = memoryTerms(query), text = String(memoryEntryText(entry)).toLowerCase(), hits = 0;
 terms.forEach(function(t){ if(text.indexOf(t) >= 0) hits++; });
-return {hasContext: !!ctx, hits: hits, terms: terms};
+return {hasContext: terms.length > 0, hits: hits, terms: terms};
 }
 function memoryContinuity(entry){
 if(!entry || typeof entry !== "object") return false;
