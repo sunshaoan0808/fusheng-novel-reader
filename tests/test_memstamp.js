@@ -10,7 +10,11 @@ const ctx = {console, localStorage, getRpCfg: () => ({leanmem: true}), JSON, Mat
 ctx.window = ctx; ctx.globalThis = ctx;
 vm.createContext(ctx);
 vm.runInContext(fs.readFileSync(WWW + "/rp/memory.js", "utf8"), ctx, {filename: "rp/memory.js"});
+vm.runInContext(fs.readFileSync(WWW + "/rp/prompt.js", "utf8"), ctx, {filename: "rp/prompt.js"});
+vm.runInContext(fs.readFileSync(WWW + "/rp/chat.js", "utf8"), ctx, {filename: "rp/chat.js"});
 const M = vm.runInContext("RP_MEM", ctx);
+const P = vm.runInContext("RP_PROMPT", ctx);
+const Chat = vm.runInContext("RP", ctx);
 let pass = 0, fail = 0;
 function t(name, fn) {
   try { if (fn()) { pass++; console.log("ok -", name); }
@@ -60,6 +64,33 @@ t("prompt excludes invalid profile/event/record and preserves storage", () => {
   const r = M.renderBudgeted("stamp", "甲", 5000, {history: []});
   return !r.text.includes("去桥边") && !r.text.includes("会记得") && store.nd_mem2_stamp_甲 === beforeRead &&
     r.memoryRows.some(x => x.reason === "source-invalid");
+});
+t("端到端: mapHistory 后仍保留合法来源并隔离改删与私密记忆", () => {
+  const valid = {mid: "e2e-1", role: "user", content: "今晚在北桥见面。"};
+  const changedAtWrite = {mid: "e2e-2", role: "user", content: "原本约在南桥。"};
+  const deletedAtWrite = {mid: "e2e-3", role: "assistant", content: "我会带信物。"};
+  const rawHistory = [valid, {mid: "e2e-2", role: "user", content: "后来改到城门。"}];
+  M.save("e2e", "甲", {
+    migrated3: true, mood: null, short: [], long: "",
+    profile3: [
+      {id: "valid", text: "合法记忆：北桥之约", src: {msgId: valid.mid, stamp: M.sourceStamp(valid)}},
+      {id: "changed", text: "失效记忆：南桥之约", src: {msgId: changedAtWrite.mid, stamp: M.sourceStamp(changedAtWrite)}},
+      {id: "deleted", text: "失效记忆：会带信物", src: {msgId: deletedAtWrite.mid, stamp: M.sourceStamp(deletedAtWrite)}}
+    ],
+    event3: [],
+    record3: []
+  });
+  const mapped = Chat.mapHistory(rawHistory);
+  const built = P.buildMessages({name: "甲", fields: {}}, {
+    novel: "book-1", history: mapped,
+    memBudgeted: {runId: "e2e", name: "甲", novel: "book-1", query: "",
+      rawHistory: rawHistory,
+      perspective: {world: "book-1", worldId: "book-1", characterIds: ["甲"]}}
+  }, {maxContext: 8192});
+  const system = built.messages.filter(m => m.role === "system").map(m => m.content).join("\n");
+  return system.includes("合法记忆：北桥之约") &&
+    !system.includes("失效记忆：南桥之约") &&
+    !system.includes("失效记忆：会带信物");
 });
 t("valid source and unstamped legacy remain in prompt", () => {
   const st = {...next, profile3: [...next.profile3, {id: 99, text: "旧画像"}]};

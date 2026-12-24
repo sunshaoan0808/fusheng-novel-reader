@@ -4662,7 +4662,7 @@ function buildMessages(card, ctx, budget){
     memRes = RP_MEM.renderBudgeted(ctx.memBudgeted.runId, ctx.memBudgeted.name,
       memBudget, {cardId: ctx.memBudgeted.cardId, novel: ctx.memBudgeted.novel,
         temporal: ctx.memBudgeted.temporal, query: ctx.memBudgeted.query,
-        apex: ctx.memBudgeted.apex, history: ctx.history});
+        apex: ctx.memBudgeted.apex, history: ctx.memBudgeted.rawHistory});
   }
   var memRows = memoryRowsFor(memRes, ctx, estTokens);
   var memSeg = memRes ? memRes.text : (ctx.memory || "");
@@ -15442,11 +15442,11 @@ function errNotice(text){
 
 /* P0-1: prompt.js 三池预算用的记忆上下文 (cardId 取不到则 renderBudgeted 内回退 runId_name) */
 /* LeanMem: query 透传当前用户问题, 供 Adaptive Evidence Composition 自适应调三池权重 */
-function memCtxFor(runId, name, card, novel, temporal, query, apex, perspective){
+function memCtxFor(runId, name, card, novel, temporal, query, apex, perspective, rawHistory){
   perspective = perspective || {world: runId, worldId: runId, characterIds: name ? [name] : []};
   return {runId: runId, name: name, cardId: (card && (card.id || card.cardId)) || null,
     novel: novel || null, temporal: temporal || null, query: query || "",
-    perspective: perspective, apex: apex || null};
+    perspective: perspective, rawHistory: rawHistory, apex: apex || null};
 }
 /* 变量读写统一走 RP_VARS.scopeFor，并由发送期上下文显式给出 scope，避免异步期间 CHAT 漂移 */
 function varScopeFor(card, runId, name, chatMode, members, travId){
@@ -16066,7 +16066,7 @@ async function send(runId, name, text, opts){
     novel: run.novel, runId: runId, name: name, chatMode: "single",
     worldbook: promptWorldbook(run, runId, card, name, ((typeof effectiveChapterIdxOf === "function" ? effectiveChapterIdxOf(run, opts) : -1) >= 0 ? effectiveChapterIdxOf(run, opts) : null)), relations: (typeof AGENT_RELATIONS !== "undefined" ? AGENT_RELATIONS.merged(runId, (typeof relationsAt === "function" ? relationsAt(run, (typeof keyEventsCutOf === "function" ? keyEventsCutOf(run, opts) : 1)) : run.relations), name) : run.relations),
     memory: memPrompt, memTasks: memTasks, emotionText: opts.emotionText || "", epistemicText: opts.epistemicText || "",
-    memBudgeted: memCtxFor(runId, name, card, run.novel, temporal, text, apex),
+    memBudgeted: memCtxFor(runId, name, card, run.novel, temporal, text, apex, null, h),
     arc: arcText,
     keyEventsStage: (typeof keyEventsStageOf === "function" ? keyEventsStageOf(run, opts) : "early"),
     keyEventsCut: (typeof keyEventsCutOf === "function" ? keyEventsCutOf(run, opts) : 1),
@@ -16546,7 +16546,7 @@ async function regenerate(runId, name, opts){
     worldbook: promptWorldbook(run, runId, card, name, ((typeof effectiveChapterIdxOf === "function" ? effectiveChapterIdxOf(run, opts) : -1) >= 0 ? effectiveChapterIdxOf(run, opts) : null)), relations: (typeof AGENT_RELATIONS !== "undefined" ? AGENT_RELATIONS.merged(runId, (typeof relationsAt === "function" ? relationsAt(run, (typeof keyEventsCutOf === "function" ? keyEventsCutOf(run, opts) : 1)) : run.relations), name) : run.relations),
     memory: RP_MEM.renderBudgeted ? "" : RP_MEM.renderPrompt(mem),
     memTasks: RP_TASKS.renderPrompt(runId, name, lastUserText),
-    memBudgeted: memCtxFor(runId, name, card, run.novel, temporalRe, lastUserText, apexRe),
+    memBudgeted: memCtxFor(runId, name, card, run.novel, temporalRe, lastUserText, apexRe, null, h.slice(0, upto)),
     arc: arcTextRe,
     keyEventsStage: (typeof keyEventsStageOf === "function" ? keyEventsStageOf(run, opts) : "early"),
     keyEventsCut: (typeof keyEventsCutOf === "function" ? keyEventsCutOf(run, opts) : 1),
@@ -16891,7 +16891,7 @@ async function genOneSpeaker(runId, run, members, speaker, text, h, opts, budget
     memory: RP_MEM.renderBudgeted ? "" : RP_MEM.renderPrompt(RP_MEM.get(groupMemRunId, speaker)),
     memTasks: RP_TASKS.renderPrompt(groupMemRunId, speaker, text),
     memBudgeted: memCtxFor(groupMemRunId, speaker, activeCard, run.novel, temporalSpk, text, apexSpk,
-      {world: runId, worldId: runId, characterIds: [speaker]}),
+      {world: runId, worldId: runId, characterIds: [speaker]}, regenHist),
     arc: arcTextSpk,
     keyEventsStage: (typeof keyEventsStageOf === "function" ? keyEventsStageOf(run, opts) : "early"),
     keyEventsCut: (typeof keyEventsCutOf === "function" ? keyEventsCutOf(run, opts) : 1),
