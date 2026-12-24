@@ -1956,8 +1956,12 @@ function buildMessages(card, ctx, budget){
   if(ctx.memBudgeted && typeof RP_MEM !== "undefined" && RP_MEM.renderBudgeted){
     memRes = RP_MEM.renderBudgeted(ctx.memBudgeted.runId, ctx.memBudgeted.name,
       memBudget, {cardId: ctx.memBudgeted.cardId, novel: ctx.memBudgeted.novel,
-        temporal: ctx.memBudgeted.temporal, query: ctx.memBudgeted.query,
-        apex: ctx.memBudgeted.apex, history: ctx.memBudgeted.rawHistory,
+        temporal: ctx.memBudgeted.temporal, query: ctx.memBudgeted.query || ctx.query,
+        scene: ctx.memBudgeted.scene || ctx.scene, topic: ctx.memBudgeted.topic || ctx.topic,
+        currentTask: ctx.memBudgeted.currentTask || ctx.currentTask, task: ctx.memBudgeted.task || ctx.task,
+        line: ctx.memBudgeted.line || ctx.line,
+        presentCharacters: ctx.memBudgeted.presentCharacters || ctx.presentCharacters,
+        apex: ctx.memBudgeted.apex, history: ctx.memBudgeted.rawHistory || ctx.memBudgeted.history || ctx.history,
         perspective: ctx.memBudgeted.perspective || __resolvedPerspective});
   }
   var memRows = memoryRowsFor(memRes, ctx, estTokens);
@@ -2742,6 +2746,7 @@ function buildMessages(card, ctx, budget){
     historyDrop: hDrop,
     worldbookDiagnostics: loreDiagnostics,
     memoryRows: memRows,
+    memoryApplicability: memRes && memRes.memoryApplicability ? memRes.memoryApplicability : null,
     knowledgeFilter: __kfDiag,
     plotDecision: getPlotDecision(),
     droppedSegs: dropped.slice(),

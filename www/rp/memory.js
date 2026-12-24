@@ -365,6 +365,63 @@ if(!acc.ok) return {ok: false, reason: acc.reason, layer: acc.layer};
 return {ok: true, reason: "selected", layer: acc.layer, source: acc.source};
 }
 
+/* scout3: 记忆进入 prompt 前的适用性闸。
+ * 记忆仍保存在三库/版本链中；本函数只决定本轮是否使用，并返回可审阅原因码。 */
+var MEMORY_GATE_OPEN = /(?:open|ongoing|unresolved|unfinished|pending|active|未了|未完|进行中|待办|承诺|目标|约定|尚未|未解决)/i;
+var MEMORY_GATE_RESOLVED = /^(?:resolved|completed|closed|done|已解决|已完成|已关闭|结束)$/i;
+function memoryEntryText(entry){
+if(!entry || typeof entry !== "object") return String(entry == null ? "" : entry);
+return [entry.text, entry.fact, entry.topic, entry.state, entry.gist, entry.subject,
+  entry.location, entry.participants, entry.agreements, entry.goal && entry.goal.text].filter(function(x){ return x != null; }).join(" ");
+}
+function memoryContextText(opts){
+opts = opts || {};
+return [opts.query, opts.scene, opts.topic, opts.currentTask, opts.task, opts.line,
+  Array.isArray(opts.presentCharacters) ? opts.presentCharacters.join(" ") : opts.presentCharacters].filter(function(x){ return x != null && String(x).trim(); }).join(" ");
+}
+function memoryTerms(text){
+var s = String(text || "").toLowerCase(), out = [], seen = {};
+var words = s.match(/[a-z0-9_]{2,}|[\u4e00-\u9fff\u3400-\u4dbf]{2}/g) || [];
+words.forEach(function(w){ if(!seen[w]){ seen[w] = 1; out.push(w); } });
+return out;
+}
+function memoryRelevance(entry, opts){
+var ctx = memoryContextText(opts), terms = memoryTerms(ctx), text = String(memoryEntryText(entry)).toLowerCase(), hits = 0;
+terms.forEach(function(t){ if(text.indexOf(t) >= 0) hits++; });
+return {hasContext: !!ctx, hits: hits, terms: terms};
+}
+function memoryContinuity(entry){
+if(!entry || typeof entry !== "object") return false;
+if(entry.unfinished === true || entry.unresolved === true || entry.open === true || entry.active === true) return true;
+if(entry.goal && typeof entry.goal === "object" && String(entry.goal.status || "").toLowerCase() === "open") return true;
+if(MEMORY_GATE_OPEN.test(String(entry.status || ""))) return true;
+return false;
+}
+function assessApplicability(entry, opts){
+opts = opts || {};
+var vis = memoryVisibility(entry, opts.perspective), now = opts.now != null ? Number(opts.now) : Date.now();
+if(!vis.ok) return {ok: false, reason: vis.reason, expression: "暂不提", layer: vis.layer || "direct", relevance: 0};
+var sourceHistory = Array.isArray(opts.history) ? opts.history : null;
+if(entry && entry.src && sourceHistory && sourceStatus(entry, sourceHistory) === "invalid")
+  return {ok: false, reason: "source-invalid", expression: "暂不提", layer: vis.layer || "direct", relevance: 0};
+if(entry && (entry.supersededBy != null || entry.replacedBy != null || entry.invalidated === true || entry.obsolete === true))
+  return {ok: false, reason: "superseded", expression: "暂不提", layer: vis.layer || "direct", relevance: 0};
+var status = String(entry && entry.status || "").trim();
+if(entry && (entry.validUntil != null || entry.expiresAt != null)){
+  var expiry = Date.parse(entry.validUntil || entry.expiresAt);
+  if(isFinite(expiry) && expiry < now && !memoryContinuity(entry))
+    return {ok: false, reason: "expired", expression: "暂不提", layer: vis.layer || "direct", relevance: 0};
+}
+if(entry && MEMORY_GATE_RESOLVED.test(status) && !memoryContinuity(entry))
+  return {ok: false, reason: "resolved-stale", expression: "暂不提", layer: vis.layer || "direct", relevance: 0};
+var rel = memoryRelevance(entry, opts), continuity = memoryContinuity(entry);
+if(rel.hasContext && rel.hits === 0 && !continuity && !entry.alwaysRelevant && !entry.perm && !entry.pin)
+  return {ok: false, reason: "irrelevant", expression: "暂不提", layer: vis.layer || "direct", relevance: 0};
+var expression = continuity && rel.hits === 0 ? "侧面带出" : (rel.hits > 0 ? "直述" : "侧面带出");
+return {ok: true, reason: "selected", expression: expression, continuity: continuity,
+  layer: vis.layer || "direct", source: vis.source || "", relevance: rel.hits};
+}
+
 /* token 估算 (与 RP_PROMPT.estTokens 同公式: 1 汉字 ≈ 1.6 token) */
 function estTokens(s){
 s = String(s || "");
@@ -583,9 +640,10 @@ if(it && typeof it === "object"){ tx = String(it.text || "").slice(0, 120); rel 
 else tx = String(it || "").slice(0, 120);
 if(!tx) return;
 var found = -1, foundVoid = false;
+var requestedRevision = it && typeof it === "object" ? (it.revisionOf || it.revisesId || it.supersedesId) : null;
 for(var i = 0; i < p3.length; i++){
 var e = String(p3[i].text || "");
-if(e === tx){
+if((requestedRevision != null && String(p3[i].id) === String(requestedRevision)) || e === tx){
 if(p3Void[p3[i].id]) foundVoid = true; else { found = i; break; }
 }
 }
@@ -597,6 +655,14 @@ copyEvidence(rec, it);
 inheritCitation(rec, base);
 applyCitation(rec, it, citationEvidence, citationAudit);
 rec.src = sourceRefForEntry(it, citationEvidence, msgRange) || undefined;
+if(found >= 0 && String(base.text || "") !== tx){
+  rec.revisionOf = base.id;
+  rec.revisionAt = Date.now();
+  rec.revisionHistory = Array.isArray(base.revisionHistory) ? base.revisionHistory.slice() : [];
+  rec.revisionHistory.push({at: rec.revisionAt, from: String(base.text || ""), to: tx,
+    sourceMsgId: rec.src && rec.src.msgId != null ? rec.src.msgId : (it && it.sourceMsgId != null ? it.sourceMsgId : null)});
+  if(rec.revisionHistory.length > 12) rec.revisionHistory = rec.revisionHistory.slice(-12);
+}
 var oldRel = pickStructFields(base.relationship, REL_FIELDS, 60);
 var nr = oldRel || rel ? {} : null;
 if(nr){ if(oldRel) for(var k in oldRel) nr[k] = oldRel[k];
@@ -610,7 +676,7 @@ p3.push(RP_APEX.appendVersion(p3, "p3", _nr.id, p3payload(_nr), false)); }
 else { var _nid = nextStoreId(p3), _nr2 = p3rec({id: _nid}, true);
 p3.push(RP_APEX.appendVersion(p3, "p3", _nid, p3payload(_nr2), true)); }
 }else{
-if(found >= 0){ var keepId = p3[found].id, keepPin = p3[found].fromPin; p3[found] = p3rec({id: keepId, fromPin: keepPin, relationship: p3[found].relationship}, false); }
+if(found >= 0){ var keepId = p3[found].id, keepPin = p3[found].fromPin; p3[found] = p3rec(p3[found], false); p3[found].id = keepId; p3[found].fromPin = keepPin; }
 else p3.push(p3rec({id: nextStoreId(p3)}, true));
 }
 });
@@ -645,6 +711,7 @@ p3 = apexW ? RP_APEX.capLogical(p3, PROFILE3_MAX) : p3.slice(-PROFILE3_MAX);
 if(!ev) return;
 var topic = String(ev.topic || "").slice(0, 40), ta = String(ev.t_anchor || "").slice(0, 20);
 var state = String(ev.state || "").slice(0, 120);
+var occurredAt = String(ev.occurredAt || ev.timestamp || ev.time || ta || "").slice(0, 80);
 var kind = normKind(ev.kind); /* #14 分型标签 */
 var sf = pickStructFields(ev, EVENT_STRUCT_FIELDS, 80);
 if(!topic && !state) return;
@@ -666,16 +733,19 @@ if(m.knowledge != null || (ev && ev.knowledge != null)){
 inheritCitation(mg, m);
 applyCitation(mg, ev, citationEvidence, citationAudit);
 mg.src = sourceRefForEntry(ev, citationEvidence, msgRange) || undefined;
+mg.occurredAt = occurredAt || m.occurredAt || m.t_anchor || "";
+if(mg.quote != null) mg.quoteAnchor = cloneEvidence(mg.quote);
 mergeStructFields(mg, pickStructFields(m, EVENT_STRUCT_FIELDS, 80), EVENT_STRUCT_FIELDS);
 mergeStructFields(mg, sf, EVENT_STRUCT_FIELDS);
 if(apexW) e3.push(RP_APEX.appendVersion(e3, "e3", m.id, mg, false));
 else { for(var k in mg) m[k] = mg[k]; m.updatedAt = Date.now(); }
 }else{
 var nid = nextStoreId(e3);
-var ne = {topic: topic, t_anchor: ta, state: state, kind: kind, updatedAt: Date.now()};
+var ne = {topic: topic, t_anchor: ta, state: state, kind: kind, occurredAt: occurredAt, updatedAt: Date.now()};
 copyEvidence(ne, ev);
 applyCitation(ne, ev, citationEvidence, citationAudit);
 ne.src = sourceRefForEntry(ev, citationEvidence, msgRange) || undefined;
+if(ne.quote != null) ne.quoteAnchor = cloneEvidence(ne.quote);
 if(sf) for(var k2 in sf) ne[k2] = sf[k2];
 if(apexW) e3.push(RP_APEX.appendVersion(e3, "e3", nid, ne, true));
 else { ne.id = nid; e3.push(ne); }
@@ -959,9 +1029,26 @@ return out;
 }
 function eventText(e){
 e = e || {};
-return [e.topic, e.t_anchor, e.state, e.location, e.participants, e.agreements,
+return [e.topic, e.t_anchor, e.occurredAt, e.state, e.location, e.participants, e.agreements,
 e.type, e.status, e.emotionalTone, e.attitudeToUser, e.relationshipImpact]
 .map(function(x){ return String(x == null ? "" : x); }).join(" ");
+}
+function eventQuoteText(e){
+var q = e && (e.quoteAnchor != null ? e.quoteAnchor : e.quote);
+if(q == null) return "";
+return typeof q === "object" ? String(q.text || q.content || "") : String(q);
+}
+function eventPromptLine(e){
+var time = e && (e.occurredAt || e.timestamp || e.t_anchor) || "";
+var line = "- " + (time ? time + " " : "") + String(e && e.topic || "") +
+  (e && e.state ? "——" + e.state : "");
+var quote = eventQuoteText(e);
+if(quote) line += "（原话锚点：" + quote + "）";
+return line;
+}
+function entryConflictKey(e){
+if(!e || typeof e !== "object") return "";
+return String(e.conflictKey || e.subjectKey || e.factKey || "").trim();
 }
 function eventRelevance(e, bigrams){
 var t = eventText(e), n = 0;
@@ -1014,10 +1101,16 @@ similar: {tokens: 0, items: 0, dropped: 0},
 var secLists = {important: {secs: [], n: 0}, recent: {secs: [], n: 0}, similar: {secs: [], n: 0}};
 var memoryRows = [];
 var evidenceHistory = sourceHistory(runId, name, opts.history);
+var gateOpts = {};
+Object.keys(opts).forEach(function(k){ gateOpts[k] = opts[k]; });
+gateOpts.perspective = perspective;
+gateOpts.history = evidenceHistory;
 function validSourceRows(arr, pool, kind){
+
   return arr.filter(function(e, i){
     if(sourceStatus(e, evidenceHistory) !== "invalid") return true;
-    var row = addMemoryRow(e, pool, kind, String(e.text || e.state || e.gist || e.topic || ""), false, "source-invalid", i);
+    var row = addMemoryRow(e, pool, kind, String(e.text || e.state || e.gist || e.topic || ""), false, "source-invalid", i,
+      {ok: false, reason: "source-invalid", expression: "暂不提"});
     row.sourceStatus = "invalid";
     return false;
   });
@@ -1025,19 +1118,34 @@ function validSourceRows(arr, pool, kind){
 P3 = validSourceRows(P3, "important", "profile3");
 E3 = validSourceRows(E3, "recent", "event3");
 R3 = validSourceRows(R3, "similar", "record3");
-function addMemoryRow(entry, pool, kind, text, selected, reason, ix){
+var episodicConflictKeys = {};
+E3.forEach(function(e){ var key = entryConflictKey(e); if(key) episodicConflictKeys[key] = 1; });
+function addMemoryRow(entry, pool, kind, text, selected, reason, ix, gate){
 var id = entry && entry.id != null ? entry.id : (kind + "#" + ix);
 var nk = normalizeKnowledge(entry);
+var track = (kind === "profile3" || kind === "short" || kind === "long") ? "summary" :
+  ((kind === "event3" || kind === "record3") ? "episodic" : "other");
 var row = {id: id, pool: pool, sourcePath: "memory#" + kind + ":" + id,
   text: text, tokens: estTokens(text), selected: !!selected, reason: reason || (selected ? "selected" : "budget-exceeded"),
-  knowledgeLayer: nk.layer, knowledgeSource: nk.source || ""};
+  knowledgeLayer: nk.layer, knowledgeSource: nk.source || "", track: track};
+if(entry && entry.conflictKey != null) row.conflictKey = String(entry.conflictKey);
+if(entry && entry.occurredAt != null) row.occurredAt = String(entry.occurredAt);
+if(entry && (entry.quoteAnchor != null || entry.quote != null)) row.quoteAnchor = cloneEvidence(entry.quoteAnchor != null ? entry.quoteAnchor : entry.quote);
+if(gate){
+  row.gate = {ok: !!gate.ok, reason: gate.reason || row.reason, expression: gate.expression || (selected ? "直述" : "暂不提"),
+    relevance: gate.relevance || 0, continuity: !!gate.continuity};
+  row.expression = row.gate.expression;
+}
 if(entry && entry.knowledge != null) row.knowledge = cloneEvidence(entry.knowledge);
 if(entry && entry.quote != null) row.quote = cloneEvidence(entry.quote);
 memoryRows.push(row);
 return row;
 }
-function addFilteredRow(entry, pool, kind, text, ix, reason){
-return addMemoryRow(entry, pool, kind, text, false, reason || "perspective-filtered", ix);
+function addFilteredRow(entry, pool, kind, text, ix, reason, gate){
+return addMemoryRow(entry, pool, kind, text, false, reason || "perspective-filtered", ix, gate);
+}
+function gateMemory(entry){
+return assessApplicability(entry, gateOpts);
 }
 /* S-4 召回指示器: 记录每段命中的标签(取【】标题), 供气泡 🧠 角标展示"这次想起了什么" */
 var hitLabels = [];
@@ -1079,23 +1187,22 @@ if(lean){
 var eperm = E3.filter(function(e){ return e && e.perm; }).reverse(); /* 新→旧 */
 for(var ei = 0; ei < eperm.length; ei++){
 var ex = eperm[ei];
-var pt = "- " + (ex.t_anchor ? ex.t_anchor + " " : "") + String(ex.topic || "") +
-(ex.state ? "——" + ex.state : "") + " 【永久】";
-var exAcc = knowledgeAccess(ex, perspective);
-if(!exAcc.ok){ addFilteredRow(ex, "important", "event3", pt, ei, exAcc.reason); continue; }
+var pt = eventPromptLine(ex) + " 【永久】";
+var exAcc = gateMemory(ex);
+if(!exAcc.ok){ addFilteredRow(ex, "important", "event3", pt, ei, exAcc.reason, exAcc); continue; }
 pt = annotateByKnowledge(pt, ex);
 var pl2 = addImp("perm", pt, false);
-addMemoryRow(ex, "important", "event3", pt, !!pl2, pl2 ? "selected" : "budget-exceeded", ei);
+addMemoryRow(ex, "important", "event3", pt, !!pl2, pl2 ? "selected" : "budget-exceeded", ei, exAcc);
 if(pl2) permLines.push(pl2);
 }
 }
 for(var pi = 0; pi < pinned.length; pi++){
 var pm = pinned[pi], ptxt = fmtItem(pm);
-var pmAcc = knowledgeAccess(pm, perspective);
-if(!pmAcc.ok){ addFilteredRow(pm, "important", "short", ptxt, pi, pmAcc.reason); continue; }
+var pmAcc = gateMemory(pm);
+if(!pmAcc.ok){ addFilteredRow(pm, "important", "short", ptxt, pi, pmAcc.reason, pmAcc); continue; }
 ptxt = annotateByKnowledge(ptxt, pm);
 var pl = addImp("pin", ptxt, false);
-addMemoryRow(pm, "important", "short", ptxt, !!pl, pl ? "selected" : "budget-exceeded", pi);
+addMemoryRow(pm, "important", "short", ptxt, !!pl, pl ? "selected" : "budget-exceeded", pi, pmAcc);
 if(pl) pinLines.push(pl);
 }
 /* 置顶事实: 紧随永久记忆收集, 画像段里跳过 (下方 profLines 循环按 pin 排除) */
@@ -1103,11 +1210,11 @@ if(lean){
 var fpin = P3.filter(function(e){ return e && e.fact && e.pin; });
 for(var fi2 = 0; fi2 < fpin.length; fi2++){
 var fe = fpin[fi2], fline = "- " + String(fe.text || "");
-var feAcc = knowledgeAccess(fe, perspective);
-if(!feAcc.ok){ addFilteredRow(fe, "important", "profile3", fline, fi2, feAcc.reason); continue; }
+var feAcc = gateMemory(fe);
+if(!feAcc.ok){ addFilteredRow(fe, "important", "profile3", fline, fi2, feAcc.reason, feAcc); continue; }
 fline = annotateByKnowledge(fline, fe);
 var fl2 = addImp("factpin", fline, false);
-addMemoryRow(fe, "important", "profile3", fline, !!fl2, fl2 ? "selected" : "budget-exceeded", fi2);
+addMemoryRow(fe, "important", "profile3", fline, !!fl2, fl2 ? "selected" : "budget-exceeded", fi2, feAcc);
 if(fl2) factPinLines.push(fl2);
 }
 }
@@ -1119,11 +1226,16 @@ var qe = p3arr[qi];
 if(qe.fromPin) continue;
 if(qe.pin) continue; /* 置顶条目已在【置顶事实】段单列 */
 var qline = "- " + String(qe.text || "");
-var qeAcc = knowledgeAccess(qe, perspective);
-if(!qeAcc.ok){ addFilteredRow(qe, "important", "profile3", qline, qi, qeAcc.reason); continue; }
+var qeAcc = gateMemory(qe);
+if(!qeAcc.ok){ addFilteredRow(qe, "important", "profile3", qline, qi, qeAcc.reason, qeAcc); continue; }
+if(entryConflictKey(qe) && episodicConflictKeys[entryConflictKey(qe)] && !qeAcc.continuity){
+  addFilteredRow(qe, "important", "profile3", qline, qi, "episodic-conflict",
+    {ok: false, reason: "episodic-conflict", expression: "暂不提", relevance: qeAcc.relevance});
+  continue;
+}
 qline = annotateByKnowledge(qline, qe);
 var ql = addImp("profile", qline, false);
-addMemoryRow(qe, "important", "profile3", qline, !!ql, ql ? "selected" : "budget-exceeded", qi);
+addMemoryRow(qe, "important", "profile3", qline, !!ql, ql ? "selected" : "budget-exceeded", qi, qeAcc);
 if(ql) profLines.push(ql);
 }
 }
@@ -1164,29 +1276,29 @@ evSrc = evSrc.concat(restEv.map(function(x){ return x.e; }));
 }else evSrc.reverse();
 for(var rei = 0; rei < evSrc.length; rei++){
 var evx = evSrc[rei];
-var et = "- " + (evx.t_anchor ? evx.t_anchor + " " : "") + String(evx.topic || "") +
-(evx.state ? "——" + evx.state : "");
-var evAcc = knowledgeAccess(evx, perspective);
-if(!evAcc.ok){ addFilteredRow(evx, "recent", "event3", et, rei, evAcc.reason); continue; }
+var et = eventPromptLine(evx);
+var evAcc = gateMemory(evx);
+if(!evAcc.ok){ addFilteredRow(evx, "recent", "event3", et, rei, evAcc.reason, evAcc); continue; }
 et = annotateByKnowledge(et, evx);
 var en = estTokens(et), evSelected = en <= recLeft;
 if(evSelected){ recLines.push(et); recLeft -= en;
 pools.recent.tokens += en; pools.recent.items++; }
 else pools.recent.dropped++;
-addMemoryRow(evx, "recent", "event3", et, evSelected, evSelected ? "selected" : "budget-exceeded", rei);
+var evRow = addMemoryRow(evx, "recent", "event3", et, evSelected, evSelected ? "selected" : "budget-exceeded", rei, evAcc);
+if(entryConflictKey(evx) && episodicConflictKeys[entryConflictKey(evx)]) evRow.conflict = "episodic-wins";
 }
 if(recLines.length) pushSec("recent", (relHit ? "【事件】(相关优先)\n" : "【事件】(新→旧)\n") + recLines.join("\n"), recLines.length);
 }else{
 for(var ri = 0; ri < rest.length; ri++){
 var rm = rest[ri], rt = fmtItem(rm);
-var rmAcc = knowledgeAccess(rm, perspective);
-if(!rmAcc.ok){ addFilteredRow(rm, "recent", "short", rt, ri, rmAcc.reason); continue; }
+var rmAcc = gateMemory(rm);
+if(!rmAcc.ok){ addFilteredRow(rm, "recent", "short", rt, ri, rmAcc.reason, rmAcc); continue; }
 rt = annotateByKnowledge(rt, rm);
 var rn = estTokens(rt), rSelected = rn <= recLeft;
 if(rSelected){ recLines.push(rt); recLeft -= rn;
 pools.recent.tokens += rn; pools.recent.items++; }
 else pools.recent.dropped++;
-addMemoryRow(rm, "recent", "short", rt, rSelected, rSelected ? "selected" : "budget-exceeded", ri);
+addMemoryRow(rm, "recent", "short", rt, rSelected, rSelected ? "selected" : "budget-exceeded", ri, rmAcc);
 }
 if(recLines.length) pushSec("recent", "【近期记忆】(新→旧)\n" + recLines.join("\n"), recLines.length);
 }
@@ -1223,8 +1335,7 @@ var apexBlock = (apex && opts.apex && opts.apex.text) ? opts.apex : null;
 /* Pre-rendered APEX text is opaque. If any current record is stale, filtered by perspective,
  * or needs heard/rumor source annotation, fall back to the validated R3 path. */
 if(apexBlock && (st.record3 || []).some(function(r){
-  if(sourceStatus(r, evidenceHistory) === "invalid") return true;
-  var acc = knowledgeAccess(r, perspective);
+  var acc = gateMemory(r);
   if(!acc.ok) return true;
   if(acc.layer === "heard" || acc.layer === "rumor") return true;
   return false;
@@ -1249,14 +1360,14 @@ for(var gi = 0; gi < rec3src.length; gi++){
 var gr = rec3src[gi];
 var gt = "- " + String(gr.gist || "") +
 ((gr.msg_from || gr.msg_to) ? "（原文 " + (gr.msg_from || "?") + "→" + (gr.msg_to || "?") + "）" : "");
-var grAcc = knowledgeAccess(gr, perspective);
-if(!grAcc.ok){ addFilteredRow(gr, "similar", "record3", gt, gi, grAcc.reason); continue; }
+var grAcc = gateMemory(gr);
+if(!grAcc.ok){ addFilteredRow(gr, "similar", "record3", gt, gi, grAcc.reason, grAcc); continue; }
 gt = annotateByKnowledge(gt, gr);
 var gn = estTokens(gt), gSelected = gn <= gLeft;
 if(gSelected){ gLines.push(gt); gLeft -= gn;
 pools.similar.tokens += gn; pools.similar.items++; }
 else pools.similar.dropped++;
-addMemoryRow(gr, "similar", "record3", gt, gSelected, gSelected ? "selected" : "budget-exceeded", gi);
+addMemoryRow(gr, "similar", "record3", gt, gSelected, gSelected ? "selected" : "budget-exceeded", gi, grAcc);
 }
 if(gLines.length){
 pushSec("similar", (tInfo ? "" : "【记录】(细节可回溯原文)\n") + gLines.join("\n"), gLines.length);
@@ -1279,7 +1390,10 @@ row.selected = false;
 row.reason = "budget-exceeded";
 }
 });
-return {text: memoryText, pools: pools, hits: hitLabels, memoryRows: memoryRows};
+var trackStats = {summary: 0, episodic: 0};
+memoryRows.forEach(function(row){ if(row && row.selected && trackStats[row.track] != null) trackStats[row.track]++; });
+return {text: memoryText, pools: pools, hits: hitLabels, memoryRows: memoryRows,
+  tracks: trackStats, memoryApplicability: {tracks: trackStats, blocked: memoryRows.filter(function(row){ return row && !row.selected && row.gate; }).length}};
 }
 
 /* 状态渲染成 prompt 段 (置顶记忆优先, 永不遗忘) [遗留路径: prompt.js 无 RP_MEM.renderBudgeted 时的兜底] */
@@ -1773,5 +1887,6 @@ KNOWLEDGE_LAYERS: KNOWLEDGE_LAYERS, KNOWLEDGE_LAYER_LABELS: KNOWLEDGE_LAYER_LABE
 knowledgeLayerLabel: knowledgeLayerLabel, normalizeKnowledge: normalizeKnowledge,
 knowledgeAccess: knowledgeAccess, knowledgeVisible: knowledgeVisible,
 annotateByKnowledge: annotateByKnowledge, mergeKnowledgeLayer: mergeKnowledgeLayer,
-memoryVisibility: memoryVisibility};
+memoryVisibility: memoryVisibility, assessApplicability: assessApplicability,
+memoryEntryText: memoryEntryText, eventPromptLine: eventPromptLine};
 })();

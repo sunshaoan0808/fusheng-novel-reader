@@ -1393,7 +1393,8 @@ const DIAG_WB_REASONS = {matched:"命中",disabled:"已停用","condition-failed
 "knower-filtered":"知情人隔离","sealed-future":"后续幕封存","director-only":"导演全知隔离","secret-card":"角色底牌隔离"};
 const DIAG_MEM_REASONS = {selected:"入选","budget-exceeded":"超预算","perspective-filtered":"视角隔离",
 "source-invalid":"出处失效","sealed-future":"后续幕封存","director-only":"导演全知隔离","secret-card":"角色底牌隔离",
-deleted:"已删除",pending:"待确认"};
+"superseded":"已被替代","resolved-stale":"已解决旧事","expired":"已过期","irrelevant":"当前无关",
+"episodic-conflict":"情景原话优先",deleted:"已删除",pending:"待确认"};
 const DIAG_KNOW_LAYERS = {direct:"亲历", heard:"听闻", rumor:"传闻", director:"导演全知"};
 const DIAG_AUDIT_REASONS = {"permission-none":"禁止可见/写入","permission-readonly":"只读禁改",
 "out-of-range":"越界拒绝","delta-exceeded":"单轮超幅","missing-evidence":"缺本轮证据",
@@ -1532,8 +1533,12 @@ const pool = DIAG_POOL_LABELS[r.pool] || r.pool || "记忆";
 const src = r.sourcePath || (r.id != null ? ("memory#" + (r.pool || "row") + ":" + r.id) : ("memory#row" + ix));
 const layerLbl = r.knowledgeLayer ? (DIAG_KNOW_LAYERS[r.knowledgeLayer] || r.knowledgeLayer) : "";
 const kMeta = layerLbl ? (" · " + layerLbl + (r.knowledgeSource ? "(" + r.knowledgeSource + ")" : "")) : "";
-return `<div class="card"><div class="storow"><span>${esc(pool)} <span class="meta">来源 ${esc(src)}${esc(kMeta)}</span></span>`
-+ `<span>${promptDiagReason(DIAG_MEM_REASONS, r.reason)} · ${r.selected ? "入选" : "淘汰"} · ${Number(r.tokens) || 0} tok</span></div>`
+const gate = r.gate || {};
+const gateMeta = gate.expression ? ` · 闸：${esc(gate.expression)}${gate.relevance != null ? " · 相关度 " + esc(gate.relevance) : ""}` : "";
+const conflictMeta = r.conflict ? ` · ${esc(r.conflict)}` : "";
+const trackMeta = r.track ? ` · ${r.track === "episodic" ? "情景轨" : (r.track === "summary" ? "摘要轨" : esc(r.track))}` : "";
+return `<div class="card"><div class="storow"><span>${esc(pool)} <span class="meta">来源 ${esc(src)}${esc(kMeta)}${trackMeta}</span></span>`
++ `<span>${promptDiagReason(DIAG_MEM_REASONS, r.reason)} · ${r.selected ? "入选" : "淘汰"} · ${Number(r.tokens) || 0} tok${gateMeta}${conflictMeta}</span></div>`
 + `<div class="kv" style="white-space:pre-wrap">${esc(r.text == null ? "" : r.text)}</div></div>`;
 }).join("");
 return `<div class="card"><div class="name" style="font-size:calc(14px * var(--fs))">记忆诊断表</div>`
