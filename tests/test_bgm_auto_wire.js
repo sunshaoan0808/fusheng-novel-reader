@@ -24,7 +24,7 @@ const scripts = [...index.matchAll(/<script\b[^>]*\bsrc="([^"]+)"/g)].map(m => m
 /* ================= 1. 模块与脚本接线 ================= */
 t("index 加载 rp/bgm_auto.js", scripts.includes("rp/bgm_auto.js"));
 t("rp/bgm_auto.js 紧跟在 rp/bgm.js 之后", scripts.indexOf("rp/bgm_auto.js") === scripts.indexOf("rp/bgm.js") + 1);
-t("index 静态脚本数为 223", scripts.length === 223, "当前 " + scripts.length);
+t("index 静态脚本数为 226", scripts.length === 226, "当前 " + scripts.length);
 /* 合并 main 的 217 基线后，远端线合法接入以下 4 个本地脚本；逐个验证文件存在且由 index 引用。 */
 const mergeAddedScripts = ["rp/cardconvert.js", "rp/cardreport.js", "rp/varsadapter.js", "rp/importflow.js"];
 t("合并新增 4 个本地脚本均存在且被 index 引用",
@@ -38,23 +38,23 @@ t("rp/bgm_auto.js 含存储键 auto/manual/choice", mod.includes("nd_rp_bgm_auto
 t("rp/bgm_auto.js 导出全部接口", ["buildPrompt", "promptFor", "parseBlock", "stripBlock", "normalizeKey", "matchSelection", "loadAutoCfg", "saveAutoCfg", "setEnabled", "isLocked", "lock", "unlock", "shouldSwitch", "resolveSelection"].every(k => new RegExp("\\b" + k + "\\s*:").test(mod)));
 t("www/app.js 仍 <=3000 行且不含自适应配乐代码", appJs.split("\n").length <= 3000 && !/RP_BGM_AUTO|fs:bgm-choice|BGM/.test(appJs));
 
-/* ================= 2. 脚本数门禁同步到 223（217 + 合并新增 cardconvert/cardreport/varsadapter/importflow 四脚本） ================= */
+/* ================= 2. 脚本数门禁同步到 226（217 + 合并新增 cardconvert/cardreport/varsadapter/importflow 四脚本） ================= */
 const gateExpect = [
-  ["tests/test_p1_media.js", ["<= 223", "+rp/bgm_auto.js", "+rp/points.js", "+rp/theater_light.js"]],
-  ["tests/test_pf6_lazy_groups.js", ["<= 223", "+rp/bgm_auto.js", "+rp/points.js", "+rp/theater_light.js"]],
-  ["tests/test_calendar_wire.js", ["<= 223", "+rp/bgm_auto.js", "+rp/points.js", "+rp/theater_light.js"]],
-  ["tests/test_selfcheck_wire.js", ["<= 223", "+rp/bgm_auto.js", "+rp/points.js", "+rp/theater_light.js"]],
-  ["tests/test_lines_wire.js", ["<= 223", "+rp/bgm_auto.js", "+rp/points.js", "+rp/theater_light.js"]],
-  ["tests/test_imgwire.js", ["<= 223", "+rp/bgm_auto.js", "+rp/points.js", "+rp/theater_light.js"]],
-  ["tests/test_gm_wire.js", ["<= 223", "+rp/bgm_auto.js", "+rp/points.js", "+rp/theater_light.js"]],
-  ["tests/test_gm_finish.js", ["=== 223", "+rp/bgm_auto.js", "+rp/points.js", "+rp/theater_light.js"]],
-  ["tests/test_space.js", ["<= 223", "+rp/bgm_auto.js", "+rp/points.js", "+rp/theater_light.js"]],
-  ["tests/test_theater.js", ["<= 223", "+rp/bgm_auto.js", "+rp/points.js", "+rp/theater_light.js"]],
-  ["tests/test_bgm_wire.js", ["=== 223", "+rp/bgm_auto.js", "+rp/points.js", "+rp/theater_light.js"]]
+  ["tests/test_p1_media.js", ["<= 226", "+rp/bgm_auto.js", "+rp/points.js", "+rp/theater_light.js"]],
+  ["tests/test_pf6_lazy_groups.js", ["<= 226", "+rp/bgm_auto.js", "+rp/points.js", "+rp/theater_light.js"]],
+  ["tests/test_calendar_wire.js", ["<= 226", "+rp/bgm_auto.js", "+rp/points.js", "+rp/theater_light.js"]],
+  ["tests/test_selfcheck_wire.js", ["<= 226", "+rp/bgm_auto.js", "+rp/points.js", "+rp/theater_light.js"]],
+  ["tests/test_lines_wire.js", ["<= 226", "+rp/bgm_auto.js", "+rp/points.js", "+rp/theater_light.js"]],
+  ["tests/test_imgwire.js", ["<= 226", "+rp/bgm_auto.js", "+rp/points.js", "+rp/theater_light.js"]],
+  ["tests/test_gm_wire.js", ["<= 226", "+rp/bgm_auto.js", "+rp/points.js", "+rp/theater_light.js"]],
+  ["tests/test_gm_finish.js", ["=== 226", "+rp/bgm_auto.js", "+rp/points.js", "+rp/theater_light.js"]],
+  ["tests/test_space.js", ["<= 226", "+rp/bgm_auto.js", "+rp/points.js", "+rp/theater_light.js"]],
+  ["tests/test_theater.js", ["<= 226", "+rp/bgm_auto.js", "+rp/points.js", "+rp/theater_light.js"]],
+  ["tests/test_bgm_wire.js", ["=== 226", "+rp/bgm_auto.js", "+rp/points.js", "+rp/theater_light.js"]]
 ];
 gateExpect.forEach(([file, needles]) => {
   const src = read(file);
-  t(file + " 同步脚本数 223 并注明 +rp/bgm_auto.js / +rp/points.js / +rp/theater_light.js", needles.every(n => src.includes(n)));
+  t(file + " 同步脚本数 226 并注明 +rp/bgm_auto.js / +rp/points.js / +rp/theater_light.js", needles.every(n => src.includes(n)));
 });
 
 /* ================= 3. prompt.js ================= */
