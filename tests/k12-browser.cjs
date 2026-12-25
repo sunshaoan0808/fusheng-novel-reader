@@ -1,0 +1,46 @@
+/* Run against a server serving this worktree's www. Real settings + archive path. */
+const assert = require('node:assert/strict');
+const State = require('../www/rp/relation_state.js');
+const { chromium } = require(process.env.PLAYWRIGHT_MODULE || '/home/hatch/workspace/github/fusheng-novel-reader/e2e/node_modules/playwright');
+(async()=>{
+ const browser=await chromium.launch({headless:true,args:['--no-sandbox']});
+ const page=await browser.newPage({viewport:{width:360,height:800},hasTouch:true});
+ await page.addInitScript(()=>localStorage.setItem('nd_onboarded','1'));
+ await page.goto(process.env.K12_URL || 'http://127.0.0.1:8932/index.html');
+ await page.waitForFunction(()=>typeof showSettings==='function');
+ await page.evaluate(()=>setNav('settings'));
+ await page.locator('#set_q').fill('关系难度');
+ await page.locator('#relation_difficulty').waitFor({state:'visible'});
+ assert.equal(await page.locator('#relation_difficulty').inputValue(),'canon');
+ await page.locator('#relation_difficulty').selectOption('gentle');
+ assert.equal(await page.evaluate(()=>getRelationDifficulty().mode),'gentle');
+ await page.reload(); await page.waitForFunction(()=>typeof showSettings==='function');
+ await page.evaluate(()=>setNav('settings','relation_difficulty'));
+ await page.locator('#relation_difficulty').waitFor({state:'visible'});
+ assert.equal(await page.locator('#relation_difficulty').inputValue(),'gentle');
+ console.log('PASS browser: 我的/设置 → RP引擎/剧情 → 难度切换 → 刷新持久化');
+ let fixture=State.migrate({data:{'林黛玉':63}});
+ fixture=State.apply(fixture,{id:'k12e',source:{event_id:'k12n',kind:'relation_attribution',target_id:'林黛玉'},duration:2,changes:[{name:'林黛玉',values:{mood:-7,guard:30}}],impact_event:[{id:'k12i',name:'林黛玉',attribution:{target_id:'林黛玉',reason:'反复试探明确边界',refusal:{repair_conditions:[{id:'respect',description:'停止试探，先兑现已有约定'}]}}}]});
+ await page.evaluate(s=>{
+  const run=Object.keys(window.__DATA__.rp_cards||{})[0] || Object.keys(window.__DATA__.runs||{})[0] || 'k12-browser';
+  window.__k12Run=run;
+  const name='林黛玉';
+  localStorage.setItem('rp_relation_state_v1:'+JSON.stringify([run,name]),JSON.stringify(s));
+  openRelationArchive(run,name,'packages');
+ },fixture);
+ await page.locator('.rel-player-feedback').waitFor({state:'visible'});
+ const text=await page.locator('.rel-player-feedback').innerText();
+ for(const s of ['亲近','趋势','反复试探明确边界','停止试探，先兑现已有约定','重建慢']) assert(text.includes(s),s);
+ assert(!text.includes('63')&&!text.includes('-7'));
+ assert.equal(await page.locator('.rel-debug').getAttribute('open'),null);
+ await page.locator('.rel-debug summary').tap();
+ assert((await page.locator('.rel-debug pre').innerText()).includes('63'));
+ const overflow=await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1);
+ assert.equal(overflow,false);
+ console.log('PASS browser: 关系档案 → 阶段/趋势/原因/修复建议 → 点开调试（360×800 无溢出）');
+ await page.screenshot({path:process.env.K12_SHOT || '/home/hatch/workspace/dispatch/wavec-20261225/k12-feedback.png',fullPage:true});
+ await page.locator('button.back').tap();
+ await page.waitForFunction(()=>!document.querySelector('.rel-player-feedback'));
+ console.log('PASS browser: 档案返回原入口');
+ await browser.close();
+})().catch(e=>{console.error(e);process.exit(1);});

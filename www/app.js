@@ -238,7 +238,7 @@ const buildAppearTail = ()=>`<div class="setcard"><h3>${icon("type",16)} 字体<
 <div class="setcard"><h3>${icon("image",16)} 全局壁纸</h3>
 <div class="kv">聊天背景默认跟随主题；你上传的图是「自定义壁纸」，在编辑器里选用后才压过主题，存在本机。某个聊天单独设过壁纸的不受影响。</div>
 <div class="btnrow" style="margin-top:8px"><button class="btn ghost" onclick="globalWallpaperEditor()">全局壁纸 / 背景来源</button></div></div>`;
-const buildStoryHTML = ()=>`<div class="setcard"><h3>基础</h3>
+const buildStoryHTML = ()=> (typeof relationDifficultySettingsHTML === "function" ? relationDifficultySettingsHTML() : "") + `<div class="setcard"><h3>基础</h3>
 <div class="field"><label>${icon("user",16)} 我的人设（全局）</label>
 <div class="btnrow"><button class="btn ghost" onclick="personaEditor(null,'settings')">编辑全局人设</button></div>
 <div class="hint" id="persona_sum"></div></div>
@@ -415,7 +415,7 @@ const modelCount = v2on
 settingsFoldRenderLazy(view, {
   appearance: { count: 8, headHTML: buildAppearHead, tailHTML: buildAppearTail, html: ()=>buildAppearHead() + buildAppearTail(), initTail: initAppearTail, init: initAppearTail },
   model: { count: modelCount, html: ()=>settingsModelGroupHTML(v2on, buildApiSecHTML), init: initModel },
-  story: { count: 4, html: buildStoryHTML, init: initStory },
+  story: { count: 5, html: buildStoryHTML, init: initStory },
   daily: { count: (typeof RP_CHECKIN !== "undefined" ? 1 : 0) + 3, html: ()=>buildDailyPlayHTML() + buildDailyNotifyHTML(), init: initDaily },
   data: { count: 1 + (typeof backupUiCardHTML === "function" ? 1 : 0) + (typeof prefSettingsCardHTML === "function" ? 1 : 0), html: ()=>buildDataTopHTML() + buildDataBotHTML(), init: initData },
   advanced: { count: 2 + (typeof diagSettingsCardHTML === "function" ? 1 : 0), html: buildAdvancedHTML, init: initAdvanced }

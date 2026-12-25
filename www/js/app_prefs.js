@@ -1802,6 +1802,37 @@ healthRow = `<div class="storow"><span>写入健康<br><small style="color:var(-
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 return limRow + healthRow;
 }
+/* K12: numeric-only product presets. Consumers must still apply K6 independent
+ * identity/boundary/guard vetoes. No state writes, gate overrides or scoring here.
+ * K9/K10/K11 may read getRelationDifficulty().parameters at settlement time;
+ * switching a preset never retroactively recalculates an event or a refusal. */
+function getRelationDifficulty(){
+  var mode = "canon";
+  try{ var saved = JSON.parse(localStorage.getItem("nd_relation_difficulty_v1") || "null");
+    if(saved && saved.version === 1 && saved.mode === "gentle") mode = "gentle";
+  }catch(e){ /* damaged preference uses the original preset, without overwriting it */ }
+  return {mode:mode, parameters:mode === "gentle"
+    ? {consequenceScale:0.6, cooldownScale:0.75, recoveryScale:1.25}
+    : {consequenceScale:1, cooldownScale:1, recoveryScale:1}};
+}
+function setRelationDifficulty(mode){
+  if(mode !== "canon" && mode !== "gentle") throw new Error("Unknown relation difficulty");
+  try{ localStorage.setItem("nd_relation_difficulty_v1", JSON.stringify({version:1, mode:mode})); }
+  catch(e){ settingsToast("关系难度保存失败，原设置未改变。请检查本机存储空间。"); return false; }
+  settingsToast("关系难度已保存；后续结算读取新参数，已有关系与底线不变。");
+  return true;
+}
+function relationDifficultySettingsHTML(){
+  var mode = getRelationDifficulty().mode;
+  return `<div class="setcard" id="relation_difficulty_card"><h3>关系难度</h3>`
+    + `<div class="field"><label for="relation_difficulty">相处难度</label>`
+    + `<select id="relation_difficulty" onchange="if(!setRelationDifficulty(this.value))this.value=getRelationDifficulty().mode">`
+    + `<option value="canon"${mode === "canon" ? " selected" : ""}>原著 · 保留阻力与后果</option>`
+    + `<option value="gentle"${mode === "gentle" ? " selected" : ""}>柔和 · 后果较轻、修复入口较快</option></select></div>`
+    + `<div class="hint">只调整后果、冲突冷却与恢复速度的数值参数；角色身份、目标、阶段条件和底线不变。戒备与仇怨仍能独立否决；切档不清除背叛或敌对，不重算已有事件。</div>`
+    + `<div class="hint">首版产品参数，非普适定律。关系档案可查看阶段、趋势、变化原因与下一步建议；精确值在档案的调试入口。</div>`
+    + settingsInstantHint() + `</div>`;
+}
 /* 设置页即时存提示/保存 toast（自 app.js 下沉，守 3000 行闸） */
 function settingsInstantHint(){
 return `<div class="seg-instant">改完即生效</div>`;
