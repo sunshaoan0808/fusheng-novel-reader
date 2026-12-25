@@ -3,11 +3,12 @@ const assert = require('assert'), fs = require('fs'), vm = require('vm');
 const State = require('../www/rp/relation_state.js');
 const Gate = require('../www/rp/stage_gate.js');
 function context(store) {
-  const c = {console, localStorage:store, setTimeout(){}, clearTimeout(){}, document:{body:{classList:{remove(){}}}},
+  const c = {console, localStorage:store, setTimeout(){}, clearTimeout(){}, addEventListener(){}, rpToast(){}, document:{getElementById:()=>null,body:{classList:{remove(){}}}},
     view:{innerHTML:''}, titleEl:{}, subEl:{}, icon:()=>'', scrollTo(){}, RP_STAGE_GATE:Gate,
     esc:s=>String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;')};
   c.window=c; vm.createContext(c);
   for(const f of ['www/js/app_prefs.js','www/js/app_relation.js']) vm.runInContext(fs.readFileSync(f,'utf8'),c,{filename:f});
+  c.settingsToast=()=>{};
   return c;
 }
 const data = new Map(), store = {getItem:k=>data.has(k)?data.get(k):null, setItem:(k,v)=>data.set(k,String(v))};
@@ -39,11 +40,18 @@ t('两档不改变身份/底线、戒备与阶段行为门或已有状态',()=>{
   const before=JSON.stringify(input), decisions=[];
   for(const mode of ['canon','gentle']){c.setRelationDifficulty(mode);decisions.push(Gate.decide({...input,difficulty:c.getRelationDifficulty()}));}
   assert.deepEqual(decisions[0],decisions[1]);assert.equal(JSON.stringify(input),before);assert.equal(decisions[0].allowed,false);
+  for(const stage of [0,1,2,3,4]) for(const action of ['greeting','gift','secret','affectionate_touch','intimate_touch']) {
+    const sample={stage,action,mood:0,guard:95,boundaries:[{id:'b',trigger_action:action,protected_goal:'守约'}]};
+    const a=Gate.decide({...sample,difficulty:{mode:'canon'}}), b=Gate.decide({...sample,difficulty:{mode:'gentle'}});
+    assert.deepEqual(a,b);
+  }
 });
 t('设置真实渲染入口与即时切换 handler',()=>{
   const html=c.relationDifficultySettingsHTML();
   ['关系难度','原著','柔和','setRelationDifficulty(this.value)','角色身份','底线'].forEach(s=>assert(html.includes(s),s));
   const app=fs.readFileSync('www/app.js','utf8'); assert(app.includes('relationDifficultySettingsHTML()'));
+  const fold=fs.readFileSync('www/js/app_prefrank.js','utf8'); assert(fold.includes('relation_difficulty:"story"'), '懒渲染深链必须收编难度字段');
+  assert(fold.includes('keywords:"关系难度 原著 柔和'), '懒渲染搜索索引必须收编难度');
 });
 const name='林黛玉',runId='r1',key='rp_relation_state_v1:'+JSON.stringify([runId,name]);
 let state=State.migrate({data:{[name]:63}});
@@ -71,6 +79,8 @@ t('缺席先重逢、敌对/背叛不因切档或时间显示恢复',()=>{
 });
 t('人物隔离、损坏状态可见失败且不覆盖',()=>{
   assert(!c.relPlayerFeedback(runId,'薛宝钗',{favor:null}).includes('桥头之约'));
+  data.set(key,JSON.stringify({...state,relations:{[name]:{...state.relations[name],mood:'bad'}}}));
+  assert(c.relPlayerFeedback(runId,name,{favor:null}).includes('读取失败'));
   data.set(key,'{broken'); const html=c.relPlayerFeedback(runId,name,{favor:null});assert(html.includes('读取失败'));assert.equal(data.get(key),'{broken');
 });
 console.log(`relation_difficulty: ${pass} pass, ${fail} fail`);if(fail)process.exit(1);

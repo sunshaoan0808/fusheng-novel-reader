@@ -12,14 +12,57 @@ function relBar(pct) {
   return `<div class="favbar" role="progressbar" aria-valuenow="${relNum(pct, 100)}" aria-valuemin="0" aria-valuemax="100">`
     + `<i style="width:${relNum(pct, 100)}%"></i></div>`;
 }
+/* K12 player view: read the authoritative K2 bucket directly, NOT createStore.load
+ * (which may persist a legacy migration). K8 reasons are read from impact_event.
+ * Display is never an updater, a gate, or evidence of automatic forgiveness. */
+function relPlayerFeedback(runId, name, archive){
+  var state = null, r = null;
+  try{
+    var raw = localStorage.getItem("rp_relation_state_v1:" + JSON.stringify([String(runId), name]));
+    if(raw){
+      state = JSON.parse(raw);
+      if(!state || state.schema_version !== 1 || !state.relations || !Array.isArray(state.events)) throw new Error("invalid relation state");
+      r = Object.prototype.hasOwnProperty.call(state.relations, name) ? state.relations[name] : null;
+      if(r && (!["relation_base", "mood", "guard", "resentment"].every(function(k){return typeof r[k] === "number" && isFinite(r[k]);}) || typeof r.betrayed !== "boolean" || typeof r.relation_mode !== "string")) throw new Error("invalid relation dimensions");
+    }
+  }catch(e){ return `<h2 class="sec">好感 · 关系反馈</h2><div class="card" role="status">关系状态读取失败；未覆盖已有数据。请检查存档后重试。</div>`; }
+  var favor = archive && archive.favor;
+  var stage = favor && favor.levelName || "尚未建立阶段";
+  if(r && typeof RP_STAGE_GATE !== "undefined") stage = RP_STAGE_GATE.stageInfo(r.stage == null ? {relation_base:r.relation_base} : r.stage).name;
+  // Legacy names remain authoritative when no explicit K2 stage is recorded.
+  if(r && r.stage == null && typeof RP_STAGE_GATE === "undefined" && favor && favor.levelName) stage = favor.levelName;
+  var modes = {normal:"正常相处", cold_war:"冷战", hostile:"敌对", blackened:"黑化", guarded_recovery:"谨慎修复"};
+  var mode = r && modes[r.relation_mode] || "正常相处";
+  var events = state ? state.events.filter(function(e){
+    return (e.changes || []).some(function(c){return c.name === name;}) || e.source && e.source.target_id === name;
+  }) : [];
+  var latest = events.length ? events[events.length - 1] : null;
+  var attributed = state ? (state.impact_event || []).filter(function(e){
+    return e.name === name && e.attribution && e.attribution.target_id === name;
+  }) : [];
+  var row = latest && attributed.filter(function(e){return e.source_event_id === latest.id;}).pop();
+  var reason = row && row.attribution.reason || latest && latest.source && latest.source.reason || "暂无可追溯变化；不从好感数值猜测原因。";
+  var trend = "暂无可追溯趋势";
+  if(latest && latest.source.kind !== "legacy_favor"){
+    if(r && (r.betrayed || r.relation_mode !== "normal" || r.guard > 0 || r.resentment > 0)) trend = "仍需谨慎相处";
+    else if(r && r.mood > 0) trend = "短期气氛回暖，长期关系仍需持续证明";
+    else if(r && r.mood < 0) trend = "短期气氛偏冷，不等于永久掉阶";
+    else trend = "当前气氛平稳，不代表底线已解除";
+  }
+  var absence = state && (state.absence_ledger || []).some(function(e){return e.name === name && latest && e.source_event_id === latest.id;});
+  if(absence) reason = latest.source.reason || "久别后的重逢已留下记录；先回应未见面的感受，不把缺席当成自动掉阶。";
+  var advice = row && row.attribution.refusal && (row.attribution.refusal.repair_conditions || []).map(function(c){return c.description;}).filter(Boolean);
+  var next = advice && advice.length ? advice.join("；") : "尊重当前边界，先兑现一个已有约定，再以持续一致的行动建立信任。";
+  var debug = r ? JSON.stringify(r, null, 2) : favor ? JSON.stringify({legacy_favor:favor.value}, null, 2) : "暂无精确状态";
+  return `<h2 class="sec">好感 · 关系反馈</h2><div class="card rel-player-feedback" role="status">`
+    + `<div class="kvline"><b>阶段：${esc(stage)}</b> · ${esc(mode)}</div>`
+    + `<div class="kvline">趋势：${esc(trend)}</div><div class="kvline">变化原因：${esc(reason)}</div>`
+    + `<div class="kvline">下一步建议：${esc(next)}</div>`
+    + `<div class="hint">回暖入口快，信任重建慢。重逢先回应感受；道歉、切档或时间流逝不会自动清除戒备、仇怨与背叛，修复记录也不代表已经原谅。</div>`
+    + `</div><details class="rel-debug"><summary>调试 · 查看精确关系状态</summary><pre>${esc(debug)}</pre></details>`;
+}
 function relFavorCard(a) {
-  if (!a.favor) return "";
-  var v = relNum(a.favor.value, 100);
-  var lv = String(a.favor.levelName || "");
-  return `<h2 class="sec">${icon("user", 14)} 好感</h2><div class="card">`
-    + `<div class="kvline"><b>好感 ${v}</b>${lv ? ` · ${esc(lv)}` : ""}</div>`
-    + relBar(v)
-    + `<div class="kvline" style="opacity:.7">这是聊天结算里已有的数值，档案只负责把它摊开给你看。</div></div>`;
+  return relPlayerFeedback(a.runId || REL_ARCHIVE.runId, a.name || REL_ARCHIVE.name, a);
 }
 function relPromiseCard(a) {
   var rows = (a.promises || []).map(p => {
