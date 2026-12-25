@@ -41706,7 +41706,7 @@ var RP_RELATION_STATE = (function () {
   var VERSION = 1;
   var LEDGERS = ["resentment_ledger", "impact_event", "absence_ledger"];
   var NUMBERS = ["relation_base", "mood", "guard", "resentment"];
-  var MODES = ["normal", "cold_war", "hostile", "blackened"];
+  var MODES = ["normal", "cold_war", "hostile", "blackened", "guarded_recovery", "betrayed"];
   function own(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
   function object(o) { return o && typeof o === "object" && !Array.isArray(o); }
   function check(ok, message) { if (!ok) throw new Error("relation_state: " + message); }
@@ -42050,8 +42050,10 @@ if (typeof module !== "undefined" && module.exports) module.exports = RP_RELATIO
     guardGain: {boundary: 5, refusal: 5, negative: 0, betrayal: 15},
     resentmentGain: {boundary: 2, refusal: 2, negative: 0, betrayal: 30},
     repairMoodGain: 12, repairGuardDrop: 20, repairResentmentDrop: 60,
+    repairTypes: {apology:{mood:12, guard:12, resentment:18, base:0}, compensation:{mood:7, guard:18, resentment:25, base:1}, explanation:{mood:4, guard:8, resentment:10, base:0}, boundary:{mood:2, guard:24, resentment:30, base:0}},
+    repairRepeatScale: 0.65, repairBaseGain: 1, repairBaseLoss: 1,
     blackenEnterResentment: 80, blackenExitResentment: 35, blackenExitGuard: 35,
-    hostileGuard: 70, hostileResentment: 70, coldWarGuard: 40,
+    hostileGuard: 70, hostileResentment: 70, guardedExitGuard: 25, guardedExitResentment: 25, coldWarGuard: 40,
     stageThresholds: [0, 20, 40, 60, 80]
   };
   var CATEGORIES = ["positive", "negative", "boundary", "life_saving", "betrayal", "refusal", "misunderstanding", "neutral"];
@@ -42108,7 +42110,8 @@ if (typeof module !== "undefined" && module.exports) module.exports = RP_RELATIO
     if (storyClock !== null) check(nonnegative(storyClock), "invalid story_clock");
     return {input:e, id:String(id), target:String(target), sourceEventId:String(sourceEventId), category:category,
       severity:severity, elapsed:elapsed, storyClock:storyClock, duration:own(e, "duration") ? e.duration : null,
-      action:e.action || "event", repairStatus:e.repair_status || null, impact:e.impact === true,
+      action:e.action || "event", repairStatus:e.repair_status || null, repairType:e.repair_type || null,
+      branchId:e.branch_id || null, impact:e.impact === true,
       reason:e.reason || "", reasonCode:e.reason_code || "", fingerprint:stable(e)};
   }
   function relationOf(state, name) {
@@ -42148,17 +42151,52 @@ if (typeof module !== "undefined" && module.exports) module.exports = RP_RELATIO
     if (e.action === "repair" && e.repairStatus === "recorded") return -p.repairResentmentDrop;
     return (p.resentmentGain[e.category] || 0) * Math.max(1, e.severity);
   }
-  function nextMode(before, after, e, p) {
-    if (before.relation_mode === "blackened") {
-      if (e.action === "repair" && e.repairStatus === "recorded" && after.resentment <= p.blackenExitResentment && after.guard <= p.blackenExitGuard) return "cold_war";
-      return "blackened";
-    }
-    if (after.betrayed && after.resentment >= p.blackenEnterResentment) return "blackened";
-    if (after.betrayed || after.guard >= p.hostileGuard || after.resentment >= p.hostileResentment) return "hostile";
-    if (after.guard >= p.coldWarGuard) return "cold_war";
-    return before.relation_mode === "cold_war" && e.action === "repair" && e.repairStatus === "recorded" ? "normal" : before.relation_mode;
+  function repairProfile(e, p) {
+    if (e.action !== "repair" || e.repairStatus !== "recorded") return null;
+    var profile = p.repairTypes[e.repairType || "apology"];
+    check(obj(profile), "repair_type must be apology, compensation, explanation, or boundary");
+    return {mood:profile.mood, guard:profile.guard, resentment:profile.resentment, base:profile.base};
   }
-  function fingerprint(e) { return stable({id:e.id, source_event_id:e.sourceEventId, target_id:e.target, category:e.category, severity:e.severity, elapsed:e.elapsed, story_clock:e.storyClock, action:e.action, repair_status:e.repairStatus, impact:e.impact}); }
+  function modeAfter(before, after, e, p, repair) {
+    if (after.betrayed && after.resentment >= p.blackenEnterResentment) return "blackened";
+    if (e.category === "betrayal" && (e.severity >= 2 || e.impact)) return "hostile";
+    if (before.relation_mode === "blackened" || before.relation_mode === "hostile" || before.relation_mode === "betrayed") {
+      if (repair && after.guard <= p.guardedExitGuard && after.resentment <= p.guardedExitResentment) return "guarded_recovery";
+      return before.relation_mode === "betrayed" ? "hostile" : before.relation_mode;
+    }
+    if (before.relation_mode === "guarded_recovery") {
+      if (e.category === "betrayal" || e.category === "boundary" || e.category === "refusal") return after.resentment >= p.hostileResentment || after.guard >= p.hostileGuard ? "blackened" : "hostile";
+      if (repair && after.guard <= p.guardedExitGuard && after.resentment <= p.guardedExitResentment) return "cold_war";
+      return "guarded_recovery";
+    }
+    if (after.betrayed) return "betrayed";
+    if (after.guard >= p.hostileGuard || after.resentment >= p.hostileResentment) return "hostile";
+    if (after.guard >= p.coldWarGuard) return "cold_war";
+    return before.relation_mode === "cold_war" && repair ? "normal" : before.relation_mode;
+  }
+  function modeLegacy(before, after, e, p) {
+    var mode = before.relation_mode;
+    var repair = e.action === "repair" && e.repairStatus === "recorded";
+    var transgression = ["betrayal", "boundary", "refusal"].indexOf(e.category) >= 0;
+    if (mode === "blackened" && repair && after.resentment <= p.blackenExitResentment && after.guard <= p.blackenExitGuard) return "guarded_recovery";
+    if (after.betrayed && after.resentment >= p.blackenEnterResentment) return "blackened";
+    if (mode === "blackened") return "blackened";
+    if (e.category === "betrayal" && (e.severity >= 2 || e.impact)) return "hostile";
+    if (mode === "hostile" || mode === "betrayed") {
+      if (repair && after.guard <= p.guardedExitGuard && after.resentment <= p.guardedExitResentment) return "guarded_recovery";
+      return mode === "betrayed" ? "hostile" : mode;
+    }
+    if (mode === "guarded_recovery") {
+      if (transgression) return after.resentment >= p.hostileResentment || after.guard >= p.hostileGuard ? "blackened" : "hostile";
+      if (repair && after.guard <= p.guardedExitGuard && after.resentment <= p.guardedExitResentment) return "cold_war";
+      return "guarded_recovery";
+    }
+    if (after.betrayed) return "betrayed";
+    if (after.guard >= p.hostileGuard || after.resentment >= p.hostileResentment) return "hostile";
+    if (after.guard >= p.coldWarGuard) return "cold_war";
+    return mode === "cold_war" && repair ? "normal" : mode;
+  }
+  function fingerprint(e) { return stable(e.input); }
 
   function settle(state, input, overrides) {
     var s = R.migrate(state), e = normalized(input), p = params(overrides);
@@ -42169,21 +42207,40 @@ if (typeof module !== "undefined" && module.exports) module.exports = RP_RELATIO
       return s;
     }
     var before = relationOf(s, e.target), next = copy(before);
+    var repair = repairProfile(e, p);
+    var repeatCount = repair ? s.events.filter(function (row) {
+      return row.source && row.source.action === "repair" && row.source.repair_status === "recorded"
+        && row.source.repair_type === (e.repairType || "apology") && row.source.branch_id === (e.branchId || null)
+        && Array.isArray(row.changes) && row.changes.some(function (change) { return change.name === e.target; });
+    }).length : 0;
+    if (repair) repair.scale = Math.pow(p.repairRepeatScale, repeatCount);
+    var diff = difficultyFor(e);
     var delta = baseDelta(e, p);
+    if (repair) delta = repair.base * diff.recoveryScale;
+    else if (e.action === "repair") delta = 0;
+    else if (isImpact(e, p)) delta *= diff.consequenceScale;
     var floor = p.stageThresholds[stageIndex(before.relation_base, p)];
     next.relation_base = clamp(before.relation_base + delta, p.baseMin, p.baseMax);
     if (delta < 0 && !isImpact(e, p)) next.relation_base = Math.max(floor, next.relation_base);
-    next.mood = clamp(regressMood(before.mood, e.elapsed, p) + moodDelta(e, p), p.moodMin, p.moodMax);
-    next.guard = clamp(before.guard + guardDelta(e, p), 0, 100);
-    next.resentment = clamp(before.resentment + resentmentDelta(e, p), 0, 100);
+    var moodChange = repair ? repair.mood * repair.scale * diff.recoveryScale : moodDelta(e, p) * (isImpact(e, p) ? diff.consequenceScale : 1);
+    var guardChange = repair ? -repair.guard * repair.scale * diff.recoveryScale / diff.cooldownScale : guardDelta(e, p) * (isImpact(e, p) ? diff.consequenceScale * diff.cooldownScale : 1);
+    var resentmentChange = repair ? -repair.resentment * repair.scale * diff.recoveryScale / diff.cooldownScale : resentmentDelta(e, p) * (isImpact(e, p) ? diff.consequenceScale : 1);
+    next.mood = clamp(regressMood(before.mood, e.elapsed, p) + moodChange, p.moodMin, p.moodMax);
+    next.guard = clamp(before.guard + guardChange, 0, 100);
+    next.resentment = clamp(before.resentment + resentmentChange, 0, 100);
     if (e.category === "betrayal") next.betrayed = true;
-    next.relation_mode = nextMode(before, next, e, p);
+    next.relation_mode = modeLegacy(before, next, e, p);
     var clock = e.storyClock === null ? s.story_clock : Math.max(s.story_clock, e.storyClock);
-    var source = {event_id:e.sourceEventId, kind:"relation_updater", updater:"K9", attribution_id:e.id,
-      target_id:e.target, input_fingerprint:fingerprint(e), elapsed:e.elapsed};
+    var source = {event_id:e.sourceEventId, kind:"relation_updater", updater:"K11", attribution_id:e.id,
+      target_id:e.target, input_fingerprint:fingerprint(e), elapsed:e.elapsed,
+      action:e.action, repair_status:e.repairStatus, repair_type:repair ? (e.repairType || "apology") : null,
+      branch_id:e.branchId, timeline:e.branchId ? "branch" : "main", repair_repeat_index:repair ? repeatCount : null,
+      difficulty_mode:diff.mode, recovery_scale:diff.recoveryScale, cooldown_scale:diff.cooldownScale, consequence_scale:diff.consequenceScale};
     var ledger = [{id:"k9:impact:" + e.id, name:e.target, category:e.category, severity:e.severity,
-      impact:isImpact(e, p), base_delta:delta, mood_delta:moodDelta(e, p), reason:e.reason, reason_code:e.reasonCode}];
-    var resentment = resentmentDelta(e, p) > 0 ? [{id:"k9:resentment:" + e.id, name:e.target, amount:resentmentDelta(e, p), category:e.category, severity:e.severity}] : [];
+      impact:isImpact(e, p), base_delta:delta, mood_delta:moodChange, reason:e.reason, reason_code:e.reasonCode,
+      repair_type:repair ? (e.repairType || "apology") : null, branch_id:e.branchId, timeline:e.branchId ? "branch" : "main"}];
+    var resentment = resentmentChange > 0 ? [{id:"k9:resentment:" + e.id, name:e.target, amount:resentmentChange, category:e.category, severity:e.severity}] : [];
+    if (e.branchId) { ledger[0].branch_id = e.branchId; ledger[0].timeline = "branch"; }
     return R.apply(s, {id:eventId, source:source, duration:e.duration, story_clock:clock,
       changes:[{name:e.target, values:next}], impact_event:ledger, resentment_ledger:resentment});
   }
@@ -42234,7 +42291,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = RP_RELATIO
     return p;
   }
   function difficultyFor(input) {
-    var d = input && obj(input.difficulty) ? input.difficulty : null;
+    var d = input && obj(input.difficulty) ? input.difficulty : (input && input.input && obj(input.input.difficulty) ? input.input.difficulty : null);
     if (!d && root && typeof root.getRelationDifficulty === "function") {
       try { d = root.getRelationDifficulty(); } catch (ignore) { d = null; }
     }
