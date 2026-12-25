@@ -1,8 +1,9 @@
-/* K9 deterministic two-layer relationship updater.
+/* K9/K10 deterministic relationship updater.
  * Base is a protected slow variable; mood is a bounded fast offset that regresses
- * toward zero by an explicit story-clock elapsed value. Every write needs a
- * caller-supplied source event. There is no random or wall-clock input here.
- * Browser: RP_RELATION_UPDATER; CommonJS: require('./relation_updater').
+ * toward zero by an explicit story-clock elapsed value. K10 keeps the story clock
+ * separate from real absence time: absence only records a reunion and settlement.
+ * Every write needs a caller-supplied source event. There is no random input here.
+ * Browser: RP_RELATION_UPDATER and RP_RELATION_CLOCK; CommonJS: require('./relation_updater').
  */
 (function (root) {
   "use strict";
@@ -173,7 +174,133 @@
     if (r.relation_mode === "hostile" || r.relation_mode === "blackened") reasons.push("关系模式=" + r.relation_mode);
     return {allowed: reasons.length === 0, effective: effective(r, p), reasons:reasons, independent:true};
   }
+
+  /* K10 product parameters. Real time is milliseconds supplied by the caller;
+   * story_clock is never inferred from it. Thresholds are adjustable first
+   * release values: up to two days is nearly invisible, a week is a small
+   * temperature change, and a month can lose at most one stage interval. */
+  var CLOCK_DEFAULTS = {
+    absenceNoImpactMs: 2 * 24 * 60 * 60 * 1000,
+    absenceSoftMs: 7 * 24 * 60 * 60 * 1000,
+    absenceMonthMs: 30 * 24 * 60 * 60 * 1000,
+    absenceMoodDelta: {none:0, soft:-6, month:-18, long:-22},
+    absenceBaseDelta: {none:0, soft:-2, month:-20, long:-20},
+    absenceGuardDelta: {none:0, soft:1, month:3, long:4},
+    reunionWarmth: {none:0, soft:4, month:6, long:6},
+    absenceBaseDecayCap: 20,
+    baseMin: 0, baseMax: 100, moodMin: -100, moodMax: 100
+  };
+  function clockParams(input) {
+    var p = merge(CLOCK_DEFAULTS, input || {});
+    ["absenceNoImpactMs", "absenceSoftMs", "absenceMonthMs", "absenceBaseDecayCap",
+      "baseMin", "baseMax", "moodMin", "moodMax"].forEach(function (k) {
+      check(finite(p[k]), "invalid clock parameter " + k);
+    });
+    check(p.absenceNoImpactMs >= 0 && p.absenceSoftMs >= 0 && p.absenceMonthMs >= 0
+      && p.absenceBaseDecayCap >= 0 && p.baseMin <= p.baseMax && p.moodMin <= p.moodMax,
+      "invalid clock parameter range");
+    check(p.absenceNoImpactMs <= p.absenceSoftMs && p.absenceSoftMs <= p.absenceMonthMs,
+      "absence thresholds must be ordered");
+    return p;
+  }
+  function difficultyFor(input) {
+    var d = input && obj(input.difficulty) ? input.difficulty : null;
+    if (!d && root && typeof root.getRelationDifficulty === "function") {
+      try { d = root.getRelationDifficulty(); } catch (ignore) { d = null; }
+    }
+    var raw = d && obj(d.parameters) ? d.parameters : d;
+    raw = raw || {};
+    var consequence = finite(raw.consequenceScale) ? raw.consequenceScale : 1;
+    var recovery = finite(raw.recoveryScale) ? raw.recoveryScale : 1;
+    var cooldown = finite(raw.cooldownScale) ? raw.cooldownScale : 1;
+    check(consequence >= 0 && recovery >= 0 && cooldown >= 0, "invalid difficulty scale");
+    return {mode:d && text(d.mode) ? d.mode : "canon", consequenceScale:consequence,
+      recoveryScale:recovery, cooldownScale:cooldown};
+  }
+  function realAbsence(input) {
+    var e = input || {}, from = own(e, "from_real") ? e.from_real : e.fromReal;
+    var to = own(e, "to_real") ? e.to_real : e.toReal;
+    var direct = own(e, "real_absence_ms") ? e.real_absence_ms : e.absence_ms;
+    if (direct !== undefined && (from === undefined || to === undefined)) { from = 0; to = direct; }
+    check(finite(from) && finite(to) && from >= 0 && to >= 0, "real absence endpoints required");
+    return {from:from, to:to, ms:Math.max(0, to - from)};
+  }
+  function absenceBand(ms, p) {
+    if (ms <= p.absenceNoImpactMs) return "none";
+    if (ms <= p.absenceSoftMs) return "soft";
+    if (ms <= p.absenceMonthMs) return "month";
+    return "long";
+  }
+  function clockRelation(state, name) {
+    var r = state.relations[name];
+    return r ? copy(r) : {relation_base:0, mood:0, guard:0, resentment:0, betrayed:false, relation_mode:"normal", stage:null};
+  }
+  function absenceFingerprint(e, real, difficulty) {
+    return stable({id:e.id, source_event_id:e.sourceEventId, target_id:e.target, from_real:real.from,
+      to_real:real.to, difficulty:difficulty});
+  }
+  function existingK10(state, id, fingerprint) {
+    var row = state.events.find(function (event) { return event.id === id; });
+    if (!row) return false;
+    check(row.source && row.source.input_fingerprint === fingerprint, "event id conflict " + id);
+    return true;
+  }
+  function absenceLossAlreadyApplied(state, target) {
+    return (state.absence_ledger || []).reduce(function (sum, row) {
+      return row.name === target && finite(row.base_delta) && row.base_delta < 0 ? sum - row.base_delta : sum;
+    }, 0);
+  }
+  function advanceStoryClock(state, input) {
+    var e = input || {};
+    check(obj(e.source) && text(e.source.event_id), "story clock source event required");
+    check(text(e.id) && nonnegative(e.story_clock), "story clock event required");
+    var source = {event_id:String(e.source.event_id), kind:"story_clock", updater:"K10", phase:"story_clock",
+      input_fingerprint:stable({id:e.id, story_clock:e.story_clock, source_event_id:e.source.event_id})};
+    return R.apply(state, {id:"k10:clock:" + e.id, source:source, story_clock:e.story_clock});
+  }
+  function settleAbsence(state, input, overrides) {
+    var s = R.migrate(state), e = input || {}, p = clockParams(overrides), real = realAbsence(e);
+    check(obj(e.source) && text(e.source.event_id), "absence source event required");
+    check(text(e.id) && text(e.target_id || e.name), "absence id and target required");
+    var target = String(e.target_id || e.name), difficulty = difficultyFor(e);
+    var fingerprint = absenceFingerprint({id:String(e.id), sourceEventId:String(e.source.event_id), target:target}, real, difficulty);
+    var settlementId = "k10:settlement:" + e.id, reunionId = "k10:reunion:" + e.id;
+    if (existingK10(s, settlementId, fingerprint)) return s;
+    var band = absenceBand(real.ms, p), before = clockRelation(s, target);
+    var reunionSource = {event_id:String(e.source.event_id), kind:"absence_reunion", updater:"K10", phase:"reunion",
+      target_id:target, input_fingerprint:fingerprint, real_absence_ms:real.ms, band:band};
+    if (!existingK10(s, reunionId, fingerprint)) {
+      var warmth = (p.reunionWarmth[band] || 0) * difficulty.recoveryScale;
+      var reunionValues = {};
+      if (warmth) reunionValues.mood = clamp(before.mood + warmth, p.moodMin, p.moodMax);
+      s = R.apply(s, {id:reunionId, source:reunionSource,
+        changes:Object.keys(reunionValues).length ? [{name:target, values:reunionValues}] : []});
+    }
+    var current = clockRelation(s, target), rawBase = p.absenceBaseDelta[band] || 0;
+    var priorLoss = absenceLossAlreadyApplied(s, target);
+    var available = Math.max(0, p.absenceBaseDecayCap - priorLoss);
+    var baseDelta = rawBase < 0 ? -Math.min(-rawBase * difficulty.consequenceScale, available) : rawBase * difficulty.consequenceScale;
+    var moodDelta = (p.absenceMoodDelta[band] || 0) * difficulty.consequenceScale;
+    var guardDelta = (p.absenceGuardDelta[band] || 0) * difficulty.consequenceScale * difficulty.cooldownScale;
+    var next = copy(current);
+    next.relation_base = clamp(current.relation_base + baseDelta, p.baseMin, p.baseMax);
+    next.mood = clamp(current.mood + moodDelta, p.moodMin, p.moodMax);
+    next.guard = clamp(current.guard + guardDelta, 0, 100);
+    /* stage, betrayed, resentment and relation_mode are deliberately untouched.
+     * Absence can make the base more distant, but cannot erase a milestone or
+     * bypass the independent K6/K9 vetoes. */
+    var source = {event_id:String(e.source.event_id), kind:"absence_settlement", updater:"K10", phase:"settlement",
+      target_id:target, input_fingerprint:fingerprint, real_absence_ms:real.ms, band:band,
+      difficulty_mode:difficulty.mode, consequence_scale:difficulty.consequenceScale,
+      recovery_scale:difficulty.recoveryScale, cooldown_scale:difficulty.cooldownScale};
+    var ledger = [{id:"k10:absence:" + e.id, name:target, from_real:real.from, to_real:real.to,
+      real_absence_ms:real.ms, band:band, reunion_event_id:reunionId, base_delta:baseDelta,
+      mood_delta:moodDelta, guard_delta:guardDelta, decay_cap:p.absenceBaseDecayCap}];
+    return R.apply(s, {id:settlementId, source:source, duration:real.ms,
+      changes:[{name:target, values:next}], absence_ledger:ledger});
+  }
   var api = {defaults:copy(DEFAULTS), categories:CATEGORIES.slice(), settle:settle, update:settle, apply:settle, regress:regress,
-    effective:effective, behaviorGate:behaviorGate, stageIndex:stageIndex};
-  if (common) module.exports = api; else root.RP_RELATION_UPDATER = api;
+    effective:effective, behaviorGate:behaviorGate, stageIndex:stageIndex,
+    clockDefaults:copy(CLOCK_DEFAULTS), advanceStoryClock:advanceStoryClock, settleAbsence:settleAbsence};
+  if (common) module.exports = api; else { root.RP_RELATION_UPDATER = api; root.RP_RELATION_CLOCK = api; }
 })(typeof globalThis !== "undefined" ? globalThis : this);
