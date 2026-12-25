@@ -96,5 +96,79 @@ t("黑化进入和退出使用滞回，普通正向事件不自动清除", () =>
   assert.notEqual(repair.relations.甲.relation_mode, "blackened");
 });
 
+t("K10 双时钟：剧情钟可推进，现实缺席不推进剧情钟", () => {
+  const advanced = U.advanceStoryClock(R.migrate({data:{甲:50}}), {
+    id:"clock-1", story_clock:12, source:{event_id:"scene-1", kind:"scene"}
+  });
+  assert.equal(advanced.story_clock, 12);
+  const absent = U.settleAbsence(advanced, {
+    id:"absence-1", target_id:"甲", from_real:0, to_real:24 * 60 * 60 * 1000,
+    source:{event_id:"resume-1", kind:"reunion"}
+  });
+  assert.equal(absent.story_clock, 12);
+  assert.equal(absent.absence_ledger[0].real_absence_ms, 24 * 60 * 60 * 1000);
+});
+
+t("K10 缺席分档：短缺席零影响，一周轻微生分，一月至多掉一档", () => {
+  const seed = R.migrate({data:{甲:85}});
+  const short = U.settleAbsence(seed, {id:"short", target_id:"甲", from_real:0, to_real:6 * 60 * 60 * 1000,
+    source:{event_id:"resume-short", kind:"reunion"}});
+  assert.equal(short.relations.甲.relation_base, 85);
+  assert.equal(short.relations.甲.mood, 0);
+  const week = U.settleAbsence(seed, {id:"week", target_id:"甲", from_real:0, to_real:7 * 24 * 60 * 60 * 1000,
+    source:{event_id:"resume-week", kind:"reunion"}});
+  assert(week.relations.甲.mood < 0);
+  assert(week.relations.甲.relation_base >= 80);
+  const month = U.settleAbsence(seed, {id:"month", target_id:"甲", from_real:0, to_real:30 * 24 * 60 * 60 * 1000,
+    source:{event_id:"resume-month", kind:"reunion"}});
+  assert(month.relations.甲.relation_base >= 60);
+  assert(month.relations.甲.relation_base < 80);
+  assert.deepEqual(month.relations.甲.stage, seed.relations.甲.stage);
+});
+
+t("K10 重逢事件先于缺席扣分事件，重复结算幂等且回拨按零", () => {
+  const input = {id:"same", target_id:"甲", from_real:100, to_real:0, source:{event_id:"resume", kind:"reunion"}};
+  const first = U.settleAbsence(state(85), input);
+  const again = U.settleAbsence(first, input);
+  assert.deepStrictEqual(again, first);
+  const k10 = first.events.filter(e => e.source && e.source.updater === "K10");
+  assert.equal(k10.length, 2);
+  assert.equal(k10[0].source.kind, "absence_reunion");
+  assert.equal(k10[1].source.kind, "absence_settlement");
+  assert.equal(first.absence_ledger[0].real_absence_ms, 0);
+});
+
+t("K10 读取难度参数只缩放幅度，不改变独立状态与已有账", () => {
+  const input = {id:"gentle-month", target_id:"甲", from_real:0, to_real:30 * 24 * 60 * 60 * 1000,
+    source:{event_id:"resume-gentle", kind:"reunion"}};
+  const canon = U.settleAbsence(state(85), input);
+  const gentle = U.settleAbsence(state(85), Object.assign({}, input, {difficulty:{parameters:{consequenceScale:0.6, recoveryScale:1.25, cooldownScale:0.75}}}));
+  assert(gentle.relations.甲.relation_base > canon.relations.甲.relation_base);
+  assert(gentle.relations.甲.guard < canon.relations.甲.guard);
+  assert(gentle.relations.甲.relation_mode === canon.relations.甲.relation_mode);
+  assert.equal(gentle.relations.甲.betrayed, canon.relations.甲.betrayed);
+});
+
+t("K10 读取 K12 函数参数，且缺席衰减封顶、里程碑与独立模式不变", () => {
+  const previous = global.getRelationDifficulty;
+  global.getRelationDifficulty = () => ({mode:"gentle", parameters:{consequenceScale:0.6, recoveryScale:1.25, cooldownScale:0.75}});
+  try {
+    const marked = R.apply(state(85), {id:"milestone", source:{event_id:"milestone", kind:"fixture"},
+      changes:[{name:"甲", values:{stage:{id:"stage-4", milestone:true}, relation_mode:"hostile", betrayed:true}}]});
+    const month = {target_id:"甲", from_real:0, to_real:30 * 24 * 60 * 60 * 1000, source:{event_id:"resume-cap", kind:"reunion"}};
+    const first = U.settleAbsence(marked, Object.assign({}, month, {id:"cap-1"}));
+    const second = U.settleAbsence(first, Object.assign({}, month, {id:"cap-2", from_real:month.to_real, to_real:month.to_real * 2}));
+    const third = U.settleAbsence(second, Object.assign({}, month, {id:"cap-3", from_real:month.to_real * 2, to_real:month.to_real * 3}));
+    assert.equal(first.relations.甲.stage.id, "stage-4");
+    assert.equal(first.relations.甲.relation_mode, "hostile");
+    assert.equal(first.relations.甲.betrayed, true);
+    assert(second.relations.甲.relation_base < first.relations.甲.relation_base);
+    assert.equal(third.relations.甲.relation_base, second.relations.甲.relation_base);
+    assert.equal(third.relations.甲.stage.id, "stage-4");
+  } finally {
+    if (previous) global.getRelationDifficulty = previous; else delete global.getRelationDifficulty;
+  }
+});
+
 console.log(`relation_updater: ${pass} pass, ${fail} fail`);
 process.exitCode = fail ? 1 : 0;
