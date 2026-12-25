@@ -41690,6 +41690,526 @@ else root.RP_NARRATIVE_LEDGER = api;
 
 ;
 
+/* STARTUP: rp/relation_state.js */
+/* K2 data-only contract. Explicit assignments, never gameplay scoring or decay.
+ * Browser: RP_RELATION_STATE; CommonJS: require('./relation_state').
+ * migrate accepts FavorEngine snapshots or single.favor saves (requires name).
+ * createStore owns only rp_relation_state_v1: keys, reads rp_wire_favor_v1
+ * as a one-time fallback. Loading never writes the legacy bucket.
+ * Events: {id, source:{event_id,kind,...}, duration?, changes:[{name,values}],
+ *   story_clock?, resentment_ledger?, impact_event?, absence_ledger?}.
+ * Duration and story_clock units are supplied by callers, not inferred here.
+ * Wave C must adjudicate values/evidence before calling apply/commit.
+ */
+var RP_RELATION_STATE = (function () {
+  "use strict";
+  var VERSION = 1;
+  var LEDGERS = ["resentment_ledger", "impact_event", "absence_ledger"];
+  var NUMBERS = ["relation_base", "mood", "guard", "resentment"];
+  var MODES = ["normal", "cold_war", "hostile", "blackened"];
+  function own(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
+  function object(o) { return o && typeof o === "object" && !Array.isArray(o); }
+  function check(ok, message) { if (!ok) throw new Error("relation_state: " + message); }
+  function finite(n) { return typeof n === "number" && Number.isFinite(n); }
+  function text(s) { return typeof s === "string" && s.trim().length > 0; }
+  function json(value) {
+    if (typeof value === "number") check(finite(value), "finite JSON number required");
+    else if (value !== null && typeof value === "object") Object.keys(value).forEach(function (k) { json(value[k]); });
+    else check(value === null || ["string", "boolean"].indexOf(typeof value) !== -1, "JSON value required");
+  }
+  function copy(value) { json(value); return JSON.parse(JSON.stringify(value)); }
+  function put(o, k, v) { Object.defineProperty(o, k, {value:v, enumerable:true, writable:true, configurable:true}); }
+  function stable(value) {
+    if (Array.isArray(value)) return "[" + value.map(stable).join(",") + "]";
+    if (object(value)) return "{" + Object.keys(value).sort().map(function (k) { return JSON.stringify(k) + ":" + stable(value[k]); }).join(",") + "}";
+    return JSON.stringify(value);
+  }
+  function relation(base) {
+    return {relation_base:base, mood:0, guard:0, resentment:0, betrayed:false, relation_mode:"normal", stage:null};
+  }
+  function values(v) {
+    check(object(v), "values object required");
+    Object.keys(v).forEach(function (k) {
+      if (NUMBERS.indexOf(k) !== -1) check(finite(v[k]), "finite " + k + " required");
+      else if (k === "betrayed") check(typeof v[k] === "boolean", "betrayed boolean required");
+      else if (k === "relation_mode") check(MODES.indexOf(v[k]) !== -1, "invalid relation_mode");
+      else if (k === "stage") json(v[k]); // Opaque legacy stage; no recalculation.
+      else check(false, "unknown dimension " + k);
+    });
+  }
+  function source(s) { check(object(s) && text(s.event_id) && text(s.kind), "source.event_id and source.kind required"); }
+  function event(input) {
+    check(object(input) && text(input.id), "event id required"); source(input.source);
+    var e = copy(input);
+    if (!own(e, "duration")) e.duration = null;
+    check(e.duration === null || (finite(e.duration) && e.duration >= 0), "invalid duration");
+    if (!own(e, "changes")) e.changes = [];
+    check(Array.isArray(e.changes), "changes array required");
+    e.changes.forEach(function (c) { check(object(c) && text(c.name), "change name required"); values(c.values); });
+    if (own(e, "story_clock")) check(finite(e.story_clock) && e.story_clock >= 0, "invalid story_clock");
+    LEDGERS.forEach(function (k) {
+      if (!own(e, k)) return;
+      check(Array.isArray(e[k]), k + " array required");
+      e[k].forEach(function (r) { check(object(r) && text(r.id), k + " row id required"); });
+    });
+    Object.keys(e).forEach(function (k) {
+      check(["id", "source", "duration", "changes", "story_clock"].concat(LEDGERS).indexOf(k) !== -1, "unknown event field " + k);
+    });
+    return e;
+  }
+  function validate(s) {
+    check(s.schema_version === VERSION && object(s.relations), "unsupported schema or relations");
+    check(finite(s.story_clock) && s.story_clock >= 0, "invalid story_clock");
+    Object.keys(s.relations).forEach(function (n) {
+      var r = s.relations[n]; values(r);
+      NUMBERS.concat(["betrayed", "relation_mode", "stage"]).forEach(function (k) { check(own(r,k), "missing dimension " + k); });
+    });
+    check(Array.isArray(s.events), "events array required");
+    var ids = new Map();
+    s.events.forEach(function (e) { event(e); check(!ids.has(e.id), "duplicate event id"); ids.set(e.id, e); });
+    LEDGERS.forEach(function (k) {
+      check(Array.isArray(s[k]), k + " array required");
+      var rowIds = new Set();
+      s[k].forEach(function (r) {
+        check(object(r) && text(r.id) && ids.has(r.source_event_id), "invalid ledger source_event_id");
+        check(!rowIds.has(r.id), "duplicate ledger id"); rowIds.add(r.id); source(r.source);
+        var origin = ids.get(r.source_event_id);
+        check(stable(r.source) === stable(origin.source) && r.duration === origin.duration, "ledger provenance mismatch");
+      });
+    });
+    return s;
+  }
+  function migrate(input, opts) {
+    opts = opts || {};
+    if (object(input) && own(input, "schema_version")) return validate(copy(input));
+    var s = {schema_version:VERSION, relations:{}, resentment_ledger:[], impact_event:[], absence_ledger:[], story_clock:0, events:[]};
+    if (input == null) return s;
+    check(object(input), "legacy snapshot object required");
+    s.legacy_snapshot = copy(input);
+    var data;
+    if (own(input, "data")) { check(object(input.data), "legacy data object required"); data = input.data; }
+    else if (object(input.single) && own(input.single, "favor")) {
+      check(text(opts.name), "name required for single.favor"); data = {}; put(data, opts.name, input.single.favor);
+    } else check(false, "unsupported legacy favor snapshot");
+    var changes = [];
+    Object.keys(data).forEach(function (name) {
+      check(text(name) && finite(data[name]), "legacy name and finite favor required");
+      var r = relation(data[name]);
+      if (object(input.single) && own(input.single, "stage")) r.stage = copy(input.single.stage);
+      put(s.relations, name, r); changes.push({name:name, values:copy(r)});
+    });
+    if (changes.length) s.events.push(event({id:"migration:legacy_favor:v1", source:{event_id:"legacy_favor_snapshot", kind:"legacy_favor"}, duration:null, changes:changes}));
+    return validate(s);
+  }
+  function apply(state, input) {
+    var s = migrate(state), e = event(input);
+    var previous = s.events.find(function (x) { return x.id === e.id; });
+    if (previous) { check(stable(previous) === stable(e), "event id conflict " + e.id); return s; }
+    if (own(e, "story_clock")) { check(e.story_clock >= s.story_clock, "story_clock cannot move backwards"); s.story_clock = e.story_clock; }
+    e.changes.forEach(function (c) {
+      if (!own(s.relations, c.name)) put(s.relations, c.name, relation(0));
+      Object.keys(c.values).forEach(function (k) { put(s.relations[c.name], k, copy(c.values[k])); });
+    });
+    LEDGERS.forEach(function (k) {
+      (e[k] || []).forEach(function (row) {
+        check(!s[k].some(function (r) { return r.id === row.id; }), "ledger id conflict " + row.id);
+        var r = copy(row);
+        // These fields always point to this write, not an untrusted row override.
+        r.source = copy(e.source); r.source_event_id = e.id; r.duration = e.duration;
+        s[k].push(r);
+      });
+    });
+    s.events.push(e);
+    return validate(s);
+  }
+  function replay(state, events) {
+    check(Array.isArray(events), "replay events array required");
+    return events.reduce(function (s, e) { return apply(s, e); }, migrate(state));
+  }
+  function createStore(storage) {
+    if (!storage && typeof localStorage !== "undefined") storage = localStorage;
+    check(storage && typeof storage.getItem === "function" && typeof storage.setItem === "function", "storage adapter required");
+    function key(runId, name) {
+      check(typeof runId === "string" && text(name), "runId string and name required");
+      return "rp_relation_state_v1:" + JSON.stringify([runId,name]);
+    }
+    function save(runId, name, state) {
+      var s = migrate(state); storage.setItem(key(runId,name), JSON.stringify(s)); return s;
+    }
+    function load(runId, name, legacy) {
+      var raw = storage.getItem(key(runId,name));
+      if (raw !== null && raw !== undefined) return migrate(JSON.parse(raw));
+      if (legacy === undefined) {
+        var old = storage.getItem("rp_wire_favor_v1");
+        if (old !== null && old !== undefined) {
+          var buckets = JSON.parse(old); check(object(buckets), "legacy buckets object required");
+          if (own(buckets,runId + "|" + name)) legacy = buckets[runId + "|" + name];
+        }
+      }
+      var s = migrate(legacy, {name:name});
+      // No fallback after a new empty state exists; persist migration once only.
+      if (legacy !== undefined && legacy !== null) return save(runId,name,s);
+      return s;
+    }
+    function commit(runId, name, e) { return save(runId,name,apply(load(runId,name),e)); }
+    return {key:key, load:load, save:save, commit:commit};
+  }
+  return {schema_version:VERSION, migrate:migrate, apply:apply, replay:replay, createStore:createStore};
+})();
+if (typeof module !== "undefined" && module.exports) module.exports = RP_RELATION_STATE;
+
+;
+
+/* STARTUP: rp/relation_attribution.js */
+/* K8 data-only attribution/refusal journal. No scoring, decay or gate wiring.
+ * append requires an existing K1 event, original messages and explicit semantic
+ * confirmation (quote location alone is NOT semantic proof). story_clock and
+ * cooldown use caller-supplied matching units, never wall time.
+ * Refusals are immutable: probe/repair/recall append records referencing the first
+ * refusal. A repair record is evidence of progress, not automatic forgiveness.
+ * applyToRelation writes a sourced K2 impact_event with changes: []; K9 owns values.
+ * Browser load order: narrative_ledger, relation_state, relation_attribution.
+ * Persist serialize() in the caller's session snapshot; no new global storage key.
+ */
+(function (root) {
+  "use strict";
+  var common = typeof module !== "undefined" && module.exports;
+  var N = common ? require("./narrative_ledger.js") : root.RP_NARRATIVE_LEDGER;
+  var R = common ? require("./relation_state.js") : root.RP_RELATION_STATE;
+  var CATEGORIES = ["positive", "negative", "boundary", "life_saving", "betrayal", "refusal", "misunderstanding"];
+  var DIMENSIONS = ["relation_base", "mood", "guard", "resentment", "betrayed", "relation_mode", "stage"];
+  function check(ok, message) { if (!ok) throw new Error("relation_attribution: " + message); }
+  function obj(v) { return v && typeof v === "object" && !Array.isArray(v); }
+  function text(v) { return typeof v === "string" && v.trim().length > 0; }
+  function number(v) { return typeof v === "number" && Number.isFinite(v) && v >= 0; }
+  function json(v) {
+    if (typeof v === "number") check(Number.isFinite(v), "finite JSON required");
+    else if (v !== null && typeof v === "object") Object.keys(v).forEach(function (k) { json(v[k]); });
+    else check(v === null || ["string", "boolean"].indexOf(typeof v) >= 0, "JSON required");
+  }
+  function copy(v) { json(v); return JSON.parse(JSON.stringify(v)); }
+  function stable(v) {
+    if (Array.isArray(v)) return "[" + v.map(stable).join(",") + "]";
+    if (obj(v)) return "{" + Object.keys(v).sort().map(function (k) { return JSON.stringify(k) + ":" + stable(v[k]); }).join(",") + "}";
+    return JSON.stringify(v);
+  }
+  function fields(v, keys) { check(obj(v), "object required"); Object.keys(v).forEach(function (k) { check(keys.indexOf(k) >= 0, "unknown field " + k); }); }
+  function strings(v, label, nonempty) {
+    check(Array.isArray(v) && (!nonempty || v.length > 0) && v.every(text), label + " required");
+    check(new Set(v).size === v.length, "duplicate " + label); return v.slice();
+  }
+  function normalize(input) {
+    fields(input, ["id", "source_event_id", "target_id", "category", "reason_code", "reason", "dimensions", "duration", "story_clock", "chapter_id", "semantic_confirmed", "action", "refusal", "refusal_id", "player_reaction", "satisfied_conditions"]);
+    var e = copy(input);
+    ["id", "source_event_id", "target_id", "reason_code", "reason", "chapter_id"].forEach(function (k) { check(text(e[k]), k + " required"); });
+    check(CATEGORIES.indexOf(e.category) >= 0, "invalid category");
+    e.dimensions = strings(e.dimensions, "dimensions", true);
+    check(e.dimensions.every(function (d) { return DIMENSIONS.indexOf(d) >= 0; }), "invalid dimension");
+    if (e.duration === undefined) e.duration = null;
+    check(e.duration === null || number(e.duration), "invalid duration");
+    check(number(e.story_clock), "story_clock required");
+    check(e.semantic_confirmed === true, "semantic confirmation required");
+    if (e.action === undefined) e.action = "event";
+    check(["event", "refuse", "probe", "repair", "recall"].indexOf(e.action) >= 0, "invalid action");
+    if (e.category === "refusal" && e.action === "event") e.action = "refuse";
+    if (e.action === "refuse") {
+      check(e.category === "refusal", "refuse category required");
+      fields(e.refusal, ["boundary_id", "trigger_action", "refusal_type", "severity", "protected_goal", "cooldown", "repair_conditions", "player_reaction"]);
+      var r = e.refusal;
+      ["boundary_id", "trigger_action", "protected_goal"].forEach(function (k) { check(text(r[k]), "refusal " + k + " required"); });
+      check(["boundary", "stage", "goal_conflict", "guard", "resentment"].indexOf(r.refusal_type) >= 0, "invalid refusal_type");
+      check(Number.isInteger(r.severity) && r.severity >= 0 && r.severity <= 3, "invalid severity");
+      check(number(r.cooldown) && number(e.story_clock + r.cooldown), "invalid cooldown");
+      check(Array.isArray(r.repair_conditions) && r.repair_conditions.length > 0, "repair_conditions required");
+      var ids = [];
+      r.repair_conditions.forEach(function (c) { fields(c, ["id", "description"]); check(text(c.id) && text(c.description), "repair condition required"); ids.push(c.id); });
+      check(new Set(ids).size === ids.length, "duplicate repair condition");
+      check(["none", "apology", "changed_action", "ignored"].indexOf(r.player_reaction) >= 0, "invalid player_reaction");
+      check(e.refusal_id === undefined && e.player_reaction === undefined && e.satisfied_conditions === undefined, "unexpected refusal reference fields");
+    } else {
+      check(e.refusal === undefined, "refusal only for refuse action");
+      if (e.action !== "event") check(text(e.refusal_id), "refusal_id required");
+      else check(e.category !== "refusal" && e.refusal_id === undefined, "refusal action required");
+      if (e.action === "probe") check(e.category === "refusal", "probe category required");
+      if (e.action === "repair") {
+        check(e.category === "positive", "repair category required");
+        check(["none", "apology", "changed_action", "ignored"].indexOf(e.player_reaction) >= 0, "invalid player_reaction");
+        e.satisfied_conditions = strings(e.satisfied_conditions, "satisfied_conditions", false);
+      } else {
+        check(e.satisfied_conditions === undefined, "conditions require repair action");
+        if (e.action === "probe") check(e.player_reaction === undefined || ["none", "apology", "changed_action", "ignored"].indexOf(e.player_reaction) >= 0, "invalid player_reaction");
+        else check(e.player_reaction === undefined, "reaction requires probe or repair action");
+      }
+    }
+    return e;
+  }
+  function build(events, input, origin) {
+    var e = normalize(input), n = N.normalizeEvent(origin);
+    check(n.event_id === e.source_event_id && n.target_id === e.target_id, "source event/target mismatch");
+    check(n.status !== "not_yet", "source event has not happened");
+    check(n.evidence_spans.length > 0 && n.evidence_spans.every(function (s) { return Number.isSafeInteger(s.start) && Number.isSafeInteger(s.end); }), "located source evidence required");
+    check(!events.length || e.story_clock >= events[events.length - 1].story_clock, "story_clock cannot move backwards");
+    var out = {id:e.id, input:e, source:n, source_event_id:n.event_id, target_id:e.target_id,
+      category:e.category, reason_code:e.reason_code, reason:e.reason, dimensions:e.dimensions.slice(), duration:e.duration,
+      story_clock:e.story_clock, chapter_id:e.chapter_id, action:e.action, refusal_id:null, refusal:null,
+      repeat_count:0, in_cooldown:false, cooldown_until:null, repair_status:null};
+    var first = null;
+    if (e.action === "refuse") {
+      first = events.find(function (x) { return x.action === "refuse" && x.refusal_id === x.id && x.target_id === e.target_id && x.refusal.boundary_id === e.refusal.boundary_id; });
+    } else if (e.action !== "event") {
+      first = events.find(function (x) { return x.id === e.refusal_id && x.action === "refuse" && x.refusal_id === x.id; });
+      check(first && first.target_id === e.target_id, "unknown refusal or target mismatch");
+    }
+    if (first) {
+      check(first.reason_code === e.reason_code && first.reason === e.reason, "refusal reason mismatch");
+      if (e.action === "refuse") {
+        var contract = copy(e.refusal); contract.player_reaction = first.refusal.player_reaction;
+        check(stable(first.refusal) === stable(contract), "same boundary refusal contract changed; use a new boundary id for a new contract");
+      }
+      out.refusal_id = first.id; out.refusal = copy(first.refusal);
+      out.cooldown_until = first.cooldown_until;
+      var probes = events.filter(function (x) { return x.refusal_id === first.id && (x.action === "probe" || (x.action === "refuse" && x.id !== first.id)); }).length;
+      out.repeat_count = probes + ((e.action === "probe" || e.action === "refuse") ? 1 : 0);
+      out.in_cooldown = e.story_clock < out.cooldown_until;
+      if (e.action === "repair") {
+        var required = first.refusal.repair_conditions.map(function (c) { return c.id; });
+        check(e.satisfied_conditions.every(function (id) { return required.indexOf(id) >= 0; }), "unknown repair condition");
+        out.repair_status = !out.in_cooldown && e.player_reaction === "changed_action" && required.every(function (id) { return e.satisfied_conditions.indexOf(id) >= 0; }) ? "recorded" : "pending";
+      }
+    } else if (e.action === "refuse") {
+      out.refusal_id = e.id; out.refusal = copy(e.refusal);
+      out.cooldown_until = e.story_clock + e.refusal.cooldown;
+      out.in_cooldown = e.refusal.cooldown > 0;
+    }
+    return out;
+  }
+  function empty() { return {schema_version:1, events:[]}; }
+  /* Rebuild all derived metadata on load and reject inconsistent imports. This is
+   * structural integrity, not cryptographic authentication of edited save files. */
+  function deserialize(value) {
+    if (typeof value === "string") value = JSON.parse(value);
+    fields(value, ["schema_version", "events"]);
+    check(value.schema_version === 1 && Array.isArray(value.events), "unsupported ledger");
+    var next = empty(), ids = new Set();
+    value.events.forEach(function (row) {
+      check(obj(row), "invalid row");
+      var expected = build(next.events, row.input, row.source);
+      check(!ids.has(expected.id), "duplicate attribution id");
+      check(stable(expected) === stable(row), "journal integrity mismatch");
+      ids.add(expected.id); next.events.push(expected);
+    });
+    return next;
+  }
+  function serialize(value) { return JSON.stringify(deserialize(value)); }
+  function append(state, input, narrativeLedger, messages) {
+    var next = deserialize(state), e = normalize(input), ledger = N.deserialize(narrativeLedger);
+    var origin = ledger.events.find(function (n) { return n.event_id === e.source_event_id; });
+    check(origin, "source event not found");
+    // Require real messages even if the saved K1 row already has offsets.
+    check(Array.isArray(messages), "original messages required");
+    origin = N.locateEvidence(origin, messages);
+    var index = next.events.findIndex(function (x) { return x.id === e.id; });
+    var row = build(index < 0 ? next.events : next.events.slice(0, index), e, origin);
+    if (index >= 0) { check(stable(next.events[index]) === stable(row), "attribution id conflict"); return next; }
+    next.events.push(row); return next;
+  }
+  function applyToRelation(state, ledger, id) {
+    var row = deserialize(ledger).events.find(function (x) { return x.id === id; });
+    check(row, "attribution not found");
+    return R.apply(state, {id:"k8:" + row.id, source:{event_id:row.source_event_id, kind:"relation_attribution",
+      attribution_id:row.id, target_id:row.target_id, evidence_spans:copy(row.source.evidence_spans)},
+      duration:row.duration, changes:[], impact_event:[{id:"k8:" + row.id, name:row.target_id, attribution:copy(row)}]});
+  }
+  var api = {empty:empty, append:append, serialize:serialize, deserialize:deserialize, applyToRelation:applyToRelation,
+    categories:Object.freeze(CATEGORIES.slice()), dimensions:Object.freeze(DIMENSIONS.slice())};
+  if (common) module.exports = api; else root.RP_RELATION_ATTRIBUTION = api;
+})(typeof globalThis !== "undefined" ? globalThis : this);
+
+;
+
+/* STARTUP: rp/relation_updater.js */
+/* K9 deterministic two-layer relationship updater.
+ * Base is a protected slow variable; mood is a bounded fast offset that regresses
+ * toward zero by an explicit story-clock elapsed value. Every write needs a
+ * caller-supplied source event. There is no random or wall-clock input here.
+ * Browser: RP_RELATION_UPDATER; CommonJS: require('./relation_updater').
+ */
+(function (root) {
+  "use strict";
+  var common = typeof module !== "undefined" && module.exports;
+  var R = common ? require("./relation_state.js") : root.RP_RELATION_STATE;
+  if (!R) throw new Error("relation_updater: relation_state is required");
+
+  var DEFAULTS = {
+    baseMin: 0, baseMax: 100, moodMin: -100, moodMax: 100, moodBaseline: 0,
+    moodRegressionPerClock: 1,
+    baseGain: {positive: 2, negative: -1, boundary: 0, life_saving: 6, betrayal: -12, refusal: 0, misunderstanding: -1, neutral: 0},
+    moodGain: {positive: 10, negative: -8, boundary: -5, life_saving: 20, betrayal: -35, refusal: -6, misunderstanding: -6, neutral: 0},
+    impactBaseDelta: -35, impactSeverity: 3,
+    guardGain: {boundary: 5, refusal: 5, negative: 0, betrayal: 15},
+    resentmentGain: {boundary: 2, refusal: 2, negative: 0, betrayal: 30},
+    repairMoodGain: 12, repairGuardDrop: 20, repairResentmentDrop: 60,
+    blackenEnterResentment: 80, blackenExitResentment: 35, blackenExitGuard: 35,
+    hostileGuard: 70, hostileResentment: 70, coldWarGuard: 40,
+    stageThresholds: [0, 20, 40, 60, 80]
+  };
+  var CATEGORIES = ["positive", "negative", "boundary", "life_saving", "betrayal", "refusal", "misunderstanding", "neutral"];
+
+  function own(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
+  function obj(v) { return v && typeof v === "object" && !Array.isArray(v); }
+  function text(v) { return typeof v === "string" && v.trim().length > 0; }
+  function finite(v) { return typeof v === "number" && Number.isFinite(v); }
+  function nonnegative(v) { return finite(v) && v >= 0; }
+  function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+  function check(ok, message) { if (!ok) throw new Error("relation_updater: " + message); }
+  function copy(v) { return JSON.parse(JSON.stringify(v)); }
+  function stable(v) {
+    if (Array.isArray(v)) return "[" + v.map(stable).join(",") + "]";
+    if (obj(v)) return "{" + Object.keys(v).sort().map(function (k) { return JSON.stringify(k) + ":" + stable(v[k]); }).join(",") + "}";
+    return JSON.stringify(v);
+  }
+  function merge(base, patch) {
+    var out = copy(base);
+    Object.keys(patch || {}).forEach(function (k) {
+      if (obj(patch[k]) && obj(out[k])) out[k] = merge(out[k], patch[k]);
+      else out[k] = copy(patch[k]);
+    });
+    return out;
+  }
+  function params(input) {
+    var p = merge(DEFAULTS, input || {});
+    ["baseMin", "baseMax", "moodMin", "moodMax", "moodBaseline", "moodRegressionPerClock", "impactBaseDelta", "impactSeverity",
+      "repairMoodGain", "repairGuardDrop", "repairResentmentDrop", "blackenEnterResentment", "blackenExitResentment", "blackenExitGuard",
+      "hostileGuard", "hostileResentment", "coldWarGuard"].forEach(function (k) { check(finite(p[k]), "invalid parameter " + k); });
+    check(p.baseMin <= p.baseMax && p.moodMin <= p.moodMax && p.moodRegressionPerClock >= 0, "invalid parameter range");
+    check(Array.isArray(p.stageThresholds) && p.stageThresholds.length > 0 && p.stageThresholds.every(finite), "invalid stage thresholds");
+    return p;
+  }
+  function normalized(input) {
+    check(obj(input), "event object required");
+    var e = input.event && obj(input.event) ? input.event : input;
+    var id = e.id;
+    var source = e.source;
+    var sourceEventId = e.source_event_id || (source && source.event_id);
+    check(text(id), "event id required");
+    check(obj(source) && text(sourceEventId), "source event required");
+    var target = e.target_id || e.name;
+    check(text(target), "target required");
+    var category = e.category || "neutral";
+    check(CATEGORIES.indexOf(category) >= 0, "invalid category");
+    var severity = e.severity;
+    if (!finite(severity) && e.refusal && finite(e.refusal.severity)) severity = e.refusal.severity;
+    if (!finite(severity) && e.impact_event && finite(e.impact_event.severity)) severity = e.impact_event.severity;
+    severity = finite(severity) ? clamp(Math.round(severity), 0, 3) : 0;
+    var elapsed = own(e, "elapsed") ? e.elapsed : 0;
+    check(nonnegative(elapsed), "elapsed must be nonnegative");
+    var storyClock = own(e, "story_clock") ? e.story_clock : null;
+    if (storyClock !== null) check(nonnegative(storyClock), "invalid story_clock");
+    return {input:e, id:String(id), target:String(target), sourceEventId:String(sourceEventId), category:category,
+      severity:severity, elapsed:elapsed, storyClock:storyClock, duration:own(e, "duration") ? e.duration : null,
+      action:e.action || "event", repairStatus:e.repair_status || null, impact:e.impact === true,
+      reason:e.reason || "", reasonCode:e.reason_code || "", fingerprint:stable(e)};
+  }
+  function relationOf(state, name) {
+    var r = state.relations[name];
+    return r ? copy(r) : {relation_base:0, mood:0, guard:0, resentment:0, betrayed:false, relation_mode:"normal", stage:null};
+  }
+  function stageIndex(value, p) {
+    var i = 0;
+    p.stageThresholds.forEach(function (threshold, index) { if (value >= threshold) i = index; });
+    return i;
+  }
+  function regressMood(value, elapsed, p) {
+    var distance = Math.max(0, elapsed * p.moodRegressionPerClock);
+    if (value > p.moodBaseline) return Math.max(p.moodBaseline, value - distance);
+    if (value < p.moodBaseline) return Math.min(p.moodBaseline, value + distance);
+    return p.moodBaseline;
+  }
+  function isImpact(e, p) {
+    return e.impact || (e.severity >= p.impactSeverity && ["negative", "boundary", "betrayal", "refusal", "misunderstanding"].indexOf(e.category) >= 0);
+  }
+  function baseDelta(e, p) {
+    var delta = p.baseGain[e.category] || 0;
+    if (isImpact(e, p)) delta += e.category === "betrayal" || e.category === "negative" || e.category === "refusal" || e.category === "boundary" ? p.impactBaseDelta : 0;
+    return delta;
+  }
+  function moodDelta(e, p) {
+    if (e.action === "repair" && e.repairStatus === "recorded") return p.repairMoodGain;
+    return p.moodGain[e.category] || 0;
+  }
+  function guardDelta(e, p) {
+    if (e.action === "repair" && e.repairStatus === "recorded") return -p.repairGuardDrop;
+    var repeated = finite(e.input.repeat_count) ? Math.max(0, e.input.repeat_count - 1) : 0;
+    var gain = p.guardGain[e.category] || 0;
+    return gain * Math.max(1, e.severity) + repeated * 3;
+  }
+  function resentmentDelta(e, p) {
+    if (e.action === "repair" && e.repairStatus === "recorded") return -p.repairResentmentDrop;
+    return (p.resentmentGain[e.category] || 0) * Math.max(1, e.severity);
+  }
+  function nextMode(before, after, e, p) {
+    if (before.relation_mode === "blackened") {
+      if (e.action === "repair" && e.repairStatus === "recorded" && after.resentment <= p.blackenExitResentment && after.guard <= p.blackenExitGuard) return "cold_war";
+      return "blackened";
+    }
+    if (after.betrayed && after.resentment >= p.blackenEnterResentment) return "blackened";
+    if (after.betrayed || after.guard >= p.hostileGuard || after.resentment >= p.hostileResentment) return "hostile";
+    if (after.guard >= p.coldWarGuard) return "cold_war";
+    return before.relation_mode === "cold_war" && e.action === "repair" && e.repairStatus === "recorded" ? "normal" : before.relation_mode;
+  }
+  function fingerprint(e) { return stable({id:e.id, source_event_id:e.sourceEventId, target_id:e.target, category:e.category, severity:e.severity, elapsed:e.elapsed, story_clock:e.storyClock, action:e.action, repair_status:e.repairStatus, impact:e.impact}); }
+
+  function settle(state, input, overrides) {
+    var s = R.migrate(state), e = normalized(input), p = params(overrides);
+    var eventId = "k9:" + e.id;
+    var previous = s.events.find(function (row) { return row.id === eventId; });
+    if (previous) {
+      check(previous.source && previous.source.input_fingerprint === fingerprint(e), "event id conflict " + e.id);
+      return s;
+    }
+    var before = relationOf(s, e.target), next = copy(before);
+    var delta = baseDelta(e, p);
+    var floor = p.stageThresholds[stageIndex(before.relation_base, p)];
+    next.relation_base = clamp(before.relation_base + delta, p.baseMin, p.baseMax);
+    if (delta < 0 && !isImpact(e, p)) next.relation_base = Math.max(floor, next.relation_base);
+    next.mood = clamp(regressMood(before.mood, e.elapsed, p) + moodDelta(e, p), p.moodMin, p.moodMax);
+    next.guard = clamp(before.guard + guardDelta(e, p), 0, 100);
+    next.resentment = clamp(before.resentment + resentmentDelta(e, p), 0, 100);
+    if (e.category === "betrayal") next.betrayed = true;
+    next.relation_mode = nextMode(before, next, e, p);
+    var clock = e.storyClock === null ? s.story_clock : Math.max(s.story_clock, e.storyClock);
+    var source = {event_id:e.sourceEventId, kind:"relation_updater", updater:"K9", attribution_id:e.id,
+      target_id:e.target, input_fingerprint:fingerprint(e), elapsed:e.elapsed};
+    var ledger = [{id:"k9:impact:" + e.id, name:e.target, category:e.category, severity:e.severity,
+      impact:isImpact(e, p), base_delta:delta, mood_delta:moodDelta(e, p), reason:e.reason, reason_code:e.reasonCode}];
+    var resentment = resentmentDelta(e, p) > 0 ? [{id:"k9:resentment:" + e.id, name:e.target, amount:resentmentDelta(e, p), category:e.category, severity:e.severity}] : [];
+    return R.apply(s, {id:eventId, source:source, duration:e.duration, story_clock:clock,
+      changes:[{name:e.target, values:next}], impact_event:ledger, resentment_ledger:resentment});
+  }
+  function regress(state, input, overrides) {
+    var e = obj(input) ? copy(input) : {id:String(input)};
+    e.category = "neutral"; e.action = "event"; e.elapsed = e.elapsed === undefined ? 1 : e.elapsed;
+    return settle(state, e, overrides);
+  }
+  function effective(relation, p) {
+    p = params(p); relation = relation || {};
+    return clamp((finite(relation.relation_base) ? relation.relation_base : 0) + (finite(relation.mood) ? relation.mood - p.moodBaseline : 0), p.baseMin, p.baseMax);
+  }
+  function behaviorGate(relation, overrides) {
+    var p = params(overrides), r = relation || {}, reasons = [];
+    var guard = finite(r.guard) ? r.guard : 0, resentment = finite(r.resentment) ? r.resentment : 0;
+    if (guard >= p.hostileGuard) reasons.push("戒备=" + guard + "≥" + p.hostileGuard);
+    if (resentment >= p.hostileResentment) reasons.push("仇怨=" + resentment + "≥" + p.hostileResentment);
+    if (r.relation_mode === "hostile" || r.relation_mode === "blackened") reasons.push("关系模式=" + r.relation_mode);
+    return {allowed: reasons.length === 0, effective: effective(r, p), reasons:reasons, independent:true};
+  }
+  var api = {defaults:copy(DEFAULTS), categories:CATEGORIES.slice(), settle:settle, update:settle, apply:settle, regress:regress,
+    effective:effective, behaviorGate:behaviorGate, stageIndex:stageIndex};
+  if (common) module.exports = api; else root.RP_RELATION_UPDATER = api;
+})(typeof globalThis !== "undefined" ? globalThis : this);
+
+;
+
 /* STARTUP: rp/director.js */
 /* 导演系统：幕后剧情规划（沉浸式 RP）
 * 设计借鉴（只抄思路，不抄代码）：

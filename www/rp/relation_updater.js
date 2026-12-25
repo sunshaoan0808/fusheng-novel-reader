@@ -1,0 +1,179 @@
+/* K9 deterministic two-layer relationship updater.
+ * Base is a protected slow variable; mood is a bounded fast offset that regresses
+ * toward zero by an explicit story-clock elapsed value. Every write needs a
+ * caller-supplied source event. There is no random or wall-clock input here.
+ * Browser: RP_RELATION_UPDATER; CommonJS: require('./relation_updater').
+ */
+(function (root) {
+  "use strict";
+  var common = typeof module !== "undefined" && module.exports;
+  var R = common ? require("./relation_state.js") : root.RP_RELATION_STATE;
+  if (!R) throw new Error("relation_updater: relation_state is required");
+
+  var DEFAULTS = {
+    baseMin: 0, baseMax: 100, moodMin: -100, moodMax: 100, moodBaseline: 0,
+    moodRegressionPerClock: 1,
+    baseGain: {positive: 2, negative: -1, boundary: 0, life_saving: 6, betrayal: -12, refusal: 0, misunderstanding: -1, neutral: 0},
+    moodGain: {positive: 10, negative: -8, boundary: -5, life_saving: 20, betrayal: -35, refusal: -6, misunderstanding: -6, neutral: 0},
+    impactBaseDelta: -35, impactSeverity: 3,
+    guardGain: {boundary: 5, refusal: 5, negative: 0, betrayal: 15},
+    resentmentGain: {boundary: 2, refusal: 2, negative: 0, betrayal: 30},
+    repairMoodGain: 12, repairGuardDrop: 20, repairResentmentDrop: 60,
+    blackenEnterResentment: 80, blackenExitResentment: 35, blackenExitGuard: 35,
+    hostileGuard: 70, hostileResentment: 70, coldWarGuard: 40,
+    stageThresholds: [0, 20, 40, 60, 80]
+  };
+  var CATEGORIES = ["positive", "negative", "boundary", "life_saving", "betrayal", "refusal", "misunderstanding", "neutral"];
+
+  function own(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
+  function obj(v) { return v && typeof v === "object" && !Array.isArray(v); }
+  function text(v) { return typeof v === "string" && v.trim().length > 0; }
+  function finite(v) { return typeof v === "number" && Number.isFinite(v); }
+  function nonnegative(v) { return finite(v) && v >= 0; }
+  function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+  function check(ok, message) { if (!ok) throw new Error("relation_updater: " + message); }
+  function copy(v) { return JSON.parse(JSON.stringify(v)); }
+  function stable(v) {
+    if (Array.isArray(v)) return "[" + v.map(stable).join(",") + "]";
+    if (obj(v)) return "{" + Object.keys(v).sort().map(function (k) { return JSON.stringify(k) + ":" + stable(v[k]); }).join(",") + "}";
+    return JSON.stringify(v);
+  }
+  function merge(base, patch) {
+    var out = copy(base);
+    Object.keys(patch || {}).forEach(function (k) {
+      if (obj(patch[k]) && obj(out[k])) out[k] = merge(out[k], patch[k]);
+      else out[k] = copy(patch[k]);
+    });
+    return out;
+  }
+  function params(input) {
+    var p = merge(DEFAULTS, input || {});
+    ["baseMin", "baseMax", "moodMin", "moodMax", "moodBaseline", "moodRegressionPerClock", "impactBaseDelta", "impactSeverity",
+      "repairMoodGain", "repairGuardDrop", "repairResentmentDrop", "blackenEnterResentment", "blackenExitResentment", "blackenExitGuard",
+      "hostileGuard", "hostileResentment", "coldWarGuard"].forEach(function (k) { check(finite(p[k]), "invalid parameter " + k); });
+    check(p.baseMin <= p.baseMax && p.moodMin <= p.moodMax && p.moodRegressionPerClock >= 0, "invalid parameter range");
+    check(Array.isArray(p.stageThresholds) && p.stageThresholds.length > 0 && p.stageThresholds.every(finite), "invalid stage thresholds");
+    return p;
+  }
+  function normalized(input) {
+    check(obj(input), "event object required");
+    var e = input.event && obj(input.event) ? input.event : input;
+    var id = e.id;
+    var source = e.source;
+    var sourceEventId = e.source_event_id || (source && source.event_id);
+    check(text(id), "event id required");
+    check(obj(source) && text(sourceEventId), "source event required");
+    var target = e.target_id || e.name;
+    check(text(target), "target required");
+    var category = e.category || "neutral";
+    check(CATEGORIES.indexOf(category) >= 0, "invalid category");
+    var severity = e.severity;
+    if (!finite(severity) && e.refusal && finite(e.refusal.severity)) severity = e.refusal.severity;
+    if (!finite(severity) && e.impact_event && finite(e.impact_event.severity)) severity = e.impact_event.severity;
+    severity = finite(severity) ? clamp(Math.round(severity), 0, 3) : 0;
+    var elapsed = own(e, "elapsed") ? e.elapsed : 0;
+    check(nonnegative(elapsed), "elapsed must be nonnegative");
+    var storyClock = own(e, "story_clock") ? e.story_clock : null;
+    if (storyClock !== null) check(nonnegative(storyClock), "invalid story_clock");
+    return {input:e, id:String(id), target:String(target), sourceEventId:String(sourceEventId), category:category,
+      severity:severity, elapsed:elapsed, storyClock:storyClock, duration:own(e, "duration") ? e.duration : null,
+      action:e.action || "event", repairStatus:e.repair_status || null, impact:e.impact === true,
+      reason:e.reason || "", reasonCode:e.reason_code || "", fingerprint:stable(e)};
+  }
+  function relationOf(state, name) {
+    var r = state.relations[name];
+    return r ? copy(r) : {relation_base:0, mood:0, guard:0, resentment:0, betrayed:false, relation_mode:"normal", stage:null};
+  }
+  function stageIndex(value, p) {
+    var i = 0;
+    p.stageThresholds.forEach(function (threshold, index) { if (value >= threshold) i = index; });
+    return i;
+  }
+  function regressMood(value, elapsed, p) {
+    var distance = Math.max(0, elapsed * p.moodRegressionPerClock);
+    if (value > p.moodBaseline) return Math.max(p.moodBaseline, value - distance);
+    if (value < p.moodBaseline) return Math.min(p.moodBaseline, value + distance);
+    return p.moodBaseline;
+  }
+  function isImpact(e, p) {
+    return e.impact || (e.severity >= p.impactSeverity && ["negative", "boundary", "betrayal", "refusal", "misunderstanding"].indexOf(e.category) >= 0);
+  }
+  function baseDelta(e, p) {
+    var delta = p.baseGain[e.category] || 0;
+    if (isImpact(e, p)) delta += e.category === "betrayal" || e.category === "negative" || e.category === "refusal" || e.category === "boundary" ? p.impactBaseDelta : 0;
+    return delta;
+  }
+  function moodDelta(e, p) {
+    if (e.action === "repair" && e.repairStatus === "recorded") return p.repairMoodGain;
+    return p.moodGain[e.category] || 0;
+  }
+  function guardDelta(e, p) {
+    if (e.action === "repair" && e.repairStatus === "recorded") return -p.repairGuardDrop;
+    var repeated = finite(e.input.repeat_count) ? Math.max(0, e.input.repeat_count - 1) : 0;
+    var gain = p.guardGain[e.category] || 0;
+    return gain * Math.max(1, e.severity) + repeated * 3;
+  }
+  function resentmentDelta(e, p) {
+    if (e.action === "repair" && e.repairStatus === "recorded") return -p.repairResentmentDrop;
+    return (p.resentmentGain[e.category] || 0) * Math.max(1, e.severity);
+  }
+  function nextMode(before, after, e, p) {
+    if (before.relation_mode === "blackened") {
+      if (e.action === "repair" && e.repairStatus === "recorded" && after.resentment <= p.blackenExitResentment && after.guard <= p.blackenExitGuard) return "cold_war";
+      return "blackened";
+    }
+    if (after.betrayed && after.resentment >= p.blackenEnterResentment) return "blackened";
+    if (after.betrayed || after.guard >= p.hostileGuard || after.resentment >= p.hostileResentment) return "hostile";
+    if (after.guard >= p.coldWarGuard) return "cold_war";
+    return before.relation_mode === "cold_war" && e.action === "repair" && e.repairStatus === "recorded" ? "normal" : before.relation_mode;
+  }
+  function fingerprint(e) { return stable({id:e.id, source_event_id:e.sourceEventId, target_id:e.target, category:e.category, severity:e.severity, elapsed:e.elapsed, story_clock:e.storyClock, action:e.action, repair_status:e.repairStatus, impact:e.impact}); }
+
+  function settle(state, input, overrides) {
+    var s = R.migrate(state), e = normalized(input), p = params(overrides);
+    var eventId = "k9:" + e.id;
+    var previous = s.events.find(function (row) { return row.id === eventId; });
+    if (previous) {
+      check(previous.source && previous.source.input_fingerprint === fingerprint(e), "event id conflict " + e.id);
+      return s;
+    }
+    var before = relationOf(s, e.target), next = copy(before);
+    var delta = baseDelta(e, p);
+    var floor = p.stageThresholds[stageIndex(before.relation_base, p)];
+    next.relation_base = clamp(before.relation_base + delta, p.baseMin, p.baseMax);
+    if (delta < 0 && !isImpact(e, p)) next.relation_base = Math.max(floor, next.relation_base);
+    next.mood = clamp(regressMood(before.mood, e.elapsed, p) + moodDelta(e, p), p.moodMin, p.moodMax);
+    next.guard = clamp(before.guard + guardDelta(e, p), 0, 100);
+    next.resentment = clamp(before.resentment + resentmentDelta(e, p), 0, 100);
+    if (e.category === "betrayal") next.betrayed = true;
+    next.relation_mode = nextMode(before, next, e, p);
+    var clock = e.storyClock === null ? s.story_clock : Math.max(s.story_clock, e.storyClock);
+    var source = {event_id:e.sourceEventId, kind:"relation_updater", updater:"K9", attribution_id:e.id,
+      target_id:e.target, input_fingerprint:fingerprint(e), elapsed:e.elapsed};
+    var ledger = [{id:"k9:impact:" + e.id, name:e.target, category:e.category, severity:e.severity,
+      impact:isImpact(e, p), base_delta:delta, mood_delta:moodDelta(e, p), reason:e.reason, reason_code:e.reasonCode}];
+    var resentment = resentmentDelta(e, p) > 0 ? [{id:"k9:resentment:" + e.id, name:e.target, amount:resentmentDelta(e, p), category:e.category, severity:e.severity}] : [];
+    return R.apply(s, {id:eventId, source:source, duration:e.duration, story_clock:clock,
+      changes:[{name:e.target, values:next}], impact_event:ledger, resentment_ledger:resentment});
+  }
+  function regress(state, input, overrides) {
+    var e = obj(input) ? copy(input) : {id:String(input)};
+    e.category = "neutral"; e.action = "event"; e.elapsed = e.elapsed === undefined ? 1 : e.elapsed;
+    return settle(state, e, overrides);
+  }
+  function effective(relation, p) {
+    p = params(p); relation = relation || {};
+    return clamp((finite(relation.relation_base) ? relation.relation_base : 0) + (finite(relation.mood) ? relation.mood - p.moodBaseline : 0), p.baseMin, p.baseMax);
+  }
+  function behaviorGate(relation, overrides) {
+    var p = params(overrides), r = relation || {}, reasons = [];
+    var guard = finite(r.guard) ? r.guard : 0, resentment = finite(r.resentment) ? r.resentment : 0;
+    if (guard >= p.hostileGuard) reasons.push("戒备=" + guard + "≥" + p.hostileGuard);
+    if (resentment >= p.hostileResentment) reasons.push("仇怨=" + resentment + "≥" + p.hostileResentment);
+    if (r.relation_mode === "hostile" || r.relation_mode === "blackened") reasons.push("关系模式=" + r.relation_mode);
+    return {allowed: reasons.length === 0, effective: effective(r, p), reasons:reasons, independent:true};
+  }
+  var api = {defaults:copy(DEFAULTS), categories:CATEGORIES.slice(), settle:settle, update:settle, apply:settle, regress:regress,
+    effective:effective, behaviorGate:behaviorGate, stageIndex:stageIndex};
+  if (common) module.exports = api; else root.RP_RELATION_UPDATER = api;
+})(typeof globalThis !== "undefined" ? globalThis : this);
