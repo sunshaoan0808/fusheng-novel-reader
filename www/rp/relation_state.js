@@ -13,7 +13,7 @@ var RP_RELATION_STATE = (function () {
   var VERSION = 1;
   var LEDGERS = ["resentment_ledger", "impact_event", "absence_ledger"];
   var NUMBERS = ["relation_base", "mood", "guard", "resentment"];
-  var MODES = ["normal", "cold_war", "hostile", "blackened"];
+  var MODES = ["normal", "cold_war", "hostile", "blackened", "guarded_recovery", "betrayed"];
   function own(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
   function object(o) { return o && typeof o === "object" && !Array.isArray(o); }
   function check(ok, message) { if (!ok) throw new Error("relation_state: " + message); }

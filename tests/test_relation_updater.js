@@ -93,7 +93,11 @@ t("黑化进入和退出使用滞回，普通正向事件不自动清除", () =>
   const ordinary = U.settle(dark, event("talk", {category:"positive", severity:0}));
   assert.equal(ordinary.relations.甲.relation_mode, "blackened");
   const repair = U.settle(ordinary, event("repair", {category:"positive", action:"repair", repair_status:"recorded", elapsed:0}));
-  assert.notEqual(repair.relations.甲.relation_mode, "blackened");
+  assert.equal(repair.relations.甲.relation_mode, "blackened");
+  const sustained = U.settle(repair, event("repair-2", {category:"positive", action:"repair", repair_status:"recorded", repair_type:"boundary", elapsed:0}));
+  assert.equal(sustained.relations.甲.relation_mode, "blackened");
+  const thresholdReached = U.settle(sustained, event("repair-3", {category:"positive", action:"repair", repair_status:"recorded", repair_type:"boundary", elapsed:0}));
+  assert.equal(thresholdReached.relations.甲.relation_mode, "guarded_recovery");
 });
 
 t("K10 双时钟：剧情钟可推进，现实缺席不推进剧情钟", () => {
@@ -168,6 +172,103 @@ t("K10 读取 K12 函数参数，且缺席衰减封顶、里程碑与独立模�
   } finally {
     if (previous) global.getRelationDifficulty = previous; else delete global.getRelationDifficulty;
   }
+});
+
+t("K11 四类修复动作分别结算且结果两两可区分", () => {
+  const seed = state(60, -20, 50, 50);
+  const types = ["apology", "compensation", "explanation", "boundary"];
+  const results = types.map((repair_type, i) => U.settle(seed, event("repair-" + i, {
+    action:"repair", repair_status:"recorded", repair_type, story_clock:10,
+    category:"positive", elapsed:0
+  })).relations.甲);
+  const signatures = results.map(r => [r.relation_base, r.mood, r.guard, r.resentment].join("/"));
+  assert.equal(new Set(signatures).size, 4);
+});
+
+t("K11 单次道歉有幅度上限且不清除背叛或敌对", () => {
+  const seed = R.apply(state(70, -30, 78, 78), {id:"hostile-seed", source:{event_id:"hostile-seed", kind:"fixture"},
+    changes:[{name:"甲", values:{betrayed:true, relation_mode:"hostile"}}]});
+  const next = U.settle(seed, event("apology-once", {action:"repair", repair_status:"recorded",
+    repair_type:"apology", story_clock:10, category:"positive", elapsed:0}));
+  assert.equal(next.relations.甲.betrayed, true);
+  assert.equal(next.relations.甲.relation_mode, "hostile");
+  assert(next.relations.甲.guard > 0 && next.relations.甲.resentment > 0);
+  assert(next.relations.甲.mood < 100);
+});
+
+t("K11 滞回带内普通正向事件不降档", () => {
+  const seed = R.apply(state(70, 0, 45, 45), {id:"guarded-seed", source:{event_id:"guarded-seed", kind:"fixture"},
+    changes:[{name:"甲", values:{betrayed:true, relation_mode:"guarded_recovery"}}]});
+  const next = U.settle(seed, event("ordinary-in-band", {category:"positive", severity:0, elapsed:0}));
+  assert.equal(next.relations.甲.relation_mode, "guarded_recovery");
+  assert.equal(next.relations.甲.guard, 45);
+  assert.equal(next.relations.甲.resentment, 45);
+});
+
+t("K11 guarded_recovery 再踩线可回 hostile 或 blackened", () => {
+  const seed = R.apply(state(70, 0, 30, 30), {id:"guarded-reoffense-seed", source:{event_id:"guarded-reoffense-seed", kind:"fixture"},
+    changes:[{name:"甲", values:{betrayed:true, relation_mode:"guarded_recovery"}}]});
+  const next = U.settle(seed, event("reoffense", {category:"betrayal", severity:3, impact:true, elapsed:0}));
+  assert(["hostile", "blackened"].includes(next.relations.甲.relation_mode));
+  assert.equal(next.relations.甲.betrayed, true);
+});
+
+t("K11 改命修复单独记分支账且不改原事件", () => {
+  const seed = U.settle(state(70, 0, 60, 60), event("timeline-original", {category:"negative", severity:1, elapsed:0}));
+  const original = JSON.parse(JSON.stringify(seed.events));
+  const branched = U.settle(seed, event("branch-repair", {action:"repair", repair_status:"recorded",
+    repair_type:"boundary", branch_id:"what-if-1", story_clock:10, category:"positive", elapsed:0}));
+  assert.deepStrictEqual(branched.events.slice(0, original.length), original);
+  assert.equal(branched.events.at(-1).source.branch_id, "what-if-1");
+  assert.equal(branched.events.at(-1).source.timeline, "branch");
+  assert.equal(branched.impact_event.at(-1).branch_id, "what-if-1");
+});
+
+t("K11 同类修复重复结算收益递减并保持幂等", () => {
+  const seed = state(70, 0, 50, 50);
+  const first = U.settle(seed, event("repeat-1", {action:"repair", repair_status:"recorded",
+    repair_type:"compensation", story_clock:10, category:"positive", elapsed:0}));
+  const second = U.settle(first, event("repeat-2", {action:"repair", repair_status:"recorded",
+    repair_type:"compensation", story_clock:20, category:"positive", elapsed:0}));
+  assert(first.relations.甲.guard - second.relations.甲.guard > 0);
+  assert(first.relations.甲.guard - second.relations.甲.guard < 14);
+  assert.deepStrictEqual(U.settle(second, event("repeat-2", {action:"repair", repair_status:"recorded",
+    repair_type:"compensation", story_clock:20, category:"positive", elapsed:0})), second);
+});
+
+t("K11 默认道歉重复递减只统计同类修复", () => {
+  const seed = state(70, 0, 50, 50);
+  const ordinary = U.settle(seed, event("before-apology", {category:"positive", elapsed:0}));
+  const first = U.settle(ordinary, event("default-apology-1", {action:"repair", repair_status:"recorded", elapsed:0}));
+  const second = U.settle(first, event("default-apology-2", {action:"repair", repair_status:"recorded", elapsed:0}));
+  assert.equal(first.relations.甲.guard, 38);
+  assert.equal(second.relations.甲.guard, 30.2);
+});
+
+t("K11 幂等指纹区分修复类型和分支", () => {
+  const seed = state(70, 0, 50, 50);
+  const apology = event("fingerprint", {action:"repair", repair_status:"recorded", repair_type:"apology", elapsed:0});
+  const first = U.settle(seed, apology);
+  assert.throws(() => U.settle(first, Object.assign({}, apology, {repair_type:"boundary"})), /event id conflict/);
+  assert.throws(() => U.settle(first, Object.assign({}, apology, {branch_id:"alt"})), /event id conflict/);
+});
+
+t("K11 难度参数缩放修复与再踩线幅度，不改变背叛记录", () => {
+  const seed = R.apply(state(70, 0, 30, 30), {id:"difficulty-seed", source:{event_id:"difficulty-seed", kind:"fixture"},
+    changes:[{name:"甲", values:{betrayed:true, relation_mode:"guarded_recovery"}}]});
+  const canonRepair = U.settle(seed, event("canon-repair", {action:"repair", repair_status:"recorded",
+    repair_type:"compensation", story_clock:10, category:"positive", elapsed:0}));
+  const gentleRepair = U.settle(seed, event("gentle-repair", {action:"repair", repair_status:"recorded",
+    repair_type:"compensation", story_clock:10, category:"positive", elapsed:0,
+    difficulty:{parameters:{recoveryScale:1.25, cooldownScale:0.75, consequenceScale:0.6}}}));
+  assert(gentleRepair.relations.甲.guard < canonRepair.relations.甲.guard);
+  assert(gentleRepair.relations.甲.mood > canonRepair.relations.甲.mood);
+  assert.equal(gentleRepair.relations.甲.betrayed, true);
+  const canonBad = U.settle(seed, event("canon-bad", {category:"betrayal", severity:2, impact:true, elapsed:0}));
+  const gentleBad = U.settle(seed, event("gentle-bad", {category:"betrayal", severity:2, impact:true, elapsed:0,
+    difficulty:{parameters:{recoveryScale:1.25, cooldownScale:0.75, consequenceScale:0.6}}}));
+  assert(gentleBad.relations.甲.resentment < canonBad.relations.甲.resentment);
+  assert.equal(gentleBad.relations.甲.betrayed, true);
 });
 
 console.log(`relation_updater: ${pass} pass, ${fail} fail`);
