@@ -187,7 +187,7 @@ function _buildBook(pkg){
     var txt = String(r.rule || r.content || "").trim();
     if(!txt) return;
     var lim = String(r.limit || "").trim();
-    lore.push({ title: nm, content: txt + (lim ? "\n边界：" + lim : ""), constant: true, enabled: true, order: -10 + i, key: [] });
+    lore.push({ title: nm, content: txt + (lim ? "\n边界：" + lim : ""), constant: true, enabled: true, order: -1000 + i, key: [] });
   });
   var disp = d.title;
   var bg = "《" + disp + "》的世界。严格依据世界书与本节剧情推进，不编造违背设定的内容。";
