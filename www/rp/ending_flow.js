@@ -31,7 +31,7 @@ var RP_ENDING_FLOW = (function(){
     const A=RP_ENDING_ANCHOR, defaults=A.defaultAnchors(), {ids,safe}=exclusions(s);
     const branch=!!(s.branch && (s.branch.active || s.branch.state==='branch' || ids.size));
     const progress=list(s.completedNodeIds).filter(id=>!ids.has(id));
-    const pool=list(s.endingAnchors).filter(a=>a && !a.fallback).slice(0,3);
+    const pool=list(o.anchors || s.endingAnchors).filter(a=>a && !a.fallback).slice(0,3);
     // Skeletons have no authored conditions. Never rank them as unconditional wins.
     if(!pool.length && o.final && progress.length){
       pool.push(defaults[branch ? 2 : 0]);
