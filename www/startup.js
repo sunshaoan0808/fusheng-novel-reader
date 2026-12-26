@@ -10702,6 +10702,7 @@ var delay = (args.retryDelay == null) ? 1500 : Math.max(0, parseInt(args.retryDe
 var seedBase = (args.seed != null) ? (parseInt(args.seed, 10) || 0)
 : (args.seedKey ? hashSeed(args.seedKey) : (Date.now() % 100000));
 var lastErr = null;
+var _safeTried = false;
 for(var attempt = 0; attempt <= retries; attempt++){
 try{
 var url = await generate(cfg, rpCfg, prompt, (seedBase + attempt) % 100000);
@@ -10712,6 +10713,11 @@ _recordAutoOutcome(chatKey, true, "", args);
 return url;
 }catch(e){
 lastErr = e;
+/* 上游内容防护会因正文摘录里的暴力/冲突词直接 400；自动配图退化为只画地点+在场人物，避免静默空图。 */
+if(!_safeTried && /生图接口 400/.test(String(e && e.message || e)) && (args.excerpt || scene.diary)){
+_safeTried = true;
+prompt = buildPrompt(Object.assign({}, scene, {diary: ""}), {appearance: args.appearance, excerpt: "", exclusions: args.exclusions, styleKey: args.styleKey, classic: args.classic});
+}
 if(attempt < retries && delay){
 try{ await _sleep(delay * (attempt + 1)); }catch(_e){}
 }

@@ -68,6 +68,28 @@ t("shouldAutoScene: 每 N 轮模式按该聊轮数计数（无场景卡的轮也
 });
 
 await (async () => {
+  let calls = 0, seen = [];
+  const S = loadSceneimg({ RP_NET: {
+    generateImage: async (cfg, prompt) => {
+      calls++; seen.push(prompt);
+      if (prompt.indexOf("砸") >= 0) throw new Error("生图接口 400");
+      return "data:image/png;base64,SAFE";
+    }
+  } });
+  const r = await S.autoSceneImage({
+    cfg: { imgSrc: "api", base: "b", key: "k", imgModel: "m" },
+    scene: { place: "警察局调解室", present: ["江柏"] },
+    excerpt: "他在网吧抄起键盘砸了一个黄毛的头",
+    retries: 2, retryDelay: 0
+  });
+  assert.strictEqual(calls, 2);
+  assert.ok(seen[0].indexOf("砸") >= 0);
+  assert.strictEqual(seen[1].indexOf("砸"), -1);
+  assert.strictEqual(r, "data:image/png;base64,SAFE");
+  n++; console.log("ok - autoSceneImage: 上游 400 内容防护后摘掉正文摘录降级重试");
+})();
+
+await (async () => {
   let calls = 0;
   const S = loadSceneimg({ RP_NET: {
     generateImage: async () => {
