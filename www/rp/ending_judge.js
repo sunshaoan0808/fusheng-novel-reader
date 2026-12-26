@@ -41,7 +41,13 @@ var RP_ENDING_JUDGE = (function(){
     if(cache[hash]) return result("duplicate-hash", {hash:hash});
     cache[hash]=true;
     var soft=arr(anchor.conditions.soft), version=opts.version;
-    function stale(){ return typeof opts.getVersion==="function" && opts.getVersion()!==version; }
+    var stateStamp;
+    try{ stateStamp=JSON.stringify(state); }catch(e){ stateStamp=null; }
+    function stale(){
+      if(typeof opts.getVersion==="function" && opts.getVersion()!==version) return true;
+      if(stateStamp!==null){ try{ return JSON.stringify(state)!==stateStamp; }catch(e){ return true; } }
+      return false;
+    }
     var proposal;
     try{ proposal=await opts.judge({anchor:anchor,conditions:soft,transcript:transcript}); }
     catch(e){ return result("judge-error", {hash:hash,anchorId:anchor.id}); }

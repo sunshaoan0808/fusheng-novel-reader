@@ -1,8 +1,12 @@
 const assert = require("assert");
 const fs = require("fs");
-const html = fs.readFileSync(require("path").join(__dirname, "../www/index.html"), "utf8");
+const path = require("path");
+const html = fs.readFileSync(path.join(__dirname, "../www/index.html"), "utf8");
+const startup = fs.readFileSync(path.join(__dirname, "../www/startup.js"), "utf8");
 assert(/rp\/ending_anchor\.js/.test(html));
 assert(/rp\/ending_judge\.js/.test(html));
+assert(/<!-- STARTUP-SOURCES[\s\S]*<script src="rp\/ending_judge\.js"><\/script>[\s\S]*END-STARTUP-SOURCES -->/.test(html));
+assert(/\/\* STARTUP: rp\/ending_judge\.js \*\//.test(startup));
 const A = require("../www/rp/ending_anchor.js");
 global.RP_ENDING_ANCHOR = A;
 const J = require("../www/rp/ending_judge.js");
@@ -55,6 +59,15 @@ async function main(){
   confirmRelease({confirmed:true,findings:proposal.findings});
   const confirmRaced=await confirming;
   assert.strictEqual(confirmRaced.reason,"stale-state");
-  console.log("ending_judge: 8 pass");
+
+  const mutableState = {completedNodeIds:["n1"], flags:{ready:true}};
+  let stateRelease;
+  const stateRace = J.judgeNear([anchors[1]],mutableState,text,{hash:"state-race",judge:()=>new Promise(r=>{stateRelease=r;}),confirm:async()=>({confirmed:true,findings:proposal.findings})});
+  await Promise.resolve();
+  mutableState.flags.ready = false;
+  stateRelease(proposal);
+  const stateRaced = await stateRace;
+  assert.strictEqual(stateRaced.reason,"stale-state");
+  console.log("ending_judge: 9 pass");
 }
 main().catch(e=>{console.error(e);process.exitCode=1;});
