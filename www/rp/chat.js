@@ -374,9 +374,17 @@ async function visionCompleteInner(cfg, imageDataUrl, prompt, modelOverride, ext
 
 /* 流式：onToken(tok)，支持 AbortSignal；返回全文 */
 function apiBase(cfg){ return (cfg.base || "").replace(/\/$/, ""); }
+function canShareImageKey(cfg){
+  if(!cfg.imgBase) return true;
+  try{
+    var base = new URL(cfg.base);
+    var image = new URL(cfg.imgBase.replace(/\/+$/, ""));
+    return /^https?:$/.test(base.protocol) && image.origin === base.origin;
+  }catch(e){ return false; }
+}
 async function generateImage(cfg, prompt, model, extra){
   /* 生图可单独配地址/Key（cfg.imgBase/imgKey，路线 3：生图 key 常与聊天网关不同家），
-   * 留空才共用聊天的 base/key。
+   * 只有未指定生图地址或与聊天网关同源时才能共用主 Key。
    * 超时/取消：外部 extra.signal 优先；无外部信号时给内部截止（默认 60s，
    * cfg.imgTimeoutMs / cfg.timeoutMs / extra.timeoutMs 可调），到点 abort 并报超时。 */
   var ex = (extra && typeof extra === "object") ? extra : {};
@@ -384,9 +392,10 @@ async function generateImage(cfg, prompt, model, extra){
     if(typeof extra !== "undefined" && extra && typeof extra.then !== "function") ex = {signal: extra};
   }
   var timeoutMs = ex.timeoutMs || (cfg && (cfg.imgTimeoutMs || cfg.timeoutMs)) || 60000;
+  var eb = (cfg.imgBase || cfg.base || "").replace(/\/+$/, "");
+  var ek = cfg.imgKey || (canShareImageKey(cfg) ? cfg.key : "");
+  if(!ek) throw new Error("请单独设置生图 Key。");
   var ts = __mkTimeout({timeoutMs: timeoutMs}, ex);
-  var eb = (cfg.imgBase || cfg.base || "").replace(/\/$/, "");
-  var ek = cfg.imgKey || cfg.key;
   var r, j;
   try{
     r = await __fetch(eb + "/images/generations", {
@@ -627,7 +636,7 @@ async function completeTools(cfg, messages, temperature, tools, extra){
   }
 }
 
-return {listModels: listModels, generateImage: generateImage, tts: tts, complete: complete, stream: stream,
+return {listModels: listModels, canShareImageKey: canShareImageKey, generateImage: generateImage, tts: tts, complete: complete, stream: stream,
         completeTools: completeTools,
         visionComplete: visionComplete,
         cleanLeak: __cleanLeak,
