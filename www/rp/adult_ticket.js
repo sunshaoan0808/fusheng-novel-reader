@@ -7,10 +7,10 @@
 var RP_ADULT = (function(){
   "use strict";
   var CFG_KEY = "nd_rp_adult_cfg_v1";
-  var MODES = ["off", "mixed", "dominant"];
-  var TARGET = { off: 0, mixed: 0.3, dominant: 0.7 };
+  var MODES = ["off", "mixed", "dominant", "all"];
+  var TARGET = { off: 0, mixed: 0.3, dominant: 0.7, all: 1 };
   var PLAN_LEN = 14;
-  var LABELS = { off: "关闭", mixed: "混合（约 30% 成人票）", dominant: "主导（约 70% 成人票）" };
+  var LABELS = { off: "关闭", mixed: "混合（约 30% 成人票）", dominant: "主导（约 70% 成人票）", all: "常驻（100% 成人票）" };
   function _ls(){ try{ return (typeof localStorage !== "undefined" && localStorage) ? localStorage : null; }catch(e){ return null; } }
   function _nowIso(){ return new Date().toISOString(); }
   function normalizeMode(m){ m = String(m || "").trim(); return MODES.indexOf(m) >= 0 ? m : "off"; }

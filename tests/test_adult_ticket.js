@@ -10,13 +10,14 @@ let pass = 0, fail = 0;
 const t = (n, ok) => { if (ok) pass++; else { fail++; console.log('FAIL:', n); } };
 
 t('默认 off 且 loadCfg 容错', A.loadCfg().mode === 'off' && A.normalizeMode('xx') === 'off');
-t('三种模式规范化', A.normalizeMode('mixed') === 'mixed' && A.normalizeMode('dominant') === 'dominant' && A.normalizeMode('off') === 'off');
+t('四种模式规范化', A.normalizeMode('mixed') === 'mixed' && A.normalizeMode('dominant') === 'dominant' && A.normalizeMode('off') === 'off' && A.normalizeMode('all') === 'all');
 const off = A.ticketPlan('off');
 t('off 14 轮全普通票', off.length === 14 && off.every(x => x.adult === false && x.pool === 'daily'));
 const mixed = A.ticketPlan('mixed');
 t('mixed 约 30% 成人票', mixed.length === 14 && mixed.filter(x => x.adult).length === 4);
 const dom = A.ticketPlan('dominant');
 t('dominant 约 70% 成人票', dom.length === 14 && dom.filter(x => x.adult).length === 10);
+t('all 100% 成人票', A.ticketPlan('all').length === 14 && A.ticketPlan('all').every(x => x.adult));
 t('票 id 连续且可重复索引', mixed[0].id === 'ADULT-TICKET-01' && mixed[13].id === 'ADULT-TICKET-14' && A.ticketAt('mixed', 14).id === 'ADULT-TICKET-01');
 t('负索引归零', A.ticketAt('mixed', -5).id === 'ADULT-TICKET-01');
 t('assistantTurns 只算 assistant 且跳过 ghost',

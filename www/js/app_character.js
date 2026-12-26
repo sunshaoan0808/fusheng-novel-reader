@@ -2289,6 +2289,7 @@ function adultPanelHTML(){
     + `<option value="off">关闭（默认）</option>`
     + `<option value="mixed">混合（约 30% 成人票）</option>`
     + `<option value="dominant">主导（约 70% 成人票）</option>`
+    + `<option value="all">常驻（100% 成人票）</option>`
     + `</select></div>`
     + `<div class="hint">开启后每轮按票序自动取票：成人票可在关系与意愿具备时推进成年人之间的亲密；普通票保持日常/留白。仅限所有参与者均为成年人且明确自愿；禁止未成年人、非自愿或强迫。配置只存本机，不写聊天历史。</div>`
     + `<div class="btnrow" style="margin-top:8px"><button class="btn" id="adultSave" type="button">保存成人票设置</button></div>`
