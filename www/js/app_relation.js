@@ -15,6 +15,22 @@ function relBar(pct) {
 /* K12 player view: read the authoritative K2 bucket directly, NOT createStore.load
  * (which may persist a legacy migration). K8 reasons are read from impact_event.
  * Display is never an updater, a gate, or evidence of automatic forgiveness. */
+// 只投影本次 collect 的可见条目，不读原始聊天，不把短记写回事实账本。
+function relPerspectiveNote(a, stage, mode){
+  if(!a || !a.runId || !a.name || String(a.runId) !== String(REL_ARCHIVE.runId) || a.name !== REL_ARCHIVE.name) return "";
+  var event = (a.experiences || [])[0], pact = (a.promises || [])[0];
+  function excerpt(entry){
+    var chars = Array.from(String(entry.text));
+    return esc(chars.slice(0, 80).join("") + (chars.length > 80 ? "…" : ""));
+  }
+  var lines = [];
+  if(event && event.text) lines.push(`我还记得那一幕。经历簿上写着：「${excerpt(event)}」。`);
+  if(pact && pact.text) lines.push(`翻到约定那页，我看见这一条：「${excerpt(pact)}」。`);
+  if(lines.length) lines.push(mode === "正常相处" ? "我先记到这里。" : "这些事我没忘，但眼下，我还想留点距离。");
+  return `<details class="card"><summary>生成关系短记 · ${esc(a.name)}视角</summary>`
+    + `<div class="hint">${esc(stage)} · ${esc(mode)} · 依据当前档案整理，非对话原文</div>`
+    + `<p>${lines.join("") || "我还没有可以写下的共同经历或约定。"}</p></details>`;
+}
 function relPlayerFeedback(runId, name, archive){
   var state = null, r = null;
   try{
@@ -65,7 +81,8 @@ function relPlayerFeedback(runId, name, archive){
     + `<div class="kvline">趋势：${esc(trend)}</div><div class="kvline">变化原因：${esc(reason)}</div>`
     + `<div class="kvline">下一步建议：${esc(next)}</div>`
     + `<div class="hint">回暖入口快，信任重建慢。重逢先回应感受；道歉、切档或时间流逝不会自动清除戒备、仇怨与背叛，修复记录也不代表已经原谅。</div>`
-    + `</div><details class="rel-debug"><summary>调试 · 查看精确关系状态</summary><pre>${esc(debug)}</pre></details>`;
+    + `</div><details class="rel-debug"><summary>调试 · 查看精确关系状态</summary><pre>${esc(debug)}</pre></details>`
+    + relPerspectiveNote(archive, stage, mode);
 }
 function relFavorCard(a) {
   return relPlayerFeedback(a.runId || REL_ARCHIVE.runId, a.name || REL_ARCHIVE.name, a);
