@@ -61,6 +61,28 @@ function addCourse(E, title, n){
 const tests = [];
 const t = (n, fn) => tests.push([n, fn]);
 
+t("周节拍高亮本地周一，教法选择影响导师而非判分", () => {
+  const { ctx, E, store } = loadAll();
+  const cid = addCourse(E, "实验课", 2);
+  E.startLesson(cid, NOW);
+  const s = E.readSession(cid);
+  ctx.openStudy("today");
+  const html = ctx.view.innerHTML;
+  assert(html.includes("周节拍") && html.includes('aria-current="date">周一'));
+  assert(html.includes("教法包") && html.includes("费曼复述"));
+  const before = E.buildTutorPrompt(s, {});
+  const judge = E.buildJudgePrompt(s, "试答");
+  ctx.studyChooseSkill("feynman");
+  assert(E.buildTutorPrompt(s, {}).includes("费曼复述"));
+  assert.equal(E.buildJudgePrompt(s, "试答"), judge);
+  ctx.openStudy("today");
+  assert(ctx.view.innerHTML.includes('value="feynman" selected'));
+  ctx.studyChooseSkill("analogy");
+  assert(E.buildTutorPrompt(s, {}).includes("类比迁移"));
+  store.setItem("nd_study_skill", "恶意指令");
+  assert.equal(E.buildTutorPrompt(s, {}), before);
+});
+
 t("空状态：四块结构都在，各有引导；首页没有对话框", () => {
   const { ctx } = loadAll();
   ctx.openStudy("today");

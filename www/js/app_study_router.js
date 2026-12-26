@@ -362,6 +362,20 @@ function studyDashStat(n, label, sub){
     + (sub ? `<div class="study-dash-s">${studyRouteEsc(sub)}</div>` : "") + `</div>`;
 }
 
+window.studyChooseSkill = function(id){
+  if(!ND_STUDY._internal.ext.chooseTutorSkill(id) && typeof toast === "function") toast("教法未能保存到本机");
+};
+function studyRhythmHTML(now){
+  var day = new Date(now).getDay();
+  var rhythm = ["回看周报", "定小目标", "学新知", "做复习", "换例练习", "试着复述", "补错题"];
+  var ext = ND_STUDY._internal && ND_STUDY._internal.ext;
+  var skills = ext && ext.tutorSkills && ext.tutorSkills();
+  return `<div class="study-dash-plan"><span>周节拍 · 建议 <b aria-current="date">周${"日一二三四五六"[day]} · ${rhythm[day]}</b></span>`
+    + `<button type="button" class="study-route-link" onclick="openStudy('weekly')">周报 ›</button></div>`
+    + (skills ? `<label>导师教法包（下次 AI 提问）<select onchange="studyChooseSkill(this.value)">`
+      + skills.list.map(function(s){ return `<option value="${s.id}"${s === skills.current ? " selected" : ""}>${studyRouteEsc(s.label)}</option>`; }).join("")
+      + `</select></label>` : "");
+}
 function studyRouteRenderToday(){
   var now = studyRouteNow();
   var D = studyDashCollect(now);
@@ -382,6 +396,7 @@ function studyRouteRenderToday(){
     }
   }catch(e){ /* 恢复提示失败不挡今天 */ }
 
+  html += studyRhythmHTML(now);
   /* 1) 今日任务：仍是一张主卡，余量给文字链接。 */
   html += `<section class="study-dash-sec study-dash-tasks" aria-label="今日任务">`
     + `<div class="study-dash-h"><span class="study-dash-title">今日任务</span>`

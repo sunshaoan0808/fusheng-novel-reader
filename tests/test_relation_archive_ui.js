@@ -50,6 +50,16 @@ const t = (name, fn) => {
   catch (e) { fail++; console.log("FAIL:", name, "—", e.message); }
 };
 
+t("短记仅用当前档案，引用账本不代写，角色或存档不符不显示", () => {
+  const html = ctx.renderRelationArchiveBody("r1", "林黛玉");
+  assert(html.includes("生成关系短记"));
+  const note = html.split("生成关系短记")[1].split("</details>")[0];
+  for(const x of ["林黛玉", "亲近", "我还记得", "一起看灯", "桥头见", "&lt;img"]) assert(note.includes(x), x);
+  assert(!/你说|你想|<img/.test(note));
+  assert(!ctx.renderRelationArchiveBody("r2", "林黛玉").includes("生成关系短记"));
+  assert(!ctx.renderRelationArchiveBody("r1", "吴用").includes("生成关系短记"));
+});
+
 t("四张档案卡齐全", () => {
   const html = vm.runInContext("renderRelationArchiveBody('r1','林黛玉')", ctx);
   ["关系档案", "好感", "约定", "共同经历", "学习记录", "亲近", "桥头见", "一起看灯", "灯谜"].forEach(s =>
