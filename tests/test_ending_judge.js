@@ -31,6 +31,9 @@ async function main(){
   const far=await J.judgeNear([anchors[0]],state,text,{hash:"far",judge:async()=>{calls++;return proposal;},confirm:async()=>({confirmed:true,findings:proposal.findings})});
   assert.strictEqual(far.reason,"no-near-anchor");
   assert.strictEqual(calls,0);
+  const retriedNear=await J.judgeNear([anchors[1]],state,text,{hash:"far",judge:async()=>{calls++;return proposal;},confirm:async()=>({confirmed:true,findings:proposal.findings})});
+  assert.strictEqual(retriedNear.status,"qualified");
+  assert.strictEqual(calls,1);
 
   const bad=await J.judgeNear([anchors[1]],state,text,{hash:"bad",judge:async()=>({findings:[{conditionIndex:0,supported:true,evidence:"她决定同行",contextValid:true}]}),confirm:async()=>({confirmed:true,findings:proposal.findings})});
   assert.notStrictEqual(bad.status,"qualified");
@@ -42,6 +45,16 @@ async function main(){
   await Promise.resolve(); release(proposal);
   const raced=await pending;
   assert.strictEqual(raced.reason,"stale-state");
-  console.log("ending_judge: 6 pass");
+
+  let confirmRelease;
+  let confirmVersion=11;
+  const confirming=J.judgeNear([anchors[1]],state,text,{hash:"confirm-race",version:11,getVersion:()=>confirmVersion,judge:async()=>proposal,confirm:()=>new Promise(r=>{confirmRelease=r;})});
+  await Promise.resolve();
+  await Promise.resolve();
+  confirmVersion=12;
+  confirmRelease({confirmed:true,findings:proposal.findings});
+  const confirmRaced=await confirming;
+  assert.strictEqual(confirmRaced.reason,"stale-state");
+  console.log("ending_judge: 8 pass");
 }
 main().catch(e=>{console.error(e);process.exitCode=1;});

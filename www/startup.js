@@ -44593,8 +44593,6 @@ var RP_ENDING_JUDGE = (function(){
   async function judgeNear(anchors, state, transcript, opts){
     opts=opts||{}; transcript=String(transcript==null?"":transcript);
     var hash=String(opts.hash || hashText(transcript));
-    if(cache[hash]) return result("duplicate-hash", {hash:hash});
-    cache[hash]=true;
     var A=typeof RP_ENDING_ANCHOR!=="undefined" ? RP_ENDING_ANCHOR : null;
     if(!A || typeof opts.judge!=="function") return result("unavailable", {hash:hash});
     var ranked=A.rankAnchors(arr(anchors),state);
@@ -44604,6 +44602,8 @@ var RP_ENDING_JUDGE = (function(){
       if(ev.hardPass && arr(c.soft).length){ anchor=ranked[i]; evaluation=ev; break; }
     }
     if(!anchor) return result("no-near-anchor", {hash:hash});
+    if(cache[hash]) return result("duplicate-hash", {hash:hash});
+    cache[hash]=true;
     var soft=arr(anchor.conditions.soft), version=opts.version;
     function stale(){ return typeof opts.getVersion==="function" && opts.getVersion()!==version; }
     var proposal;
