@@ -202,13 +202,13 @@ if(typeof RP_SOUL_MEM !== 'undefined'){
 const pending = st && Array.isArray(st.pending) ? st.pending : [];
 const reviewHtml = !pending.length ? '' : `<div class="card"><h2 class="sec">待确认 · ${pending.length}</h2>
 <p>确认前不用于对话。忽略后不写入记忆。</p>
-<button class="btn" onclick="albumReview([${pending.map(x=>Number(x.id)).join(',')}],'confirmed')">批量确认</button>`
+<button class="btn" onclick="albumReview([${jq(pending.map(x=>Number(x.id)).join(','))}],'confirmed')">批量确认</button>`
 + pending.map(x=>{
   const e=x.entry, id=Number(x.id);
   const summary=e.text || e.gist || [e.topic,e.state].filter(Boolean).join('：');
   return `<div class="alb-fact">${esc(summary)}${sourceBadge(e)}${relSeg(e)}${evStruct(e)}
-    <div class="btnrow"><button class="btn" onclick="albumReview([${id}],'confirmed')">确认</button>
-    <button class="btn ghost" onclick="albumReview([${id}],'ignored')">忽略</button></div></div>`;
+    <div class="btnrow"><button class="btn" onclick="albumReview([${jq(id)}],'confirmed')">确认</button>
+    <button class="btn ghost" onclick="albumReview([${jq(id)}],'ignored')">忽略</button></div></div>`;
 }).join('') + '</div>';
 const factsHtml = (()=>{
 if(!(st && st.migrated3)) return "";
