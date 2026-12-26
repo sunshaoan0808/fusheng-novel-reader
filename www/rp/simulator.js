@@ -100,7 +100,7 @@ function step(input,state,n,rule,decision,anchors,candidates,config){
   const gate=config.gates[n.id];
   const checks=gate?checksFor(gate.conditions,before):[];
   const taken=!!gate && checks.every(c=>c.met);
-  const branch=gate?{taken,checks,reason:checks.map(c=>`${c.path}=${c.actual} ${c.op} ${c.value}：${c.met?'满足':'未满足'}`).join('；')}:null;
+  const branch=gate?{taken,checks,delta:taken?copy(gate.delta):{},reason:checks.map(c=>`${c.path}=${c.actual} ${c.op} ${c.value}：${c.met?'满足':'未满足'}`).join('；')}:null;
   const event=taken?gate.event:(n.intent||n.title||n.id);
   const action=taken?gate.event:(hit ? rule.behavior_rules[0].action : candidates[0]);
   const rules=hit?[rule.field]:[];
@@ -116,7 +116,10 @@ function step(input,state,n,rule,decision,anchors,candidates,config){
       rules.push('知己回应');
     }
     applyDelta(state,delta);
-    reaction={actor:reactionRule.actor,label:(hit||taken)?reactionRule.variant:reactionRule.baseline,
+    const label=config===honglou && n.id==='event-e504'?
+      (delta.trust>0?'知己回应，既有澄清使信任增进':'知己回应，未解分歧抵消信任增量'):
+      (hit||taken)?reactionRule.variant:reactionRule.baseline;
+    reaction={actor:reactionRule.actor,label,
       source:'人工关系规则推断，非原著对白',before:reactionBefore,delta,after:copy(state)};
   }
   const after=copy(state);

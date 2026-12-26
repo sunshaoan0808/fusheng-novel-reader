@@ -15,7 +15,7 @@ const assert=require('node:assert/strict');
   await click('单变量模拟器');
   await click('林黛玉');
   await click('多心善感 → 豁达平和');
-  const snapshot=()=>p.evaluate(()=>JSON.stringify([__DATA__.rp_cards.honglou_full,RP_PLOTRUN.allStates(),Object.entries(localStorage).filter(([k])=>/hist|plotrun|relation|world|wire/.test(k))]));
+  const snapshot=()=>p.evaluate(()=>JSON.stringify([__DATA__.rp_cards,RP_PLOTRUN.allStates(),Object.entries(localStorage).filter(([k])=>/hist|plotrun|relation|world|wire/.test(k))]));
   const before=await snapshot();
   await click('规则快推');
   await p.getByText(/首次行动差异 event-e343/).waitFor();
