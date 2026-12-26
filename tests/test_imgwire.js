@@ -59,8 +59,9 @@ t("sceneimg 源码有 RP_IMGLOOK 存在性守卫与 promptConstraint",
 t("sceneimg autoSceneImage/autoCgImage 传 exclusions: args.exclusions",
   (R("www/rp/sceneimg.js").match(/exclusions:\s*args\.exclusions/g) || []).length >= 2);
 
-t("buildPrompt 空场景与旧骨架一致（RP_IMGLOOK 加载后无特征是空串）",
-  S.buildPrompt({}, {}) === "场景插画。细腻叙事插画，工笔重彩，设色明丽通透，暖金朱砂点缀，中景平视，前景花枝虚掩，柔和自然光，画面中不要出现文字"
+t("buildPrompt 空场景=旧骨架+7色色卡后缀（RP_IMGLOOK 加载后无特征是空串）",
+  /^场景插画。细腻叙事插画，工笔重彩，设色明丽通透，暖金朱砂点缀，中景平视，前景花枝虚掩，柔和自然光，画面中不要出现文字，色卡：主色 #[0-9A-F]{6}、辅助色 #[0-9A-F]{6}、暗部色 #[0-9A-F]{6}、高光色 #[0-9A-F]{6}、肤色区 #[0-9A-F]{6}、环境反射色 #[0-9A-F]{6}、点缀色 #[0-9A-F]{6}$/
+    .test(S.buildPrompt({}, {}))
   && S.buildPrompt(null, {}) === SOLDLESS.buildPrompt(null, {}));
 
 {
