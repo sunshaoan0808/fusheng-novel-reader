@@ -649,6 +649,19 @@ return `<h2 class="sec">判词·红楼梦曲</h2>` + mine.map(it=>
  * 懒加载 www/data/event_dag_<run_id>.js, 主干路径渲染为时间线。 */
 let _dagCache = {};
 let _dagWait = {}; /* P6: runId → 等待同一份在途 script 的渲染回调 */
+async function openStorySimulator(button){
+  button.disabled=true;
+  try{
+    if(!window.RP_SIMULATOR) await new Promise((resolve,reject)=>{
+      const script=document.createElement('script');
+      script.src='rp/simulator.js'; script.onload=resolve; script.onerror=reject;
+      document.head.appendChild(script);
+    });
+    const wc=await loadWorldcard('honglou_full');
+    if(button.isConnected) RP_SIMULATOR.open(wc.directorDefinitions[0],window.__DATA__.rp_cards.honglou_full);
+  }catch(e){ rpToast('模拟器或原著加载失败，请重试'); }
+  finally{ button.disabled=false; }
+}
 function showStoryline(){
   const runId = RUN.run_id;
   view.innerHTML = skeletonHTML(3);
@@ -680,7 +693,8 @@ function showStoryline(){
       return `<h2 class="sec">主干 ${["一","二","三"][pi] || (pi+1)} · ${p.length} 个事件</h2>`
         + `<div class="tl">${items}</div>`;
     }).join("");
-    view.innerHTML = head + body;
+    const pilot=runId==='honglou_full'?'<button class="btn" onclick="openStorySimulator(this)">单变量模拟器</button>':'';
+    view.innerHTML = pilot + head + body;
     window.scrollTo(0, 0);
   };
   if(_dagCache[runId]){ render(_dagCache[runId]); return; }
