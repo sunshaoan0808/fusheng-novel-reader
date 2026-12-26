@@ -40,7 +40,6 @@ function resolveLegacy(role, ctx){
     var rp=read("nd_rp_cfg_v1",{});
     var models={assist:old.asstModel,assistBackup:old.asstBackup,summary:rp.summaryModel,director:rp.directorModel,ppa:rp.ppaModel,heartbeat:read("nd_hb_cfg",{}).model,diag:(function(){try{return localStorage.getItem("nd_ailog_model") || "";}catch(e){return "";}})()};
     if(models[role]) r.model=models[role];
-    if(role === "assistBackup") r.follow = !old.asstBackup;
   }
   function binding(value){
     if(typeof value === "string") return read("nd_api_profiles",[]).filter(function(p){return p.name===value;})[0];
@@ -917,7 +916,12 @@ function syncChat(c){
   return LLM_ROLES.setRole("chat",pid,c.model);
 }
 function config(){ return Object.assign({},read("nd_api_cfg_v1",{}),resolve("chat")); }
-return {resolve:resolve, resolveLegacy:resolveLegacy, syncChat:syncChat, config:config,
+function hasAssistBackup(){
+  var s = v2State();
+  if(s) return !!(s.roles && s.roles.assistBackup);
+  return !!(assigned("assistBackup") || read("nd_api_cfg_v1", {}).asstBackup);
+}
+return {hasAssistBackup:hasAssistBackup, resolve:resolve, resolveLegacy:resolveLegacy, syncChat:syncChat, config:config,
   v2:{KEY:V2_KEY, MODE_KEY:V2_MODE_KEY, SCHEMA:V2_SCHEMA, DEFAULT_MODE:LLM_V2_DEFAULT, MODES:V2_MODES.slice(), ROLES:V2_ROLES.slice(),
     empty:emptyV2, normBase:normBase, validate:validate, normCtx:normCtx, resolve:resolveV2,
     checkI1:checkI1, verifyI1:verifyI1, mode:getMode, state:v2State,

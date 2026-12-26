@@ -807,6 +807,7 @@ function asstHooks(think){
   function withModel(c, m){ var cc = {}; for(var k in c) cc[k] = c[k]; if(typeof LLM !== "undefined") Object.assign(cc,LLM.resolve(down ? "assistBackup" : "assist")); cc.model = m; return cc; }
   function primaryOf(c){ if(typeof LLM !== "undefined") return LLM.resolve("assist").model; return (c && c.asstModel) || (c && c.model) || ""; }
   function backupOf(c){
+    if(typeof LLM !== "undefined" && LLM.hasAssistBackup && !LLM.hasAssistBackup()) return "";
     var target = typeof LLM !== "undefined" ? LLM.resolve("assistBackup") : {model:c && c.asstBackup};
     var model = String(target.model || "").trim();
     return !target.follow && model !== String(primaryOf(c) || "").trim() ? model : "";
