@@ -14,8 +14,8 @@ test('pre-choice rewind restores plot, favor, variables and both ledgers; replay
  event(JSON.parse(db.getItem('rp_wire_favor_v1'))['b|A'].value+6);assert.equal(JSON.parse(db.getItem('rp_wire_favor_v1'))['b|A'].value,7);
 });
 test('reset isolates anchors, cache and rewind, not gallery',()=>{
- const c=setup(), s=c.RP_PLOTRUN.load(c.id);s.ending={status:'settled'};s.branch.brokenAnchors=['x'];c.RP_PLOTRUN.save(s);c.localStorage.setItem('nd_ending_gallery_v1','gallery');let cleared=0;c.RP_ENDING_JUDGE.clearCache=()=>cleared++;
- c.RP_PLOTRUN.reset(c.id);const next=c.RP_PLOTRUN.start('b','s');assert.ok(cleared);assert.ok(!next.ending&&!next.branch.brokenAnchors?.length);assert.equal(c.localStorage.getItem('nd_ending_gallery_v1'),'gallery');assert.ok(!c.latestPlotCheckpoint(next.id));
+ const c=setup(), s=c.RP_PLOTRUN.load(c.id);s.ending={status:'settled'};s.branch={brokenAnchors:['x']};c.RP_PLOTRUN.save(s);c.localStorage.setItem('nd_ending_gallery_v1','gallery');let cleared=0;c.RP_ENDING_JUDGE.clearCache=()=>cleared++;
+ c.RP_PLOTRUN.reset(c.id);const next=c.RP_PLOTRUN.start('b','s');assert.ok(cleared);assert.ok(!next.ending&&!next.branch?.brokenAnchors?.length);assert.equal(c.localStorage.getItem('nd_ending_gallery_v1'),'gallery');assert.ok(!c.latestPlotCheckpoint(next.id));
 });
 test('real post-send block: 20 free rounds then manual, light, guide',async()=>{
  const c=setup(); let director=0,soft=0,cards=0,offers=0;

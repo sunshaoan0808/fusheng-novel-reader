@@ -621,6 +621,11 @@ var RP_WIRING = (function () {
 
   return {
     /* Snapshot integration only: storage is restored by the save transaction first. */
+    refreshPlotRelations: function (runId) {
+      [favorEngines, ledgers].forEach(function (cache) {
+        cache.forEach(function (_, key) { if (key.startsWith(runId + '|')) cache.delete(key); });
+      });
+    },
     refreshLedgerSnapshots: function (keys) {
       (keys || []).forEach(function (key) { ledgers.delete(key); });
     },

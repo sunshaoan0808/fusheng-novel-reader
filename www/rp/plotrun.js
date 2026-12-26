@@ -257,7 +257,11 @@ function save(st){
     try{ lsSet(keyOf(st.id), st); }catch(e){}
   }
 }
-function reset(id){ lsDel(keyOf(id)); }
+function reset(id){
+  lsDel(keyOf(id));
+  if(typeof RP_ENDING_JUDGE !== 'undefined') RP_ENDING_JUDGE.clearCache();
+  if(typeof forgetPlotCheckpoints === 'function') forgetPlotCheckpoints(id);
+}
 function allStates(){
   var out = [];
   try{
