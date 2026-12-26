@@ -118,6 +118,11 @@ window.memorySourceJump = async function(button){
   el.scrollIntoView({block:"center"});
   return true;
 };
+window.albumReview = (ids,decision)=>{
+  const ok = RP_MEM.review(ALBUM.runId,ALBUM.name,ids,decision);
+  if(!ok) rpToast('记忆未保存，请刷新后重试');
+  renderAlbum();
+};
 function renderAlbum(){
 const runId = ALBUM.runId, nm = ALBUM.name;
 /* 滚动保持：本页内动作（置顶/永久/删除/筛选）都走全量重渲，旧版结尾无条件
@@ -137,7 +142,8 @@ const short = (st && st.short) || [];
 const pinned = short.filter(m=>m.pin);
 const rest = short.filter(m=>!m.pin);
 const h = memorySourceHistory(runId, nm);
-const sourceBadge = (e)=>memorySourceBadge(e, h, runId, nm);
+const flagged = new Set();
+const sourceBadge = (e)=>memorySourceBadge(e, h, runId, nm) + (flagged.has(e) ? ' <span class="badge warn">疑似冲突</span>' : '');
 let up = 0, dn = 0;
 h.forEach(m=>{ if(m.role==="assistant"){ if(m.rating===1) up++; else if(m.rating===-1) dn++; } });
 titleEl.innerHTML = icon("books")+" 记忆事件簿"; subEl.textContent = nm + " · 记忆日记";
@@ -188,6 +194,22 @@ const parts = keys.filter(k=>e && e[k]).map(k=>((L&&L[k])||fb[k])+"："+e[k]);
 return parts.length ? `<div class="alb-sub">${esc(parts.join("；"))}</div>` : "";
 };
 /* 第 4 项: Facts 独立分区 (自动区/手动区, 带分类标签, 可编辑/手动添加) */
+if(typeof RP_SOUL_MEM !== 'undefined'){
+  RP_SOUL_MEM.detectConflicts(null,{profile3:P3alb,event3:E3alb}).forEach(pair=>{
+    flagged.add(pair.left); flagged.add(pair.right);
+  });
+}
+const pending = st && Array.isArray(st.pending) ? st.pending : [];
+const reviewHtml = !pending.length ? '' : `<div class="card"><h2 class="sec">待确认 · ${pending.length}</h2>
+<p>确认前不用于对话。忽略后不写入记忆。</p>
+<button class="btn" onclick="albumReview([${pending.map(x=>Number(x.id)).join(',')}],'confirmed')">批量确认</button>`
++ pending.map(x=>{
+  const e=x.entry, id=Number(x.id);
+  const summary=e.text || e.gist || [e.topic,e.state].filter(Boolean).join('：');
+  return `<div class="alb-fact">${esc(summary)}${sourceBadge(e)}${relSeg(e)}${evStruct(e)}
+    <div class="btnrow"><button class="btn" onclick="albumReview([${id}],'confirmed')">确认</button>
+    <button class="btn ghost" onclick="albumReview([${id}],'ignored')">忽略</button></div></div>`;
+}).join('') + '</div>';
 const factsHtml = (()=>{
 if(!(st && st.migrated3)) return "";
 const gf = RP_MEM.getFacts(st), fz = RP_MEM.factsChars(st), fmax = RP_MEM.FACTS_MAX_CHARS;
@@ -237,6 +259,7 @@ return `<div class="alb-fact">· ${esc((e.t_anchor?e.t_anchor+" ":"")+(e.topic||
 view.innerHTML = `<button class="back" onclick="albumBack()">${icon("back")} 返回</button>
 ${muBar}
 ${memStatusHtmlFull}
+${reviewHtml}
 
 <div class="alb-stats">${icon("brain",14)} ${short.length} 条记忆 · ${icon("pin",14)} ${pinned.length} 条置顶 · ${icon("thumb-up",14)} ${up} ${icon("thumb-down",14)} ${dn}</div>`
 + ((st && st.migrated3) ? (()=>{ const ms = RP_MEM.memStats(ALBUM.runId, ALBUM.name);
