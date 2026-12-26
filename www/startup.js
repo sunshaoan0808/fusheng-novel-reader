@@ -32259,6 +32259,19 @@ var avail = Math.max(1024, maxCtx - (budget.response || 512) - (budget.priming |
 var stP = (budget && budget.stPreset && Array.isArray(budget.stPreset.prompts) &&
   typeof RP_PRESET!== "undefined") ? budget.stPreset : null;
 
+/* 用户自由行动可能已经跑到当前节点后面：发送前按最后一句用户输入同步本幕节点，
+ * 防止 prompt 仍用旧节点的标题/动机/在场人物。 */
+try{
+  var __lastU = "";
+  var __h = ctx.history || [];
+  for(var __i = __h.length - 1; __i >= 0; __i--){
+    if(__h[__i] && __h[__i].role === "user"){ __lastU = String(__h[__i].content || "").trim(); break; }
+  }
+  if(__lastU && trav && trav.plotrunId && typeof RP_PLOTRUN !== "undefined" && RP_PLOTRUN && RP_PLOTRUN.syncNodeToText){
+    var __pst = RP_PLOTRUN.load(trav.plotrunId);
+    if(__pst) RP_PLOTRUN.syncNodeToText(__pst, __lastU);
+  }
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 var cutoff = chapterCutoffFor(trav, ctx);
 var bible = buildWorldBible(trav.worldKind, trav.worldId, cutoff, trav);
   /* P1: 剧本包知识元数据（如《网调》身份揭示）统一按当前幕过滤 prompt 素材。 */
@@ -38883,6 +38896,34 @@ function completeNode(state, nodeId, choice){
   }
   return state;
 }
+/* 用户自由行动跑到当前节点后面时，把节点指针同步到文本命中的后序节点。
+ * 只在本幕内前进；跳过的前置节点记为已完成，避免场景卡/在场人物仍停在旧节点。 */
+function syncNodeToText(state, text){
+  try{
+    if(!state || !state.currentNodeId || !text) return null;
+    var txt = String(text || "");
+    var nodes = stageNodes(state.runId, state.stageId);
+    if(!nodes.length) return null;
+    var curI = -1;
+    for(var i=0;i<nodes.length;i++){ if(nodes[i] && nodes[i].id === state.currentNodeId){ curI = i; break; } }
+    if(curI < 0 || curI >= nodes.length - 1) return null;
+    var curScore = _matchedTokens(nodes[curI], txt).length;
+    var bestI = curI, bestScore = curScore;
+    for(var j=curI+1; j<nodes.length; j++){
+      var sc = _matchedTokens(nodes[j], txt).length;
+      if(sc >= 2 && sc > bestScore){ bestI = j; bestScore = sc; }
+    }
+    if(bestI === curI) return null;
+    var cids = state.completedNodeIds || (state.completedNodeIds = []);
+    for(var k=curI; k<bestI; k++){
+      if(cids.indexOf(nodes[k].id) < 0) cids.push(nodes[k].id);
+      if(state.waitRounds) delete state.waitRounds[nodes[k].id];
+    }
+    state.currentNodeId = nodes[bestI].id;
+    save(state);
+    return { from: nodes[curI].id, to: nodes[bestI].id, score: bestScore };
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); return null; }
+}
 /* 后悔药：弹出最后一次 completeNode 的效果（决策点重新选择用） */
 function revertLast(state){
   if(!state) return state;
@@ -39276,7 +39317,7 @@ var api = {
   directorMode:directorMode, setDirectorMode:setDirectorMode,
   nextNode:nextNode, completeNode:completeNode, revertLast:revertLast, progress:progress, isFinished:isFinished,
   canAdvance:canAdvance, hasPlayerChoice:hasPlayerChoice, explainAdvance:explainAdvance, nodeMatch:nodeMatch, ADVANCE_MAX_WAIT:ADVANCE_MAX_WAIT,
-  currentNode:currentNode, stageOf:stageOf,
+  currentNode:currentNode, stageOf:stageOf, syncNodeToText:syncNodeToText,
   directorBlock:directorBlock, choicesFor:choicesFor, bansFor:bansFor,
   nodeGate:nodeGate, relationGate:relationGate, relationGatePrompt:relationGatePrompt,
   gatePromptFor:gatePromptFor, markFlag:markFlag,
