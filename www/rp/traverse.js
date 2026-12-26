@@ -4653,7 +4653,7 @@ var pls = plotlineStage(trav);
 var forceAI = !!(opts && (opts.regen || opts.force));
 var hasPre = !!(pls && pls.opening && !pls.opening.fromSummary);
 /* 魂穿：内置/预写开场走零 LLM 安全开场；剧本包裸摘要或用户点“换”时交给生成器。 */
-if(trav.mode === "soul" && (!hasPre || forceAI || !cfg || !cfg.key)) return soulOpening(trav, bible, pls);
+if(trav.mode === "soul" && (!forceAI || !cfg || !cfg.key)) return soulOpening(trav, bible, pls);
 /* 走原著线: 内置书/预生成的本幕开场优先，运行时零生成；regen 强制重新生成。 */
 if(hasPre && !forceAI && !(pls.opening.fallbackOnly && cfg && cfg.key)){
 var op = pls.opening;

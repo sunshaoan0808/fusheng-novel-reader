@@ -561,8 +561,10 @@ const t = RP_TRAVERSE.get(CHAT.travId);
 if(t){
 if(t.plotrunId && typeof RP_PLOTRUN !== "undefined"){
 const st = RP_PLOTRUN.load(t.plotrunId);
-if(st && st.stageId && typeof RP_PLOTRUN.stageActorsOf === "function"){
-const actors = RP_PLOTRUN.stageActorsOf(st.runId, st.stageId) || [];
+if(st && st.stageId && (typeof RP_PLOTRUN.actorsOf === "function" || typeof RP_PLOTRUN.stageActorsOf === "function")){
+let actors = [];
+if(typeof RP_PLOTRUN.actorsOf === "function") actors = RP_PLOTRUN.actorsOf(st.runId, st.currentNodeId) || [];
+if(!actors.length && typeof RP_PLOTRUN.stageActorsOf === "function") actors = RP_PLOTRUN.stageActorsOf(st.runId, st.stageId) || [];
 actors.slice(0, 4).forEach(add);
 }
 }

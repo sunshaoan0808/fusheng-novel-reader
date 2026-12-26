@@ -128,6 +128,20 @@ t("genIdentity坏JSON抛错", threw);
 let soulOpeningCalled = false;
 const op = await T.genOpening(sess, {base:"b", key:"k", model:"m"}, async()=>{ soulOpeningCalled=true; return "开场正文\n<ws>{\"loc\":\"潇湘馆\"}</ws>"; });
 t("魂穿开场确定性且不写系统元信息", !soulOpeningCalled && op.indexOf("红楼梦") >= 0 && op.indexOf("黛玉进贾府") >= 0 && !/推门|抱着西瓜|你正在扮演|完全由你输入决定/.test(op));
+/* 走剧本时：预写开场不能被旅人开场清洗器改成“那位书中人/旅人” */
+{
+  const oldPR = ctx.RP_PLOTRUN;
+  ctx.RP_PLOTRUN = {
+    load:()=>({runId:"pr1", stageId:"stage-0", currentNodeId:"n1"}),
+    stageOpening:()=>({prewritten:true, text:"你叫江柏，刚满十八，站在警察局调解室。", date:"", loc:"调解室"}),
+    stageBrief:()=>({title:"第一幕 旧家门", description:"", actors:["江柏","江阳"]})
+  };
+  const ps = Object.assign({}, sess, {plotrunId:"pr1", charName:"江柏", anchorTitle:"第一幕 旧家门"});
+  let called = false;
+  const pop = await T.genOpening(ps, {base:"b", key:"k", model:"m"}, async()=>{ called=true; return "不应调用"; });
+  t("魂穿预写开场保留第二人称且不改成旅人", !called && pop.indexOf("你叫江柏") >= 0 && pop.indexOf("旅人") < 0 && pop.indexOf("那位书中人") < 0);
+  ctx.RP_PLOTRUN = oldPR;
+}
 /* ── 模式统一 (2026-12-15): 玩家身份/徽章派生 helper ── */
 {
   t("MODES 含 isekai", T.MODES.isekai === "异世界穿越");
