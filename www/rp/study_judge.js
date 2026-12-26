@@ -112,7 +112,21 @@ function worldSettingPrompt(L){
 }
 
 /* 主讲 prompt：苏格拉底约束（一次一问、不替用户思考、提示阶梯当前层级、讲解后反问）。 */
+// 只改变导师问法；默认不追加指令，存储文本不直接进入 prompt。
+var skills = [
+  { id:"default", label:"苏格拉底追问", rule:"" },
+  { id:"feynman", label:"费曼复述", rule:"请学生用给初学者讲解的白话复述本问的关键关系，避免术语堆砌。" },
+  { id:"analogy", label:"类比迁移", rule:"用一个熟悉的生活类比引出本问，保留原题条件，不解释对应的答案。" }
+];
+ext.tutorSkills = function(){
+  var id = rawGetKey("nd_study_skill");
+  return { list:skills, current:skills.find(function(x){ return x.id === id; }) || skills[0] };
+};
+ext.chooseTutorSkill = function(id){
+  return skills.some(function(x){ return x.id === id; }) && I.rawSetKey("nd_study_skill", id);
+};
 function buildTutorPrompt(s, opts){
+  var skill = ext.tutorSkills().current;
   opts = opts || {};
   var kp = currentKp(s);
   var step = currentStep(s);
@@ -147,6 +161,7 @@ function buildTutorPrompt(s, opts){
     "【已用提示层级】" + (ks.hints || 0) + " / " + total,
     learnerPromptBlock(),
     opts.explained ? "【学生刚点了直接讲】可以讲解本步，并必须反问验证。" : "",
+    skill.rule && !verify && !opts.explained ? "【教法包·" + skill.label + "】仅调整本问表达，不改变阶段或增加问题。" + skill.rule : "",
     "现在只输出导师台词。"
   ].filter(Boolean).join("\n");
 }
