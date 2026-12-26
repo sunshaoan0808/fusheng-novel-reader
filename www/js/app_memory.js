@@ -57,6 +57,67 @@ html += evCard(m);
 });
 return `<h2 class="sec">${icon(ic,14)} ${title}</h2><div class="timeline">${html}</div>`;
 }
+/* A2 只读出处 UI：展开态仅在内存；不把展示元数据写回记忆。 */
+function memorySourceScopeMatches(runId, name){
+  if(typeof CHAT === "undefined" || !CHAT) return false;
+  if(CHAT.mode === "traverse") return runId === "trav" && String(name) === String(CHAT.travId);
+  if(CHAT.mode === "group"){
+    const members = CHAT.members || [];
+    const scope = "group:" + encodeURIComponent(String(CHAT.runId || "")) + "|" +
+      members.map(m=>encodeURIComponent(String(m))).sort().join("|");
+    return String(runId) === scope && members.indexOf(name) >= 0;
+  }
+  return String(runId) === String(CHAT.runId) && String(name) === String(CHAT.name);
+}
+function memorySourceHistory(runId, name){
+  if(memorySourceScopeMatches(runId, name) && typeof chatHistKey === "function" && typeof getHist === "function"){
+    try{ const h = getHist(chatHistKey()); return Array.isArray(h) ? h : []; }catch(e){ return []; }
+  }
+  return typeof RP_MEM !== "undefined" && RP_MEM.sourceHistory ? RP_MEM.sourceHistory(runId, name) : [];
+}
+function memorySourceBadge(entry, history, runId, name){
+  if(!entry || !entry.src) return ""; // 旧数据没有出处，不猜来源
+  const ref = entry.src;
+  const complete = ref.msgId != null && !!ref.stamp;
+  const status = complete && RP_MEM.sourceStatus ? RP_MEM.sourceStatus(entry, history) : "unverified";
+  const label = status === "verified" ? "出处已验证" : status === "invalid" ? "出处已失效" : "出处未验证";
+  const badge = `<span class="badge${status === "invalid" ? " warn" : ""}">${label}</span>`;
+  if(!complete || !memorySourceScopeMatches(runId, name)) return badge;
+  // data 属性传参，不把消息 id/姓名直接拼进可执行 JS。
+  return badge + ` <button type="button" class="btn ghost" data-source-run="${esc(runId)}" data-source-name="${esc(name)}" data-source-ref="${esc(JSON.stringify(ref))}" onclick="memorySourceJump(this)">跳回原消息</button>`;
+}
+window.memorySourceJump = async function(button){
+  const notice = text=>{ if(typeof rpToast === "function") rpToast(text); return false; };
+  let runId, name, ref;
+  try{
+    runId = button.getAttribute("data-source-run"); name = button.getAttribute("data-source-name");
+    ref = JSON.parse(button.getAttribute("data-source-ref"));
+  }catch(e){ return notice("出处未验证，无法跳转"); }
+  if(!memorySourceScopeMatches(runId, name)) return notice("只能跳转当前会话的原文");
+  const locate = ()=>{
+    const h = memorySourceHistory(runId, name);
+    const idx = h.findIndex(m=>m && String(m.mid || m.id) === String(ref && ref.msgId));
+    if(idx < 0) return {error:"原文已不在当前历史"};
+    if(!ref.stamp) return {error:"出处未验证，无法跳转"};
+    if(RP_MEM.sourceStatus({src:ref}, h) !== "verified") return {error:"原文已修改，出处已失效"};
+    return {idx:idx, m:h[idx]};
+  };
+  let hit = locate(); if(hit.error) return notice(hit.error);
+  if(!window.__searchUnfold) window.__searchUnfold = new Set();
+  window.__searchUnfold.add(String(hit.m.mid || hit.m.id || hit.idx));
+  await showChat();
+  // 等首屏的 deferScroll rAF 吸底结束，再定位，避免下一帧把原文拽回底部。
+  if(typeof requestAnimationFrame === "function") await new Promise(resolve=>requestAnimationFrame(resolve));
+  // showChat 可异步加载；完成后再次核实会话和原文，不能定位到新会话的同号消息。
+  if(!memorySourceScopeMatches(runId, name)) return notice("只能跳转当前会话的原文");
+  hit = locate(); if(hit.error) return notice(hit.error);
+  renderChat(false, {all:true, noAnim:true, force:true});
+  const el = document.getElementById("smsg-" + hit.idx);
+  if(!el || !el.scrollIntoView) return notice("原文暂未显示，请重试");
+  if(typeof markProgScroll === "function") markProgScroll();
+  el.scrollIntoView({block:"center"});
+  return true;
+};
 function renderAlbum(){
 const runId = ALBUM.runId, nm = ALBUM.name;
 /* 滚动保持：本页内动作（置顶/永久/删除/筛选）都走全量重渲，旧版结尾无条件
@@ -75,8 +136,8 @@ if(st && RP_MEM.leanmemOn && RP_MEM.leanmemOn()) st = RP_MEM.migrate3(runId, nm,
 const short = (st && st.short) || [];
 const pinned = short.filter(m=>m.pin);
 const rest = short.filter(m=>!m.pin);
-const h = getHistSafe(`nd_chat_${runId}_${nm}`);
-const sourceBadge = (e)=>RP_MEM.sourceBadge ? RP_MEM.sourceBadge(e, h) : "";
+const h = memorySourceHistory(runId, nm);
+const sourceBadge = (e)=>memorySourceBadge(e, h, runId, nm);
 let up = 0, dn = 0;
 h.forEach(m=>{ if(m.role==="assistant"){ if(m.rating===1) up++; else if(m.rating===-1) dn++; } });
 titleEl.innerHTML = icon("books")+" 记忆事件簿"; subEl.textContent = nm + " · 记忆日记";

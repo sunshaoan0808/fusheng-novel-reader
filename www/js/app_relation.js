@@ -64,10 +64,15 @@ function relPlayerFeedback(runId, name, archive){
 function relFavorCard(a) {
   return relPlayerFeedback(a.runId || REL_ARCHIVE.runId, a.name || REL_ARCHIVE.name, a);
 }
+function relSourceBadge(entry, archive){
+  if(typeof memorySourceBadge !== "function") return "";
+  const runId = archive.runId || REL_ARCHIVE.runId, name = archive.name || REL_ARCHIVE.name;
+  return memorySourceBadge(entry, memorySourceHistory(runId, name), runId, name);
+}
 function relPromiseCard(a) {
   var rows = (a.promises || []).map(p => {
     var topic = p.topic ? `${esc(p.topic)} · ` : "";
-    return `<div class="alb-fact">· ${topic}${esc(p.text)}</div>`;
+    return `<div class="alb-fact">· ${topic}${esc(p.text)}${relSourceBadge(p, a)}</div>`;
   }).join("");
   return `<h2 class="sec">${icon("scroll", 14)} 约定 <span class="kv">${(a.promises || []).length}</span></h2>`
     + `<div class="card">`
@@ -75,7 +80,7 @@ function relPromiseCard(a) {
     + `</div>`;
 }
 function relExperienceCard(a) {
-  var rows = (a.experiences || []).map(x => `<div class="alb-fact">· <span class="badge">${esc(x.kind || "共同经历")}</span> ${esc(x.text)}</div>`).join("");
+  var rows = (a.experiences || []).map(x => `<div class="alb-fact">· <span class="badge">${esc(x.kind || "共同经历")}</span> ${esc(x.text)}${relSourceBadge(x, a)}</div>`).join("");
   return `<h2 class="sec">${icon("star", 14)} 共同经历 <span class="kv">${(a.experiences || []).length}</span></h2>`
     + `<div class="card">`
     + (rows || `<div class="empty">你们共同的经历还没被记下来。多一起经历几件事，这里会慢慢变厚。</div>`)
