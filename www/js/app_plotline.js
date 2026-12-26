@@ -1551,6 +1551,9 @@ if(isGroup){
  * 统一下传给编辑/重生调用方；普通 sendChat 不读取此返回值，ghost 重试路径不变。 */
 const __lastReply = r && r.history && r.history[r.history.length - 1];
 const __requestFailed = !!(r && r.failed) || !!(__lastReply && __lastReply.ghost);
+if(!isGroup && !isTrav && !r.aborted && !r.stale && !__requestFailed && __lastReply?.role === 'assistant' && typeof RP_RELATION_WIRE !== 'undefined'){
+  RP_RELATION_WIRE.turn(CHAT.runId, CHAT.name, r.history);
+}
 if(!isGroup && !r.aborted && !r.stale && !__requestFailed && __lastReply && __lastReply.role === "assistant" && typeof RP_EMOTION !== "undefined"){
   /* 2026-12-16 主体显式化: 穿越里情绪是 NPC(母亲) 的, 不是玩家扮演者的:
    * subject 取 r.history 里出现最多的在场 NPC, 卡片也取 NPC 卡; 单聊 subject=对话角色。 */

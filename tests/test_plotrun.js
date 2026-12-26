@@ -66,6 +66,21 @@ await t("start：首节点为 dependsOn 为空的第一个", ()=>{
   const back = P.load(st.id);
   assert.strictEqual(back.id, st.id); // 已落盘
 });
+await t('真实 completeNode 推进在场角色剧情钟、回归情绪且不重复', ()=>{
+  const {ctx,P}=mkCtx(WC);
+  for(const file of ['narrative_ledger','relation_state','relation_attribution','relation_updater','relation_wire']){
+    vm.runInContext(fs.readFileSync(`${WWW}/rp/${file}.js`,'utf8'),ctx);
+  }
+  const store=ctx.RP_RELATION_STATE.createStore(), name='主角A';
+  const state=P.start('wctest','stage-00');
+  const read=()=>store.load('wctest',name);
+  store.commit('wctest',name,{id:'prior',source:{event_id:'prior',kind:'fixture'},changes:[{name,values:{mood:-15}}]});
+  P.completeNode(state,'event-e0');
+  assert.equal(read().story_clock,1);
+  assert.ok(read().relations[name].mood>-15);
+  P.completeNode(state,'event-e0');
+  assert.equal(read().story_clock,1);
+});
 await t("推进规则：dependsOn 未满足不推进、不跳关", ()=>{
   const { P } = mkCtx(WC);
   const st = P.start("wctest", "stage-00");

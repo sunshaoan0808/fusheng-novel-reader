@@ -18,7 +18,7 @@ function event(id, patch = {}) {
 t("startup 接线顺序和脚本数门禁同步", () => {
   const html = fs.readFileSync("www/index.html", "utf8");
   const scripts = [...html.matchAll(/<script\s+src="([^"]+)"/g)].map(m => m[1]);
-  assert.equal(scripts.length, 229);
+  assert.equal(scripts.length, 230);
   assert(scripts.indexOf("rp/relation_state.js") < scripts.indexOf("rp/relation_attribution.js"));
   assert(scripts.indexOf("rp/relation_attribution.js") < scripts.indexOf("rp/relation_updater.js"));
 });

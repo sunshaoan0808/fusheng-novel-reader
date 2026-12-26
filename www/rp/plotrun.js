@@ -955,6 +955,10 @@ function completeNode(state, nodeId, choice){
   }
   save(state);
   if(newlyCompleted){
+    if(typeof RP_RELATION_WIRE !== 'undefined'){
+      try{ RP_RELATION_WIRE.node(state.runId, state.id, nodeId, actorsOf(state.runId, nodeId)); }
+      catch(e){ console.warn('relation node', e); }
+    }
     try{
       var fin = false;
       try{ fin = isFinished(state); }catch(e){ fin = false; }

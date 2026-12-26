@@ -42417,6 +42417,104 @@ if (typeof module !== "undefined" && module.exports) module.exports = RP_RELATIO
 
 ;
 
+/* STARTUP: rp/relation_wire.js */
+/* Browser adapters only. K2 is the single persisted transaction for K8–K11. */
+var RP_RELATION_WIRE = (function(){
+  'use strict';
+  const U = RP_RELATION_UPDATER, A = RP_RELATION_ATTRIBUTION, N = RP_NARRATIVE_LEDGER;
+  function safely(fn){
+    try { fn(); } catch(e){ console.warn('relation wire', e.message); }
+  }
+  const key = (run,name)=>'rp_relation_seen_v1:'+JSON.stringify([run,name]);
+  function touch(run,name){
+    if(!run || !name) return;
+    safely(()=>{
+      const k=key(run,name), now=Date.now();
+      if(!(Number(localStorage.getItem(k))>=now)) localStorage.setItem(k,String(now));
+    });
+  }
+  function enter(run,name,history){
+    if(!run || !name) return;
+    safely(()=>{
+      const now=Date.now(), seen=Number(localStorage.getItem(key(run,name)));
+      let from=Number.isFinite(seen)?seen:0;
+      for(const m of history){
+        if(m && !m.ghost && Number.isFinite(m.ts) && m.ts<=now) from=Math.max(from,m.ts);
+      }
+      if(from>0 && now-from>U.clockDefaults.absenceNoImpactMs){
+        const store=RP_RELATION_STATE.createStore(), s=store.load(run,name);
+        // The K2 write may have succeeded even if the subsequent seen write failed.
+        if(!s.absence_ledger.some(a=>a.name===name && a.from_real===from)){
+          const id='return:'+from;
+          store.save(run,name,U.settleAbsence(s,{id,source:{event_id:id},target_id:name,from_real:from,to_real:now}));
+        }
+      }
+      touch(run,name);
+    });
+  }
+
+  // Only direct speech acts; no sentiment guesses from narration or quoted hypotheticals.
+  function attribute(s,name,id,user,reply){
+    const ledger=A.empty();
+    ledger.events=s.impact_event.filter(r=>r.name===name && r.attribution?.input).map(r=>r.attribution);
+    const last=ledger.events.slice().reverse().find(e=>e.refusal?.boundary_id==='pressure');
+    const input={id,source_event_id:'speech:'+id,target_id:name,dimensions:['mood','guard'],
+      chapter_id:'chat',story_clock:s.story_clock,semantic_confirmed:true};
+    let message=reply;
+    if(/^(?:请)?(?:别|不要)(?:再)?逼我[。！!]*$/.test(reply.content.trim())){
+      Object.assign(input,{category:'refusal',reason_code:'pressure',reason:'明确拒绝：不要再逼我',
+        refusal:{boundary_id:'pressure',trigger_action:'施压',refusal_type:'boundary',severity:1,
+          protected_goal:'自主决定',cooldown:1,repair_conditions:[{id:'withdraw',description:'撤回要求，停止施压'}],player_reaction:'none'}});
+    }else if(last && last.repair_status!=='recorded' && /^(?:我)?(?:收回|撤回)(?:刚才的)?要求[，,]?(?:不再逼你)?[。！!]*$/.test(user.content.trim())){
+      message=user;
+      Object.assign(input,{category:'positive',action:'repair',refusal_id:last.refusal_id,reason_code:last.reason_code,
+        reason:last.reason,player_reaction:'changed_action',satisfied_conditions:['withdraw']});
+    }else if(/^我(?:已经|已)?背叛了你[。！!]*$/.test(user.content.trim())){
+      message=user;
+      Object.assign(input,{category:'betrayal',reason_code:'betrayal',reason:'亲口承认背叛'});
+    }else if(/^谢谢你[。！!]*$/.test(reply.content.trim())){
+      Object.assign(input,{category:'positive',reason_code:'thanks',reason:'对方明确表达感谢'});
+    }else return null;
+    const mid=String(message.mid || message.id || id+':'+message.role);
+    const messages=[{id:mid,content:message.content}];
+    const origin=N.append(N.empty(),{event_id:input.source_event_id,turn_id:id,message_ids:[mid],target_id:name,
+      status:'achieved',evidence_spans:[{message_id:mid,quote:message.content}]},messages);
+    return A.append(ledger,input,origin,messages);
+  }
+  function advance(run,name,id,user,reply){
+    const store=RP_RELATION_STATE.createStore();
+    let s=store.load(run,name);
+    if(s.events.some(e=>e.id==='k10:clock:'+id)) return;
+    const clock={id,source:{event_id:id},story_clock:s.story_clock+1};
+    s=U.advanceStoryClock(s,clock);
+    const ledger=user && attribute(s,name,id,user,reply);
+    if(ledger){
+      const event=ledger.events[ledger.events.length-1];
+      s=A.applyToRelation(s,ledger,id);
+      const update=Object.assign({},event,{elapsed:1});
+      if(event.action==='repair') update.repair_type='boundary';
+      s=U.settle(s,update);
+    }else if(s.relations[name]?.mood){
+      s=U.regress(s,Object.assign({target_id:name,elapsed:1},clock));
+    }
+    store.save(run,name,s);
+  }
+  function turn(run,name,h){
+    const reply=h[h.length-1], user=h[h.length-2];
+    if(!run || !name || user?.role!=='user' || !reply?.content || !user.content) return;
+    const mid=reply.mid || reply.id || reply.ts;
+    if(!mid) return;
+    touch(run,name);
+    safely(()=>advance(run,name,'chat:'+mid,user,reply));
+  }
+  function node(run,plot,nodeId,names){
+    for(const name of new Set(names || [])) safely(()=>advance(run,name,'plot:'+JSON.stringify([plot,nodeId])));
+  }
+  return {enter,touch,turn,node};
+})();
+
+;
+
 /* STARTUP: rp/director.js */
 /* 导演系统：幕后剧情规划（沉浸式 RP）
 * 设计借鉴（只抄思路，不抄代码）：
@@ -43907,6 +44005,10 @@ function completeNode(state, nodeId, choice){
   }
   save(state);
   if(newlyCompleted){
+    if(typeof RP_RELATION_WIRE !== 'undefined'){
+      try{ RP_RELATION_WIRE.node(state.runId, state.id, nodeId, actorsOf(state.runId, nodeId)); }
+      catch(e){ console.warn('relation node', e); }
+    }
     try{
       var fin = false;
       try{ fin = isFinished(state); }catch(e){ fin = false; }

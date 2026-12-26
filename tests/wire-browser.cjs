@@ -41,6 +41,9 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || '/home/hatch/works
  const repaired=await state();
  assert.equal(repaired.events.at(-1).source.repair_status,'recorded');
  assert.ok(repaired.relations.林黛玉.guard<refused.relations.林黛玉.guard);
+ assert.match(await p.evaluate(()=>relPlayerFeedback(CHAT.runId,CHAT.name,{})),/已记录修复行动/);
+ await p.evaluate(()=>sendChatText('我背叛了你。'));
+ assert.equal((await state()).relations.林黛玉.betrayed,true);
  assert.equal(await p.evaluate(()=>plotMode()),'free');
  console.log('PASS wire browser');
  } finally { await browser.close(); }
