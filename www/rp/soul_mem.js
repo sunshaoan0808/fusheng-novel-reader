@@ -73,25 +73,32 @@ function timeline(card, n){
 }
 
 /* 40. 冲突检测: 两条记忆语义矛盾 (关键词反义) */
-var ANTONYMS = [["喜欢", "讨厌"], ["爱", "恨"], ["活着", "死了"], ["记得", "忘了"], ["是", "不是"]];
-function detectConflicts(card){
-  var lt = _lt(card);
-  if(!lt) return [];
-  var facts = lt.facts || [];
-  var conflicts = [];
-  for(var i = 0; i < facts.length; i++){
-    for(var j = i + 1; j < facts.length; j++){
-      var a = _text(facts[i]), b = _text(facts[j]);
-      for(var k = 0; k < ANTONYMS.length; k++){
-        var w1 = ANTONYMS[k][0], w2 = ANTONYMS[k][1];
-        if((a.indexOf(w1) >= 0 && b.indexOf(w2) >= 0) || (a.indexOf(w2) >= 0 && b.indexOf(w1) >= 0)){
-          /* 主语相同才算冲突 (简化: 都含同一人名) */
-          conflicts.push({a: a.slice(0, 60), b: b.slice(0, 60), words: ANTONYMS[k]});
-          break;
-        }
-      }
-    }
+/* Match complete clauses, not substrings: 不是 contains 是 and 不喜欢 contains 喜欢. */
+function detectConflicts(card, stores){
+  var lt = card && _lt(card), rows = [], conflicts = [];
+  function collect(list,store){
+    (list || []).forEach(function(e){
+      if(!e || e.void || e.pending || e.supersededBy) return;
+      var text = store === 'event3' ? e.state || e.topic || '' : _text(e);
+      String(text).split(/[；。！;\n]/).forEach(function(part){
+        var s=part.replace(/\s/g,'');
+        var m=/^([^，,？?不没未]{0,20}?)(不是|不喜欢|不爱|不记得|不在|喜欢|讨厌|爱|恨|活着|死了|记得|忘了|是|在)([^，,？?]*)$/.exec(s);
+        if(!m || /(?:并非|并不|不是不|不一定|是不是|可不|但是|只是|还是|总是|好像|也许|可能|如果|是否|吗$)/.test(s)) return;
+        if(!m[3] && !/^(活着|死了|记得|忘了|不记得)$/.test(m[2])) return;
+        var verb=m[2], opposite={'不是':'是','不喜欢':'喜欢','讨厌':'喜欢','不爱':'爱','恨':'爱','死了':'活着','忘了':'记得','不记得':'记得','不在':'在'};
+        var key=JSON.stringify([m[1],opposite[verb] || verb,m[3]]);
+        rows.forEach(function(r){
+          if(r.entry !== e && r.key === key && r.negative !== !!opposite[verb])
+            conflicts.push({a:r.text,b:s,words:[r.verb,verb],left:r.entry,right:e});
+        });
+        rows.push({key:key,entry:e,text:s,verb:verb,negative:!!opposite[verb]});
+      });
+    });
   }
+  collect(lt && lt.facts,'facts');
+  var st=stores || lt || card || {};
+  collect(st.profile3,'profile3');
+  collect(st.event3,'event3');
   return conflicts;
 }
 
