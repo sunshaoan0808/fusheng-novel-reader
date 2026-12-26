@@ -189,7 +189,11 @@ try{ o = JSON.parse(m[0]); }catch(e){ return null; }
 var status = _judgeStatus(o);
 if(!status) return null;
 var rawEvidence = String(o.evidence == null ? "" : o.evidence).trim();
+var calibration = typeof RP_CALIBRATION !== 'undefined' ? RP_CALIBRATION :
+  (typeof module !== 'undefined' && module.exports ? require('./calibration.js') : null);
 var evidence = rawEvidence.slice(0, 240);
+if(evidence && calibration && rawEvidence.length < calibration.current.directorMinQuote)
+  return {status:'not_achieved', guard:true};
 var reason = String(o.reason == null ? "" : o.reason).trim().slice(0, 200);
 var entries = transcript && Array.isArray(transcript.entries) ? transcript.entries : [];
 var source = "none", hit = null;

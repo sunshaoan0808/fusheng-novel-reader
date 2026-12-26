@@ -19,11 +19,13 @@ var RP_ENDING_JUDGE = (function(){
     }
     return true;
   }
+  var calibration = typeof RP_CALIBRATION !== 'undefined' ? RP_CALIBRATION :
+    (typeof module !== 'undefined' && module.exports ? require('./calibration.js') : null);
   function validateFindings(proposal, soft, transcript){
     if(!proposal || !Array.isArray(proposal.findings)) return false;
     for(var i=0;i<soft.length;i++){
       var f=proposal.findings.find(function(x){return x && x.conditionIndex===i;});
-      if(!f || f.supported!==true || f.contextValid!==true || typeof f.evidence!=="string" || !f.evidence.trim() || transcript.indexOf(f.evidence) < 0) return false;
+      if(!f || f.supported!==true || f.contextValid!==true || typeof f.evidence!=="string" || !f.evidence.trim() || (calibration && f.evidence.trim().length < calibration.current.anchorMinQuote) || transcript.indexOf(f.evidence) < 0) return false;
     }
     return true;
   }

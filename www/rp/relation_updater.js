@@ -236,10 +236,8 @@
    * story_clock is never inferred from it. Thresholds are adjustable first
    * release values: up to two days is nearly invisible, a week is a small
    * temperature change, and a month can lose at most one stage interval. */
+  var calibration = common ? require('./calibration.js') : root.RP_CALIBRATION;
   var CLOCK_DEFAULTS = {
-    absenceNoImpactMs: 2 * 24 * 60 * 60 * 1000,
-    absenceSoftMs: 7 * 24 * 60 * 60 * 1000,
-    absenceMonthMs: 30 * 24 * 60 * 60 * 1000,
     absenceMoodDelta: {none:0, soft:-6, month:-18, long:-22},
     absenceBaseDelta: {none:0, soft:-2, month:-20, long:-20},
     absenceGuardDelta: {none:0, soft:1, month:3, long:4},
@@ -247,8 +245,13 @@
     absenceBaseDecayCap: 20,
     baseMin: 0, baseMax: 100, moodMin: -100, moodMax: 100
   };
+  function clockDefaults() {
+    var p = copy(CLOCK_DEFAULTS);
+    ['absenceNoImpactMs','absenceSoftMs','absenceMonthMs'].forEach(function(k){p[k]=calibration.current[k];});
+    return p;
+  }
   function clockParams(input) {
-    var p = merge(CLOCK_DEFAULTS, input || {});
+    var p = merge(clockDefaults(), input || {});
     ["absenceNoImpactMs", "absenceSoftMs", "absenceMonthMs", "absenceBaseDecayCap",
       "baseMin", "baseMax", "moodMin", "moodMax"].forEach(function (k) {
       check(finite(p[k]), "invalid clock parameter " + k);
@@ -358,6 +361,6 @@
   }
   var api = {defaults:copy(DEFAULTS), categories:CATEGORIES.slice(), settle:settle, update:settle, apply:settle, regress:regress,
     effective:effective, behaviorGate:behaviorGate, stageIndex:stageIndex,
-    clockDefaults:copy(CLOCK_DEFAULTS), advanceStoryClock:advanceStoryClock, settleAbsence:settleAbsence};
+    get clockDefaults(){return clockDefaults();}, advanceStoryClock:advanceStoryClock, settleAbsence:settleAbsence};
   if (common) module.exports = api; else { root.RP_RELATION_UPDATER = api; root.RP_RELATION_CLOCK = api; }
 })(typeof globalThis !== "undefined" ? globalThis : this);
