@@ -393,6 +393,71 @@ function restoreSaveTrav(s){
   return {ok: true, wl: wlr};
 }
 /* 存档树: parentId 指向存在的存档才算父子, 否则按根节点平铺(兼容旧存档) */
+/* Plot forks use the same scoped snapshots as manual saves. Capture before
+ * sending: the traverse reply itself can already update variables and favor. */
+function plotCheckpoint(){
+  if(CHAT.mode !== 'traverse' || !CHAT.travId || RP_TRAVERSE.get(CHAT.travId)?.mode !== 'plotline') return null;
+  const trav=currentTravSnap(), s=trav?.plotrun;
+  if(!s || !trav.ws || !trav.wl || s.ending?.status==='settled') return null;
+  const relations={};
+  for(const key of ['rp_wire_favor_v1','rp_adjudicate_v1']){
+    const all=JSON.parse(localStorage.getItem(key)||'{}');
+    relations[key]=Object.fromEntries(Object.entries(all).filter(([slot])=>slot.startsWith(s.runId+'|')));
+  }
+  const k=chatHistKey();
+  return cloneSnap({k,trav,relations,runtime:currentSaveRuntimeSnap(),history:getHist(k),mem:currentMemSnap(),plot:getPlot()});
+}
+function plotCheckpoints(){
+  const list=lsParseRaw(lsTextRaw('nd_plot_forks_v1'));
+  return Array.isArray(list)?list:[];
+}
+function forgetPlotCheckpoints(id){
+  const list=plotCheckpoints(), keep=list.filter(x=>x?.trav?.plotrunId!==id);
+  if(keep.length!==list.length) lsWriteRaw('nd_plot_forks_v1',JSON.stringify(keep));
+}
+function storePlotCheckpoint(snap){
+  if(!snap || snap.k!==chatHistKey()) return;
+  const list=[snap,...plotCheckpoints().slice(0,2)];
+  while(list.length){
+    const raw=JSON.stringify(list);
+    if(raw.length<=750000 && lsWriteRaw('nd_plot_forks_v1',raw)) return true;
+    list.pop();
+  }
+  return false;
+}
+function latestPlotCheckpoint(id){
+  return plotCheckpoints().find(x=>x?.k===chatHistKey() && x.trav?.plotrun?.id===id && x.trav.plotrunId===id && x.runtime && x.relations);
+}
+function applyPlotCheckpoint(x){
+  const s=x.trav.plotrun;
+  if(!restoreSaveRuntimeSnap(x.runtime).ok || !restoreWorldlineSnap(x.trav.wl).ok) throw Error('runtime');
+  // Do not call plotrun.save: it merges forward state and advances updatedAt.
+  localStorage.setItem('nd_plotrun_'+s.id,JSON.stringify(s));
+  RP_TRAVERSE.saveState(CHAT.travId,cloneSnap(x.trav.ws));
+  for(const key of ['rp_wire_favor_v1','rp_adjudicate_v1']){
+    const all=JSON.parse(localStorage.getItem(key)||'{}');
+    for(const slot of Object.keys(all)) if(slot.startsWith(s.runId+'|')) delete all[slot];
+    Object.assign(all,x.relations[key]);
+    localStorage.setItem(key,JSON.stringify(all));
+  }
+  if(typeof RP_WIRING!=='undefined') RP_WIRING.refreshPlotRelations(s.runId);
+  saveHist(x.k,cloneSnap(x.history)); restoreSaveMemory(x);
+  if(x.plot==null) localStorage.removeItem(plotKey()); else savePlot(x.plot);
+  if(JSON.stringify(plotCheckpoint())!==JSON.stringify(x)) throw Error('snapshot mismatch');
+}
+function restorePlotCheckpoint(x){
+  const before=plotCheckpoint();
+  if(!before || x?.k!==before.k || x.trav.plotrun.id!==before.trav.plotrun.id || x.trav.plotrun.runId!==before.trav.plotrun.runId) return false;
+  try{
+    applyPlotCheckpoint(x);
+    RP_ENDING_JUDGE.clearCache();
+    return true;
+  }catch(e){
+    console.warn('plot rewind failed',e);
+    try{ applyPlotCheckpoint(before); }catch(err){ console.error('plot rewind rollback failed',err); }
+    return false;
+  }
+}
 function saveTree(){
 const ss = getSaves();
 const byId = {}; ss.forEach(s=>{ byId[s.id] = s; });

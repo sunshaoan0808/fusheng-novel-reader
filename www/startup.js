@@ -43198,7 +43198,11 @@ function save(st){
     try{ lsSet(keyOf(st.id), st); }catch(e){}
   }
 }
-function reset(id){ lsDel(keyOf(id)); }
+function reset(id){
+  lsDel(keyOf(id));
+  if(typeof RP_ENDING_JUDGE !== 'undefined') RP_ENDING_JUDGE.clearCache();
+  if(typeof forgetPlotCheckpoints === 'function') forgetPlotCheckpoints(id);
+}
 function allStates(){
   var out = [];
   try{
@@ -44699,7 +44703,7 @@ var RP_ENDING_FLOW = (function(){
         pool.push(rel);
       }
     }
-    if(o.final || s.endingSkipped?.length) pool.push(defaults[3]);
+    if(o.manual || o.final || s.endingSkipped?.length) pool.push(defaults[3]);
     const state=Object.assign({},s,{completedNodeIds:progress,relations:o.relations});
     const ranked=A.rankAnchors(pool,state).filter(a=>a.evaluation.hardPass && !ids.has(a.id) &&
       (o.final || a.fallback || a.evaluation.hard.total || a.conditions.soft.length) &&
@@ -44707,7 +44711,7 @@ var RP_ENDING_FLOW = (function(){
     let findings=[];
     for(const a of ranked){
       if(a.conditions.soft.length){
-        if(a!==ranked.find(x=>x.conditions.soft.length)) continue;
+        if(o.manual || a!==ranked.find(x=>x.conditions.soft.length)) continue;
         const result=await RP_ENDING_JUDGE.judgeNear([a],state,o.transcript,o);
         if(result.status!=='qualified' || !result.findings.every(f=>safe(f.evidence))) continue;
         findings=result.findings;
@@ -50869,6 +50873,11 @@ var RP_WIRING = (function () {
 
   return {
     /* Snapshot integration only: storage is restored by the save transaction first. */
+    refreshPlotRelations: function (runId) {
+      [favorEngines, ledgers].forEach(function (cache) {
+        cache.forEach(function (_, key) { if (key.startsWith(runId + '|')) cache.delete(key); });
+      });
+    },
     refreshLedgerSnapshots: function (keys) {
       (keys || []).forEach(function (key) { ledgers.delete(key); });
     },
