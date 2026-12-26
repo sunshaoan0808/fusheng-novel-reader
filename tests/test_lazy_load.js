@@ -27,13 +27,14 @@ function makeDom(failSet) {
   return { document, appended };
 }
 
-function boot(failSet) {
+function boot(failSet, extra) {
   const { document, appended } = makeDom(failSet);
   const sb = { console, setTimeout, clearTimeout, Promise, Math, JSON, Object, Array, String, document };
   sb.window = sb;
+  Object.assign(sb, extra || {});
   const ctx = vm.createContext(sb);
   vm.runInContext(fs.readFileSync(path.join(WWW, "rp", "lazy.js"), "utf8"), ctx, { filename: "lazy.js" });
-  return { lazy: sb.RP_LAZY, appended };
+  return { lazy: sb.RP_LAZY, appended, sb };
 }
 
 (async () => {
@@ -68,6 +69,12 @@ function boot(failSet) {
   const afterFail = b.appended.length;
   await b.lazy.ensureGroup("distill").catch(() => {});
   t("L11 失败后重试会重新发起请求", b.appended.length > afterFail);
+
+  // 剧本包动态 run：应由 ensureBooks 装配，不应请求 data/run_distill_*.js
+  const b2 = boot(null, { __DATA__: { runs: {} } });
+  b2.sb.RP_DISTILL_BUILTIN = { ensureBooks(){ b2.sb.__DATA__.runs["distill_pkg_x"] = { run_id: "distill_pkg_x" }; } };
+  await b2.lazy.ensureRun("distill_pkg_x");
+  t("L12 剧本包 run 由 ensureBooks 装配且不发起 404 请求", b2.appended.length === 0 && !!b2.sb.__DATA__.runs["distill_pkg_x"]);
 
   console.log(`lazy_load: ${pass} pass, ${fail} fail`);
   process.exit(fail ? 1 : 0);

@@ -142,6 +142,20 @@ function ensureRun(runId){
   if(!runId || typeof runId !== "string") return Promise.resolve();
   /* 已在 __DATA__.runs 里（首屏自带或已加载过）→ 直接就绪 */
   if(window.__DATA__ && window.__DATA__.runs && window.__DATA__.runs[runId]) return Promise.resolve();
+  /* 剧本包动态书：run 由 RP_DISTILL_BUILTIN.ensureBooks() 在内存里装配，不存在 data/run_distill_*.js。
+   * 进入聊天/配图前先补装配；若穿越装配模块尚未加载，先拉 distillpkg 组再装配，避免 404 红字。 */
+  if(/^distill_/.test(runId)){
+    if(typeof RP_DISTILL_BUILTIN !== "undefined"){
+      try{ RP_DISTILL_BUILTIN.ensureBooks(); }catch(e){}
+      if(window.__DATA__ && window.__DATA__.runs && window.__DATA__.runs[runId]) return Promise.resolve();
+    }
+    return ensureGroup("distillpkg").catch(function(){}).then(function(){
+      if(window.__DATA__ && window.__DATA__.runs && window.__DATA__.runs[runId]) return;
+      try{ if(typeof RP_DISTILL_BUILTIN !== "undefined") RP_DISTILL_BUILTIN.ensureBooks(); }catch(e){}
+      if(window.__DATA__ && window.__DATA__.runs && window.__DATA__.runs[runId]) return;
+      throw new Error("剧本包 run 未装配: " + runId);
+    }).catch(function(e){ runState[runId] = null; throw e; });
+  }
   if(runState[runId]) return runState[runId];
   runState[runId] = loadOne("data/run_" + encodeURIComponent(runId) + ".js")
     .then(function(){
