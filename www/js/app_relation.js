@@ -380,6 +380,21 @@ window.generateRelationChronicle = function () {
   return { ok: true, sparse: false, downloaded: dlOk, fileName: fname, markdown: doc.markdown };
 };
 
+function relDynamicHistoryCard(a){
+  if(typeof AGENT_RELATIONS === "undefined") return "";
+  var dyn = AGENT_RELATIONS.getDyn(a.runId, a.name) || [];
+  if(!dyn.length) return "";
+  return `<div class="card"><h3>关系历史</h3>` + dyn.map(function(d){
+    var history = Array.isArray(d.history) ? d.history : [];
+    return `<div class="alb-fact">${esc(d.a)} → ${esc(d.b)}${d.locked ? " · 已锁定" : ""}<div>${esc(d.summary || "")}</div>`
+      + (history.length ? `<button class="btn ghost" data-rel-a="${esc(d.a)}" data-rel-b="${esc(d.b)}" onclick="relRollback(this)">回滚到上一版（可再次回滚撤销）</button><details><summary>历史 ${history.length} 条</summary>${history.slice().reverse().map(function(h){return `<div>${esc(h.summary || "")} · ${esc(h.type || "")}</div>`;}).join("")}</details>` : `<div class="hint">暂无历史；下一次关系变化时开始记录。</div>`) + `</div>`;
+  }).join("") + `</div>`;
+}
+window.relRollback = function(button){
+  var r = AGENT_RELATIONS.rollbackRelation(REL_ARCHIVE.runId, REL_ARCHIVE.name, button.getAttribute("data-rel-a"), button.getAttribute("data-rel-b"));
+  if(!r.ok){ rpToast(r.err === "save" ? "回滚保存失败，关系未改变。" : "暂无可回滚的关系历史。"); return; }
+  openRelationArchive(REL_ARCHIVE.runId, REL_ARCHIVE.name, REL_ARCHIVE.back);
+};
 function renderRelationArchiveBody(runId, name) {
   /* 详情 Tab 直渲不经 openRelationArchive：同步当前角色，防编年史生成到陈角色身上；
    * back 保留 openRelationArchive 设置的值不冲掉。 */
@@ -403,6 +418,7 @@ function renderRelationArchiveBody(runId, name) {
     + relFavorCard(a)
     + relPromiseCard(a)
     + relExperienceCard(a)
+    + relDynamicHistoryCard(a)
     + relStudyCard(a)
     + `<div class="hint" style="margin-top:12px">${a.hasAny ? "档案会随着聊天、约定和同修继续变厚。" : "刚认识时档案很薄，这是正常的；聊过、约过、一起学过之后，它会自己长。"}</div>`
     + `<div style="height:96px"></div>`;

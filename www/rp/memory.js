@@ -359,6 +359,7 @@ return out;
 }
 function memoryVisibility(entry, perspective){
 if(!entry || entry.deleted || entry.void || entry.status === "deleted") return {ok: false, reason: "deleted"};
+if(entry && entry.supersededBy != null && entry.supersededBy !== "") return {ok: false, reason: "superseded"};
 if(entry.pending || entry.status === "pending") return {ok: false, reason: "pending"};
 var acc = knowledgeAccess(entry, perspective);
 if(!acc.ok) return {ok: false, reason: acc.reason, layer: acc.layer};
@@ -415,7 +416,7 @@ if(!vis.ok) return {ok: false, reason: vis.reason, expression: "暂不提", laye
 var sourceHistory = Array.isArray(opts.history) ? opts.history : null;
 if(entry && entry.src && sourceHistory && sourceStatus(entry, sourceHistory) === "invalid")
   return {ok: false, reason: "source-invalid", expression: "暂不提", layer: vis.layer || "direct", relevance: 0};
-if(entry && (entry.supersededBy != null || entry.replacedBy != null || entry.invalidated === true || entry.obsolete === true))
+if(entry && ((entry.supersededBy != null && entry.supersededBy !== "") || entry.replacedBy != null || entry.invalidated === true || entry.obsolete === true))
   return {ok: false, reason: "superseded", expression: "暂不提", layer: vis.layer || "direct", relevance: 0};
 var status = String(entry && entry.status || "").trim();
 if(entry && (entry.validUntil != null || entry.expiresAt != null)){
@@ -592,7 +593,10 @@ return true;
 /* LeanMem Controlled Writing: 分流输出 profile/event/record; 低信息量周期直接 drop。 */
 function buildAnalysisPrompt3(name, cardHint, st, newMsgs, history){
 st = st || {};
-function valid(arr){ return (arr || []).filter(function(e){ return sourceStatus(e, history) !== "invalid"; }); }
+function valid(arr){
+var view = _apexW() ? RP_APEX.latestOf(arr || []) : (arr || []);
+return view.filter(function(e){ return e && !e.void && (e.supersededBy == null || e.supersededBy === "") && sourceStatus(e, history) !== "invalid"; });
+}
 var prev = {profile: valid(st.profile3), event: valid(st.event3), record: valid(st.record3)};
 return "你是" + name + "的记忆整理者(LeanMem 分流整理)。" + (cardHint ? "人物速写: " + cardHint + "\n" : "") +
 "上次整理后的三库状态(JSON, 已截断):\n" + JSON.stringify(prev).slice(0, 4000) + "\n\n" +
@@ -730,7 +734,8 @@ var m = null, mVoid = false;
 /* APEX: 版本链里同一逻辑 id 有多个版本, 必须从最新版视图匹配;
  * 否则同批第二、三次演化都从最早版本合并, 中间阶段永远丢失 (Q6)。 */
 var e3view = apexW ? RP_APEX.latestOf(e3) : e3;
-for(var i = 0; i < e3view.length; i++){ if(!eventSame(e3view[i], {topic: topic, participants: sf && sf.participants})) continue;
+for(var i = 0; i < e3view.length; i++){ if(e3view[i] && e3view[i].supersededBy != null && e3view[i].supersededBy !== "") continue;
+if(!eventSame(e3view[i], {topic: topic, participants: sf && sf.participants})) continue;
 if(e3Void[e3view[i].id]) mVoid = true; else if(!m) m = e3view[i]; }
 if(!m && mVoid) return; /* 命中作废事件：用户已删，模型重报也不收 */
 if(m){
@@ -1769,6 +1774,32 @@ var o = {}, k;
 for(k in cur) if(["vid", "v", "ts", "supersedes", "void"].indexOf(k) < 0) o[k] = cur[k];
 return o;
 }
+/* 显式替代只写逻辑 id；复制状态，持久化失败不能污染内存缓存。 */
+function supersedeEvent(runId, name, id, replacementId){
+return _setEventReplacement(runId, name, id, replacementId, false);
+}
+function restoreEvent(runId, name, id){
+return _setEventReplacement(runId, name, id, null, true);
+}
+function _setEventReplacement(runId, name, id, replacementId, restoring){
+var current = get(runId, name);
+if(!current || !current.event3) return {ok: false, err: "none"};
+var st = JSON.parse(JSON.stringify(current)), cur = _latestEntry(st, "event3", id);
+if(!cur || cur.void) return {ok: false, err: "none"};
+var target = null;
+if(!restoring){
+target = _latestEntry(st, "event3", replacementId);
+if(!target || target.void || (target.supersededBy != null && target.supersededBy !== "")) return {ok: false, err: "target"};
+if(String(cur.id) === String(target.id)) return {ok: false, err: "self"};
+}
+var payload = _carryPayload(cur);
+payload.supersededBy = restoring ? null : target.id;
+payload.updatedAt = Date.now();
+if(_apexW()) st.event3.push(RP_APEX.appendVersion(st.event3, "e3", cur.id, payload, false));
+else Object.keys(payload).forEach(function(k){ cur[k] = payload[k]; });
+if(!save(runId, name, st)) return {ok: false, err: "save"};
+return {ok: true};
+}
 function editStoreEntry(runId, name, store, id, opt){
 if(!STORE_PREFIX[store]) return {ok: false, err: "store"};
 var st = get(runId, name);
@@ -1877,6 +1908,7 @@ FACT_CATS: FACT_CATS, FACTS_MAX_CHARS: FACTS_MAX_CHARS,
 EVENT_STRUCT_FIELDS: EVENT_STRUCT_FIELDS, REL_FIELDS: REL_FIELDS,
 isFactEntry: isFactEntry, factsOf: factsOf, factsChars: factsChars, getFacts: getFacts,
 addFact: addFact, editFact: editFact, delFact: delFact,
+supersedeEvent: supersedeEvent, restoreEvent: restoreEvent,
 editStoreEntry: editStoreEntry, voidStoreEntry: voidStoreEntry,
 /* 借鉴清单 Tier2 S 级小项 */
 MSG_PIN_MAX: MSG_PIN_MAX, msgPinLimitMsg: msgPinLimitMsg, pinEduText: pinEduText,

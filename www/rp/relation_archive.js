@@ -82,7 +82,7 @@ var RP_RELARCHIVE = (function () {
         out = RP_APEX.latestOf(arr);
       }
     } catch (e) { out = arr; }
-    return out.filter(function (x) { return x && !x.void; });
+    return out.filter(function (x) { return x && !x.void && (x.supersededBy == null || x.supersededBy === ""); });
   }
   function _ts(e) {
     var t = parseInt(e && (e.updatedAt || e.ts || e.at), 10);
