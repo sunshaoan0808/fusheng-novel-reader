@@ -205,7 +205,7 @@ function roleRow(role){
   }).join("");
   return '<div class="field"><label>' + LLM_ROLES.ROLE_NAMES[role] + '</label>'
     + '<div class="modelrow"><select id="lr_p_' + role + '" onchange="LLM_ROLES_UI.roleProvider(\'' + role + '\')">' + provOpts + '</select>'
-    + '<select id="lr_m_' + role + '" onchange="LLM_ROLES_UI.roleApply(\'' + role + '\')">' + modelOpts + '</select></div>'
+    + '<select id="lr_m_' + role + '" onchange="LLM_ROLES_UI.roleApply(\'' + role + '\',true)">' + modelOpts + '</select></div>'
     + '<input id="lr_mc_' + role + '" placeholder="或手动输入模型名" value="' + escHtml(cur && models.indexOf(cur.model) < 0 ? cur.model : "") + '" style="margin-top:6px" onchange="LLM_ROLES_UI.roleApply(\'' + role + '\')">'
     + '</div>';
 }
@@ -293,7 +293,8 @@ return {
     LLM_ROLES.setRole(role, pid || null, model);
     refresh();
   },
-  roleApply: function(role){
+  roleApply: function(role, fromSelect){
+    if(fromSelect) document.getElementById("lr_mc_" + role).value = "";
     var pid = document.getElementById("lr_p_" + role).value;
     var custom = document.getElementById("lr_mc_" + role).value.trim();
     var sel = document.getElementById("lr_m_" + role).value;

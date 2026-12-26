@@ -1583,7 +1583,7 @@ function mergeCommands(){
     RP_COMMANDS.list().forEach(function(c){
       if(!c || !c.id || TOOLS[c.id]) return;
       TOOLS[c.id] = {ro: c.ro ? 1 : 0, desc: c.desc || c.id,
-        args: c.args || "{}", run: c.run, summary: c.summary, _cmd: 1};
+        args: c.args || "{}", run: c.run, summary: c.summary, readReq: c.readReq, _cmd: 1};
       n++;
     });
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }

@@ -243,7 +243,7 @@ function roleRow(s, role){
   return '<div class="field"><label>' + escHtml(ROLE_NAMES[role] || role) + '</label>'
     + '<div class="modelrow">'
     + '<select id="lm_role_c_' + escHtml(role) + '" onchange="LLM_UI.roleConn(\'' + escHtml(role) + '\')">' + opts + '</select>'
-    + '<select id="lm_role_s_' + escHtml(role) + '" onchange="LLM_UI.roleApply(\'' + escHtml(role) + '\')">'
+    + '<select id="lm_role_s_' + escHtml(role) + '" onchange="LLM_UI.roleApply(\'' + escHtml(role) + '\',true)">'
     + '<option value="">（选连接里的模型）</option>' + modelOpts + '</select></div>'
     + '<input id="lm_role_m_' + escHtml(role) + '" placeholder="或手动输入模型名；留空=连接默认" value="' + escHtml(v ? v.model : "") + '" style="margin-top:6px" onchange="LLM_UI.roleApply(\'' + escHtml(role) + '\')">'
     + (role === "tts" ? '<input id="lm_role_v_' + escHtml(role) + '" placeholder="音色，如 alloy" value="' + escHtml(v && v.voice ? v.voice : "") + '" style="margin-top:6px" onchange="LLM_UI.roleApply(\'tts\')">' : "")
@@ -275,7 +275,8 @@ function roleConn(role){
   refresh();
   return !!r;
 }
-function roleApply(role){
+function roleApply(role, fromSelect){
+  if(fromSelect) document.getElementById("lm_role_m_" + role).value = "";
   var x = L(); if(!x) return false;
   var cid = val("lm_role_c_" + role), sel = val("lm_role_s_" + role), custom = String(val("lm_role_m_" + role) || "").trim();
   var model = custom || sel || "";

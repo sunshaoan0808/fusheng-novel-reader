@@ -314,7 +314,9 @@ body.nav-sub:not(.chatmode) #tbback{ display:inline-block; }
 .msgsheet .mpmanual label{ display:block; font-size:calc(12px * var(--fs)); color:var(--ink-faint); margin-bottom:6px; }
 
 /* ===== 6. 小助手入口：聊天页留悬浮球（沉浸态），其它页收进顶栏 ===== */
-body:not(.chatmode) #asst_fab{ display:none; }
+/* 顶栏隐藏的独立页保留助手入口；阅读器收起工具栏时同步隐藏。 */
+body:not(.chatmode):not(.studymode):not(.readermode):not(:has(.chx)) #asst_fab,
+body.readermode.rd-chrome-off #asst_fab{ display:none; }
 #topbar{ position:sticky; }
 #tbasst{ position:absolute; right:12px; top:calc(50% - 22px); width:44px; height:44px; padding:0; border-radius:50%;
   display:inline-flex; align-items:center; justify-content:center; cursor:pointer;

@@ -12980,7 +12980,7 @@ function roleRow(role){
   }).join("");
   return '<div class="field"><label>' + LLM_ROLES.ROLE_NAMES[role] + '</label>'
     + '<div class="modelrow"><select id="lr_p_' + role + '" onchange="LLM_ROLES_UI.roleProvider(\'' + role + '\')">' + provOpts + '</select>'
-    + '<select id="lr_m_' + role + '" onchange="LLM_ROLES_UI.roleApply(\'' + role + '\')">' + modelOpts + '</select></div>'
+    + '<select id="lr_m_' + role + '" onchange="LLM_ROLES_UI.roleApply(\'' + role + '\',true)">' + modelOpts + '</select></div>'
     + '<input id="lr_mc_' + role + '" placeholder="或手动输入模型名" value="' + escHtml(cur && models.indexOf(cur.model) < 0 ? cur.model : "") + '" style="margin-top:6px" onchange="LLM_ROLES_UI.roleApply(\'' + role + '\')">'
     + '</div>';
 }
@@ -13068,7 +13068,8 @@ return {
     LLM_ROLES.setRole(role, pid || null, model);
     refresh();
   },
-  roleApply: function(role){
+  roleApply: function(role, fromSelect){
+    if(fromSelect) document.getElementById("lr_mc_" + role).value = "";
     var pid = document.getElementById("lr_p_" + role).value;
     var custom = document.getElementById("lr_mc_" + role).value.trim();
     var sel = document.getElementById("lr_m_" + role).value;
@@ -13999,7 +14000,12 @@ function syncChat(c){
   return LLM_ROLES.setRole("chat",pid,c.model);
 }
 function config(){ return Object.assign({},read("nd_api_cfg_v1",{}),resolve("chat")); }
-return {resolve:resolve, resolveLegacy:resolveLegacy, syncChat:syncChat, config:config,
+function hasAssistBackup(){
+  var s = v2State();
+  if(s) return !!(s.roles && s.roles.assistBackup);
+  return !!(assigned("assistBackup") || read("nd_api_cfg_v1", {}).asstBackup);
+}
+return {hasAssistBackup:hasAssistBackup, resolve:resolve, resolveLegacy:resolveLegacy, syncChat:syncChat, config:config,
   v2:{KEY:V2_KEY, MODE_KEY:V2_MODE_KEY, SCHEMA:V2_SCHEMA, DEFAULT_MODE:LLM_V2_DEFAULT, MODES:V2_MODES.slice(), ROLES:V2_ROLES.slice(),
     empty:emptyV2, normBase:normBase, validate:validate, normCtx:normCtx, resolve:resolveV2,
     checkI1:checkI1, verifyI1:verifyI1, mode:getMode, state:v2State,
@@ -14348,7 +14354,7 @@ function roleRow(s, role){
   return '<div class="field"><label>' + escHtml(ROLE_NAMES[role] || role) + '</label>'
     + '<div class="modelrow">'
     + '<select id="lm_role_c_' + escHtml(role) + '" onchange="LLM_UI.roleConn(\'' + escHtml(role) + '\')">' + opts + '</select>'
-    + '<select id="lm_role_s_' + escHtml(role) + '" onchange="LLM_UI.roleApply(\'' + escHtml(role) + '\')">'
+    + '<select id="lm_role_s_' + escHtml(role) + '" onchange="LLM_UI.roleApply(\'' + escHtml(role) + '\',true)">'
     + '<option value="">（选连接里的模型）</option>' + modelOpts + '</select></div>'
     + '<input id="lm_role_m_' + escHtml(role) + '" placeholder="或手动输入模型名；留空=连接默认" value="' + escHtml(v ? v.model : "") + '" style="margin-top:6px" onchange="LLM_UI.roleApply(\'' + escHtml(role) + '\')">'
     + (role === "tts" ? '<input id="lm_role_v_' + escHtml(role) + '" placeholder="音色，如 alloy" value="' + escHtml(v && v.voice ? v.voice : "") + '" style="margin-top:6px" onchange="LLM_UI.roleApply(\'tts\')">' : "")
@@ -14380,7 +14386,8 @@ function roleConn(role){
   refresh();
   return !!r;
 }
-function roleApply(role){
+function roleApply(role, fromSelect){
+  if(fromSelect) document.getElementById("lm_role_m_" + role).value = "";
   var x = L(); if(!x) return false;
   var cid = val("lm_role_c_" + role), sel = val("lm_role_s_" + role), custom = String(val("lm_role_m_" + role) || "").trim();
   var model = custom || sel || "";

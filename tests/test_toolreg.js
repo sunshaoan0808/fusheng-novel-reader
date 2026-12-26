@@ -55,6 +55,11 @@ const DANGER = ["plot_abandon", "delete_lorebook_entry", "delete_stage", "chat_d
   delete REG._REG._t_loose; delete REG._REG._t_strict;
 
   /* ---------- 3. 校验 ---------- */
+  const story = REG.get("push_story").params;
+  t("mode 可选枚举", story.properties.mode.enum?.join() === "natural,event" && !story.required.includes("mode"));
+  t("按 index 编辑", REG.validate("chat_edit_message", {index: 1, text: "修改"}).ok);
+  t("拒绝非法 which", !REG.validate("chat_edit_message", {which: "bad", text: "修改"}).ok);
+  t("删除可按 index", REG.validate("chat_delete_message", {index: 1}).ok);
   let v = REG.validate("plan_update", {index: "2", status: "done"});
   t("数字归一 + 通过", v.ok && v.args.index === 2 && v.args.status === "done");
   v = REG.validate("plan_update", {index: "x"});
@@ -203,6 +208,24 @@ const DANGER = ["plot_abandon", "delete_lorebook_entry", "delete_stage", "chat_d
   t("文档清单与注册表同步", chk.status === 0);
   t("文档含 11 条危险名单", DANGER.every(n => doc.indexOf("`" + n + "`") >= 0));
   t("危险工具在文档里标二次确认", /`clear_chat_history`[^\n]*改动单二次确认/.test(doc));
+
+  const req = ["_fixture_read"];
+  CMD.register({id: req[0], ro: 1, run: () => "已读"});
+  CMD.register({id: "_fixture_write", readReq: req, summary: () => "写", run: () => "完成"});
+  t("扩展合并保留必读约束", ASST._tools._fixture_write.readReq === req);
+  REG.define({id: "_fixture_write", perm: "write", summary: () => "写", readReq: req, run: () => "完成"});
+  const legacy = {_fixture_write: {}};
+  REG.bindLegacy(legacy);
+  t("注册表同步必读约束", legacy._fixture_write.readReq === req);
+  async function turn(...ids){
+    return ASST.chat("测试纪律", {key: "k"}, async () => ids.length ?
+      `<tool>{"name":"${ids.shift()}","args":{}}</tool>` : "结束", {}, {shouldStop: () => false});
+  }
+  await turn("_fixture_write");
+  t("未读拦截", !ASST.hasPending() && ASST.getHistory().some(m => /纪律拦截.*_fixture_read/.test(m.content)));
+  ASST.cancelPending();
+  await turn("_fixture_read", "_fixture_write");
+  t("读取后可提交改动单", ASST._pending()?.name === "_fixture_write");
 
   console.log(fail ? ("toolreg FAIL x" + fail) : ("toolreg: " + pass + " pass, 0 fail"));
   process.exit(fail ? 1 : 0);

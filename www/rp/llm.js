@@ -916,7 +916,12 @@ function syncChat(c){
   return LLM_ROLES.setRole("chat",pid,c.model);
 }
 function config(){ return Object.assign({},read("nd_api_cfg_v1",{}),resolve("chat")); }
-return {resolve:resolve, resolveLegacy:resolveLegacy, syncChat:syncChat, config:config,
+function hasAssistBackup(){
+  var s = v2State();
+  if(s) return !!(s.roles && s.roles.assistBackup);
+  return !!(assigned("assistBackup") || read("nd_api_cfg_v1", {}).asstBackup);
+}
+return {hasAssistBackup:hasAssistBackup, resolve:resolve, resolveLegacy:resolveLegacy, syncChat:syncChat, config:config,
   v2:{KEY:V2_KEY, MODE_KEY:V2_MODE_KEY, SCHEMA:V2_SCHEMA, DEFAULT_MODE:LLM_V2_DEFAULT, MODES:V2_MODES.slice(), ROLES:V2_ROLES.slice(),
     empty:emptyV2, normBase:normBase, validate:validate, normCtx:normCtx, resolve:resolveV2,
     checkI1:checkI1, verifyI1:verifyI1, mode:getMode, state:v2State,

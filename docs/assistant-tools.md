@@ -152,7 +152,7 @@ RP_TOOLREG.define({
 | `plot_abandon` | `{runId?:str, plotrunId?:str}` | 危险 | 改动单二次确认 | 放弃当前进行中的剧本进度（删掉这一幕的演出存档：已完成节点、选择、命运骰都会丢；原著与世界卡不动）。不可自动撤销 |
 | `plot_complete_node` | `{nodeId?:str}` | 写 | 改动单一次确认 | 把当前剧情节点标记为完成 |
 | `plot_start` | `{stage:str, runId?:str}` | 写 | 改动单一次确认 | 开演某一幕（新建剧本进度并进入剧情线；已开演的幕改为续演）。stage 给幕序号/id/标题片段 |
-| `push_story` | `{mode:str}` | 写 | 改动单一次确认 | 武装 Push Story, 用户下一条消息后自动推剧情 |
+| `push_story` | `{mode?:natural\|event}` | 写 | 改动单一次确认 | 武装 Push Story, 用户下一条消息后自动推剧情 |
 | `search_foreshadow` | `{keyword?:str, runId?:str}` | 只读 | 无需确认 | 查伏笔: 埋设/回收状态(空关键词=总览) |
 | `set_plot_plan` | `{text:str}` | 写 | 改动单一次确认 | 把商量好的剧情走向钉成计划(后续每轮生成都遵循) |
 
@@ -180,8 +180,8 @@ RP_TOOLREG.define({
 |---|---|---|---|---|
 | `add_quest` | `{text:str}` | 写 | 改动单一次确认 | 给当前聊天记一条任务（RP_BAGQ.addQuest，与行囊页「任务日志」同一事实源，60 字内）；未完成任务会注入对话提示 |
 | `adjust_world_time` | `{minutes:num}` | 写 | 改动单一次确认 | 推进或回拨当前聊天的世界时间（RP_WORLDSIM.adjustTime，与聊天设置页「调整时间」同一入口）：minutes 正数推进、负数回拨，单位分钟；跨天自动换日 |
-| `chat_delete_message` | `{index?:num, which:str}` | 危险 | 改动单二次确认 | 删除一条聊天消息。index 从 0 数；或用 which=last_user\|last_ai |
-| `chat_edit_message` | `{index?:num, which:str, text:str}` | 写 | 改动单一次确认 | 编辑一条聊天消息的文本并写回历史。index 从 0 数；或用 which=last_user\|last_ai。只改文本，不触发重生成 |
+| `chat_delete_message` | `{index?:num, which?:last_user\|last_ai}` | 危险 | 改动单二次确认 | 删除一条聊天消息。index 从 0 数；或用 which=last_user\|last_ai |
+| `chat_edit_message` | `{index?:num, which?:last_user\|last_ai, text:str}` | 写 | 改动单一次确认 | 编辑一条聊天消息的文本并写回历史。index 从 0 数；或用 which=last_user\|last_ai。只改文本，不触发重生成 |
 | `chat_regen` | `{instruction?:str}` | 写 | 改动单一次确认 | 重新生成当前会话（单聊/群聊/穿越）最后一条 AI 回复；用户要求按其思路改写时，必须把具体思路完整放入 instruction（不是发一条新用户消息，也不是只改助手汇报） |
 | `chat_send` | `{text:str}` | 写 | 改动单一次确认 | 把一条用户消息发进当前聊天，走现有发送管线 sendChatText（会触发 AI 回复）。已在某个聊天里就发消息时直接用它，不要先 open_chat |
 | `clear_chat_history` | `{}` | 危险 | 改动单二次确认 | 清空当前聊天的聊天记录，连带清掉这个角色的记忆与动态关系，从头来过（平行存档不动）。不可自动撤销 |

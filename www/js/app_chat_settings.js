@@ -806,7 +806,13 @@ function asstHooks(think){
   function sig(){ return ctrl ? {signal: ctrl.signal} : undefined; }
   function withModel(c, m){ var cc = {}; for(var k in c) cc[k] = c[k]; if(typeof LLM !== "undefined") Object.assign(cc,LLM.resolve(down ? "assistBackup" : "assist")); cc.model = m; return cc; }
   function primaryOf(c){ if(typeof LLM !== "undefined") return LLM.resolve("assist").model; return (c && c.asstModel) || (c && c.model) || ""; }
-  function backupOf(c){ if(typeof LLM !== "undefined") return LLM.resolve("assistBackup").model; return (c && c.asstBackup) || ""; }
+  function backupOf(c){
+    if(typeof LLM !== "undefined" && LLM.hasAssistBackup && !LLM.hasAssistBackup()) return "";
+    var target = typeof LLM !== "undefined" ? LLM.resolve("assistBackup") : {model:c && c.asstBackup};
+    var model = String(target.model || "").trim();
+    return !target.follow && model !== String(primaryOf(c) || "").trim() ? model : "";
+  }
+  function cancelled(e){ return stopped || (e && e.name === "AbortError" && !e.__stalled); }
   function note(c, stalled){ try{ asstSay(stalled ? "主模型长时间无响应，已切换到备用模型（" + backupOf(c) + "）继续。" : "主模型响应异常，已切换到备用模型（" + backupOf(c) + "）继续。", false); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
   /* 卡死看门狗（2026-12-03 晚，评估 Q2 定性后加）：RP_NET 自带 300 秒超时，
    * 主模型沉默卡死时用户要干等 300 秒才轮得到备用。每次调用单独配一个
@@ -847,12 +853,12 @@ function asstHooks(think){
         function(e){ if(settled) return; settled = true; clearTimeout(timer); try{ e.__stalled = stalled || e.__stalled; }catch(_){ console.warn('[fusheng]', _ && _.message || _); } reject(e); });
     });
   }
-  function isEmpty(r){ return !r || ((!r.text || !String(r.text).trim()) && (!r.calls || !r.calls.length)); }
+  function isEmpty(r){ return !r || (emptyText(r.text) && (!r.calls || !r.calls.length)); }
   /* 空答复统一口径（2026-12-03 晚）：三条调用路径都把「回空」视为失败——
    * 有备用先切备用，备用也空（或没备用）就抛 EMPTY_MSG，由 UI 明确提示，
    * 绝不让空文本一路传到面板静默消失。 */
   var EMPTY_MSG = "模型没有返回内容，请重试";
-  function emptyText(r){ return !String(r == null ? "" : r).trim(); }
+  function emptyText(r){ var text = String(r == null ? "" : r).trim(); return !text || text === "(空回复)"; }
   function callChat(c, ms, t){
     var b = backupOf(c), use = (down && b) ? b : primaryOf(c);
     if(typeof LLM !== "undefined") c=Object.assign({},c,LLM.resolve(down && b ? "assistBackup" : "assist"));
@@ -863,7 +869,7 @@ function asstHooks(think){
       if(b && !down && !stopped){ down = true; note(c); return once(b).then(noEmpty); }
       throw new Error(EMPTY_MSG);
     }, function(e){
-      if(stopped) throw e;
+      if(cancelled(e)) throw e;
       if(b && !down){ down = true; note(c, e && e.__stalled); return once(b).then(noEmpty); }
       throw e;
     });
@@ -875,52 +881,33 @@ function asstHooks(think){
     if(typeof LLM !== "undefined") c=Object.assign({},c,LLM.resolve(down && b ? "assistBackup" : "assist"));
     var got = false, gotN = 0;
     var wrap = function(ch){ got = true; gotN++; onChunk(ch); };
-    return attempt(function(sg){
-        return RP_NET.stream(withModel(c, use), ms, {temperature: t, signal: sg ? sg.signal : undefined}, wrap);
-      }, function(){ return gotN; })
-      .then(function(text){
-        if(!got && !String(text || "").trim()){
-          if(b && !down && !stopped){
-            down = true; note(c);
-            return attempt(function(sg){
-              return RP_NET.stream(withModel(c, b), ms, {temperature: t, signal: sg ? sg.signal : undefined}, wrap);
-            }, function(){ return gotN; }).then(function(t2){
-              if(!got && !String(t2 || "").trim()) throw new Error(EMPTY_MSG);
-              return t2;
-            });
-          }
-          throw new Error(EMPTY_MSG);
-        }
+    function once(m){
+      return attempt(function(sg){
+        return RP_NET.stream(withModel(c, m), ms, {temperature: t, signal: sg ? sg.signal : undefined}, wrap);
+      }, function(){ return gotN; }).then(function(text){
+        if(emptyText(text)) throw new Error(EMPTY_MSG);
         return text;
-      }, function(e){
-        if(!got && b && !down && !stopped){
-          down = true; note(c, e && e.__stalled);
-          return attempt(function(sg){
-            return RP_NET.stream(withModel(c, b), ms, {temperature: t, signal: sg ? sg.signal : undefined}, wrap);
-          }, function(){ return gotN; });
-        }
-        throw e;
       });
+    }
+    return once(use).catch(function(e){
+      if(got || !b || down || cancelled(e)) throw e;
+      down = true; note(c, e && e.__stalled);
+      return once(b);
+    });
   }
   function callChatEx(c, ms, t, tools){
     var b = backupOf(c), use = (down && b) ? b : primaryOf(c);
     if(typeof LLM !== "undefined") c=Object.assign({},c,LLM.resolve(down && b ? "assistBackup" : "assist"));
-    return attempt(function(sg){ return RP_NET.completeTools(withModel(c, use), ms, t, tools, sg); }).then(function(r){
-      if(isEmpty(r)){
-        if(b && !down && !stopped){
-          down = true; note(c);
-          return attempt(function(sg){ return RP_NET.completeTools(withModel(c, b), ms, t, tools, sg); }).then(function(r2){
-            if(isEmpty(r2)) throw new Error(EMPTY_MSG);
-            return r2;
-          });
-        }
-        throw new Error(EMPTY_MSG);
-      }
-      return r;
-    }, function(e){
-      if(stopped) throw e;
-      if(b && !down){ down = true; note(c, e && e.__stalled); return attempt(function(sg){ return RP_NET.completeTools(withModel(c, b), ms, t, tools, sg); }); }
-      throw e;
+    function once(m){
+      return attempt(function(sg){ return RP_NET.completeTools(withModel(c, m), ms, t, tools, sg); }).then(function(r){
+        if(isEmpty(r)) throw new Error(EMPTY_MSG);
+        return r;
+      });
+    }
+    return once(use).catch(function(e){
+      if(!b || down || cancelled(e)) throw e;
+      down = true; note(c, e && e.__stalled);
+      return once(b);
     });
   }
   return {onSay: function(t){ asstSay(t, false); },
