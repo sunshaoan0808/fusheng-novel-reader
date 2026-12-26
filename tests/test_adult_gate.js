@@ -89,6 +89,7 @@ const chat = fs.readFileSync(path.join(WWW, 'rp', 'chat.js'), 'utf8');
 const appc = fs.readFileSync(path.join(WWW, 'js', 'app_character.js'), 'utf8');
 t('单聊 prompt 接线 ageGate', prompt.indexOf('ageGate(__adSubj)') >= 0 && prompt.indexOf('buildPromptForHistory(__adCfg.mode, ctx.history || [], __adGate)') >= 0);
 t('穿越 prompt 接线 ageGate', chat.indexOf('ageGate(__adSubjT)') >= 0 && chat.indexOf('buildPromptForHistory(__adCfgT.mode, h, __adGateT)') >= 0);
+t('穿越魂穿主角年龄从角色卡取，避免误降级普通票', chat.indexOf('trav.mode === "soul"') >= 0 && chat.indexOf('RP.findCard(trav.worldId, trav.charName)') >= 0);
 t('面板/点生成接线 ageGate 与 markAdultTicket gate', appc.indexOf('ageGate([') >= 0 && appc.indexOf('markAdultTicket(normalized, adultMode, adultGate)') >= 0 && appc.indexOf('adultPanelBind(card)') >= 0);
 
 console.log(`test_adult_gate: ${pass} passed, ${fail} failed`);

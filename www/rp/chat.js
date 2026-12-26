@@ -3505,6 +3505,11 @@ async function sendTraverse(travId, text, opts){
               var __idtT = RP_TRAVERSE.getIdentity(trav.identityId); if(__idtT) __adSubjT.push(__idtT);
             }
             if(trav && trav.age) __adSubjT.push({ name: trav.charName || "旅人", age: trav.age });
+            /* 魂穿主角：年龄在角色卡 fields 里（如 age_stage=18岁），不能只拿 trav 空字段去门控，
+             * 否则会被判 unknown 把成人票降级为普通票。 */
+            if(trav && trav.mode === "soul" && trav.charName && trav.worldId && typeof RP !== "undefined" && RP.findCard){
+              try{ var __scT = RP.findCard(trav.worldId, trav.charName); if(__scT) __adSubjT.push(__scT); }catch(_e){}
+            }
             if(!__adSubjT.length) __adSubjT.push({ name: (trav && (trav.charName || trav.worldName)) || "穿越角色" });
             if(__adSubjT.length) __adGateT = __ADT.ageGate(__adSubjT);
           }
