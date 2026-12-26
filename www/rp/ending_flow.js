@@ -44,7 +44,7 @@ var RP_ENDING_FLOW = (function(){
         pool.push(rel);
       }
     }
-    if(o.final || s.endingSkipped?.length) pool.push(defaults[3]);
+    if(o.manual || o.final || s.endingSkipped?.length) pool.push(defaults[3]);
     const state=Object.assign({},s,{completedNodeIds:progress,relations:o.relations});
     const ranked=A.rankAnchors(pool,state).filter(a=>a.evaluation.hardPass && !ids.has(a.id) &&
       (o.final || a.fallback || a.evaluation.hard.total || a.conditions.soft.length) &&
@@ -52,7 +52,7 @@ var RP_ENDING_FLOW = (function(){
     let findings=[];
     for(const a of ranked){
       if(a.conditions.soft.length){
-        if(a!==ranked.find(x=>x.conditions.soft.length)) continue;
+        if(o.manual || a!==ranked.find(x=>x.conditions.soft.length)) continue;
         const result=await RP_ENDING_JUDGE.judgeNear([a],state,o.transcript,o);
         if(result.status!=='qualified' || !result.findings.every(f=>safe(f.evidence))) continue;
         findings=result.findings;

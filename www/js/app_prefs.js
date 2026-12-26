@@ -1823,6 +1823,10 @@ function setRelationDifficulty(mode){
   settingsToast("关系难度已保存；后续结算读取新参数，已有关系与底线不变。");
   return true;
 }
+function plotSettingsHTML(){
+  const modes={guide:'主线收敛 · 自动判幕和确认卡',anchor_light:'锚点轻引导 · 只提示，不拉回',free:'自由聊 · 仅手动收束'};
+  return `<div class="setcard"><h3>剧情引导</h3><div class="field"><label for="plot_mode">剧情档位</label><select id="plot_mode" onchange="if(!setPlotMode(this.value)){this.value=plotMode();settingsToast('保存失败')}">${Object.entries(modes).map(([m,label])=>`<option value="${m}" ${plotMode()===m?'selected':''}>${label}</option>`).join('')}</select></div>${settingsInstantHint()}</div>`;
+}
 function relationDifficultySettingsHTML(){
   var mode = getRelationDifficulty().mode;
   return `<div class="setcard" id="relation_difficulty_card"><h3>关系难度</h3>`

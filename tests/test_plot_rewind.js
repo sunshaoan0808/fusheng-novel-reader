@@ -1,6 +1,6 @@
 const {test}=require('node:test'), assert=require('node:assert/strict'), vm=require('vm'), fs=require('fs');
 function setup(){
- const db=new Map(), c=vm.createContext({console,localStorage:{getItem:k=>db.get(k)??null,setItem:(k,v)=>db.set(k,v),removeItem:k=>db.delete(k)},CHAT:{mode:'traverse',travId:'t',runId:'b'},chatHistKey:()=> 'h',getHist:()=>[],saveHist(){},getPlot:()=>null,savePlot(){},RP_TRAVERSE:{get:()=>({mode:'plotline',plotrunId:c.id}),getState:()=>({}),saveState(){}},k:'h',r:{history:[]},__roundAlive:()=>true,__requestFailed:false,cfg:{},h:[]});
+ const db=new Map(), c=vm.createContext({console,localStorage:{getItem:k=>db.get(k)??null,setItem:(k,v)=>db.set(k,v),removeItem:k=>db.delete(k)},CHAT:{mode:'traverse',travId:'t',runId:'b'},chatHistKey:()=> 'h',getHist:()=>[],saveHist(){},getPlot:()=>null,savePlot(){},RP_TRAVERSE:{get:()=>({mode:'plotline',plotrunId:c.id}),getState:()=>({}),saveState(){}},k:'h',r:{history:[]},__roundAlive:()=>true,__plotFork:null,__requestFailed:false,cfg:{},h:[]});
  c.window=c;
  for(const f of ['rp/plotrun','rp/ending_anchor','rp/ending_judge','rp/ending_flow','js/app_saves','js/app_plotline']) vm.runInContext(fs.readFileSync('www/'+f+'.js','utf8'),c);
  const s=c.RP_PLOTRUN.start('b','s'); c.id=s.id; s.currentNodeId='n'; c.RP_PLOTRUN.save(s);

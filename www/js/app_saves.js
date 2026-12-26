@@ -441,7 +441,8 @@ function applyPlotCheckpoint(x){
     localStorage.setItem(key,JSON.stringify(all));
   }
   if(typeof RP_WIRING!=='undefined') RP_WIRING.refreshPlotRelations(s.runId);
-  saveHist(x.k,cloneSnap(x.history)); restoreSaveMemory(x); savePlot(x.plot);
+  saveHist(x.k,cloneSnap(x.history)); restoreSaveMemory(x);
+  if(x.plot==null) localStorage.removeItem(plotKey()); else savePlot(x.plot);
   if(JSON.stringify(plotCheckpoint())!==JSON.stringify(x)) throw Error('snapshot mismatch');
 }
 function restorePlotCheckpoint(x){

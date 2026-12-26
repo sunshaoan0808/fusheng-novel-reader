@@ -238,7 +238,7 @@ const buildAppearTail = ()=>`<div class="setcard"><h3>${icon("type",16)} 字体<
 <div class="setcard"><h3>${icon("image",16)} 全局壁纸</h3>
 <div class="kv">聊天背景默认跟随主题；你上传的图是「自定义壁纸」，在编辑器里选用后才压过主题，存在本机。某个聊天单独设过壁纸的不受影响。</div>
 <div class="btnrow" style="margin-top:8px"><button class="btn ghost" onclick="globalWallpaperEditor()">全局壁纸 / 背景来源</button></div></div>`;
-const buildStoryHTML = ()=> (typeof relationDifficultySettingsHTML === "function" ? relationDifficultySettingsHTML() : "") + `<div class="setcard"><h3>基础</h3>
+const buildStoryHTML = ()=> (typeof plotSettingsHTML==='function'?plotSettingsHTML():'') + (typeof relationDifficultySettingsHTML === "function" ? relationDifficultySettingsHTML() : "") + `<div class="setcard"><h3>基础</h3>
 <div class="field"><label>${icon("user",16)} 我的人设（全局）</label>
 <div class="btnrow"><button class="btn ghost" onclick="personaEditor(null,'settings')">编辑全局人设</button></div>
 <div class="hint" id="persona_sum"></div></div>
@@ -2444,6 +2444,7 @@ async function showTraverseChat(cfg){
   const _comps0 = (typeof RP_TRAVERSE2!=="undefined")? RP_TRAVERSE2.getCompanions(trav.id):[];
   const modeName = _comps0.length? "组团穿越" : RP_TRAVERSE.modeLabel(trav);
   const _plotHud = ((trav.plotrunId && typeof RP_PLOTRUN!=="undefined") ? RP_PLOTRUN.hudHTML(RP_PLOTRUN.load(trav.plotrunId)) : "")
+    + (trav.mode==='plotline' && trav.plotrunId ? '<button class="btn" onclick="manualPlotEnding()">收束当前线</button>' : '')
     + ((typeof plotlineBranchHeaderHTML === "function") ? plotlineBranchHeaderHTML(trav) : "");
   const title = travPlayerName();
   await warmFonts(); /* 先把字体等回来再画历史，避免整页换字重排闪烁 */ if(__navGone()) return;
@@ -2706,7 +2707,7 @@ function travExtraPrompt(travId, userText, autoNext){
   try{
     if(trav.plotrunId && typeof RP_PLOTRUN!=="undefined"){
       const _pst = RP_PLOTRUN.load(trav.plotrunId);
-      if(_pst){ const _blk = RP_PLOTRUN.directorBlock(_pst); if(_blk) parts.push(_blk); }
+      if(_pst && (typeof plotMode!=='function' || plotMode()==='guide')){ const _blk = RP_PLOTRUN.directorBlock(_pst); if(_blk) parts.push(_blk); }
       /* 本幕 absent 硬边界：只被提及/回忆而没有获准正面出场的人，不能被生活日程
        * 擅自安置到书房/街上；该类“去向”提示曾反向诱导模型把缺席人物送上台。 */
       if(_pst && RP_PLOTRUN.absenceNames){

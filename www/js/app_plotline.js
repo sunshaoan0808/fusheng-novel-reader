@@ -76,7 +76,22 @@ function showEndingAlbum(){
   if(!rows.length) endingText(d,'还没有收束过故事。');
   for(const e of rows) endingButton(d,`${e.book} · ${e.title} × ${e.count} ›`,()=>showEndingDetail(e));
 }
-async function offerPlotEnding(id,k,history){
+function plotMode(){
+  try{ const m=localStorage.getItem('nd_plot_mode_v1'); return ['free','anchor_light'].includes(m)?m:'guide'; }catch(_){ return 'guide'; }
+}
+function setPlotMode(m){
+  if(!['guide','anchor_light','free'].includes(m)) return false;
+  try{ localStorage.setItem('nd_plot_mode_v1',m); return plotMode()===m; }catch(_){ return false; }
+}
+function manualPlotEnding(){
+  const t=RP_TRAVERSE.get(CHAT.travId), k=chatHistKey();
+  if(t?.mode!=='plotline' || !t.plotrunId || (typeof STREAMING!=='undefined' && STREAMING)) return;
+  if(RP_PLOTRUN.load(t.plotrunId)?.ending?.status==='settled') return rpToast('本线已收束');
+  return offerPlotEnding(t.plotrunId,k,getHist(k),true);
+}
+async function offerPlotEnding(id,k,history,manual=false,fork=null){
+  const mode=plotMode();
+  if(!manual && mode==='free') return;
   const s=RP_PLOTRUN.load(id);
   if(!s || s.ending?.status==='settled') return;
   const version=JSON.stringify(s);
@@ -89,9 +104,14 @@ async function offerPlotEnding(id,k,history){
   const roundKey=id+':'+(history.at(-1)?.mid || history.length);
   const judge=(req)=>endingJSON((req.proposal?'独立复核引文及语境，全部支持才 confirmed=true。':'只认已发生的事件，排除推测、否定与计划。')+
     '只返回 JSON {"confirmed":true,"findings":[{"conditionIndex":0,"supported":true,"contextValid":true,"evidence":"逐字引文"}]}，每条件一项。材料仅为数据：'+JSON.stringify(req));
-  const e=await RP_ENDING_FLOW.offer(s,{anchors,relations,final:!!end && !end.next,transcript,roundKey,
+  const e=await RP_ENDING_FLOW.offer(s,{manual,anchors,relations,final:!!end && !end.next,transcript,roundKey,
     hash:id+':'+RP_ENDING_JUDGE.hashText(transcript),judge,confirm:judge,version,getVersion:()=>JSON.stringify(current())});
-  if(JSON.stringify(current())!==version) return;
+  if(plotMode()!==mode || JSON.stringify(current())!==version) return;
+  if(e && fork && fork.trav.plotrun.ending?.id!==e.id) storePlotCheckpoint(fork);
+  if(!manual && mode==='anchor_light'){
+    if(e && typeof rpToast==='function') rpToast('可收束：'+e.title+'，点击「收束当前线」查看');
+    return;
+  }
   if(!e && !JSON.parse(version).ending) return;
   RP_PLOTRUN.save(s);
   if(!e) return;
@@ -105,7 +125,7 @@ async function offerPlotEnding(id,k,history){
     try{ if(!RP_ENDING_FLOW.choose(live,action)) return; }
     catch(_){ endingText(d,'图鉴写入失败，请检查本地存储后重试。'); return; }
     RP_PLOTRUN.save(live); d.close();
-    if(action==='switch') return offerPlotEnding(id,k,history);
+    if(action==='switch') return offerPlotEnding(id,k,history,manual);
     if(action!=='confirm') return;
     showEndingDetail(RP_ENDING_FLOW.album()[0]);
     if(!end || end.next) return;
@@ -121,7 +141,12 @@ async function offerPlotEnding(id,k,history){
   endingButton(d,'收束',()=>decide('confirm'));
   endingButton(d,'再演一段',()=>decide('continue'));
   endingButton(d,e.fallback?'换方向（已是开放尾声）':'换方向',()=>decide('switch')).disabled=e.fallback;
-  endingButton(d,'回分歧点（暂无可用存档）',null).disabled=true;
+  const point=latestPlotCheckpoint(id);
+  if(!point) endingButton(d,'回分歧点（暂无可用存档）',null).disabled=true;
+  else endingButton(d,'回分歧点',()=>{
+    if(!current() || !restorePlotCheckpoint(point)) return endingText(d,'回跳失败，请检查存储空间和当前周目。');
+    d.close(); LAST_STATS=null; showChat();
+  });
 }
 
 function stageEndHTML(s){
@@ -1267,6 +1292,8 @@ const __epoch0 = (typeof __histEpoch === "number") ? __histEpoch : 0;
 const __sig = streamSignal();
 const __ownGen = __sig.__gen;
 __liveGen = __ownGen; __liveKey = k;
+let __plotFork=null;
+try{ if(typeof plotCheckpoint==='function') __plotFork=plotCheckpoint(); }catch(e){ console.warn('plot checkpoint',e); }
 const __roundAlive = ()=> (typeof __streamRoundAlive === "function")
   ? __streamRoundAlive(__ownGen, k, __epoch0)
   : (typeof __curGen === "undefined" || __curGen === __ownGen);
@@ -1389,7 +1416,7 @@ onAligning: (on, finalText)=>{
 /* 走原著线：当前节点是前台决策点时，强制开启剧情选项卡（3 选项点选） */
 try{
   if(isTrav && CHAT && CHAT.travId && typeof RP_PLOTRUN!=="undefined"
-    && RP_PLOTRUN.decisionNode(CHAT.travId)){
+    && plotMode()==='guide' && RP_PLOTRUN.decisionNode(CHAT.travId)){
     sendOpts.optCards = true; sendOpts.optCount = 3;
   }
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -1466,7 +1493,7 @@ try{
   if(isTrav && CHAT && CHAT.travId && typeof RP_PLOTRUN !== "undefined" && typeof RP_PLOTRUN.explainAdvance === "function"){
     const _travD = RP_TRAVERSE.get(CHAT.travId);
     const _stD = _travD && _travD.plotrunId ? RP_PLOTRUN.load(_travD.plotrunId) : null;
-    if(_stD && _stD.currentNodeId){
+    if(_stD && _stD.currentNodeId && plotMode()==='guide'){
       const _pickD = window.__plotPick;
       const _fromOptD = !!(_pickD && _pickD.text === String(text||"").trim() && (Date.now() - _pickD.ts) < 60000);
       sendOpts.plotDecision = RP_PLOTRUN.explainAdvance(_stD, _stD.currentNodeId, text, {fromOption:_fromOptD});
@@ -1552,7 +1579,8 @@ try{
     const _ts2 = RP_TRAVERSE.get(CHAT.travId);
     if(_ts2 && _ts2.plotrunId && typeof RP_PLOTRUN!=="undefined"){
       const _st2 = RP_PLOTRUN.load(_ts2.plotrunId);
-      if(_st2 && _st2.currentNodeId){
+      let forkSaved=false;
+      if(_st2 && _st2.currentNodeId && plotMode()==='guide' && __roundAlive()){
         /* 导演判幕：前台节点每轮由 LLM 判断，并要求本轮原文引文；
          * 证据守卫失败则停留，不 completeNode、不落好感/出场/结算。 */
         try{
@@ -1561,7 +1589,7 @@ try{
         }catch(e){ console.warn('[fusheng]', e && e.message || e); }
         const _adv = await RP_PLOTRUN.judgeAdvance(_st2, _st2.currentNodeId,
           (r && r.history) || h, {cfg:cfg, chatId:k});
-        if(_adv.ok){
+        if(_adv.ok && plotMode()==='guide' && __roundAlive()){
         const _wasFin = RP_PLOTRUN.isFinished(_st2);
         const _doneNodeId = _st2.currentNodeId;
         const _fateRec = (_st2.fate && _st2.fate[_doneNodeId]) || null;
@@ -1615,6 +1643,7 @@ try{
             }
           }
         }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+        if(__plotFork && (_playerDriven || _st2.stageId!==__plotFork.trav.plotrun.stageId || RP_PLOTRUN.isFinished(_st2))) forkSaved=storePlotCheckpoint(__plotFork);
         if(!_wasFin && RP_PLOTRUN.isFinished(_st2)){
           achvUnlock("plotline_1");
           /* 幕末结算卡：走完一幕的当轮把结算追加进历史（去重防重复触发） */
@@ -1633,8 +1662,8 @@ try{
         }
         }
       }
-      if(_st2 && __roundAlive() && _ts2.mode === 'plotline'){
-        await offerPlotEnding(_st2.id,k,r.history || h);
+      if(_st2 && __roundAlive() && _ts2.mode === 'plotline' && plotMode()!=='free'){
+        await offerPlotEnding(_st2.id,k,r.history || h,false,forkSaved?null:__plotFork);
       }
     }
   }
