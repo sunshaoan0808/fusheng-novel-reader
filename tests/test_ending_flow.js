@@ -34,7 +34,7 @@ test('broken facts excluded from prompt and fallback, keep valid ledger and rela
   const s=run('f'); s.branch={active:true,brokenAnchors:[{refId:'bad',label:'旧婚约'}],invalidatedEventIds:['lost']};
   s.narrativeLedger={events:['bad','lost','ok'].map(id=>({status:'achieved',event_id:id,target_id:id,evidence_spans:[{quote:id==='ok'?'渡江':'旧婚约'}]}))};
   await E.offer(s,{final:true,relations:[{name:'甲',favor:60}]}); E.choose(s,'confirm');
-  for(const text of [E.prompt(s.ending),E.fallback(s.ending)]){
+  for(const text of [E.chapterPrompt(s.ending),E.fallback(s.ending)]){
     assert.doesNotMatch(text,/旧婚约|bad|lost/); assert.match(text,/渡江/); assert.match(text,/甲/);
   }
 });
@@ -42,7 +42,7 @@ test('empty skeleton does not qualify early; confirmed soft evidence is bounded'
   const s=run('soft'); await E.offer(s,{anchors:[{id:'empty',direction:'canon'}]}); assert.ok(!s.ending);
   const answer={confirmed:true,findings:[{conditionIndex:0,supported:true,contextValid:true,evidence:'已渡江'}]};
   await E.offer(s,{anchors:[{id:'river',conditions:{soft:[{type:'text',text:'渡江'}]}}],transcript:'已渡江',judge:async()=>answer,confirm:async()=>answer});
-  assert.equal(s.ending.status,'qualified'); assert.equal(E.prompt(s.ending),''); E.choose(s,'confirm');
+  assert.equal(s.ending.status,'qualified'); assert.equal(E.chapterPrompt(s.ending),''); E.choose(s,'confirm');
   assert.match(E.fallback(s.ending,['伪造']),/已渡江/); assert.doesNotMatch(E.fallback(s.ending,['伪造']),/伪造/);
 });
 test('only one soft candidate, no implicit approval',async()=>{

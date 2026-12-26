@@ -83,7 +83,7 @@ var RP_ENDING_FLOW = (function(){
     return true;
   }
   // Constrain generation to extractive montage: model cannot insert new facts.
-  function prompt(e){
+  function chapterPrompt(e){
     if(e.status!=='settled') return '';
     return '仅按本分支已结算事实编排终章，排除 brokenAnchors 和失效事件，禁止补写原著。只返回按叙事顺序排列的事实下标 JSON 数组（从0开始）：'+JSON.stringify(e.facts);
   }
@@ -93,6 +93,6 @@ var RP_ENDING_FLOW = (function(){
     const valid=Array.isArray(order) && order.length===lines.length && new Set(order).size===lines.length && order.every(i=>Number.isInteger(i)&&i>=0&&i<lines.length);
     return ['终章 · '+e.title,...(valid?order.map(i=>lines[i]):lines),'这一程，到这里收笔。'].join('\n\n');
   }
-  return {offer,choose,album,prompt,fallback};
+  return {offer,choose,album,chapterPrompt,fallback};
 })();
 if(typeof module!=='undefined' && module.exports) module.exports=RP_ENDING_FLOW;

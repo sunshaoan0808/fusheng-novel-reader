@@ -66,7 +66,7 @@ function showEndingDetail(e){
   endingText(d,`${e.book} · ${e.direction} · 达成 ${e.count} 次\n最近周目 ${e.playthrough} · ${new Date(e.time).toLocaleString()}`);
   const p=endingText(d,RP_ENDING_FLOW.fallback(e));
   if(e.facts.length>1) endingButton(d,'生成终章',async()=>{
-    try{ p.textContent=RP_ENDING_FLOW.fallback(e,await endingJSON(RP_ENDING_FLOW.prompt(e))); }
+    try{ p.textContent=RP_ENDING_FLOW.fallback(e,await endingJSON(RP_ENDING_FLOW.chapterPrompt(e))); }
     catch(_){ p.textContent=RP_ENDING_FLOW.fallback(e); }
   });
 }
@@ -111,7 +111,7 @@ async function offerPlotEnding(id,k,history){
     if(!end || end.next) return;
     const summary=RP_PLOTRUN.bookEnding(s.runId);
     if(!summary) return;
-    achvUnlock('plotline_all');
+    achvUnlock("plotline_all");
     const book=(window.__DATA__?.index || []).find(x=>x.run_id===s.runId);
     RP_PLOTRUN.recordNgPlus(s.runId,summary,book?.novel || '');
     const hh=getHist(k);
