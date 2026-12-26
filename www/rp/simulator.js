@@ -210,7 +210,6 @@ async function run({book,fields,field,seed=73,model='rules',director,progress=()
 }
 function summary(t){
   const first=t.points.find(p=>p.diff);
-  const last=t.points.at(-1);
   const fork=t.points.find(p=>p.baseline.branch?.taken!==p.variant.branch?.taken);
   const result=first?`首次行动差异 ${first.id}：${first.variant.action}`:'本次改动未穿透到可观察因果';
   const chain=fork?`状态分叉 ${fork.id}：原著 ${fork.baseline.event} / 变体 ${fork.variant.event}\n原因：原著 ${fork.baseline.branch.reason} / 变体 ${fork.variant.branch.reason}`:'未出现状态分叉';
@@ -292,14 +291,19 @@ function open(book,cards){
     if(llmCalls) add('p',`导演一致 ${t.batches.filter(b=>b.accepted).length}/${t.batches.length} 批；异常或异议保留规则判断。`);
     add('button','再改一个变量',choose);
     add('button','回到本次改动前',start);
-    const last=t.points.at(-1);
-    last?.baseline.anchors.forEach((a,i)=>add('p',`锚点 ${i+1}：${Math.round(a.hard.progress*100)}% / ${Math.round(last.variant.anchors[i].hard.progress*100)}%`));
+    const endings=t.terminal;
+    if(endings){
+      add('p',`终局走向对照 · ${endings.kind}\n原著 ${endings.baseline.direction} / 变体 ${endings.variant.direction}`);
+      endings.baseline.anchors.forEach((a,i)=>add('p',`锚点 ${a.id}：${Math.round(a.hard.progress*100)}% / ${Math.round(endings.variant.anchors[i].hard.progress*100)}%`));
+      add('p',`终局状态 · 原著 ${JSON.stringify(endings.baseline.state)} / 变体 ${JSON.stringify(endings.variant.state)}`);
+      if(endings.variant.checks.length) add('p',`走向阈值：${endings.variant.checks.map(c=>`${c.path} ${c.op} ${c.value}`).join('；')}`);
+    }
     for(const p of t.points){
-      if(config===qingan){
-        add('p',`${p.id} · ${p.evidence.join('、')} · ${p.title}\n${p.baseline.action} / ${p.variant.action} · 累计行动差 +${p.diff}`);
-        continue;
+      add('p',`${p.id} · ${p.evidence.join('、')} · ${p.title}\n事件：${p.baseline.event||p.title} / ${p.variant.event||p.title}\n行动：${p.baseline.action} / ${p.variant.action}\n状态：${JSON.stringify(p.baseline.after)} / ${JSON.stringify(p.variant.after)}`);
+      if(p.baseline.branch) add('p',`节点门：原著 ${p.baseline.branch.reason} / 变体 ${p.variant.branch.reason}`);
+      if(p.baseline.reaction){
+        add('p',`对方反应：${p.baseline.reaction.actor}\n${p.baseline.reaction.label} / ${p.variant.reaction.label}\n反应状态增量：${JSON.stringify(p.baseline.reaction.delta)} / ${JSON.stringify(p.variant.reaction.delta)}\n${p.variant.reaction.source}`);
       }
-      add('p',`${p.id} · ${p.evidence.join('、')}\n${p.baseline.action} / ${p.variant.action} · 澄清差 +${p.diff}\n未解分歧 ${p.baseline.after.unresolved} / ${p.variant.after.unresolved} · 信任 ${p.baseline.after.trust} / ${p.variant.after.trust}`);
     }
   }
   start();dialog.showModal();
