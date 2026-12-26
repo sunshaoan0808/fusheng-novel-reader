@@ -60,6 +60,14 @@ async function main(){
   const confirmRaced=await confirming;
   assert.strictEqual(confirmRaced.reason,"stale-state");
 
+  let roundCalls=0;
+  const roundOpts={roundKey:"round-1",judge:async()=>{roundCalls++;return proposal;},confirm:async()=>({confirmed:true,findings:proposal.findings})};
+  const roundFirst=await J.judgeNear([anchors[1]],state,text,{...roundOpts,hash:"round-h1"});
+  const roundSecond=await J.judgeNear([anchors[1]],state,text,{...roundOpts,hash:"round-h2"});
+  assert.strictEqual(roundFirst.status,"qualified");
+  assert.strictEqual(roundSecond.reason,"duplicate-round");
+  assert.strictEqual(roundCalls,1);
+
   const mutableState = {completedNodeIds:["n1"], flags:{ready:true}};
   let stateRelease;
   const stateRace = J.judgeNear([anchors[1]],mutableState,text,{hash:"state-race",judge:()=>new Promise(r=>{stateRelease=r;}),confirm:async()=>({confirmed:true,findings:proposal.findings})});
@@ -68,6 +76,6 @@ async function main(){
   stateRelease(proposal);
   const stateRaced = await stateRace;
   assert.strictEqual(stateRaced.reason,"stale-state");
-  console.log("ending_judge: 9 pass");
+  console.log("ending_judge: 10 pass");
 }
 main().catch(e=>{console.error(e);process.exitCode=1;});

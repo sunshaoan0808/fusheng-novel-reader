@@ -44566,6 +44566,7 @@ if(typeof module !== "undefined" && module.exports) module.exports = RP_ENDING_A
 var RP_ENDING_JUDGE = (function(){
   "use strict";
   var cache = Object.create(null);
+  var roundCache = Object.create(null);
   function arr(v){ return Array.isArray(v) ? v : []; }
   function hashText(text){
     var s = String(text == null ? "" : text), h = 2166136261;
@@ -44603,7 +44604,10 @@ var RP_ENDING_JUDGE = (function(){
     }
     if(!anchor) return result("no-near-anchor", {hash:hash});
     if(cache[hash]) return result("duplicate-hash", {hash:hash});
+    var roundKey=opts.roundKey == null ? "" : String(opts.roundKey);
+    if(roundKey && roundCache[roundKey]) return result("duplicate-round", {hash:hash,roundKey:roundKey});
     cache[hash]=true;
+    if(roundKey) roundCache[roundKey]=true;
     var soft=arr(anchor.conditions.soft), version=opts.version;
     var stateStamp;
     try{ stateStamp=JSON.stringify(state); }catch(e){ stateStamp=null; }
@@ -44628,7 +44632,7 @@ var RP_ENDING_JUDGE = (function(){
     if(!finalEval.hardPass) return result("hard-condition-changed", {hash:hash,anchorId:anchor.id});
     return {status:"qualified",reason:"confirmed",hash:hash,anchorId:anchor.id,findings:proposal.findings.slice(),evaluation:finalEval};
   }
-  function clearCache(){ cache=Object.create(null); }
+  function clearCache(){ cache=Object.create(null); roundCache=Object.create(null); }
   return {hashText:hashText,judgeNear:judgeNear,clearCache:clearCache};
 })();
 if(typeof window!=="undefined") window.RP_ENDING_JUDGE=RP_ENDING_JUDGE;
