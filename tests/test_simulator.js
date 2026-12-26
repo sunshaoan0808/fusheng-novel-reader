@@ -23,6 +23,13 @@ test('real canon, single token, deterministic independent branches',async()=>{
   await assert.rejects(run({field:'moral_bottom_line'}));
   await assert.rejects(run({field:['core_traits','values']}));
 });
+test('earlier clarification changes later mutual trust, not just the count',async()=>{
+  const t=await run();
+  const p=t.points.find(x=>x.id==='event-e504');
+  assert.ok(p.variant.before.unresolved<p.baseline.before.unresolved);
+  assert.ok(p.variant.after.trust>p.baseline.after.trust);
+  assert.ok(p.variant.rules.includes('知己回应'));
+});
 test('gates, compression, forced points, anchor and honest null result',async()=>{
   const nodes=[{id:'x',execution:'background'}, {id:'y',execution:'background',dependsOn:['x'],relationship:true},
     {...book.nodes[343],actorIds:[]},{...book.nodes[394],conditions:[false],dependsOn:[]},

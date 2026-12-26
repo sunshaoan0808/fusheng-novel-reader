@@ -28,10 +28,19 @@ function step(input,state,n,rule,decision,anchors,candidates){
   const hit=decision && rule.affected_nodes.includes(n.id) && input.fields[rule.field].split('；').includes(rule.after);
   const action=hit ? rule.behavior_rules[0].action : candidates[0];
   const before=copy(state);
-  // Index measures opportunities taken to clarify, not real favor or an ending score.
+  const rules=hit?[rule.field]:[];
   if(hit) state.clarity++;
+  if(ids([343,394,403,435,457,1019,1329]).includes(n.id)){
+    state.unresolved+=hit?0:1;
+    rules.push('未澄清分歧');
+  }
+  if(n.id==='event-e504'){
+    // Acknowledging a confidant repairs one point per previously clarified dispute.
+    state.trust+=5-state.unresolved;
+    rules.push('知己回应');
+  }
   const after=copy(state);
-  return {before,after,candidates:[...candidates],action,rules:hit?[rule.field]:[],source:hit?'实验规则':'原著路径',
+  return {before,after,candidates:[...candidates],action,rules,source:hit?'实验规则':'原著路径',
     anchors:anchors.map(a=>judge.evaluateAnchor(a,{...after,completedNodeIds:input.completedNodeIds}))};
 }
 async function review(trace,director,progress){
@@ -63,7 +72,7 @@ async function run({book,fields,field,seed=73,model='rules',director,progress=()
   const words=fields[field]?.split('；')||[];
   if(!rule || words.filter(w=>w===rule.before).length!==1 || words.includes(rule.after)) throw Error('原著词条不匹配');
   const anchors=(book.anchors||[]).filter(a=>a?.conditions && ['hardAll','hardAny','hardNone'].some(k=>a.conditions[k]?.length));
-  const base={version:fingerprint(JSON.stringify(book)),seed,model,initial:{clarity:0},fields:copy(fields)};
+  const base={version:fingerprint(JSON.stringify(book)),seed,model,initial:{clarity:0,unresolved:0,trust:0},fields:copy(fields)};
   const variant=copy(base);
   words[words.indexOf(rule.before)]=rule.after;
   variant.fields[field]=words.join('；');
@@ -100,7 +109,7 @@ function summary(t){
   const first=t.points.find(p=>p.diff);
   const last=t.points.at(-1);
   const result=first?`首次分叉 ${first.id}：${first.variant.action}`:'本次改动未穿透到可观察因果';
-  return `${t.overlay.before} → ${t.overlay.after} · ${result}\n蓝图完成 ${t.completed}/${t.total}（压缩 ${t.compressed}）\n宝黛额外澄清次数 · 原著 0 / 变体 ${last?.diff||0} · 未改变原著事件顺序\n${t.overlay.confidence}`;
+  return `${t.overlay.before} → ${t.overlay.after} · ${result}\n蓝图完成 ${t.completed}/${t.total}（压缩 ${t.compressed}）\n宝黛额外澄清次数 · 原著 0 / 变体 ${last?.diff||0} · 未改变原著事件顺序\n宝黛信任增量（实验分） ${last?.baseline.after.trust||0} / ${last?.variant.after.trust||0}\n${t.overlay.confidence}`;
 }
 function open(book,cards){
   const fields=cards.find(c=>c.name==='林黛玉').fields;
@@ -178,7 +187,7 @@ function open(book,cards){
     const last=t.points.at(-1);
     last?.baseline.anchors.forEach((a,i)=>add('p',`锚点 ${i+1}：${Math.round(a.hard.progress*100)}% / ${Math.round(last.variant.anchors[i].hard.progress*100)}%`));
     for(const p of t.points){
-      add('p',`${p.id} · ${p.evidence.join('、')}\n${p.baseline.action} / ${p.variant.action} · 澄清差 +${p.diff}`);
+      add('p',`${p.id} · ${p.evidence.join('、')}\n${p.baseline.action} / ${p.variant.action} · 澄清差 +${p.diff}\n未解分歧 ${p.baseline.after.unresolved} / ${p.variant.after.unresolved} · 信任 ${p.baseline.after.trust} / ${p.variant.after.trust}`);
     }
   }
   start();dialog.showModal();
