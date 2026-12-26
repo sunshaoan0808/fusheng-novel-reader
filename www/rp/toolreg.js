@@ -200,6 +200,7 @@ function syncOne(id){
     var t = obj[id];
     if(!t) return;
     t.perm = d.perm; t.confirm = d.confirm; t.params = d.params; t.cat = d.cat;
+    if(d.readReq) t.readReq = d.readReq;
     /* 旧引擎只认 ro 标志：read ⇒ ro=1；write/danger ⇒ ro=0（走改动单） */
     if(d.perm === "read"){ if(!t.ask && !t.plan) t.ro = 1; }
     else t.ro = 0;
