@@ -27,7 +27,7 @@ function getDyn(runId, cardName){
   return RP_SCOPE.read(keyOf(runId, cardName), legacyKeyOf(runId, cardName));
 }
 function setDyn(runId, cardName, arr){
-  try{ RP_SCOPE.write(keyOf(runId, cardName), arr); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{ return RP_SCOPE.write(keyOf(runId, cardName), arr) !== false; }catch(e){ console.warn('[fusheng]', e && e.message || e); return false; }
 }
 
 /* 合并：动态层覆盖静态层 */
@@ -201,6 +201,24 @@ function setEnabled(on){
 }
 
 /* 受限关系变更提议入口：校验锁定(read) + 证据 + 数值幅度/范围(restricted-write)并留痕 */
+function relationSnapshot(item){
+  var out = {};
+  Object.keys(item).forEach(function(k){ if(k !== "history" && k !== "locked" && k !== "a" && k !== "b") out[k] = item[k]; });
+  return JSON.parse(JSON.stringify(out));
+}
+/* 交换当前与上一版：再次回滚可以撤销回滚；不触碰人物对与用户锁。 */
+function rollbackRelation(runId, cardName, a, b){
+  var dyn = JSON.parse(JSON.stringify(getDyn(runId, cardName)));
+  var item = dyn.find(function(d){ return relKey(d.a, d.b) === relKey(a, b); });
+  if(!item || !Array.isArray(item.history) || !item.history.length) return {ok:false, err:"history"};
+  var previous = item.history.pop(), current = relationSnapshot(item);
+  Object.keys(item).forEach(function(k){ if(k !== "history" && k !== "locked" && k !== "a" && k !== "b") delete item[k]; });
+  Object.keys(previous).forEach(function(k){ if(k !== "history" && k !== "locked" && k !== "a" && k !== "b") item[k] = previous[k]; });
+  item.history.push(current);
+  item.history = item.history.slice(-10);
+  if(!setDyn(runId, cardName, dyn)) return {ok:false, err:"save"};
+  return {ok:true};
+}
 function proposeChange(runId, cardName, proposal, opts){
   proposal = proposal || {};
   opts = opts || {};
@@ -270,6 +288,7 @@ function proposeChange(runId, cardName, proposal, opts){
     values[field] = checked.acceptedValue;
   }
   if(existing){
+    existing.history = (Array.isArray(existing.history) ? existing.history : []).concat([relationSnapshot(existing)]).slice(-10);
     existing.summary = summary;
     existing.type = proposal.type || existing.type;
     existing.evidence = evidence;
@@ -286,7 +305,7 @@ function proposeChange(runId, cardName, proposal, opts){
   if(proposal.knowledge) finalItem.knowledge = JSON.parse(JSON.stringify(proposal.knowledge));
   finalItem.eventId = eventId;
   if(proposal.goal) finalItem.goal = {text:String(proposal.goal.text || proposal.goal).slice(0, 100), status:"open", updatedAt:Date.now()};
-  setDyn(runId, cardName, dyn);
+  if(!setDyn(runId, cardName, dyn)) return {ok:false, err:"save", reason:"save-failed"};
   ensureGoal(runId, cardName, a, b);
   var rec = adj && adj.recordAudit ? adj.recordAudit({scope:scope, channel:"relations", path:path,
     access:"restricted-write", decision:"accepted", reason:"accepted", current:null, proposed:proposal,
@@ -299,6 +318,7 @@ return {
   setDyn: setDyn, /* P1-9: 回溯时恢复动态关系快照 */
   merged: merged,
   detectChanges: detectChanges,
+  rollbackRelation: rollbackRelation,
   proposeChange: proposeChange,
   ensureGoal: ensureGoal,
   updateGoal: updateGoal,

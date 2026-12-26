@@ -230,6 +230,7 @@ return `<div class="alb-fact">· ${esc((e.t_anchor?e.t_anchor+" ":"")+(e.topic||
 + ` <span class="badge">${kind}</span>${sourceBadge(e)}`
 + (e.perm?` <span class="badge warn">${icon("pin",12)} 永久</span>`:"")
 + `${(e.merged||0)>1?` <span class="badge">合并×${e.merged}</span>`:""}${(e.v||1)>1?` <span class="badge">v${e.v}</span>`:""}`
++ (e.supersededBy != null && e.supersededBy !== "" ? ` <span class="badge warn">已替代 · ${esc(String(e.supersededBy))}</span><button class="btn ghost" onclick="eventRestore(${jq(e.id)})">恢复</button>` : `<button class="btn ghost" onclick="eventSupersedeForm(${jq(e.id)})">替代旧条目</button>`)
 + `<div class="btnrow" style="margin-top:6px"><button class="btn ghost" onclick="toggleEventPerm(${jq(e.id)})">${e.perm?"取消永久":"设为永久"}</button><button class="btn ghost" onclick="storeForm('event3',${jq(e.id)})">编辑</button><button class="btn danger" onclick="storeDel('event3',${jq(e.id)})">删除</button></div></div>`
 + apexHist(st.event3,e.id,x=>(x.t_anchor?x.t_anchor+" ":"")+(x.topic||"")+(x.state?" —— "+x.state:""));
 };
@@ -403,6 +404,25 @@ renderAlbum();
 };
 /* 三库条目编辑/作废（2026-11-24）：画像稳定事实/事件/记录。编辑与作废都走
  * RP_MEM 的版本链追加，旧版留在历史版本里；记录库只作废、不真删。 */
+window.eventSupersedeForm = (id)=>{
+const st = RP_MEM.get(ALBUM.runId, ALBUM.name) || {};
+const entries = (typeof RP_APEX !== "undefined" && RP_APEX.on()) ? RP_APEX.latestOf(st.event3 || []) : (st.event3 || []);
+const candidates = entries.filter(e=>e && !e.void && String(e.id) !== String(id) && (e.supersededBy == null || e.supersededBy === ""));
+if(!candidates.length){ rpToast("没有可用的替代事件，请先新增事件。"); return; }
+__backAction = ()=>renderAlbum();
+view.innerHTML = `<button class="back" onclick="renderAlbum()">返回事件簿</button><div class="card"><h2>替代旧条目</h2><div class="hint">请选择替代事件。旧条目会保留，但不再进入记忆与关系档案；可以恢复。</div><select id="event-replacement">${candidates.map((e,i)=>`<option value="${i}">${esc((e.topic||"")+" —— "+(e.state||""))}</option>`).join("")}</select><button class="btn" id="event-replacement-save">确认替代</button></div>`;
+document.getElementById("event-replacement-save").onclick = ()=>{
+const chosen = candidates[Number(document.getElementById("event-replacement").value)];
+const r = RP_MEM.supersedeEvent(ALBUM.runId, ALBUM.name, id, chosen && chosen.id);
+if(!r.ok){ rpToast(r.err === "save" ? "保存失败，未替代。" : "替代失败，请重新选择事件。"); return; }
+renderAlbum();
+};
+};
+window.eventRestore = (id)=>{
+const r = RP_MEM.restoreEvent(ALBUM.runId, ALBUM.name, id);
+if(!r.ok){ rpToast("恢复失败，未保存，请重试。"); return; }
+renderAlbum();
+};
 window.storeForm = (store, id)=>{
 const runId = ALBUM.runId, nm = ALBUM.name;
 __albScrollPos = Math.max(window.scrollY || 0, view.scrollTop || 0); /* 返回事件簿时恢复位置 */

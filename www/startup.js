@@ -8394,6 +8394,7 @@ return out;
 }
 function memoryVisibility(entry, perspective){
 if(!entry || entry.deleted || entry.void || entry.status === "deleted") return {ok: false, reason: "deleted"};
+if(entry && entry.supersededBy != null && entry.supersededBy !== "") return {ok: false, reason: "superseded"};
 if(entry.pending || entry.status === "pending") return {ok: false, reason: "pending"};
 var acc = knowledgeAccess(entry, perspective);
 if(!acc.ok) return {ok: false, reason: acc.reason, layer: acc.layer};
@@ -8450,7 +8451,7 @@ if(!vis.ok) return {ok: false, reason: vis.reason, expression: "暂不提", laye
 var sourceHistory = Array.isArray(opts.history) ? opts.history : null;
 if(entry && entry.src && sourceHistory && sourceStatus(entry, sourceHistory) === "invalid")
   return {ok: false, reason: "source-invalid", expression: "暂不提", layer: vis.layer || "direct", relevance: 0};
-if(entry && (entry.supersededBy != null || entry.replacedBy != null || entry.invalidated === true || entry.obsolete === true))
+if(entry && ((entry.supersededBy != null && entry.supersededBy !== "") || entry.replacedBy != null || entry.invalidated === true || entry.obsolete === true))
   return {ok: false, reason: "superseded", expression: "暂不提", layer: vis.layer || "direct", relevance: 0};
 var status = String(entry && entry.status || "").trim();
 if(entry && (entry.validUntil != null || entry.expiresAt != null)){
@@ -8627,7 +8628,10 @@ return true;
 /* LeanMem Controlled Writing: 分流输出 profile/event/record; 低信息量周期直接 drop。 */
 function buildAnalysisPrompt3(name, cardHint, st, newMsgs, history){
 st = st || {};
-function valid(arr){ return (arr || []).filter(function(e){ return sourceStatus(e, history) !== "invalid"; }); }
+function valid(arr){
+var view = _apexW() ? RP_APEX.latestOf(arr || []) : (arr || []);
+return view.filter(function(e){ return e && !e.void && (e.supersededBy == null || e.supersededBy === "") && sourceStatus(e, history) !== "invalid"; });
+}
 var prev = {profile: valid(st.profile3), event: valid(st.event3), record: valid(st.record3)};
 return "你是" + name + "的记忆整理者(LeanMem 分流整理)。" + (cardHint ? "人物速写: " + cardHint + "\n" : "") +
 "上次整理后的三库状态(JSON, 已截断):\n" + JSON.stringify(prev).slice(0, 4000) + "\n\n" +
@@ -8765,7 +8769,8 @@ var m = null, mVoid = false;
 /* APEX: 版本链里同一逻辑 id 有多个版本, 必须从最新版视图匹配;
  * 否则同批第二、三次演化都从最早版本合并, 中间阶段永远丢失 (Q6)。 */
 var e3view = apexW ? RP_APEX.latestOf(e3) : e3;
-for(var i = 0; i < e3view.length; i++){ if(!eventSame(e3view[i], {topic: topic, participants: sf && sf.participants})) continue;
+for(var i = 0; i < e3view.length; i++){ if(e3view[i] && e3view[i].supersededBy != null && e3view[i].supersededBy !== "") continue;
+if(!eventSame(e3view[i], {topic: topic, participants: sf && sf.participants})) continue;
 if(e3Void[e3view[i].id]) mVoid = true; else if(!m) m = e3view[i]; }
 if(!m && mVoid) return; /* 命中作废事件：用户已删，模型重报也不收 */
 if(m){
@@ -9804,6 +9809,32 @@ var o = {}, k;
 for(k in cur) if(["vid", "v", "ts", "supersedes", "void"].indexOf(k) < 0) o[k] = cur[k];
 return o;
 }
+/* 显式替代只写逻辑 id；复制状态，持久化失败不能污染内存缓存。 */
+function supersedeEvent(runId, name, id, replacementId){
+return _setEventReplacement(runId, name, id, replacementId, false);
+}
+function restoreEvent(runId, name, id){
+return _setEventReplacement(runId, name, id, null, true);
+}
+function _setEventReplacement(runId, name, id, replacementId, restoring){
+var current = get(runId, name);
+if(!current || !current.event3) return {ok: false, err: "none"};
+var st = JSON.parse(JSON.stringify(current)), cur = _latestEntry(st, "event3", id);
+if(!cur || cur.void) return {ok: false, err: "none"};
+var target = null;
+if(!restoring){
+target = _latestEntry(st, "event3", replacementId);
+if(!target || target.void || (target.supersededBy != null && target.supersededBy !== "")) return {ok: false, err: "target"};
+if(String(cur.id) === String(target.id)) return {ok: false, err: "self"};
+}
+var payload = _carryPayload(cur);
+payload.supersededBy = restoring ? null : target.id;
+payload.updatedAt = Date.now();
+if(_apexW()) st.event3.push(RP_APEX.appendVersion(st.event3, "e3", cur.id, payload, false));
+else Object.keys(payload).forEach(function(k){ cur[k] = payload[k]; });
+if(!save(runId, name, st)) return {ok: false, err: "save"};
+return {ok: true};
+}
 function editStoreEntry(runId, name, store, id, opt){
 if(!STORE_PREFIX[store]) return {ok: false, err: "store"};
 var st = get(runId, name);
@@ -9912,6 +9943,7 @@ FACT_CATS: FACT_CATS, FACTS_MAX_CHARS: FACTS_MAX_CHARS,
 EVENT_STRUCT_FIELDS: EVENT_STRUCT_FIELDS, REL_FIELDS: REL_FIELDS,
 isFactEntry: isFactEntry, factsOf: factsOf, factsChars: factsChars, getFacts: getFacts,
 addFact: addFact, editFact: editFact, delFact: delFact,
+supersedeEvent: supersedeEvent, restoreEvent: restoreEvent,
 editStoreEntry: editStoreEntry, voidStoreEntry: voidStoreEntry,
 /* 借鉴清单 Tier2 S 级小项 */
 MSG_PIN_MAX: MSG_PIN_MAX, msgPinLimitMsg: msgPinLimitMsg, pinEduText: pinEduText,
@@ -39436,7 +39468,7 @@ function getDyn(runId, cardName){
   return RP_SCOPE.read(keyOf(runId, cardName), legacyKeyOf(runId, cardName));
 }
 function setDyn(runId, cardName, arr){
-  try{ RP_SCOPE.write(keyOf(runId, cardName), arr); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{ return RP_SCOPE.write(keyOf(runId, cardName), arr) !== false; }catch(e){ console.warn('[fusheng]', e && e.message || e); return false; }
 }
 
 /* 合并：动态层覆盖静态层 */
@@ -39610,6 +39642,24 @@ function setEnabled(on){
 }
 
 /* 受限关系变更提议入口：校验锁定(read) + 证据 + 数值幅度/范围(restricted-write)并留痕 */
+function relationSnapshot(item){
+  var out = {};
+  Object.keys(item).forEach(function(k){ if(k !== "history" && k !== "locked" && k !== "a" && k !== "b") out[k] = item[k]; });
+  return JSON.parse(JSON.stringify(out));
+}
+/* 交换当前与上一版：再次回滚可以撤销回滚；不触碰人物对与用户锁。 */
+function rollbackRelation(runId, cardName, a, b){
+  var dyn = JSON.parse(JSON.stringify(getDyn(runId, cardName)));
+  var item = dyn.find(function(d){ return relKey(d.a, d.b) === relKey(a, b); });
+  if(!item || !Array.isArray(item.history) || !item.history.length) return {ok:false, err:"history"};
+  var previous = item.history.pop(), current = relationSnapshot(item);
+  Object.keys(item).forEach(function(k){ if(k !== "history" && k !== "locked" && k !== "a" && k !== "b") delete item[k]; });
+  Object.keys(previous).forEach(function(k){ if(k !== "history" && k !== "locked" && k !== "a" && k !== "b") item[k] = previous[k]; });
+  item.history.push(current);
+  item.history = item.history.slice(-10);
+  if(!setDyn(runId, cardName, dyn)) return {ok:false, err:"save"};
+  return {ok:true};
+}
 function proposeChange(runId, cardName, proposal, opts){
   proposal = proposal || {};
   opts = opts || {};
@@ -39679,6 +39729,7 @@ function proposeChange(runId, cardName, proposal, opts){
     values[field] = checked.acceptedValue;
   }
   if(existing){
+    existing.history = (Array.isArray(existing.history) ? existing.history : []).concat([relationSnapshot(existing)]).slice(-10);
     existing.summary = summary;
     existing.type = proposal.type || existing.type;
     existing.evidence = evidence;
@@ -39695,7 +39746,7 @@ function proposeChange(runId, cardName, proposal, opts){
   if(proposal.knowledge) finalItem.knowledge = JSON.parse(JSON.stringify(proposal.knowledge));
   finalItem.eventId = eventId;
   if(proposal.goal) finalItem.goal = {text:String(proposal.goal.text || proposal.goal).slice(0, 100), status:"open", updatedAt:Date.now()};
-  setDyn(runId, cardName, dyn);
+  if(!setDyn(runId, cardName, dyn)) return {ok:false, err:"save", reason:"save-failed"};
   ensureGoal(runId, cardName, a, b);
   var rec = adj && adj.recordAudit ? adj.recordAudit({scope:scope, channel:"relations", path:path,
     access:"restricted-write", decision:"accepted", reason:"accepted", current:null, proposed:proposal,
@@ -39708,6 +39759,7 @@ return {
   setDyn: setDyn, /* P1-9: 回溯时恢复动态关系快照 */
   merged: merged,
   detectChanges: detectChanges,
+  rollbackRelation: rollbackRelation,
   proposeChange: proposeChange,
   ensureGoal: ensureGoal,
   updateGoal: updateGoal,
@@ -51229,7 +51281,7 @@ var RP_RELARCHIVE = (function () {
         out = RP_APEX.latestOf(arr);
       }
     } catch (e) { out = arr; }
-    return out.filter(function (x) { return x && !x.void; });
+    return out.filter(function (x) { return x && !x.void && (x.supersededBy == null || x.supersededBy === ""); });
   }
   function _ts(e) {
     var t = parseInt(e && (e.updatedAt || e.ts || e.at), 10);
