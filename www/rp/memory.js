@@ -645,6 +645,14 @@ function isolatePending(st){
   });
   return out;
 }
+function capReviewedRows(rows,store,limit,apex){
+  var active=rows.filter(function(e){return !e || !e.pending;});
+  if(store === 'event3') active=pruneEvents(active,limit);
+  if(apex) active=RP_APEX.capLogical(active,limit);
+  else if(store !== 'event3') active=active.slice(-limit);
+  var keep=new Set(active);
+  return rows.filter(function(e){return (e && e.pending) || keep.has(e);});
+}
 function review(runId, name, ids, decision){
   var old = get(runId,name);
   if(!old || !Array.isArray(old.pending) || !Array.isArray(ids) || !ids.length ||
@@ -663,6 +671,8 @@ function review(runId, name, ids, decision){
       entry.id=id;
       entry.reviewStatus='confirmed';
       rows.push(_apexW() ? RP_APEX.appendVersion(rows,STORE_PREFIX[store],id,entry,true) : entry);
+      var limit=store === 'event3' ? EVENT3_MAX : store === 'profile3' ? PROFILE3_MAX : RECORD3_MAX;
+      st[store]=capReviewedRows(rows,store,limit,_apexW());
     }
   }
   return save(runId,name,st,true);
@@ -778,7 +788,7 @@ rec.src = sourceRefForEntry(f, citationEvidence, msgRange) || undefined;
 if(apexW) p3.push(RP_APEX.appendVersion(p3, "p3", nid, p3payload(rec), true));
 else p3.push(rec);
 });
-p3 = apexW ? RP_APEX.capLogical(p3, PROFILE3_MAX) : p3.slice(-PROFILE3_MAX);
+p3 = capReviewedRows(p3,'profile3',PROFILE3_MAX,apexW);
 /* event: 演化合并 —— 只有 event 库允许跨周期合并, profile/record 不动;
  * 第 3 项: 可选结构化字段 location/participants/agreements/type/status/emotionalTone/attitudeToUser/relationshipImpact,
  * 老数据缺字段为 undefined, 读取容错, 不迁移 */
@@ -830,8 +840,7 @@ if(apexW) e3.push(RP_APEX.appendVersion(e3, "e3", nid, ne, true));
 else { ne.id = nid; e3.push(ne); }
 }
 });
-e3 = apexW ? RP_APEX.capLogical(pruneEvents(e3, EVENT3_MAX), EVENT3_MAX) /* #10 永久条目不参与剪枝 */
-: pruneEvents(e3, EVENT3_MAX);
+e3 = capReviewedRows(e3,'event3',EVENT3_MAX,apexW);
 /* record: 只追加不改写 */
 (o.record || []).forEach(function(item){
 var g = String(item && typeof item === "object" ? item.gist || "" : item || "").slice(0, 120);
@@ -844,7 +853,7 @@ gr.src = sourceRefForEntry(item, citationEvidence, msgRange) || undefined;
 if(apexW) r3.push(RP_APEX.appendVersion(r3, "r3", nextStoreId(r3), gr, true));
 else { gr.id = nextStoreId(r3); r3.push(gr); }
 });
-r3 = apexW ? RP_APEX.capLogical(r3, RECORD3_MAX) : r3.slice(-RECORD3_MAX);
+r3 = capReviewedRows(r3,'record3',RECORD3_MAX,apexW);
 }
 var mood = (o.mood && o.mood.state) ? {state: String(o.mood.state).slice(0, 30),
 filter: String(o.mood.filter || "").slice(0, 150)} : (prev.mood || null);

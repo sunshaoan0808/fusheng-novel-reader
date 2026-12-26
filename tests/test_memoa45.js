@@ -23,4 +23,11 @@ for(const apex of [false,true]){
  const snapshot=JSON.stringify(rows);
  assert.equal(c.RP_SOUL_MEM.detectConflicts(null,rows).length,1);
  assert.equal(JSON.stringify(rows),snapshot);
+ const full=M.parseState3(JSON.stringify({profile:Array.from({length:100},(_,i)=>'事实'+i)}),{});
+ const more=M.parseState3(JSON.stringify({profile:['两人已结婚']}),full);
+ assert(M.save('r','甲',more));
+ assert.equal(get().profile3.length,full.profile3.length,'pending must not evict active rows');
+ const proposal=get().pending[0];
+ assert(M.review('r','甲',[proposal.id],'confirmed'));
+ assert.equal(get().profile3.length,full.profile3.length,'confirmation respects capacity');
 }
