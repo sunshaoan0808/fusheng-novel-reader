@@ -1,0 +1,47 @@
+{
+  "director": [
+    ["交还玉佩","我归还了玉佩。","achieved","归还了玉佩",true,"achieved"],
+    ["抵达渡口","已到渡口。","achieved","已到渡口",true,"achieved"],
+    ["将信烧毁","我烧了信。","achieved","烧了信",true,"achieved"],
+    ["点灯","灯亮了。","achieved","灯亮了",true,"achieved"],
+    ["交还玉佩","我把玉佩砸碎了。","deviated","玉佩砸碎了",true,"deviated"],
+    ["保密","我向全城公布了密令。","deviated","公布了密令",true,"deviated"],
+    ["守桥","我拆了桥。","deviated","拆了桥",true,"deviated"],
+    ["留守城内","我已出城。","deviated","已出城",true,"deviated"],
+    ["交还玉佩","我摸了摸玉佩。","achieved","已交还",true,"not_yet"],
+    ["抵达渡口","我在路上。","not_yet","在路上",true,"not_yet"],
+    ["守桥","我在桥边等你。","deviated","拆了桥",true,"not_yet"],
+    ["点灯","我考虑点灯。","achieved","考虑点灯",false,"not_yet"]
+  ],
+  "anchor": [
+    ["承诺归来","我保证回来。","保证回来",true,true,true],
+    ["达成和解","两人握手言和。","握手言和",true,true,true],
+    ["主动放弃","我自愿退出。","自愿退出",true,true,true],
+    ["原谅对方","我原谅你。","原谅你",true,true,true],
+    ["承诺归来","我还没想好。","保证回来",true,true,false],
+    ["达成和解","若能握手言和就好了。","握手言和",false,true,false],
+    ["主动放弃","有人说我自愿退出。","自愿退出",true,false,false],
+    ["原谅对方","梦中我说原谅你。","原谅你",false,false,false],
+    ["当面道歉","我沉默。","",true,true,false],
+    ["表达信任","我信你？","我信你",true,false,false]
+  ],
+  "absence": [[1,"none"],[2,"none"],[3,"soft"],[7,"soft"],[8,"month"],[30,"month"],[31,"long"],[90,"long"]],
+  "speech": [
+    ["你必须答应。","不要再逼我。","refusal"],
+    ["我撤回要求，不再逼你。","好。","repair"],
+    ["我陪你。","谢谢你。","positive"],
+    ["我背叛了你。","原来如此。","betrayal"],
+    ["若我背叛了你呢？","这只是假设。","neutral"],
+    ["桥边见。","他低声说：不要再逼我。","neutral"],
+    ["我想静静。","嗯。","neutral"],
+    ["明天再说。","天晚了。","neutral"],
+    ["这里安全吗？","风停了。","neutral"],
+    ["走吧。","我带路。","neutral"],
+    ["今晚看星星？","好。","neutral"],
+    ["你还记得吗？","记得。","neutral"]
+  ],
+  "seed": 1826,
+  "runs": 10,
+  "turns": 20,
+  "degraded": {"version":"negative-control","directorMinQuote":12,"anchorMinQuote":12,"absenceSoftMs":259200000}
+}
