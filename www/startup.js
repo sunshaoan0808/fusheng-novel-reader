@@ -27993,6 +27993,78 @@ function saveState(travId, st){
 try { localStorage.setItem(WS_PRE + travId, JSON.stringify(st));}
 catch(e){ typeof RP_WARN!=="undefined"&&RP_WARN.saveFail("穿越世界状态保存失败", e); }
 }
+/* ================= 运行时角色状态 =================
+ * 静态 _distill 三期为底色；本层存剧情中已经发生的关系/情绪/禁区变化，
+ * 合并时优先于当前阶段字段，保证“第99幕后”不会被 late 旧态度拉回去。
+ * localStorage: nd_charstate_v1 = { [travId]: { [charName]: {overrides,relations,mood,goal,evidence[]} } }
+ */
+var CS_KEY = "nd_charstate_v1";
+function csLoadAll(){ try{ var o=JSON.parse(localStorage.getItem(CS_KEY)||"{}"); return (o&&typeof o==="object")?o:{}; }catch(e){ return {}; } }
+function csSaveAll(o){ try{ localStorage.setItem(CS_KEY, JSON.stringify(o||{})); }catch(e){} }
+function csTravId(trav){
+  try{ if(trav && trav.id) return String(trav.id);
+    if(typeof CHAT!=="undefined" && CHAT && CHAT.travId) return String(CHAT.travId);
+    if(trav && trav.plotrunId) return String(trav.plotrunId);
+  }catch(e){}
+  return "";
+}
+function charStateOf(travId, name){
+  var all=csLoadAll(), box=all[travId]||{};
+  return (name && box[name]) ? box[name] : null;
+}
+function setCharState(travId, name, patch, opts){
+  if(!travId || !name || !patch) return null;
+  var all=csLoadAll(); all[travId]=all[travId]||{};
+  var cur=all[travId][name]||{overrides:{},relations:{},mood:"",goal:"",evidence:[]};
+  if(opts && opts.clear){ delete all[travId][name]; csSaveAll(all); return null; }
+  ["overrides","relations"].forEach(function(k){
+    if(patch[k] && typeof patch[k]==="object"){ cur[k]=cur[k]||{}; Object.keys(patch[k]).forEach(function(x){ if(patch[k][x]!=="") cur[k][x]=patch[k][x]; }); }
+  });
+  if(patch.mood!=null && patch.mood!=="") cur.mood=String(patch.mood);
+  if(patch.goal!=null && patch.goal!=="") cur.goal=String(patch.goal);
+  if(patch.evidence){ cur.evidence=Array.isArray(cur.evidence)?cur.evidence:[]; var ev=String(patch.evidence); if(cur.evidence.indexOf(ev)<0) cur.evidence.push(ev); }
+  cur.updatedAt=Date.now();
+  all[travId][name]=cur; csSaveAll(all); return cur;
+}
+function applyCharState(card, state){
+  if(!card || !state || !state.overrides || !Object.keys(state.overrides).length) return card;
+  var c={}; Object.keys(card).forEach(function(k){ c[k]=card[k]; });
+  var f={}; Object.keys(card.fields||{}).forEach(function(k){ f[k]=card.fields[k]; });
+  Object.keys(state.overrides).forEach(function(k){ f[k]=state.overrides[k]; });
+  c.fields=f; c.__runtimeState=state; return c;
+}
+function runtimeStateText(travId){
+  var all=csLoadAll(), box=all[travId]||{}, names=Object.keys(box);
+  if(!names.length) return "";
+  var lines=[];
+  names.forEach(function(nm){
+    var st=box[nm]||{}, bits=[];
+    if(st.mood) bits.push("情绪="+st.mood);
+    if(st.goal) bits.push("目标="+st.goal);
+    if(st.relations) Object.keys(st.relations).forEach(function(k){ bits.push("对"+k+"="+st.relations[k]); });
+    if(st.overrides) Object.keys(st.overrides).forEach(function(k){ bits.push(k+"="+String(st.overrides[k]).slice(0,80)); });
+    if(bits.length) lines.push("- "+nm+"："+bits.join("；"));
+  });
+  if(!lines.length) return "";
+  return "【运行时角色状态（最高优先级，覆盖静态阶段词条）】\n"+lines.join("\n")+
+    "\n以上是剧情已经发生后的当前状态，与卡片早期/后期旧词条冲突时，以这里为准；不得用旧仇恨、旧禁忌、旧身份否定已发生的事件。";
+}
+function applyStageStateEffects(trav){
+  try{
+    if(!trav || typeof RP_PLOTRUN==="undefined" || !trav.plotrunId) return;
+    var st=RP_PLOTRUN.load(trav.plotrunId); if(!st) return;
+    var m=/stage-(\d+)/.exec(String(st.stageId||"")); if(!m) return;
+    var run=(window.__DATA__ && window.__DATA__.runs || {})[trav.worldId]||{};
+    var sec=(run.sections||[])[parseInt(m[1],10)]; if(!sec || !Array.isArray(sec.stateEffects)) return;
+    var tid=csTravId(trav);
+    sec.stateEffects.forEach(function(ef){
+      if(!ef || !ef.character) return;
+      var patch={overrides:ef.overrides||{},relations:ef.relations||{}};
+      if(ef.mood) patch.mood=ef.mood; if(ef.goal) patch.goal=ef.goal; if(ef.evidence) patch.evidence=ef.evidence;
+      setCharState(tid, ef.character, patch);
+    });
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
 /* 从回复里提取最后一个 <ws>{...}</ws> 块；返回 {clean, patch} */
 function parseWsBlock(text){
 var re = /<ws>([\s\S]*?)<\/ws>/g, m, last = null;
@@ -31644,6 +31716,8 @@ if(eff && eff.stageId){
   out.card = RP_STAGE.resolveCard(raw, eff.stageId) || raw;
   out.text = sealStageText(RP_STAGE.renderStagePrompt(raw, eff.stageId) || "");
 }
+var __tid = csTravId(trav), __cst = charStateOf(__tid, raw.name);
+if(__cst) out.card = applyCharState(out.card, __cst);
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 return out;
 }
@@ -31756,7 +31830,10 @@ if(st){
 parts.travMemory = (ctx && ctx.memory) ? "「长期记忆」\n" + ctx.memory : "";
 var castQuery = (ctx && ctx.history || []).slice(-6).map(function(m){ return m.content || ""; }).join(" ");
 var castText = castBriefs(trav, castQuery);
-parts.travCast = castText ? "「在场人物」\n「本场人物事实包（核心常驻，细节按场景召回）」\n" + castText : "";
+try{ applyStageStateEffects(trav); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+var __rtText = runtimeStateText(csTravId(trav));
+parts.travCast = castText ? "「在场人物」\\n「本场人物事实包（核心常驻，细节按场景召回）」\\n" + castText : "";
+if(__rtText) parts.travCast += (parts.travCast ? "\\n\\n" : "") + __rtText;
 return parts;
 }
 
@@ -32043,6 +32120,8 @@ function mentioned(c){
 cards.forEach(function(c){
 if(trav.mode === "soul" && c.name === trav.charName) return;
 if(!mentioned(c)) return;
+var __cs = charStateOf(csTravId(trav), c.name);
+if(__cs) c = applyCharState(c, __cs);
 out.push(RP_GROUP.factPackage ? RP_GROUP.factPackage(c, sceneQuery, {maxDetails: 5}) : RP_GROUP.memberBrief(c));
 });
 } else if(trav.worldKind === "card" && typeof RP_CARDIMPORT!== "undefined"){
@@ -32579,6 +32658,7 @@ try{
 
 return {
 MODES: MODES, VALID_MODES: VALID_MODES, playerNameOf: playerNameOf, modeLabel: modeLabel,
+charStateOf: charStateOf, setCharState: setCharState, runtimeStateText: runtimeStateText, applyStageStateEffects: applyStageStateEffects,
 newSession: newSession, get: get, save: save, del: del, recent: recent, recentIds: recentIds,
 saveIdentity: saveIdentity, getIdentity: getIdentity, genIdentity: genIdentity,
 worldDisplayName: worldDisplayName, buildWorldBible: buildWorldBible,

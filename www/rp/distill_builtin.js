@@ -220,7 +220,7 @@ function _buildBook(pkg){
     mode: pkg.mode || "", pov: pkg.pov || "", protagonist: pkg.protagonist || "",
     recommendedIdentityMode: pkg.recommendedIdentityMode || "",
     bg: bg,
-    sections: d.sections.map(function(s, i){ return { title: _maskText(pkgId, (s && s.title) || "", i), summary: _maskText(pkgId, (s && s.summary) || "", i), chunk_range: (s && s.chunk_range) || ["ch" + (i + 1)], source_chapters: (s && s.source_chapters) || "" }; }),
+    sections: d.sections.map(function(s, i){ return { title: _maskText(pkgId, (s && s.title) || "", i), summary: _maskText(pkgId, (s && s.summary) || "", i), chunk_range: (s && s.chunk_range) || ["ch" + (i + 1)], source_chapters: (s && s.source_chapters) || "", stateEffects: (s && Array.isArray(s.stateEffects)) ? s.stateEffects : [] }; }),
     worldbook: lore
   };
   D.runs = D.runs || {};
