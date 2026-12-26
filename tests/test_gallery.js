@@ -45,7 +45,7 @@ t("成就: 完本者里程碑已登记, 总数+1", ()=>{
 t("静态守卫: 入口与注册在位", ()=>{
   assert(fs.readFileSync(WWW + "/app.js", "utf8").includes('onclick="showGallery()"'), "设置页入口");
   assert(fs.readFileSync(WWW + "/index.html", "utf8").includes("js/app_gallery.js"), "index 注册");
-  assert(fs.readFileSync(WWW + "/js/app_plotline.js", "utf8").includes('achvUnlock("plotline_all")'), "终幕解锁");
+  assert(fs.readFileSync(WWW + "/js/app_plotline.js", "utf8").includes('achvUnlock("plotline_all")'), "确认收束解锁(K16:确认才解锁,非终幕自动)");
   assert(fs.readFileSync(WWW + "/style.css", "utf8").includes(".cggrid{"), "图鉴样式");
 });
 

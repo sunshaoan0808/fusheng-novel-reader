@@ -392,6 +392,7 @@ __backAction = ()=>{ if(window._achvFrom==="picker") showChatPicker(); else show
 titleEl.textContent = "成就"; subEl.textContent = `已解锁 ${RP_ACHV.count()}/${RP_ACHV.DEFS.length}`;
 document.body.classList.remove("chatmode","immersive"); /* P2-1: 切页同时清 immersive, 不留残 */
 view.innerHTML = `<button class="back" onclick="${backFn}">${icon("back")} 返回${window._achvFrom==="picker"?"选人":"设置"}</button>
+<button class="btn" onclick="showEndingAlbum()">结局图鉴 ›</button>
 <div class="hint">本地记录, 无数值无排行, 纯粹纪念。</div>`
 + RP_ACHV.list().map(a=>`<div class="card ${a.unlocked?"":"dimmed"}"><div class="row"><div class="avatar">${icon(a.icon,20)}</div>
 <div><div class="name">${esc(a.name)} ${a.unlocked?"":`<span class="badge">未解锁</span>`}</div>
