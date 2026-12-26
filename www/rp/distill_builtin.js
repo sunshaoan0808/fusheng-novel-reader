@@ -91,6 +91,12 @@ function _director(pkg){
     return sm && !/开篇留白|无具体情节|无具体事件/.test(sm);
   });
   if(!secs.length) secs = rawSecs.length ? rawSecs : [{ title: "序幕", summary: "" }];
+  /* 给每幕补稳定的 chunk_range，供 RP_STAGE.autoStageId / plotlineChapterIdx 自动切段。 */
+  secs.forEach(function(s, i){
+    if(s && typeof s === "object" && !(Array.isArray(s.chunk_range) && s.chunk_range.length) && !(Array.isArray(s.chunkRange) && s.chunkRange.length)){
+      s.chunk_range = ["ch" + (i + 1)];
+    }
+  });
   var dchars = names.map(function(n){ return { id: "actor-" + n, name: n, aliases: [] }; });
   var stages = [], nodes = [];
   var preOps = [];
@@ -161,8 +167,24 @@ function _buildBook(pkg){
     try{ card = DISTILL_PACKAGE.getCharacterCard(pkgId, name) || null; }catch(e){}
     var dd = (card && card._distill) || {};
     var op = (openings && openings[name]) || [];
+    /* 蒸馏卡的 _distill 含 early/mid/late 三层；转成 RP_STAGE 可消费的 stages，
+     * 并从 base fields 移除三层，避免 renderFields 把早/中/后三套状态并排注入。 */
+    var baseFields = {};
+    Object.keys(dd || {}).forEach(function(k){
+      if(k !== "early" && k !== "mid" && k !== "late" && !/__(?:early|mid|late)$/.test(k)) baseFields[k] = dd[k];
+    });
+    var stageList = [];
+    var secN = Math.max(1, (d && d.sections && d.sections.length) || 1);
+    ["early", "mid", "late"].forEach(function(st, si){
+      if(!dd[st] || typeof dd[st] !== "object") return;
+      var from = si === 0 ? 0 : (si === 1 ? Math.ceil(secN / 3) : Math.ceil(secN * 2 / 3));
+      var to = si === 0 ? Math.ceil(secN / 3) : (si === 1 ? Math.ceil(secN * 2 / 3) : secN);
+      var chunkIds = [];
+      for(var ci = from; ci < to; ci++) chunkIds.push("ch" + (ci + 1));
+      stageList.push({ stage_id: st, age_range: "", overrides: dd[st], chunk_ids: chunkIds });
+    });
     return {
-      name: name, fields: dd,
+      name: name, fields: baseFields, stages: stageList,
       description: (card && card.description) || "",
       personality: (card && card.personality) || "",
       greeting: _maskText(pkgId, (op[0] && op[0].text) || (card && card.first_mes) || "", 0),
@@ -198,7 +220,7 @@ function _buildBook(pkg){
     mode: pkg.mode || "", pov: pkg.pov || "", protagonist: pkg.protagonist || "",
     recommendedIdentityMode: pkg.recommendedIdentityMode || "",
     bg: bg,
-    sections: d.sections.map(function(s, i){ return { title: _maskText(pkgId, (s && s.title) || "", i), summary: _maskText(pkgId, (s && s.summary) || "", i) }; }),
+    sections: d.sections.map(function(s, i){ return { title: _maskText(pkgId, (s && s.title) || "", i), summary: _maskText(pkgId, (s && s.summary) || "", i), chunk_range: (s && s.chunk_range) || ["ch" + (i + 1)] }; }),
     worldbook: lore
   };
   D.runs = D.runs || {};

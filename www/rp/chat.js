@@ -1280,9 +1280,17 @@ function findCard(runId, name){
           var all = DISTILL_PACKAGE.getData(pkgId, "openings") || {};
           openings = all[name] || [];
         }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+        /* 剧本包 built run 的卡已把 _distill 三层转成 RP_STAGE.stages（并剥离 base 的 early/mid/late 层）；
+         * 这里优先复用，否则蒸馏包永远走原卡、阶段选择器为空、三套阶段字段全被 renderFields 并排注入。 */
+        var builtCards = ((window.__DATA__ || {}).rp_cards || {})[runId] || [];
+        var builtCard = null;
+        for(var bi = 0; bi < builtCards.length; bi++){
+          if(builtCards[bi] && builtCards[bi].name === card.name){ builtCard = builtCards[bi]; break; }
+        }
         var dcard = withCardOv(runId, {
           name: card.name,
-          fields: card._distill || card.fields || {},
+          fields: (builtCard && builtCard.fields) || card._distill || card.fields || {},
+          stages: (builtCard && builtCard.stages) || undefined,
           description: card.description || "",
           personality: card.personality || "",
           greeting: (openings[0] && openings[0].text) || card.first_mes || "",
