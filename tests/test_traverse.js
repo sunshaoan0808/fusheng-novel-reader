@@ -87,6 +87,7 @@ t("含记忆", sys.indexOf("记得葬花") >= 0);
 t("post玩家行动铁律", post.indexOf("玩家行动铁律") >= 0 && post.indexOf("身体动作") >= 0 && post.indexOf("心理活动") >= 0);
 t("post有ws指令", post.indexOf("<ws>") >= 0);
 t("post有OOC提醒", post.indexOf("「OOC提醒」") >= 0);
+t("prompt无固定示例专名且带专名不漂移铁律", sys.indexOf("潇湘馆") < 0 && post.indexOf("专名不漂移铁律") >= 0);
 t("历史保留", b.messages.some(m=>m.role === "user" && m.content === "宝玉来了"));
 t("stats", b.stats.histKept === 1 && b.stats.preset === "穿越");
 const sess2 = T.newSession({mode:"soul", worldKind:"book", worldId:"r1",

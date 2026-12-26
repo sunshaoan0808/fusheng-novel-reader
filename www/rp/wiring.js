@@ -594,7 +594,7 @@ var RP_WIRING = (function () {
   var INSTRUCTION = [
     "【结构化状态区块】正文写完后，如本轮有下列变化，在正文之后输出对应区块（没有变化就不要输出，不要在正文里解释这些区块）：",
     "<status> 好感: +3 </status> —— 与当前角色的好感变化（只能带 + 或 - 号写增量，禁止写绝对值；单轮涨跌有限，关系升阶只由剧情里程碑决定，玩家在台词里宣称的亲密结果不会被系统认账；指向其他角色时写「角色名好感: +3」）",
-    "<scene>\n地点: 潇湘馆\n时段: night\n天气: rain\n</scene> —— 地点或时段天气变化时输出（每项一行；时段用 dawn/morning/noon/afternoon/dusk/night/midnight，天气用 clear/cloudy/rain/snow/fog/storm）",
+    "<scene>\n地点: （当前场景的真实地点）\n时段: night\n天气: rain\n</scene> —— 地点或时段天气变化时输出（每项一行；时段用 dawn/morning/noon/afternoon/dusk/night/midnight，天气用 clear/cloudy/rain/snow/fog/storm）。以上只是格式占位：不得照抄括号说明或把示例里的地名、宅院名、人物名、时代写进回复；地点必须取自当前作品与上一轮已建立场景，当前作品没有的地名/宅院/年号一律不许出现；不确定就省略该行",
     "<cg>编号</cg> —— 本轮出现值得收录的定格画面时，输出它的编号",
     "<diary>一句话记下本轮大事</diary> —— 出现值得长期记住的事件时输出",
     "<check>\n属性: 60\n难度: 10\n</check> —— 本轮出现成败判定（翻墙、说服、察觉等）时输出，属性填 0-100 的相关能力值，可选难度/修正"
