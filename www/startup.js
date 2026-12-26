@@ -51174,17 +51174,18 @@ var RP_RELARCHIVE = (function () {
     catch (e) { st = null; }
     _events(st, perspective).forEach(function (e) {
       var ag = e && e.agreements != null ? String(e.agreements).trim() : "";
-      if (ag) promises.push({ text: ag.slice(0, 200), topic: String(e.topic || ""), ts: _ts(e) });
+      var meta = _sourceMeta(e, perspective.sourceHistory);
+      if (ag) promises.push(Object.assign({ text: ag.slice(0, 200), topic: String(e.topic || ""), ts: _ts(e) }, meta));
       var topic = String((e && e.topic) || "").trim();
       var state = String((e && e.state) || "").trim();
       var text = topic && state ? (topic + " —— " + state) : (topic || state);
-      if (text) experiences.push({ text: text.slice(0, 200), kind: String((e && e.kind) || "事件"),
+      if (text) experiences.push(Object.assign({ text: text.slice(0, 200), kind: String((e && e.kind) || "事件"),
         topic: topic, impact: String((e && e.relationshipImpact) || "").trim(),
-        attitude: String((e && e.attitudeToUser) || "").trim(), tAnchor: String((e && e.t_anchor) || ""), ts: _ts(e) });
+        attitude: String((e && e.attitudeToUser) || "").trim(), tAnchor: String((e && e.t_anchor) || ""), ts: _ts(e) }, meta));
     });
     _latest(st, "record3").filter(function (r) { return _visible(r, perspective); }).forEach(function (r) {
       var g = String((r && r.gist) || "").trim();
-      if (g) experiences.push({ text: g.slice(0, 200), kind: "记录", topic: "", impact: "", attitude: "", tAnchor: "", ts: _ts(r) });
+      if (g) experiences.push(Object.assign({ text: g.slice(0, 200), kind: "记录", topic: "", impact: "", attitude: "", tAnchor: "", ts: _ts(r) }, _sourceMeta(r, perspective.sourceHistory)));
     });
     try {
       if (typeof RP_BONDS !== "undefined" && RP_BONDS && typeof RP_BONDS.forChar === "function") {
@@ -51205,6 +51206,18 @@ var RP_RELARCHIVE = (function () {
         studyCourses: study.courses.length, studySessions: study.sessions.length } };
   }
 
+  function _sourceMeta(entry, history) {
+    var meta = {};
+    if (!entry) return meta;
+    ["msg_from", "msg_to", "quoteStatus", "quoteSourceId"].forEach(function (key) {
+      if (entry[key] != null) meta[key] = entry[key];
+    });
+    if (!entry.src) return meta;
+    var ref = entry.src;
+    return Object.assign(meta, { src: Object.assign({}, ref),
+      sourceStatus: ref.msgId != null && ref.stamp && typeof RP_MEM !== "undefined" && RP_MEM.sourceStatus
+        ? RP_MEM.sourceStatus(entry, history) : "unverified" });
+  }
   function _latest(st, key) {
     var arr = (st && st[key]) || [];
     if (!Array.isArray(arr)) return [];
@@ -51253,7 +51266,9 @@ var RP_RELARCHIVE = (function () {
   function _perspective(runId, name, opts) {
     var p = opts && opts.perspective;
     var base = p && typeof p === "object" ? p : { world: runId, worldId: runId, characterIds: name ? [name] : [] };
-    var history = typeof RP_MEM !== "undefined" && RP_MEM.sourceHistory ? RP_MEM.sourceHistory(runId, name, opts && opts.history) : [];
+    var history = opts && opts.history;
+    if (!Array.isArray(history) && typeof memorySourceHistory === "function") history = memorySourceHistory(runId, name);
+    history = typeof RP_MEM !== "undefined" && RP_MEM.sourceHistory ? RP_MEM.sourceHistory(runId, name, history) : [];
     return Object.assign({}, base, {sourceHistory: history});
   }
   function _visible(entry, perspective) {
@@ -51289,7 +51304,7 @@ var RP_RELARCHIVE = (function () {
         var other = a === name ? b : a;
         var summary = String(d.summary).trim();
         if (!summary) return;
-        out.push({
+        out.push(Object.assign({
           text: ("与" + other + "：" + summary).slice(0, 200),
           kind: "动态关系",
           source: "agent-relations",
@@ -51299,7 +51314,7 @@ var RP_RELARCHIVE = (function () {
           attitude: "",
           tAnchor: "",
           ts: _ts(d)
-        });
+        }, _sourceMeta(d, evidence)));
       });
     } catch (e) { /* 动态关系层不可用时不影响既有档案 */ }
     return out;
@@ -51401,15 +51416,16 @@ var RP_RELARCHIVE = (function () {
     catch (e) { st = null; }
     _events(st, perspective).forEach(function (e) {
       var ag = e && e.agreements != null ? String(e.agreements).trim() : "";
-      if (ag) promises.push({ text: ag.slice(0, 200), topic: String(e.topic || ""), ts: _ts(e) });
+      var meta = _sourceMeta(e, perspective.sourceHistory);
+      if (ag) promises.push(Object.assign({ text: ag.slice(0, 200), topic: String(e.topic || ""), ts: _ts(e) }, meta));
       var topic = String((e && e.topic) || "").trim();
       var state = String((e && e.state) || "").trim();
       var text = topic && state ? (topic + " —— " + state) : (topic || state);
-      if (text) experiences.push({ text: text.slice(0, 200), kind: String((e && e.kind) || "事件"), ts: _ts(e) });
+      if (text) experiences.push(Object.assign({ text: text.slice(0, 200), kind: String((e && e.kind) || "事件"), ts: _ts(e) }, meta));
     });
     _latest(st, "record3").filter(function (r) { return _visible(r, perspective); }).forEach(function (r) {
       var g = String((r && r.gist) || "").trim();
-      if (g) experiences.push({ text: g.slice(0, 200), kind: "记录", ts: _ts(r) });
+      if (g) experiences.push(Object.assign({ text: g.slice(0, 200), kind: "记录", ts: _ts(r) }, _sourceMeta(r, perspective.sourceHistory)));
     });
     try {
       if (typeof RP_BONDS !== "undefined" && RP_BONDS && typeof RP_BONDS.forChar === "function") {
