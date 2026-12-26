@@ -40,6 +40,7 @@ function resolveLegacy(role, ctx){
     var rp=read("nd_rp_cfg_v1",{});
     var models={assist:old.asstModel,assistBackup:old.asstBackup,summary:rp.summaryModel,director:rp.directorModel,ppa:rp.ppaModel,heartbeat:read("nd_hb_cfg",{}).model,diag:(function(){try{return localStorage.getItem("nd_ailog_model") || "";}catch(e){return "";}})()};
     if(models[role]) r.model=models[role];
+    if(role === "assistBackup") r.follow = !old.asstBackup;
   }
   function binding(value){
     if(typeof value === "string") return read("nd_api_profiles",[]).filter(function(p){return p.name===value;})[0];
