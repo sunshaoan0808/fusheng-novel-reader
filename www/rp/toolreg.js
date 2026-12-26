@@ -44,6 +44,7 @@ function expand(v){
   v = String(v == null ? "s" : v);
   var opt = /\?$/.test(v);
   if(opt) v = v.slice(0, -1);
+  if(v.indexOf("e?:") === 0){ opt = true; v = "e:" + v.slice(3); }
   var d = {type: "string"};
   if(v === "n") d.type = "number";
   else if(v === "b") d.type = "boolean";

@@ -55,6 +55,11 @@ const DANGER = ["plot_abandon", "delete_lorebook_entry", "delete_stage", "chat_d
   delete REG._REG._t_loose; delete REG._REG._t_strict;
 
   /* ---------- 3. 校验 ---------- */
+  const story = REG.get("push_story").params;
+  t("mode 可选枚举", story.properties.mode.enum?.join() === "natural,event" && !story.required.includes("mode"));
+  t("按 index 编辑", REG.validate("chat_edit_message", {index: 1, text: "修改"}).ok);
+  t("拒绝非法 which", !REG.validate("chat_edit_message", {which: "bad", text: "修改"}).ok);
+  t("删除可按 index", REG.validate("chat_delete_message", {index: 1}).ok);
   let v = REG.validate("plan_update", {index: "2", status: "done"});
   t("数字归一 + 通过", v.ok && v.args.index === 2 && v.args.status === "done");
   v = REG.validate("plan_update", {index: "x"});
