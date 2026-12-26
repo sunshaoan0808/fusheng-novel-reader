@@ -11,16 +11,20 @@ const honglou={
   title:'红楼梦',actor:'林黛玉',actors:['actor-林黛玉','actor-贾宝玉'],scope:'宝黛沟通',historyKey:'nd_simulator',
   scenes:ids([299,343,394,403,435,457,504,533,789,1019,1329,1508]),
   initial:{clarity:0,unresolved:0,trust:0},metric:'clarity',
+  // 分歧积累至清虚观口角前：一次澄清且未解不超过三次才改道。
+  gates:{'event-e457':{conditions:[{path:'clarity',op:'>=',value:1},{path:'unresolved',op:'<=',value:3}],
+    event:'先说明疑虑，暂缓摔玉剪穗（模拟改道）',delta:{unresolved:-1}}},
+  terminal:{label:'误会消解走向',otherwise:'分歧仍存走向',conditions:[
+    {path:'clarity',op:'>=',value:2},{path:'unresolved',op:'<=',value:4},{path:'trust',op:'>=',value:2}]},
+  counterparts:Object.fromEntries(ids([299,343,394,403,435,457,504,533,789,1019,1329,1508]).map(id=>[id,
+    {actor:'贾宝玉',baseline:'沿原著沟通，未新增澄清',variant:'听取心事，愿意解释',delta:{trust:1}}])),
   update(state,n,hit,rules){
     if(hit) state.clarity++;
     if(ids([343,394,403,435,457,1019,1329]).includes(n.id)){
       state.unresolved+=hit?0:1;
       rules.push('未澄清分歧');
     }
-    if(n.id==='event-e504'){
-      state.trust+=5-state.unresolved;
-      rules.push('知己回应');
-    }
+    // 知己回应的信任变化在 reaction 阶段记账。
   },
   definitions:[
   define('core_traits','心事深藏','直抒胸臆','误会或忧虑时说明心事',[403,435,1019,1329,1508],'坦陈忧虑'),
@@ -36,7 +40,29 @@ const qingan={
     define('temperament_type','随意型（对楚灵均）','审慎型（对楚灵均）','受邀同行前核实行程',[436],'先问清碧水阁之行安排'),
     define('values','仁爱=4','仁爱=8','收养狐妖或察觉煞气时先关照对方',[186,306],'主动询问是否需要照护')
   ],
-  initial:{changes:0,disclosures:0,checks:0,care:0},metric:'changes',
+  initial:{changes:0,disclosures:0,checks:0,care:0,rapport:0},metric:'changes',
+  gates:{
+    'event-e214':{conditions:[{path:'disclosures',op:'>=',value:1}],event:'出门前先向母亲说明灵力准备（模拟改道）',delta:{rapport:1}},
+    'event-e221':{conditions:[{path:'care',op:'>=',value:1}],event:'告别时先商量小狐照护（模拟改道）',delta:{rapport:1}},
+    'sim-qingan-invitation-response':{conditions:[{path:'checks',op:'>=',value:1}],event:'核实行程后再答复邀约（模拟后续）',delta:{rapport:1}}
+  },
+  followup:{after:'event-e436',id:'sim-qingan-invitation-response',title:'邀约答复（模拟后续，非原著新增事件）'},
+  terminal:{label:'沟通准备充分走向',otherwise:'沟通准备不足走向',conditions:[
+    {path:'changes',op:'>=',value:1},{path:'rapport',op:'>=',value:2}]},
+  // 对象及反应均为人工关系规则；单人节点只推演随后告知，不伪称现场对白。
+  counterparts:{
+    'event-e160':{actor:'凌清寒（随后告知，模拟）',baseline:'未新增灵力说明',variant:'听取儿子的灵力说明',delta:{rapport:1}},
+    'event-e186':{actor:'小狐',baseline:'接受收养，未新增照护询问',variant:'接受照护关切',delta:{rapport:1}},
+    'event-e214':{actor:'凌清寒',baseline:'同意出门',variant:'听取准备后同意出门',delta:{}},
+    'event-e221':{actor:'凌清寒',baseline:'母子告别',variant:'听取照护安排后告别',delta:{}},
+    'event-e245':{actor:'苏清婉',baseline:'结伴，奴印问题未解',variant:'结伴，奴印问题未解',delta:{}},
+    'event-e306':{actor:'苏清婉',baseline:'坦言煞气残留',variant:'接受照护询问',delta:{rapport:1}},
+    'event-e353':{actor:'苏清婉',baseline:'合力运功',variant:'听取灵力说明后配合',delta:{rapport:1}},
+    'event-e408':{actor:'苏清婉（丹房同行）',baseline:'陪同炼丹',variant:'陪同炼丹',delta:{}},
+    'event-e415':{actor:'苏清婉',baseline:'接受灵力',variant:'听取灵力说明后接受',delta:{rapport:1}},
+    'event-e436':{actor:'楚灵均',baseline:'提出同行邀约',variant:'回应行程核实',delta:{rapport:1}},
+    'sim-qingan-invitation-response':{actor:'楚灵均',baseline:'等待邀约答复（模拟）',variant:'按核实后的行程继续商量（模拟）',delta:{}}
+  },
   update(state,n,hit,rules,field){
     if(!hit) return;
     state.changes++;
@@ -62,15 +88,52 @@ function eligible(n,done){
   return (n.conditions||[]).every(c=>c===true || (c && c.met!==false &&
     (c.met===true || done.has(c.nodeId || String(c.id).replace(/^condition-/,'event-')))));
 }
+function checksFor(conditions,state){
+  return conditions.map(c=>({...c,actual:state[c.path],met:judge.evaluateCondition({type:'value',...c},state)}));
+}
+function applyDelta(state,delta){
+  Object.entries(delta).forEach(([key,value])=>{state[key]+=value;});
+}
 function step(input,state,n,rule,decision,anchors,candidates,config){
   const hit=decision && rule.affected_nodes.includes(n.id) && input.fields[rule.field].split(separator(config,rule.field)).includes(rule.after);
-  const action=hit ? rule.behavior_rules[0].action : candidates[0];
   const before=copy(state);
+  const gate=config.gates[n.id];
+  const checks=gate?checksFor(gate.conditions,before):[];
+  const taken=!!gate && checks.every(c=>c.met);
+  const branch=gate?{taken,checks,reason:checks.map(c=>`${c.path}=${c.actual} ${c.op} ${c.value}：${c.met?'满足':'未满足'}`).join('；')}:null;
+  const event=taken?gate.event:(n.intent||n.title||n.id);
+  const action=taken?gate.event:(hit ? rule.behavior_rules[0].action : candidates[0]);
   const rules=hit?[rule.field]:[];
   config.update(state,n,hit,rules,rule.field);
+  if(taken){ applyDelta(state,gate.delta); rules.push('状态门改道'); }
+  const reactionRule=config.counterparts[n.id];
+  let reaction=null;
+  if(reactionRule){
+    const reactionBefore=copy(state);
+    const delta=hit?copy(reactionRule.delta):{};
+    if(config===honglou && n.id==='event-e504'){
+      delta.trust=5-state.unresolved;
+      rules.push('知己回应');
+    }
+    applyDelta(state,delta);
+    reaction={actor:reactionRule.actor,label:(hit||taken)?reactionRule.variant:reactionRule.baseline,
+      source:'人工关系规则推断，非原著对白',before:reactionBefore,delta,after:copy(state)};
+  }
   const after=copy(state);
-  return {before,after,candidates:[...candidates],action,rules,source:hit?'实验规则':'原著路径',
+  return {before,after,candidates:[...candidates,...(taken?[action]:[])],action,event,branch,reaction,rules,
+    source:taken?'状态分叉（模拟）':hit?'实验规则':'原著路径',
     anchors:anchors.map(a=>judge.evaluateAnchor(a,{...after,completedNodeIds:input.completedNodeIds}))};
+}
+function terminal(states,anchors,completedNodeIds,config){
+  const kind=anchors.length?'原有锚点条件':'状态阈值派生判定（非原著结局）';
+  const results=states.map(state=>{
+    const evaluated=anchors.map(a=>judge.evaluateAnchor(a,{...state,completedNodeIds}));
+    const checks=checksFor(config.terminal.conditions,state);
+    return {state:copy(state),anchors:evaluated,checks:anchors.length?[]:checks,
+      direction:anchors.length?`锚点达成 ${evaluated.filter(a=>a.hardPass).length}/${anchors.length}`:
+        checks.every(c=>c.met)?config.terminal.label:config.terminal.otherwise};
+  });
+  return {kind,baseline:results[0],variant:results[1]};
 }
 async function review(trace,director,progress){
   const {cost,points}=trace;
@@ -133,19 +196,26 @@ async function run({book,fields,field,seed=73,model='rules',director,progress=()
     const [baseline,variantStep]=trace.inputs.map((input,k)=>step({...input,completedNodeIds},states[k],n,rule,decision,anchors,options,config));
     trace.points.push({id:n.id,stageId:n.stageId,title:n.intent||n.title||n.id,evidence:copy(n.sourceRefs||[n.id]),
       baseline,variant:variantStep,diff:variantStep.after[metric]-baseline.after[metric]});
+    if(config.followup?.after===n.id){
+      const extra={...config.followup,stageId:n.stageId};
+      const pair=trace.inputs.map((input,k)=>step({...input,completedNodeIds},states[k],extra,rule,false,anchors,['等待邀约答复（模拟）'],config));
+      trace.points.push({id:extra.id,stageId:n.stageId,title:extra.title,evidence:copy(n.sourceRefs||[n.id]),
+        simulated:true,baseline:pair[0],variant:pair[1],diff:pair[1].after[metric]-pair[0].after[metric]});
+    }
   }
   trace.completed=done.size;
+  trace.terminal=terminal(states,anchors,[...done],config);
   await review(trace,director,progress);
   return trace;
 }
 function summary(t){
   const first=t.points.find(p=>p.diff);
   const last=t.points.at(-1);
-  const result=first?`首次分叉 ${first.id}：${first.variant.action}`:'本次改动未穿透到可观察因果';
-  if(t.bookId==='director-qinganlu'){
-    return `${t.overlay.before} → ${t.overlay.after} · ${result}\n蓝图完成 ${t.completed}/${t.total}（压缩 ${t.compressed}）\n凌安额外行动 · 原著 0 / 变体 ${last?.diff||0} · 未改变原著事件顺序\n${t.overlay.confidence}`;
-  }
-  return `${t.overlay.before} → ${t.overlay.after} · ${result}\n蓝图完成 ${t.completed}/${t.total}（压缩 ${t.compressed}）\n宝黛额外澄清次数 · 原著 0 / 变体 ${last?.diff||0} · 未改变原著事件顺序\n宝黛信任增量（实验分） ${last?.baseline.after.trust||0} / ${last?.variant.after.trust||0}\n${t.overlay.confidence}`;
+  const fork=t.points.find(p=>p.baseline.branch?.taken!==p.variant.branch?.taken);
+  const result=first?`首次行动差异 ${first.id}：${first.variant.action}`:'本次改动未穿透到可观察因果';
+  const chain=fork?`状态分叉 ${fork.id}：原著 ${fork.baseline.event} / 变体 ${fork.variant.event}\n原因：原著 ${fork.baseline.branch.reason} / 变体 ${fork.variant.branch.reason}`:'未出现状态分叉';
+  const ending=t.terminal?`${t.terminal.kind}：${t.terminal.baseline.direction} / ${t.terminal.variant.direction}`:'旧记录未含终局判定';
+  return `${t.overlay.before} → ${t.overlay.after} · ${result}\n${chain}\n蓝图完成 ${t.completed}/${t.total}（压缩 ${t.compressed}）\n${ending}\n${t.overlay.confidence}`;
 }
 function open(book,cards){
   const config=configFor(book);
