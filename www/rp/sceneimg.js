@@ -642,9 +642,11 @@ return (classic ? "中国古典小说人物立绘" : "人物立绘") + "，" + n
 function channelOf(cfg, rpCfg){
 var src = (cfg && cfg.imgSrc) || (rpCfg && rpCfg.imgSrc) || "pollinations";
 if(src === "api"){
-/* 生图地址/Key 可单独配（imgBase/imgKey），留空共用聊天网关 */
-var eb = cfg && (cfg.imgBase || cfg.base), ek = cfg && (cfg.imgKey || cfg.key);
-return (eb && ek && cfg.imgModel) ? "api" : null;
+if(!cfg || !(cfg.imgBase || cfg.base) || !cfg.imgModel) return null;
+if(cfg.imgKey) return "api";
+/* sceneimg 先于 chat 加载，显式地址必须经共享判定才能借用主 Key。 */
+var shared = !cfg.imgBase || (typeof RP_NET !== "undefined" && RP_NET.canShareImageKey && RP_NET.canShareImageKey(cfg));
+return shared && cfg.key ? "api" : null;
 }
 return "pollinations";
 }
@@ -691,7 +693,7 @@ return out;
  * 界面层落盘前会把 data URL 压成 768 宽 JPEG（见 app_rundata shrinkImgForStore）。 */
 async function generate(cfg, rpCfg, prompt, seed){
 var ch = channelOf(cfg, rpCfg);
-if(!ch) throw new Error("生图未配置：请在设置里选生图来源（自定义端点需填生图模型）");
+if(!ch) throw new Error("生图未配置：请检查生图地址和模型，跨站点请单独设置生图 Key。");
 if(ch === "api"){
 if(typeof RP_NET === "undefined" || !RP_NET.generateImage) throw new Error("生图通道不可用");
 return await RP_NET.generateImage(cfg, prompt, cfg.imgModel);
