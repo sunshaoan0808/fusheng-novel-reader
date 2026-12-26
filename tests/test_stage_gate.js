@@ -88,10 +88,10 @@ t("无升级证据不升阶；里程碑/多次一致行为可追溯升级一阶"
   assert.equal(G.proposeUpgrade({currentStage: 1, targetStage: 3, evidence: [{type: "milestone", id: "m2", source: "event-2", quote: "救命"}]}).ok, false);
 });
 
-t("startup 接线与脚本数门禁同步到 229", () => {
+t("startup 接线与脚本数门禁同步到 230", () => {
   const html = fs.readFileSync(WWW + "/index.html", "utf8");
   const scripts = [...html.matchAll(/<script\s+src="([^"]+)"/g)].map(m => m[1]);
-  assert.equal(scripts.length, 229);
+  assert.equal(scripts.length, 230);
   assert(scripts.includes("rp/stage_gate.js"));
   assert(scripts.indexOf("rp/stage_gate.js") < scripts.indexOf("rp/agent_relations.js"));
 });

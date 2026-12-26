@@ -906,6 +906,11 @@ bar.parentNode.insertBefore(el, bar);
 setTimeout(()=>{ try{ el.remove(); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }, 2400);
 return true;
 }
+if(typeof document !== 'undefined' && document.addEventListener) document.addEventListener('visibilitychange', ()=>{
+  if(typeof NAV === 'undefined' || NAV !== 'chat' || CHAT.mode !== 'single' || typeof RP_RELATION_WIRE === 'undefined') return;
+  if(document.hidden) RP_RELATION_WIRE.touch(CHAT.runId, CHAT.name);
+  else RP_RELATION_WIRE.enter(CHAT.runId, CHAT.name, []);
+});
 async function showChat(){
 /* 2026-12-13 底栏串页修复：本次渲染对应的导航代次。await 期间用户点了别的底栏页，
  * 后续 await 回来必须放弃，否则慢字体/壁纸完成后会把新页覆盖回聊天。 */
@@ -1070,6 +1075,7 @@ const _log = document.getElementById("chatlog");
 if(_log) _log.innerHTML = `<div class="msg"><div class="msgcol"><div class="bubble">⚠️ 聊天记录读取失败（存储异常），未做任何写入。历史数据仍在。<br><button class="btn ghost" style="margin-top:8px" onclick="showChat()">重试</button></div></div></div>`;
 return;
 }
+if(typeof RP_RELATION_WIRE !== 'undefined') RP_RELATION_WIRE.enter(CHAT.runId, CHAT.name, __h0);
 if(!__h0.length){
 /* 游玩统计：空历史进聊天 = 一次开局（纯本地，RP_STATS） */
 try{ if(typeof RP_STATS !== "undefined") RP_STATS.recordSession(CHAT.runId, CHAT.name); }catch(e){ console.warn('[fusheng]', e && e.message || e); }

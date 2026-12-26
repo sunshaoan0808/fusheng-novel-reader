@@ -40,7 +40,7 @@ function relPlayerFeedback(runId, name, archive){
   var attributed = state ? (state.impact_event || []).filter(function(e){
     return e.name === name && e.attribution && e.attribution.target_id === name;
   }) : [];
-  var row = latest && attributed.filter(function(e){return e.source_event_id === latest.id;}).pop();
+  var row = latest && attributed.filter(function(e){return e.source_event_id === latest.id || (latest.source.attribution_id && e.attribution.id === latest.source.attribution_id);}).pop();
   var reason = row && row.attribution.reason || latest && latest.source && latest.source.reason || "暂无可追溯变化；不从好感数值猜测原因。";
   var trend = "暂无可追溯趋势";
   if(latest && latest.source.kind !== "legacy_favor"){
@@ -48,6 +48,12 @@ function relPlayerFeedback(runId, name, archive){
     else if(r && r.mood > 0) trend = "短期气氛回暖，长期关系仍需持续证明";
     else if(r && r.mood < 0) trend = "短期气氛偏冷，不等于永久掉阶";
     else trend = "当前气氛平稳，不代表底线已解除";
+  }
+  if(row && row.attribution.repair_status === 'recorded'){
+    trend = '已记录修复行动，信任仍需重建';
+    reason = '已尊重边界；原拒绝原因：' + reason;
+  }else if(latest && latest.source.kind === 'relation_updater' && !row && latest.source.elapsed){
+    reason = '剧情推进，短期情绪向基线回归。';
   }
   var absence = state && (state.absence_ledger || []).some(function(e){return e.name === name && latest && e.source_event_id === latest.id;});
   if(absence) reason = latest.source.reason || "久别后的重逢已留下记录；先回应未见面的感受，不把缺席当成自动掉阶。";
