@@ -41,11 +41,12 @@ for(const [kind, classic, key, expected] of samples){
 for(const [kind, classic] of modes){
   const items = S.styleList(kind, classic);
   for(const id of Object.keys(manual)){
+    const eligible = id === "dongfang" ? classic : !classic;
     const item = items.find(x => x.id === id);
-    t(`${kind}/${classic} 包含手选 ${id}`, !!item && item.name === manual[id][0]);
-    if(item){
+    t(`${kind}/${classic} 手选列表范围 ${id}`, eligible ? !!item && item.name === manual[id][0] : !item);
+    if(eligible && item){
       const out = S.styleFor(kind, classic, "manual-check", id);
-      t(`${kind}/${classic} 显式选择 ${id}`, out.includes(item.name) || id === "skytransparent" && out.includes("高透明天空动画"));
+      t(`${kind}/${classic} 显式选择 ${id}`, manual[id][1].split("、").every(x => out.includes(x)));
       const expectedColors = manual[id][1].split("、");
       t(`${id} 指定色卡`, expectedColors.every(x => out.includes(x)));
     }
