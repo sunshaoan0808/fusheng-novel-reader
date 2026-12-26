@@ -157,19 +157,17 @@ async function detectChanges(runId, name, history, callChat, cfg){
       var k = relKey(c.a, c.b);
       var sources = history.slice(-10);
       var source = sources.find(function(m){ return c.sourceMsgId != null && String(m.mid || m.id) === String(c.sourceMsgId); });
-      var result = proposeChange(runId, name, Object.assign({}, c, {
-        evidence: c.evidence || (source && source.content) || "",
-        eventId: c.eventId || c.sourceMsgId || ""
-      }), {transcript: sources.map(function(m){ return m.content || ""; }).join("\n")});
-      if(!result.ok) return;
-      var saved = getDyn(runId, name);
-      var existing = saved.find(function(d){ return relKey(d.a, d.b) === k; });
       var src = typeof RP_MEM !== "undefined" && RP_MEM.sourceRefForEntry
         ? RP_MEM.sourceRefForEntry(c, {sources: sources}, {
           from: sources[0] && (sources[0].mid || sources[0].id),
           to: history.length && (history[history.length - 1].mid || history[history.length - 1].id)
         }) : null;
-      if(existing && src){ existing.src = src; setDyn(runId, name, saved); }
+      var result = proposeChange(runId, name, Object.assign({}, c, {
+        evidence: c.evidence || (source && source.content) || "",
+        eventId: c.eventId || c.sourceMsgId || "",
+        src: src
+      }), {transcript: sources.map(function(m){ return m.content || ""; }).join("\n")});
+      if(!result.ok) return;
       updated++;
     });
     return {updated: updated};
@@ -304,6 +302,8 @@ function proposeChange(runId, cardName, proposal, opts){
   if(proposal.unresolved != null) finalItem.unresolved = String(proposal.unresolved).slice(0, 160);
   if(proposal.knowledge) finalItem.knowledge = JSON.parse(JSON.stringify(proposal.knowledge));
   finalItem.eventId = eventId;
+  if(proposal.src) finalItem.src = JSON.parse(JSON.stringify(proposal.src));
+  else delete finalItem.src; /* 新摘要无出处时不能沿用旧摘要的验证指纹 */
   if(proposal.goal) finalItem.goal = {text:String(proposal.goal.text || proposal.goal).slice(0, 100), status:"open", updatedAt:Date.now()};
   if(!setDyn(runId, cardName, dyn)) return {ok:false, err:"save", reason:"save-failed"};
   ensureGoal(runId, cardName, a, b);
