@@ -18,11 +18,11 @@ const honglou={
     {path:'clarity',op:'>=',value:2},{path:'unresolved',op:'<=',value:4},{path:'trust',op:'>=',value:2}]},
   counterparts:Object.fromEntries(ids([299,343,394,403,435,457,504,533,789,1019,1329,1508]).map(id=>[id,
     {actor:'贾宝玉',baseline:'沿原著沟通，未新增澄清',variant:'听取心事，愿意解释',delta:{trust:1}}])),
-  update(state,n,hit,rules){
+  update(state,n,hit,rules,field,rerouted){
     if(hit) state.clarity++;
-    if(ids([343,394,403,435,457,1019,1329]).includes(n.id)){
+    if(!rerouted && ids([343,394,403,435,457,1019,1329]).includes(n.id)){
       state.unresolved+=hit?0:1;
-      rules.push('未澄清分歧');
+      if(!hit) rules.push('未澄清分歧');
     }
     // 知己回应的信任变化在 reaction 阶段记账。
   },
@@ -104,7 +104,7 @@ function step(input,state,n,rule,decision,anchors,candidates,config){
   const event=taken?gate.event:(n.intent||n.title||n.id);
   const action=taken?gate.event:(hit ? rule.behavior_rules[0].action : candidates[0]);
   const rules=hit?[rule.field]:[];
-  config.update(state,n,hit,rules,rule.field);
+  config.update(state,n,hit,rules,rule.field,taken);
   if(taken){ applyDelta(state,gate.delta); rules.push('状态门改道'); }
   const reactionRule=config.counterparts[n.id];
   let reaction=null;

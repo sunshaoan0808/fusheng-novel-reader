@@ -13,6 +13,11 @@ for(const id of ['honglou_full','qinganlu']){
     assert.ok(t.points.some(p=>p.variant.branch?.taken && !p.baseline.branch?.taken));
     const fork=t.points.find(p=>p.variant.branch?.taken && !p.baseline.branch?.taken);
     assert.notEqual(fork.baseline.event,fork.variant.event);
+    // 改道不再执行原著口角的未解增量，避免跳过事件却继续结算。
+    if(id==='honglou_full'){
+      assert.ok(!fork.variant.rules.includes('未澄清分歧'));
+      assert.equal(fork.variant.after.unresolved,fork.variant.before.unresolved-1);
+    }
     assert.ok(fork.variant.branch.checks.every(c=>Object.hasOwn(c,'actual') && Object.hasOwn(c,'value')));
     assert.ok(t.points.every(p=>p.baseline.reaction?.actor && p.variant.reaction?.actor));
     assert.ok(t.points.some(p=>Object.entries(p.variant.reaction.delta).some(([key,value])=>
