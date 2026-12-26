@@ -8090,7 +8090,8 @@ var long = String(src.long || "");
 if(long) slim.long = long.slice(Math.ceil(long.length / 2));
 return slim;
 }
-function save(runId, name, m){
+function save(runId, name, m, strict){
+if(m && m.migrated3) m = isolatePending(m);
 var key = memKey(runId, name);
 try {
 var s = JSON.stringify(m);
@@ -8099,6 +8100,7 @@ get.__key = key; get.__raw = s; get.__data = m;   /* 同步刷新缓存 */
 return true;
 }
 catch(e){
+if(strict) return false;
 try {
 var slim = slimForRetry(m), retryRaw = JSON.stringify(slim);
 localStorage.setItem(key, retryRaw);
@@ -8630,7 +8632,7 @@ function buildAnalysisPrompt3(name, cardHint, st, newMsgs, history){
 st = st || {};
 function valid(arr){
 var view = _apexW() ? RP_APEX.latestOf(arr || []) : (arr || []);
-return view.filter(function(e){ return e && !e.void && (e.supersededBy == null || e.supersededBy === "") && sourceStatus(e, history) !== "invalid"; });
+return view.filter(function(e){ return e && !e.pending && e.status !== 'pending' && !e.void && (e.supersededBy == null || e.supersededBy === "") && sourceStatus(e, history) !== "invalid"; });
 }
 var prev = {profile: valid(st.profile3), event: valid(st.event3), record: valid(st.record3)};
 return "你是" + name + "的记忆整理者(LeanMem 分流整理)。" + (cardHint ? "人物速写: " + cardHint + "\n" : "") +
@@ -8658,7 +8660,68 @@ return "你是" + name + "的记忆整理者(LeanMem 分流整理)。" + (cardHi
 }
 /* LeanMem 解析: drop -> 三库不动(水位照常推进); 新格式 -> 分流写入;
  * 旧格式(short/long) -> 走旧 parseState 再种子化 (兼容)。msgRange={from,to} 回填 record 指针。 */
+/* Keep candidates out of every raw-store reader (including PPA). The parser still
+ * returns typed rows for previews. Quarantine before saving or chaining analyses. */
+function isolatePending(st){
+  var out = st;
+  ['profile3','event3','record3'].forEach(function(store){
+    var rows = st[store];
+    if(!Array.isArray(rows) || !rows.some(function(e){ return e && e.pending === true; })) return;
+    if(out === st) out = Object.assign({}, st, {pending:(st.pending || []).slice()});
+    out[store] = rows.filter(function(e){
+      if(!e || e.pending !== true) return true;
+      var key = JSON.stringify([store,e.text,e.relationship,e.topic,e.state,e.gist,e.src && e.src.stamp]);
+      if(!out.pending.some(function(x){return x.key === key;}) && (st.reviewed || []).indexOf(key) < 0){
+        out.reviewSeq = (out.reviewSeq || 0) + 1;
+        out.pending.push({id:out.reviewSeq, key:key, store:store, entry:e, status:'pending'});
+      }
+      return false;
+    });
+  });
+  return out;
+}
+function capReviewedRows(rows,store,limit,apex){
+  var active=rows.filter(function(e){return !e || !e.pending;});
+  if(store === 'event3') active=pruneEvents(active,limit);
+  if(apex) active=RP_APEX.capLogical(active,limit);
+  else if(store !== 'event3') active=active.slice(-limit);
+  var keep=new Set(active);
+  return rows.filter(function(e){return (e && e.pending) || keep.has(e);});
+}
+function review(runId, name, ids, decision){
+  var old = get(runId,name);
+  if(!old || !Array.isArray(old.pending) || !Array.isArray(ids) || !ids.length ||
+      (decision !== 'confirmed' && decision !== 'ignored')) return false;
+  var st = JSON.parse(JSON.stringify(old));
+  var chosen = st.pending.filter(function(x){ return ids.indexOf(x.id) >= 0; });
+  if(chosen.length !== ids.length) return false;
+  st.pending = st.pending.filter(function(x){ return ids.indexOf(x.id) < 0; });
+  st.reviewed = (st.reviewed || []).concat(chosen.map(function(x){return x.key;})).slice(-100);
+  if(decision === 'confirmed'){
+    for(var i=0;i<chosen.length;i++){
+      var x=chosen[i], store=x.store;
+      if(!Object.prototype.hasOwnProperty.call(STORE_PREFIX,store)) return false;
+      var rows=st[store], entry=_carryPayload(x.entry), id=nextStoreId(rows);
+      delete entry.pending;
+      entry.id=id;
+      entry.reviewStatus='confirmed';
+      rows.push(_apexW() ? RP_APEX.appendVersion(rows,STORE_PREFIX[store],id,entry,true) : entry);
+      var limit=store === 'event3' ? EVENT3_MAX : store === 'profile3' ? PROFILE3_MAX : RECORD3_MAX;
+      st[store]=capReviewedRows(rows,store,limit,_apexW());
+    }
+  }
+  return save(runId,name,st,true);
+}
+function completionClaim(text,item,evidence){
+  if(!/(?:已(?:经)?(?:完成|修复|解决|修好|做完)|(?:完成|修复|解决|修好|做完)了)/.test(text)) return false;
+  if(/助手|助理|我已|我(?:完成|修复)了|assistant/i.test(text)) return true;
+  var sources=citationSources(evidence);
+  return sources.some(function(m){ return m && m.role === 'assistant' &&
+    (item.sourceMsgId != null ? String(msgIdOf(m)) === String(item.sourceMsgId) :
+      sources.length === 1 || /(?:已(?:经)?完成|已(?:经)?修复|修复了|完成了)/.test(citationSourceText(m))); });
+}
 function parseState3(raw, prev, msgRange, citationEvidence){
+prev = isolatePending(prev || {});
 prev = prev || {};
 if(!prev.migrated3) prev = seedStores(prev);
 var t = String(raw || "").replace(/```json|```/g, "");
@@ -8690,9 +8753,14 @@ if(it && typeof it === "object"){ tx = String(it.text || "").slice(0, 120); rel 
 else tx = String(it || "").slice(0, 120);
 if(!tx) return;
 var found = -1, foundVoid = false;
+var risky = !!rel || /(?:恋人|情侣|夫妻|订婚|结婚|分手|确立关系|恋爱关系|男女朋友|关系(?:升温|破裂|确定))/.test(tx) || completionClaim(tx,it,citationEvidence);
 var requestedRevision = it && typeof it === "object" ? (it.revisionOf || it.revisesId || it.supersedesId) : null;
 for(var i = 0; i < p3.length; i++){
 var e = String(p3[i].text || "");
+if(p3[i].pending || risky){
+  if(e === tx && JSON.stringify(p3[i].relationship || null) === JSON.stringify(rel || null)) return;
+  continue;
+}
 if((requestedRevision != null && String(p3[i].id) === String(requestedRevision)) || e === tx){
 if(p3Void[p3[i].id]) foundVoid = true; else { found = i; break; }
 }
@@ -8700,6 +8768,7 @@ if(p3Void[p3[i].id]) foundVoid = true; else { found = i; break; }
 if(found < 0 && foundVoid) return; /* 命中作废条目：用户已删，模型重报也不收 */
 function p3rec(base, isNew){
 var rec = {id: base.id, fromPin: !!base.fromPin, text: tx, updatedAt: Date.now()};
+if(risky) rec.pending = true;
 copyEvidence(rec, base);
 copyEvidence(rec, it);
 inheritCitation(rec, base);
@@ -8747,13 +8816,14 @@ if(_fc + tx.length > FACTS_MAX_CHARS) return; /* 自动抽取超限静默跳过,
 _fc += tx.length;
 var nid = nextStoreId(p3);
 var rec = {id: nid, text: tx, cat: cat, fact: true, auto: true, updatedAt: Date.now()};
+if(cat === '关系' || completionClaim(tx,f,citationEvidence)) rec.pending = true;
 copyEvidence(rec, f);
 applyCitation(rec, f, citationEvidence, citationAudit);
 rec.src = sourceRefForEntry(f, citationEvidence, msgRange) || undefined;
 if(apexW) p3.push(RP_APEX.appendVersion(p3, "p3", nid, p3payload(rec), true));
 else p3.push(rec);
 });
-p3 = apexW ? RP_APEX.capLogical(p3, PROFILE3_MAX) : p3.slice(-PROFILE3_MAX);
+p3 = capReviewedRows(p3,'profile3',PROFILE3_MAX,apexW);
 /* event: 演化合并 —— 只有 event 库允许跨周期合并, profile/record 不动;
  * 第 3 项: 可选结构化字段 location/participants/agreements/type/status/emotionalTone/attitudeToUser/relationshipImpact,
  * 老数据缺字段为 undefined, 读取容错, 不迁移 */
@@ -8765,11 +8835,13 @@ var occurredAt = String(ev.occurredAt || ev.timestamp || ev.time || ta || "").sl
 var kind = normKind(ev.kind); /* #14 分型标签 */
 var sf = pickStructFields(ev, EVENT_STRUCT_FIELDS, 80);
 if(!topic && !state) return;
+var eventRisk = completionClaim([topic,state,ev.status,ev.agreements].join(' '),ev,citationEvidence);
 var m = null, mVoid = false;
 /* APEX: 版本链里同一逻辑 id 有多个版本, 必须从最新版视图匹配;
  * 否则同批第二、三次演化都从最早版本合并, 中间阶段永远丢失 (Q6)。 */
 var e3view = apexW ? RP_APEX.latestOf(e3) : e3;
 for(var i = 0; i < e3view.length; i++){ if(e3view[i] && e3view[i].supersededBy != null && e3view[i].supersededBy !== "") continue;
+if(eventRisk || e3view[i].pending) continue;
 if(!eventSame(e3view[i], {topic: topic, participants: sf && sf.participants})) continue;
 if(e3Void[e3view[i].id]) mVoid = true; else if(!m) m = e3view[i]; }
 if(!m && mVoid) return; /* 命中作废事件：用户已删，模型重报也不收 */
@@ -8793,6 +8865,7 @@ else { for(var k in mg) m[k] = mg[k]; m.updatedAt = Date.now(); }
 }else{
 var nid = nextStoreId(e3);
 var ne = {topic: topic, t_anchor: ta, state: state, kind: kind, occurredAt: occurredAt, updatedAt: Date.now()};
+if(eventRisk) ne.pending = true;
 copyEvidence(ne, ev);
 applyCitation(ne, ev, citationEvidence, citationAudit);
 ne.src = sourceRefForEntry(ev, citationEvidence, msgRange) || undefined;
@@ -8802,8 +8875,7 @@ if(apexW) e3.push(RP_APEX.appendVersion(e3, "e3", nid, ne, true));
 else { ne.id = nid; e3.push(ne); }
 }
 });
-e3 = apexW ? RP_APEX.capLogical(pruneEvents(e3, EVENT3_MAX), EVENT3_MAX) /* #10 永久条目不参与剪枝 */
-: pruneEvents(e3, EVENT3_MAX);
+e3 = capReviewedRows(e3,'event3',EVENT3_MAX,apexW);
 /* record: 只追加不改写 */
 (o.record || []).forEach(function(item){
 var g = String(item && typeof item === "object" ? item.gist || "" : item || "").slice(0, 120);
@@ -8811,11 +8883,12 @@ if(!g) return;
 var view = apexW ? RP_APEX.latestOf(r3) : r3;
 if(view.some(function(r){ return r && String(r.gist || "").trim() === g.trim(); })) return;
 var gr = {gist: g, msg_from: (msgRange && msgRange.from) || null, msg_to: (msgRange && msgRange.to) || null};
+if(completionClaim(g,item,citationEvidence)) gr.pending = true;
 gr.src = sourceRefForEntry(item, citationEvidence, msgRange) || undefined;
 if(apexW) r3.push(RP_APEX.appendVersion(r3, "r3", nextStoreId(r3), gr, true));
 else { gr.id = nextStoreId(r3); r3.push(gr); }
 });
-r3 = apexW ? RP_APEX.capLogical(r3, RECORD3_MAX) : r3.slice(-RECORD3_MAX);
+r3 = capReviewedRows(r3,'record3',RECORD3_MAX,apexW);
 }
 var mood = (o.mood && o.mood.state) ? {state: String(o.mood.state).slice(0, 30),
 filter: String(o.mood.filter || "").slice(0, 150)} : (prev.mood || null);
@@ -8824,6 +8897,7 @@ var _e3 = RP_APEX.ensure({profile3: p3, event3: e3, record3: r3});
 p3 = _e3.st.profile3; e3 = _e3.st.event3; r3 = _e3.st.record3;
 }
 return {mood: mood, short: prev.short || [], long: prev.long || "",
+pending:prev.pending || [], reviewSeq:prev.reviewSeq || 0, reviewed:prev.reviewed || [],
 profile3: p3, event3: e3, record3: r3, migrated3: true, updatedAt: Date.now(), citationAudit: citationAudit};
 }
 
@@ -9943,7 +10017,7 @@ FACT_CATS: FACT_CATS, FACTS_MAX_CHARS: FACTS_MAX_CHARS,
 EVENT_STRUCT_FIELDS: EVENT_STRUCT_FIELDS, REL_FIELDS: REL_FIELDS,
 isFactEntry: isFactEntry, factsOf: factsOf, factsChars: factsChars, getFacts: getFacts,
 addFact: addFact, editFact: editFact, delFact: delFact,
-supersedeEvent: supersedeEvent, restoreEvent: restoreEvent,
+review: review, supersedeEvent: supersedeEvent, restoreEvent: restoreEvent,
 editStoreEntry: editStoreEntry, voidStoreEntry: voidStoreEntry,
 /* 借鉴清单 Tier2 S 级小项 */
 MSG_PIN_MAX: MSG_PIN_MAX, msgPinLimitMsg: msgPinLimitMsg, pinEduText: pinEduText,
@@ -22999,25 +23073,32 @@ function timeline(card, n){
 }
 
 /* 40. 冲突检测: 两条记忆语义矛盾 (关键词反义) */
-var ANTONYMS = [["喜欢", "讨厌"], ["爱", "恨"], ["活着", "死了"], ["记得", "忘了"], ["是", "不是"]];
-function detectConflicts(card){
-  var lt = _lt(card);
-  if(!lt) return [];
-  var facts = lt.facts || [];
-  var conflicts = [];
-  for(var i = 0; i < facts.length; i++){
-    for(var j = i + 1; j < facts.length; j++){
-      var a = _text(facts[i]), b = _text(facts[j]);
-      for(var k = 0; k < ANTONYMS.length; k++){
-        var w1 = ANTONYMS[k][0], w2 = ANTONYMS[k][1];
-        if((a.indexOf(w1) >= 0 && b.indexOf(w2) >= 0) || (a.indexOf(w2) >= 0 && b.indexOf(w1) >= 0)){
-          /* 主语相同才算冲突 (简化: 都含同一人名) */
-          conflicts.push({a: a.slice(0, 60), b: b.slice(0, 60), words: ANTONYMS[k]});
-          break;
-        }
-      }
-    }
+/* Match complete clauses, not substrings: 不是 contains 是 and 不喜欢 contains 喜欢. */
+function detectConflicts(card, stores){
+  var lt = card && _lt(card), rows = [], conflicts = [];
+  function collect(list,store){
+    (list || []).forEach(function(e){
+      if(!e || e.void || e.pending || e.supersededBy) return;
+      var text = store === 'event3' ? e.state || e.topic || '' : _text(e);
+      String(text).split(/[；。！;\n]/).forEach(function(part){
+        var s=part.replace(/\s/g,'');
+        var m=/^([^，,？?不没未]{0,20}?)(不是|不喜欢|不爱|不记得|不在|喜欢|讨厌|爱|恨|活着|死了|记得|忘了|是|在)([^，,？?]*)$/.exec(s);
+        if(!m || /(?:并非|并不|不是不|不一定|是不是|可不|但是|只是|还是|总是|好像|也许|可能|如果|是否|吗$)/.test(s)) return;
+        if(!m[3] && !/^(活着|死了|记得|忘了|不记得)$/.test(m[2])) return;
+        var verb=m[2], opposite={'不是':'是','不喜欢':'喜欢','讨厌':'喜欢','不爱':'爱','恨':'爱','死了':'活着','忘了':'记得','不记得':'记得','不在':'在'};
+        var key=JSON.stringify([m[1],opposite[verb] || verb,m[3]]);
+        rows.forEach(function(r){
+          if(r.entry !== e && r.key === key && r.negative !== !!opposite[verb])
+            conflicts.push({a:r.text,b:s,words:[r.verb,verb],left:r.entry,right:e});
+        });
+        rows.push({key:key,entry:e,text:s,verb:verb,negative:!!opposite[verb]});
+      });
+    });
   }
+  collect(lt && lt.facts,'facts');
+  var st=stores || lt || card || {};
+  collect(st.profile3,'profile3');
+  collect(st.event3,'event3');
   return conflicts;
 }
 
