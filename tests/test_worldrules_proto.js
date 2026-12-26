@@ -377,12 +377,12 @@ function cloneWith(fn){ const w = clone(freshKnown().world); fn(w); return w; }
     scripts.includes("rp/worldrules.js")
     && scripts.indexOf("rp/worldrules.js") === scripts.indexOf("rp/worldtick.js") + 1
     && scripts.every(s => !/^(?:https?:)?\/\//i.test(s)));
-  t("index 静态脚本数门禁 230", scripts.length === 230, "当前 " + scripts.length);
+  t("index 静态脚本数门禁 231", scripts.length === 231, "当前 " + scripts.length);
   const p1 = fs.readFileSync(path.join(ROOT, "tests", "test_p1_media.js"), "utf8");
   const pf6 = fs.readFileSync(path.join(ROOT, "tests", "test_pf6_lazy_groups.js"), "utf8");
-  t("脚本数门禁同步 230 并注明 +rp/worldrules.js",
-    p1.includes("<= 230") && p1.includes("+rp/worldrules.js")
-    && pf6.includes("<= 230") && pf6.includes("+rp/worldrules.js"));
+  t("脚本数门禁同步 231 并注明 +rp/worldrules.js",
+    p1.includes("<= 231") && p1.includes("+rp/worldrules.js")
+    && pf6.includes("<= 231") && pf6.includes("+rp/worldrules.js"));
 }
 
 console.log("worldrules_proto: " + pass + " pass, " + fail + " fail");

@@ -41514,6 +41514,39 @@ return {isOn: isOn, setOn: setOn, toggle: toggle, KEY: KEY,
 
 ;
 
+/* STARTUP: rp/calibration.js */
+/* K18: immutable profiles. Configure before a replay; reset before returning to defaults. */
+var RP_CALIBRATION = (function () {
+  'use strict';
+  const day = 86400000;
+  const defaults = Object.freeze({version:'k18.1', directorMinQuote:1, anchorMinQuote:1,
+    absenceNoImpactMs:2*day, absenceSoftMs:7*day, absenceMonthMs:30*day});
+  let current = defaults;
+  function configure(patch) {
+    const next = Object.assign({}, defaults, patch);
+    if (!patch || typeof next.version !== 'string' || !next.version.trim() || next.version === defaults.version ||
+        Object.keys(patch).some(k => !Object.hasOwnProperty.call(defaults,k)) ||
+        Object.keys(defaults).some(k => k !== 'version' && (!Number.isSafeInteger(next[k]) || next[k]<1)) ||
+        next.absenceNoImpactMs > next.absenceSoftMs || next.absenceSoftMs > next.absenceMonthMs)
+      throw new Error('Invalid calibration profile');
+    current = Object.freeze(next);
+  }
+  // Eligibility is not authorization. Independent human review cannot be inferred from stub responses.
+  function gate(m, review, approved) {
+    const rate = (v,min) => Number.isFinite(v) && v>=min && v<=1;
+    const eligible = !!(m && m.version===current.version && rate(m.directorF1,.85) && rate(m.anchorF1,.85) &&
+      rate(m.anchorFpr,0) && m.anchorFpr<=.05 && m.traceRate===1 && m.idempotencyViolations===0 &&
+      m.offlineAdvances===0 && m.stageErrors===0 && m.unjustified===0 && m.bandErrors===0 &&
+      review && review.location===1 && rate(review.support,.95) && rate(review.highFpr,0) && review.highFpr<.05 &&
+      rate(review.agreement,0) && review.repeatAlerts===0);
+    return {eligible,autoCard:eligible && approved===true,autoAdvance:eligible && approved===true};
+  }
+  return Object.freeze({defaults, get current(){return current;},configure,reset(){current=defaults;},gate});
+})();
+if(typeof module !== 'undefined' && module.exports) module.exports=RP_CALIBRATION;
+
+;
+
 /* STARTUP: rp/narrative_ledger.js */
 /* K1 narrative_event ledger. Records verdicts, never evaluates/advances plot gates.
  * IDs are stable caller-assigned strings. Offsets are JS UTF-16 [start,end).
@@ -42289,10 +42322,8 @@ if (typeof module !== "undefined" && module.exports) module.exports = RP_RELATIO
    * story_clock is never inferred from it. Thresholds are adjustable first
    * release values: up to two days is nearly invisible, a week is a small
    * temperature change, and a month can lose at most one stage interval. */
+  var calibration = common ? require('./calibration.js') : root.RP_CALIBRATION;
   var CLOCK_DEFAULTS = {
-    absenceNoImpactMs: 2 * 24 * 60 * 60 * 1000,
-    absenceSoftMs: 7 * 24 * 60 * 60 * 1000,
-    absenceMonthMs: 30 * 24 * 60 * 60 * 1000,
     absenceMoodDelta: {none:0, soft:-6, month:-18, long:-22},
     absenceBaseDelta: {none:0, soft:-2, month:-20, long:-20},
     absenceGuardDelta: {none:0, soft:1, month:3, long:4},
@@ -42300,8 +42331,13 @@ if (typeof module !== "undefined" && module.exports) module.exports = RP_RELATIO
     absenceBaseDecayCap: 20,
     baseMin: 0, baseMax: 100, moodMin: -100, moodMax: 100
   };
+  function clockDefaults() {
+    var p = copy(CLOCK_DEFAULTS);
+    ['absenceNoImpactMs','absenceSoftMs','absenceMonthMs'].forEach(function(k){p[k]=calibration.current[k];});
+    return p;
+  }
   function clockParams(input) {
-    var p = merge(CLOCK_DEFAULTS, input || {});
+    var p = merge(clockDefaults(), input || {});
     ["absenceNoImpactMs", "absenceSoftMs", "absenceMonthMs", "absenceBaseDecayCap",
       "baseMin", "baseMax", "moodMin", "moodMax"].forEach(function (k) {
       check(finite(p[k]), "invalid clock parameter " + k);
@@ -42411,7 +42447,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = RP_RELATIO
   }
   var api = {defaults:copy(DEFAULTS), categories:CATEGORIES.slice(), settle:settle, update:settle, apply:settle, regress:regress,
     effective:effective, behaviorGate:behaviorGate, stageIndex:stageIndex,
-    clockDefaults:copy(CLOCK_DEFAULTS), advanceStoryClock:advanceStoryClock, settleAbsence:settleAbsence};
+    get clockDefaults(){return clockDefaults();}, advanceStoryClock:advanceStoryClock, settleAbsence:settleAbsence};
   if (common) module.exports = api; else { root.RP_RELATION_UPDATER = api; root.RP_RELATION_CLOCK = api; }
 })(typeof globalThis !== "undefined" ? globalThis : this);
 
@@ -42707,7 +42743,11 @@ try{ o = JSON.parse(m[0]); }catch(e){ return null; }
 var status = _judgeStatus(o);
 if(!status) return null;
 var rawEvidence = String(o.evidence == null ? "" : o.evidence).trim();
+var calibration = typeof RP_CALIBRATION !== 'undefined' ? RP_CALIBRATION :
+  (typeof module !== 'undefined' && module.exports ? require('./calibration.js') : null);
 var evidence = rawEvidence.slice(0, 240);
+if(evidence && calibration && rawEvidence.length < calibration.current.directorMinQuote)
+  return {status:'not_achieved', guard:true};
 var reason = String(o.reason == null ? "" : o.reason).trim().slice(0, 200);
 var entries = transcript && Array.isArray(transcript.entries) ? transcript.entries : [];
 var source = "none", hit = null;
@@ -44712,11 +44752,13 @@ var RP_ENDING_JUDGE = (function(){
     }
     return true;
   }
+  var calibration = typeof RP_CALIBRATION !== 'undefined' ? RP_CALIBRATION :
+    (typeof module !== 'undefined' && module.exports ? require('./calibration.js') : null);
   function validateFindings(proposal, soft, transcript){
     if(!proposal || !Array.isArray(proposal.findings)) return false;
     for(var i=0;i<soft.length;i++){
       var f=proposal.findings.find(function(x){return x && x.conditionIndex===i;});
-      if(!f || f.supported!==true || f.contextValid!==true || typeof f.evidence!=="string" || !f.evidence.trim() || transcript.indexOf(f.evidence) < 0) return false;
+      if(!f || f.supported!==true || f.contextValid!==true || typeof f.evidence!=="string" || !f.evidence.trim() || (calibration && f.evidence.trim().length < calibration.current.anchorMinQuote) || transcript.indexOf(f.evidence) < 0) return false;
     }
     return true;
   }

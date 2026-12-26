@@ -68,7 +68,7 @@ await t("start：首节点为 dependsOn 为空的第一个", ()=>{
 });
 await t('真实 completeNode 推进在场角色剧情钟、回归情绪且不重复', ()=>{
   const {ctx,P}=mkCtx(WC);
-  for(const file of ['narrative_ledger','relation_state','relation_attribution','relation_updater','relation_wire']){
+  for(const file of ['calibration','narrative_ledger','relation_state','relation_attribution','relation_updater','relation_wire']){
     vm.runInContext(fs.readFileSync(`${WWW}/rp/${file}.js`,'utf8'),ctx);
   }
   const store=ctx.RP_RELATION_STATE.createStore(), name='主角A';

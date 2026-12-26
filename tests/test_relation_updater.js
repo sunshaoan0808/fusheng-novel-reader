@@ -18,7 +18,7 @@ function event(id, patch = {}) {
 t("startup 接线顺序和脚本数门禁同步", () => {
   const html = fs.readFileSync("www/index.html", "utf8");
   const scripts = [...html.matchAll(/<script\s+src="([^"]+)"/g)].map(m => m[1]);
-  assert.equal(scripts.length, 230);
+  assert.equal(scripts.length, 231);
   assert(scripts.indexOf("rp/relation_state.js") < scripts.indexOf("rp/relation_attribution.js"));
   assert(scripts.indexOf("rp/relation_attribution.js") < scripts.indexOf("rp/relation_updater.js"));
 });
@@ -26,7 +26,7 @@ t("startup 接线顺序和脚本数门禁同步", () => {
 t("浏览器全局导出和 startup bundle 可编译", () => {
   const ctx = {};
   vm.createContext(ctx);
-  for (const file of ["relation_state.js", "relation_attribution.js", "relation_updater.js"]) {
+  for (const file of ["calibration.js", "relation_state.js", "relation_attribution.js", "relation_updater.js"]) {
     vm.runInContext(fs.readFileSync("www/rp/" + file, "utf8"), ctx, {filename:file});
   }
   assert.equal(typeof ctx.RP_RELATION_STATE.apply, "function");
