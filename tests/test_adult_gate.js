@@ -42,12 +42,12 @@ t('成人票在门控失败时 gateTicket 降级', (() => { const x = A.gateTick
 t('普通票不会被误标降级', (() => { const x = A.gateTicket({ id: 'ADULT-TICKET-01', adult: false }, gateBad); return x.adult === false && !x.downgraded; })());
 t('buildPrompt 门控失败 => 普通票 + 年龄门控提示', (() => {
   const p = A.buildPrompt('dominant', adultTk, gateBad);
-  return p.indexOf('普通票') >= 0 && p.indexOf('成人票：若场景') < 0 && p.indexOf('【年龄门控】') >= 0 &&
+  return p.indexOf('普通票') >= 0 && p.indexOf('成人票：本轮是成年向亲密回合') < 0 && p.indexOf('【年龄门控】') >= 0 &&
     p.indexOf('不得静默改写年龄字段') >= 0 && p.indexOf('本轮禁止描写任何成人内容') >= 0;
 })());
 t('buildPrompt 门控通过 => 保留成人票文案', (() => {
   const p = A.buildPrompt('dominant', adultTk, gateGood);
-  return p.indexOf('成人票：若场景') >= 0 && p.indexOf('【年龄门控】') < 0;
+  return p.indexOf('成人票：本轮是成年向亲密回合') >= 0 && p.indexOf('【年龄门控】') < 0;
 })());
 t('buildPromptForHistory 透传 gate', A.buildPromptForHistory('dominant', [], gateBad).indexOf('年龄门控') >= 0);
 
