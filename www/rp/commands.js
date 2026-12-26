@@ -134,9 +134,24 @@ function cmdSetConfig(args){
     var raw = readRawCfg();
     var nv = (key === "timeoutMs") ? parseNum(value) : String(value == null ? "" : value);
     if(key === "timeoutMs" && nv === null) return "timeoutMs 必须是数字（毫秒）。";
+    if(key === "imgBase" && nv){
+      var imgUrl;
+      try{ imgUrl = new URL(nv); }catch(e){ return "imgBase 必须是有效的 HTTPS 地址。"; }
+      var localHttp = imgUrl.protocol === "http:" && (imgUrl.hostname.toLowerCase() === "localhost" || imgUrl.hostname === "127.0.0.1" || imgUrl.hostname === "::1");
+      if(imgUrl.protocol !== "https:" && !localHttp) return "imgBase 必须使用 HTTPS（本机 localhost/回环地址可用 HTTP）。";
+    }
     var old = raw[key];
     raw[key] = nv;
     var keyNote = "";
+    if(key === "imgBase"){
+      var priorImgBase = old || raw.base || "";
+      try{
+        if(new URL(priorImgBase).origin !== new URL(nv || raw.base || "").origin){
+          raw.imgKey = "";
+          keyNote = "；生图地址已变更，旧生图 Key 已清空";
+        }
+      }catch(e){ if(old && old !== nv){ raw.imgKey = ""; keyNote = "；生图地址已变更，旧生图 Key 已清空"; } }
+    }
     /* T-3: 改 base 时旧 Key 不得跟着发往新地址；改 key 时记录 Key 归属地址 */
     if(key === "base"){
       var kb = (typeof RP_KEYBIND !== "undefined") ? RP_KEYBIND.resolveKey(raw, nv, "") : (raw.key || "");

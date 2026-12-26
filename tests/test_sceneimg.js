@@ -160,7 +160,8 @@ t("pin: 生图独立地址/Key 字段与生效回退（路线 3）", () => {
   assert.ok(s.includes("imgKey:typedImg"));
   const c = R("www/rp/chat.js");
   assert.ok(c.includes("cfg.imgBase || cfg.base"));
-  assert.ok(c.includes("cfg.imgKey || cfg.key"));
+  assert.ok(c.includes("canShareImageKey(cfg) ? cfg.key"));
+  assert.ok(!c.includes("cfg.imgKey || cfg.key"));
 });
 t("pin: ui42.css 定格卡与配图样式", () => {
   const s = R("www/ui42.css");
