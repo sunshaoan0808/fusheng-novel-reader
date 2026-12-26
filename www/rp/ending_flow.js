@@ -9,6 +9,8 @@ var RP_ENDING_FLOW = (function(){
     const ids = new Set(list(branch.invalidatedEventIds));
     const labels = [];
     for(const b of broken){
+      if(!b) continue;
+      if(typeof b==='string') ids.add(b);
       for(const id of [b.refId,b.nodeId,b.eventId,b.id,...list(b.eventIds)]) if(id) ids.add(id);
       labels.push(...[typeof b==='string' && b,b.label,b.fact,b.title,b.text].filter(Boolean));
     }
@@ -29,7 +31,7 @@ var RP_ENDING_FLOW = (function(){
     if(s.ending && s.ending.status==='settled') return;
     delete s.ending;
     const A=RP_ENDING_ANCHOR, defaults=A.defaultAnchors(), {ids,safe}=exclusions(s);
-    const branch=!!(s.branch && (s.branch.active || s.branch.state==='branch' || ids.size));
+    const branch=!!(s.branch && (s.branch.active || s.branch.state==='branch' || ids.size || list(s.branch.brokenAnchors).length));
     const progress=list(s.completedNodeIds).filter(id=>!ids.has(id));
     const pool=list(o.anchors || s.endingAnchors).filter(a=>a && !a.fallback).slice(0,3);
     // Skeletons have no authored conditions. Never rank them as unconditional wins.
@@ -45,6 +47,7 @@ var RP_ENDING_FLOW = (function(){
     if(o.final || s.endingSkipped?.length) pool.push(defaults[3]);
     const state=Object.assign({},s,{completedNodeIds:progress,relations:o.relations});
     const ranked=A.rankAnchors(pool,state).filter(a=>a.evaluation.hardPass && !ids.has(a.id) &&
+      (o.final || a.fallback || a.evaluation.hard.total || a.conditions.soft.length) &&
       !(branch && a.direction==='canon') && (a.fallback || !list(s.endingSkipped).includes(a.id)));
     let findings=[];
     for(const a of ranked){

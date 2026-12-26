@@ -38,6 +38,13 @@ test('broken facts excluded from prompt and fallback, keep valid ledger and rela
     assert.doesNotMatch(text,/旧婚约|bad|lost/); assert.match(text,/渡江/); assert.match(text,/甲/);
   }
 });
+test('empty skeleton does not qualify early; confirmed soft evidence is bounded',async()=>{
+  const s=run('soft'); await E.offer(s,{anchors:[{id:'empty',direction:'canon'}]}); assert.ok(!s.ending);
+  const answer={confirmed:true,findings:[{conditionIndex:0,supported:true,contextValid:true,evidence:'已渡江'}]};
+  await E.offer(s,{anchors:[{id:'river',conditions:{soft:[{type:'text',text:'渡江'}]}}],transcript:'已渡江',judge:async()=>answer,confirm:async()=>answer});
+  assert.equal(s.ending.status,'qualified'); assert.equal(E.prompt(s.ending),''); E.choose(s,'confirm');
+  assert.match(E.fallback(s.ending,['伪造']),/已渡江/); assert.doesNotMatch(E.fallback(s.ending,['伪造']),/伪造/);
+});
 test('only one soft candidate, no implicit approval',async()=>{
   const s=run('g'); let calls=0;
   s.endingAnchors=['a','b'].map(id=>({id,direction:'canon',conditions:{hardAll:[{type:'node',id:'n'}],soft:[{type:'text',text:'渡江'}]}}));
