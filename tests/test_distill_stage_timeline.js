@@ -18,7 +18,7 @@ const window = { __DATA__: {} };
 const ctx = { window, console, Date, JSON, Math, String, Number, Object, Array, RegExp, isFinite, parseInt, parseFloat, localStorage: { getItem: () => '{}', setItem: () => {} } };
 ctx.globalThis = ctx; ctx.window.localStorage = ctx.localStorage;
 ctx.DISTILL_PACKAGE = {
-  getData: (id, k) => k === 'plot' ? { sections } : null,
+  getData: (id, k) => k === 'plot' ? { sections } : (k === 'worldbook' ? { items: [{ name: '早', desc: '早期条目', first_chunk: 'ch001' }, { name: '晚', desc: '后期条目', first_chunk: 'ch098' }] } : null),
   listCharacterCards: () => [card],
   getCharacterCard: () => card,
   listPackages: () => [{ id: pkg.id }],
@@ -38,5 +38,6 @@ t('third 映射: ch1-3 early / ch4-6 mid / ch7-8 late',
   S.stageForSection(rp, { chunk_range: ['ch8'] }) === 'late');
 t('resolveCard 只拿当前阶段字段', S.resolveCard(rp, 'late').fields.core_identity === '成年' && S.resolveCard(rp, 'early').fields.core_identity === '童年');
 t('run.sections 保留 chunk_range 供自动切段', window.__DATA__.runs['distill_pkg_test'].sections[7].chunk_range[0] === 'ch8');
+t('worldbook first_chunk 保留', window.__DATA__.runs['distill_pkg_test'].worldbook[0].first_chunk === 'ch001');
 console.log(`test_distill_stage_timeline: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

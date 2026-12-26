@@ -134,13 +134,24 @@ return "未知世界";
 /* 章节封存线：entryChapter 是 section 索引，封存线取该 section 的最后一个 chunk。 */
 function chapterCutoffFor(trav, ctx){
   if(!trav) return null;
+  var run = (window.__DATA__ && window.__DATA__.runs || {})[trav.worldId] || {};
+  var sections = Array.isArray(run.sections) ? run.sections : [];
   var ci = (ctx && typeof ctx.chapterIdx === "number" && ctx.chapterIdx >= 0)
     ? ctx.chapterIdx : (typeof trav.entryChapter === "number" ? trav.entryChapter : -1);
+  if(ci < 0 && typeof plotlineChapterIdx === "function"){
+    try{ ci = plotlineChapterIdx(trav, sections); }catch(e){}
+  }
   if(ci < 0) return null;
   try{
-    var run = (window.__DATA__ && window.__DATA__.runs || {})[trav.worldId] || {};
-    var sections = Array.isArray(run.sections) ? run.sections : [];
-    var sec = sections[ci], cr = sec && (sec.chunk_range || sec.chunkRange) || [];
+    var sec = sections[ci];
+    var sc = String(sec && (sec.source_chapters || sec.sourceChapters) || "");
+    var nums = sc.match(/\d+/g);
+    if(nums && nums.length){
+      var mx = 0;
+      nums.forEach(function(x){ mx = Math.max(mx, parseInt(x, 10)); });
+      if(mx > 0) return mx;
+    }
+    var cr = sec && (sec.chunk_range || sec.chunkRange) || [];
     var last = cr.length ? String(cr[cr.length - 1]) : "";
     var m = last.match(/ch(\d+)/i);
     if(m) return parseInt(m[1], 10);
@@ -165,6 +176,10 @@ function sealLoreEntries(list, cutoff){
   if(typeof cutoff !== "number") return list || [];
   return (list || []).map(function(e){
     if(!e) return null;
+    /* 蒸馏世界书条目带 first_chunk；尚未在原著出现过的条目不注入。 */
+    var fc = String(e.first_chunk || e.firstChunk || "");
+    var fm = fc.match(/ch(\d+)/i);
+    if(fm && parseInt(fm[1], 10) > cutoff) return null;
     var out = {};
     Object.keys(e).forEach(function(k){ out[k] = e[k]; });
     ["title", "content", "rules", "description"].forEach(function(k){
@@ -3972,6 +3987,19 @@ var desc = ["「玩家角色」玩家扮演「" + cn + "」；玩家本人，与
   brief ? "「玩家本人性别/身份」" + cn + "：" + brief + "；以上为硬设定，不得改写。" : "",
   bible.bg, core ? "【核心人设】\n" + core : ""]
   .filter(Boolean).join("\n\n");
+/* 关键事件按当前人生阶段门控：只注入当前阶段的事件，不把前/中/后期混在一起。 */
+try{
+  var __stageId = card.__stageResolved || "";
+  var __ces = (card && Array.isArray(card._charEvents)) ? card._charEvents : [];
+  if(__stageId && __ces.length){
+    var __cePicked = __ces.filter(function(e){ return e && e.stage === __stageId; }).slice(-8);
+    if(__cePicked.length){
+      desc += "\n\n【当前阶段关键事件（前情参考，不提前揭底）】\n" + __cePicked.map(function(e){
+        return "- " + String(e.event || "").slice(0, 60);
+      }).join("\n");
+    }
+  }
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 /* P1-a: 外在集群折进 charDesc(与 prompt.js 的 ST 路径同一接法) */
 var ap = P.renderFields(card, P.LAYERS.appearance, "", cutoff);
 if(ap) desc += "\n\n【外貌与举止】\n" + ap;

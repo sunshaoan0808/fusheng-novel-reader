@@ -199,7 +199,7 @@ function _buildBook(pkg){
     var content = [it.desc || it.content || "", it.rules ? ("规则：" + it.rules) : ""]
       .filter(Boolean).join("\n").trim();
     if(!content) return;
-    lore.push({ title: title, content: content, constant: false, enabled: true, order: i, key: it.aliases || [] });
+    lore.push({ title: title, content: content, constant: false, enabled: true, order: i, key: it.aliases || [], first_chunk: it.first_chunk || it.source || "" });
   });
   var rulesIn = (wbRaw && !Array.isArray(wbRaw) && Array.isArray(wbRaw.rules)) ? wbRaw.rules : [];
   rulesIn.forEach(function(r, i){
@@ -220,7 +220,7 @@ function _buildBook(pkg){
     mode: pkg.mode || "", pov: pkg.pov || "", protagonist: pkg.protagonist || "",
     recommendedIdentityMode: pkg.recommendedIdentityMode || "",
     bg: bg,
-    sections: d.sections.map(function(s, i){ return { title: _maskText(pkgId, (s && s.title) || "", i), summary: _maskText(pkgId, (s && s.summary) || "", i), chunk_range: (s && s.chunk_range) || ["ch" + (i + 1)] }; }),
+    sections: d.sections.map(function(s, i){ return { title: _maskText(pkgId, (s && s.title) || "", i), summary: _maskText(pkgId, (s && s.summary) || "", i), chunk_range: (s && s.chunk_range) || ["ch" + (i + 1)], source_chapters: (s && s.source_chapters) || "" }; }),
     worldbook: lore
   };
   D.runs = D.runs || {};
