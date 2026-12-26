@@ -20,6 +20,7 @@ var GROUPS = {
   distillpkg: [
     "rp/distill_package.js",
     "data/distill_pkg_wangdiao.js",
+    "data/distill_pkg_aiyuajiating.js",
     "rp/distill_builtin.js"
   ],
   /* PF-6（2026-12-13）：四组移出首屏静态引入（21 个 script / 约 710KB），
@@ -96,6 +97,7 @@ var GROUPS = {
     "rp/distill_memory.js",
     "rp/distill_style.js",
     "data/distill_pkg_wangdiao.js",
+    "data/distill_pkg_aiyuajiating.js",
     "rp/distill_builtin.js",
     "rp/distill_ui.js"
   ]
