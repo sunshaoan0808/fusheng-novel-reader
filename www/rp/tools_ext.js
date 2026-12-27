@@ -414,7 +414,7 @@ reg({id: "distill_delete_package", cat: "distill", perm: "danger",
       if(!p) return "找不到 pkgId=" + a.pkgId + " 的剧本包（用 distill_list_packages 看）。";
       var title = p.novel || p.id, n = (p.characters || []).length;
       DISTILL_PACKAGE.deletePackage(p.id);
-      if(pkgGet(p.id) || pkgList().some(function(e){ return e.id === p.id; })) return "删除失败：包仍在。";
+      if(pkgGet(p.id) || pkgList().some(function(e){ return e.id === p.id; })) return {err: "删除失败：包仍在。"};
       return "已删除剧本包《" + title + "》（" + n + " 位角色及其聊天/存档/记忆一并清除）。";
     });
   },
@@ -662,6 +662,7 @@ reg({id: "image_generate", cat: "image", perm: "write",
           showImg(url); return "图已生成：" + cut(url, 200);
         });
       })
+      // Legacy direct callers display this string; execPending recognizes the failure prefix.
       .catch(function(e){ return "生图失败：" + (e && e.message || e); });
   },
   summary: function(a){ return "生成一张图：「" + cut(a.prompt, 50) + "」"; }});

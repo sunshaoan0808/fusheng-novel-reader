@@ -678,17 +678,17 @@ function wDeleteStage(args, ctx){
   var rs = resolveStageAny(ctx, args);
   if(rs.err){
     try{ Object.defineProperty(args, "_stageDeleted", {value: false, configurable: true}); }catch(e){}
-    return rs.err;
+    return {err: rs.err};
   }
   /* 目标身份在执行前固定成 id：改名/隐藏后复核仍按同一 id，不再按标题猜。 */
   try{ Object.defineProperty(args, "_targetStageId", {value: rs.stage.id, configurable: true}); }catch(e){}
   if(!RP_WCOVERRIDE.isCustomStage(rs.runId, rs.stage.id)){
     try{ Object.defineProperty(args, "_stageDeleted", {value: false, configurable: true}); }catch(e){}
-    return "这一幕是原著幕，不能删；可以让我把它隐藏（hide_stage）。";
+    return {err: "这一幕是原著幕，不能删；可以让我把它隐藏（hide_stage）。"};
   }
   var ok = RP_WCOVERRIDE.deleteStage(rs.runId, rs.stage.id);
   try{ Object.defineProperty(args, "_stageDeleted", {value: !!ok, configurable: true}); }catch(e){}
-  if(!ok) return "删除自建幕「" + rs.stage.title + "」失败：覆盖层里已找不到这一幕。";
+  if(!ok) return {err: "删除自建幕「" + rs.stage.title + "」失败：覆盖层里已找不到这一幕。"};
   return "自建幕「" + rs.stage.title + "」及其节点已删除。";
 }
 function wHideStage(args, ctx){
@@ -2408,22 +2408,24 @@ async function execPending(cfg, callChat, ctx, hooks, opts){
   var tctx = bindToolCtx(ctx, hooks);
   try{ out = await tool.run(p.args || {}, tctx); out = toolOutText(out); }
   catch(e){ out = "执行失败：" + (e && e.message || e); }
-  var execFailedNow = /^(【失败】|执行失败)/.test(String(out));
+  var execFailed = /^\s*(?:【失败】|执行失败|[^\n。]{0,80}失败[：:]|这一幕是原著幕，不能删)/.test(String(out));
   var undoLabel = null;
-  if(!execFailedNow){
-    try{
-      var vf = VERIFIES[p.name] ? VERIFIES[p.name](p.args || {}, ctx || {}) : null;
-      if(vf) out = String(out) + "\n（复核：" + vf + "）";
-    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  if(!execFailed && VERIFIES[p.name]){
+    var vf;
+    try{ vf = VERIFIES[p.name](p.args || {}, ctx || {}); }
+    catch(e){ vf = "⚠ 复核异常：" + (e && e.message || e); }
+    if(vf){
+      out = String(out) + "\n（复核：" + vf + "）";
+      if(String(vf).indexOf("⚠") >= 0) execFailed = true;
+    }
   }
-  if(snap && !execFailedNow && !/执行失败/.test(String(out))){
+  if(snap && !execFailed){
     var ul = undoLoad();
     ul.push({ts: Date.now(), tool: p.name, label: p.summary, snap: snap});
     undoSave(ul);
     undoLabel = p.summary;
   }
-  var execFailed = execFailedNow || /^(【失败】|执行失败)/.test(String(out));
-  /* P0-16：工具失败绝不显示“已执行”；失败走 onToolFail，旧 hooks 只有 onTool 时也传失败文案。 */
+  /* 工具失败或复核未通过时不显示“已执行”，不提供撤销入口。 */
   if(execFailed){
     var failLabel = "执行失败：" + p.summary;
     if(hooks && hooks.onToolFail) hooks.onToolFail(p.name, failLabel);
