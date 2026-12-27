@@ -733,6 +733,7 @@ function distillResolveCtx(args){
 /* ---- 分级 ---- */
 function distillNormGrade(v){
   var s = String(v == null ? "" : v).trim().toLowerCase();
+  if(s === "skeleton" || s === "骨架") return "skeleton";
   if(s === "full" || s === "精蒸" || s === "精") return "full";
   if(s === "sketch" || s === "batch" || s === "粗蒸" || s === "粗") return "batch";
   return null;
@@ -763,13 +764,13 @@ async function cmdDistillStatus(){
     var chars = Array.isArray(s.chars) ? s.chars : [];
     var done = Array.isArray(s.done) ? s.done : [];
     var modes = (s.charModes && typeof s.charModes === "object") ? s.charModes : {};
-    var full = 0, batch = 0;
-    chars.forEach(function(n){ if(modes[n] === "batch") batch++; else full++; });
+    var full = 0, batch = 0, skeleton = 0;
+    chars.forEach(function(n){ if(modes[n] === "batch") batch++; else if(modes[n] === "skeleton") skeleton++; else full++; });
     var L = ["【当前/最近蒸馏任务】",
       "- 书名：《" + (s.fileName || s.novel || "未命名") + "》",
       "- runId/包ID：" + (s.pkgId || "（无）"),
       "- 阶段：未完成（断点保留，可续蒸）",
-      "- 已选角色：" + chars.length + " 人（精蒸 " + full + " · 粗蒸 " + batch + "）",
+      "- 已选角色：" + chars.length + " 人（精蒸 " + full + " · 粗蒸 " + batch + " · 骨架 " + skeleton + "）",
       "- 进度：" + done.length + "/" + chars.length + " 个角色已保存",
       "- 续蒸断点：" + (s.ckptKey ? "已记录" : "无")];
     if(sessions.length > 1) L.push("- 另有 " + (sessions.length - 1) + " 个未完成任务");
@@ -781,15 +782,15 @@ async function cmdDistillStatus(){
     var sel = (p.selected && typeof p.selected === "object") ? p.selected : {};
     var picked = Object.keys(sel).filter(function(k){ return sel[k]; }).length;
     var pDisc = Array.isArray(p.discovered) ? p.discovered : [];
-    var f1 = 0, b1 = 0;
+    var f1 = 0, b1 = 0, sk1 = 0;
     pDisc.forEach(function(c){
-      if(p.charModes && p.charModes[c.name] === "batch") b1++; else f1++;
+      if(p.charModes && p.charModes[c.name] === "batch") b1++; else if(p.charModes && p.charModes[c.name] === "skeleton") sk1++; else f1++;
     });
     return ["【当前蒸馏准备】",
       "- 书名：《" + (p.fileName || "未命名") + "》",
       "- runId/包ID：" + (p.pkgId || "（尚未建包）"),
       "- 阶段：待开始（已发现 " + pDisc.length + " 人，已选 " + picked + " 人）",
-      "- 分级：精蒸 " + f1 + " · 粗蒸 " + b1,
+      "- 分级：精蒸 " + f1 + " · 粗蒸 " + b1 + " · 骨架 " + sk1,
       "- 进度：0/" + pDisc.length + "（尚未开始蒸馏）"].join("\n");
   }
   var pkgs = distillPkgList();
@@ -798,14 +799,14 @@ async function cmdDistillStatus(){
     if(lp){
       var st = distillCardStats(lp.id, lp);
       var lpChars = Array.isArray(lp.characters) ? lp.characters : [];
-      var f2 = 0, b2 = 0;
-      lpChars.forEach(function(c){ if(distillPkgMode(lp, c.name) === "batch") b2++; else f2++; });
+      var f2 = 0, b2 = 0, sk2 = 0;
+      lpChars.forEach(function(c){ var m = distillPkgMode(lp, c.name); if(m === "batch") b2++; else if(m === "skeleton") sk2++; else f2++; });
       var stage = (st.total > 0 && st.done >= st.total) ? "已完成" : "未完成（已蒸 " + st.done + "/" + st.total + "）";
       return ["【最近蒸馏剧本包】",
         "- 书名：《" + (lp.novel || "未命名") + "》",
         "- runId/包ID：" + lp.id,
         "- 阶段：" + stage,
-        "- 角色：" + lpChars.length + " 人（精蒸 " + f2 + " · 粗蒸 " + b2 + "）",
+        "- 角色：" + lpChars.length + " 人（精蒸 " + f2 + " · 粗蒸 " + b2 + " · 骨架 " + sk2 + "）",
         "- 进度：" + st.done + "/" + st.total + " 张角色卡"].join("\n");
     }
   }
@@ -843,7 +844,7 @@ async function cmdDistillCandidates(args){
   });
   var lines = ["《" + novel + "》候选 " + arr.length + " 人（按戏份排序）："];
   arr.forEach(function(c, i){
-    var m = modes ? (modes[c.name] === "batch" ? "batch" : "full") : distillPkgMode(pkg, c.name);
+    var m = modes ? ((modes[c.name] === "batch" || modes[c.name] === "skeleton") ? modes[c.name] : "full") : distillPkgMode(pkg, c.name);
     var sel = selected ? (selected[c.name] === true ? "已选" : "未选") : "（未记录）";
     lines.push((i + 1) + ". " + c.name + " · 提及 " + (c.count || 0) + " 次 · 戏份 ★" +
       (c.importance == null ? 5 : c.importance) + " · " + distillGradeText(m) + " · " + sel);
@@ -871,7 +872,7 @@ function distillSyncPrepPlan(prep, name, grade){
         importance: d.importance || 5,
         count: d.count || 0,
         aliases: d.aliases || [],
-        mode: q.modes[n] === "batch" ? "batch" : "full",
+        mode: q.modes[n] || "full",
         reason: (prev && prev.reason) || ("出现 " + (d.count || 0) + " 次，重要性 ★" + (d.importance || 5))
       };
     });
@@ -914,7 +915,7 @@ async function cmdDistillSetGrade(args){
   var name = String(args.name || "").trim();
   if(!name) return "要给角色名 name。";
   var grade = distillNormGrade(args.grade);
-  if(!grade) return "grade 只能是 full（精蒸）或 sketch（粗蒸）。";
+  if(!grade) return "grade 只能是 full（精蒸）、sketch（粗蒸）或 skeleton（骨架）。";
   await ensureDistillPkg();   /* 写前确保走 DISTILL_PACKAGE，避免只写 LS 被 RP_STORE 缓存盖住 */
   var ctx = distillResolveCtx(args), pkg = ctx.pkg, prep = ctx.prep;
   if(!pkg && !prep) return "没有可设置的蒸馏任务：先跑一次角色发现。";
@@ -1097,6 +1098,7 @@ function distillPersistDiscovered(fileName, chars, textLen){
      * 回到蒸馏页恢复时再建新包（distill_ui.js:1349-1352），不覆盖旧包。 */
     pkgId: null, ts: Date.now()};
   lsSetJSON(key, prep);
+  if(typeof DISTILL_UI !== "undefined" && DISTILL_UI && typeof DISTILL_UI.syncDiscovered === "function") DISTILL_UI.syncDiscovered(prep);
   var selectedCount = Object.keys(selected).filter(function(k){ return selected[k]; }).length;
   var full = 0, batch = 0;
   discovered.forEach(function(c){ if(modes[c.name] === "batch") batch++; else full++; });

@@ -1397,6 +1397,22 @@ function readGrade(name, target){
     planMode: (S.plan && S.plan.modes && S.plan.modes[name]) || null
   };
 }
+function syncDiscovered(prep){
+  if(!prep || !S.fileName || S.fileName !== prep.fileName) return {matched: false};
+  S.discovered = (prep.discovered || []).map(function(c){ return Object.assign({}, c); });
+  S.selected = dict(prep.selected);
+  S.charModes = dict(prep.charModes);
+  S.manualFine = dict(null);
+  planGenSeq++;
+  S.plan = null;
+  S.pkg = DISTILL_PACKAGE.createPackage(S.fileName);
+  S.pkg.characters = S.discovered;
+  DISTILL_PACKAGE.updatePackage(S.pkg);
+  S.step = 2;
+  savePrep();
+  render();
+  return {matched: true};
+}
 function syncGrade(name, mode, target){
   if(!name || (mode !== "full" && mode !== "batch" && mode !== "skeleton")) return {matched: false};
   if(!_matchesWizardTarget(target, name)) return {matched: false};
@@ -3935,7 +3951,7 @@ var api = {show: show, showHome: showHome, openProgress: openProgress, resumeDis
   // 纯函数，供 UI 与测试共用（不依赖 DOM）
   selectionTop: selectionTop, selectionMatch: selectionMatch,
   defaultCharModes: defaultCharModes, getPkgCharMode: getPkgCharMode,
-  setCharMode: setCharMode, syncGrade: syncGrade, readGrade: readGrade,
+  setCharMode: setCharMode, syncDiscovered: syncDiscovered, syncGrade: syncGrade, readGrade: readGrade,
   isPkgManualFine: isPkgManualFine, setPkgManualFine: setPkgManualFine,
   pyramidRank: pyramidRank, pyramidQuota: pyramidQuota,
   pyramidModesFor: pyramidModesFor, pyramidHintText: pyramidHintText,
