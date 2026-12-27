@@ -1882,11 +1882,11 @@ window.travImportFile = async (inp)=>{
     /* 导入全链路（sapiG）：规范化/内容转换/清洗都已在 fromFile 内完成，这里接
      * 报告 → 脚本授权 → vars 播种，并把链路快照随卡入库，供列表与详情页消费。 */
     const hasFlow = (typeof RP_IMPORTFLOW !== "undefined") && RP_IMPORTFLOW && typeof RP_IMPORTFLOW.fromCard === "function";
-    const flow = hasFlow ? RP_IMPORTFLOW.fromCard(card, { runId: "imported" }) : null;
+    const flow = hasFlow ? RP_IMPORTFLOW.fromCard(card, { runId: "imported", seed: false }) : null;
     const sum = hasFlow ? RP_IMPORTFLOW.stageSummary(flow) : null;
     const extra = sum ? `<br><span class="meta">${esc(sum.text)}</span>` : "";
     if(!(await uiConfirm("导入角色卡", `导入角色卡「${esc(card.name)}」？<br>${esc((card.scenario||card.fields.core_identity||"").slice(0,80))}${extra}`, "导入"))) return;
-    if(hasFlow && flow && flow.ok) RP_IMPORTFLOW.importAndStoreFromCard(card, { runId: "imported" });
+    if(hasFlow && flow && flow.ok) RP_IMPORTFLOW.storeFlow(flow);
     else RP_CARDIMPORT.add(card);
     achvUnlock("card_1");
     /* 功能一: AI 补完缺失层。关键层缺 2 个以上才提示, 用户确认才调模型 */

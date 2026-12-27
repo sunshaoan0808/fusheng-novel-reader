@@ -31191,12 +31191,22 @@ function fromCard(card, opts){
   stageMark(flow, "report", str(flow.report.status), flow.report.entries.length + " 项");
   stageMark(flow, "authorize", plugins.rejected.length ? "degraded" : "ok",
     plugins.manifests.length + " 登记 / " + plugins.rejected.length + " 拒绝");
-  var seeded = seedVars(flow);
+  flow.seedPending = opts.seed === false;
+  var seeded = flow.seedPending ? {ok:true} : seedVars(flow);
   stageMark(flow, "vars", flow.vars.ok ? (seeded.ok ? "ok" : "degraded") : "degraded", seeded.reason || "");
   flow.ok = true;
   return flow;
 }
 
+function storeFlow(flow){
+  if(!flow || !flow.ok || flow.stored) return flow;
+  if(flow.seedPending){
+    var seeded = seedVars(flow);
+    flow.seedPending = false;
+    stageMark(flow, "vars", flow.vars.ok && seeded.ok ? "ok" : "degraded", seeded.reason || "");
+  }
+  return storeCard(flow);
+}
 function storeCard(flow){
   var CI = pick("RP_CARDIMPORT");
   if(!CI || typeof CI.add !== "function") return flow;
@@ -31281,6 +31291,7 @@ return {
   replayVars: replayVars,
   importCard: importCard,
   importAndStore: importAndStore,
+  storeFlow: storeFlow,
   fromCard: fromCard,
   importAndStoreFromCard: importAndStoreFromCard,
   reportText: reportText,
