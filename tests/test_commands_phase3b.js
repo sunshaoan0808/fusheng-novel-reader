@@ -299,6 +299,22 @@ async function callA(id, args){
   out = await callA("adjust_world_time", {minutes: 0});
   t("adjust 0 如实拒绝", !!out && typeof out.err === "string" && out.err.indexOf("0") >= 0);
 
+  const freshKey = "fixture_fresh_time";
+  const oldHistKey = ctx.chatHistKey, adjust = WS.adjustTime;
+  const initial = WS.ensure("fixture_time_reference", {});
+  ctx.chatHistKey = () => freshKey;
+  t("新会话无初始时间", !WS.get(freshKey));
+  out = await callA("adjust_world_time", {minutes: 30});
+  t("新会话推进成功且仅落盘 +30", typeof out === "string" && /30 分钟/.test(out) &&
+    WS.get(freshKey).min === (initial.min + 30) % 1440);
+  for(const [label, stub] of [["未落盘", () => {}], ["错误增量", (key, n, hint) => adjust(key, n + 1, hint)]]){
+    WS.adjustTime = stub;
+    out = await callA("adjust_world_time", {minutes: 30});
+    t(label + "报告读回不一致", !!out && /读回不一致/.test(out.err));
+  }
+  WS.adjustTime = adjust;
+  ctx.chatHistKey = oldHistKey;
+
   console.log("commands_phase3b: " + pass + " pass, " + fail + " fail");
   process.exit(fail ? 1 : 0);
 })().catch(e => { console.log("ERROR:", e && e.stack || e); process.exit(1); });

@@ -1684,13 +1684,13 @@ function cmdAdjustWorldTime(args){
   var n = parseInt(args.minutes, 10);
   if(!isFinite(n)) return {err: "minutes 必须是数字（分钟，正推进/负回拨）。"};
   if(!n) return {err: "minutes 是 0，时间不会变。要推进给正数，要回拨给负数。"};
-  var before = RP_WORLDSIM.get(c.k);
+  // Capture the baseline before mutating, including the default for new chats.
+  var before = RP_WORLDSIM.get(c.k) || RP_WORLDSIM.ensure(c.k, {});
+  var want = Object.assign({}, before);
+  RP_WORLDSIM.addMinutes(want, n);
   RP_WORLDSIM.adjustTime(c.k, n, {});
   var back = RP_WORLDSIM.get(c.k);
   if(!back) return {err: "时间调整后读回不到状态，请重试。"};
-  /* 写后读回：同一期望状态（ensure→addMinutes 后的快照）应与实际落盘一致 */
-  var want = RP_WORLDSIM.ensure(c.k, {});
-  if(!before) RP_WORLDSIM.addMinutes(want, n);
   if(want.min !== back.min || want.d !== back.d || want.m !== back.m || want.y !== back.y)
     return {err: "时间写入后读回不一致，请重试。"};
   return "已把当前聊天时间" + (n > 0 ? "推进" : "回拨") + " " + Math.abs(n) + " 分钟。" +
