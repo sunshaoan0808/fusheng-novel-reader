@@ -192,7 +192,7 @@ RP_TOOLREG.define({
 | `open_chat` | `{name:str, runId?:str}` | 写 | 改动单一次确认 | 按角色名打开/切换到该角色的聊天（真开聊）。若目标角色和 runId 就是当前聊天，直接 no-op、不重开会话（历史、存档与剧情计划保留）；已在聊天中要发消息请直接用 chat_send，不要先调本命令。name 同名时可用 runId 指定 |
 | `search_chat` | `{keyword:str}` | 只读 | 无需确认 | 在当前聊天记录里搜关键词出现的位置 |
 | `set_weather` | `{weather:str}` | 写 | 改动单一次确认 | 设置当前聊天的世界天气（RP_WORLDSIM.setWeather，与世界状态条天气同一事实源）；可选：晴/多云/阴/雨/雪/雾/雷阵雨，写后读回核对 |
-| `tts_speak` | `{index?:num}` | 只读 | 无需确认 | 朗读当前聊天里某条 AI 消息（index 从 0 数，缺省最后一条 AI 消息）；再调一次停止 |
+| `tts_speak` | `{index?:num}` | 写 | 改动单一次确认 | 朗读当前聊天里某条 AI 消息（index 从 0 数，缺省最后一条 AI 消息）；再调一次停止 |
 | `world_state` | `{}` | 只读 | 无需确认 | 查看当前聊天的世界状态摘要：时间（含时辰）、天气、当前地点、在场人物等（RP_WORLDSIM，与世界状态条同一事实源，按会话存） |
 
 ### 存档（4）
