@@ -400,7 +400,8 @@ function resolveRunForName(name){
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return null;
 }
-/* 当前是否正停在某个聊天里
+/* 当前是否正停在某个聊天里（与 setNav 的 NAV 同一口径）。
+ * 只有 NAV==="chat" 才做同角色不重开守卫；其它页面不继承陈旧 CHAT。
  * 正常进入也不算重开。单聊按 runId+name 认；穿越按会话的 worldId+charName 认
  * （魂穿/异世界会话里 charName 就是用户正在对话/扮演的角色）。 */
 function currentChatView(){
@@ -513,9 +514,13 @@ function cmdLoadSave(args){
   if(typeof saveHist !== "function") return "历史写入接口不可用。";
   saveHist(c.k, s.history || []);
   try{
-    if(typeof CHAT !== "undefined" && CHAT && CHAT.mode === "single" && Object.prototype.hasOwnProperty.call(s, "mem") && typeof RP_MEM !== "undefined"){
-      if(s.mem === null && RP_MEM.clear) RP_MEM.clear(CHAT.runId, CHAT.name);
-      else if(s.mem) RP_MEM.save(CHAT.runId, CHAT.name, s.mem);
+    if(typeof CHAT !== "undefined" && CHAT && Object.prototype.hasOwnProperty.call(s, "mem") && typeof RP_MEM !== "undefined"){
+      var mc = typeof saveMemCtx === "function" ? saveMemCtx() :
+        (CHAT.mode === "single" ? {runId: CHAT.runId, name: CHAT.name} : null);
+      if(mc){
+        if(s.mem === null && RP_MEM.clear) RP_MEM.clear(mc.runId, mc.name);
+        else if(s.mem) RP_MEM.save(mc.runId, mc.name, s.mem);
+      }
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   try{ if(typeof savePlot === "function") savePlot(s.plot === undefined ? null : s.plot); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
