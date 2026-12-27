@@ -46,11 +46,16 @@ function parseBool(v){
   if(["false", "0", "no", "off", "关", "否", ""].indexOf(s) >= 0) return false;
   return null;
 }
-function inChat(){ try{ return !!(typeof CHAT !== "undefined" && CHAT && (CHAT.mode === "group" || CHAT.name)); }catch(e){ return false; } }
+function inChat(){
+  try{
+    if(typeof asstOnChatPage === "function" ? !asstOnChatPage() : (typeof NAV !== "undefined" && NAV !== "chat")) return false;
+    return !!(typeof CHAT !== "undefined" && CHAT && (CHAT.mode === "group" || CHAT.name));
+  }catch(e){ return false; }
+}
 function chatPair(ctx){
   /* 当前单聊的 (runId, name)；群聊/不在聊天里返回 null */
   try{
-    if(typeof CHAT !== "undefined" && CHAT && CHAT.mode === "single" && CHAT.runId && CHAT.name)
+    if(inChat() && CHAT && CHAT.mode === "single" && CHAT.runId && CHAT.name)
       return {runId: String(CHAT.runId), name: String(CHAT.name)};
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   if(ctx && ctx.runId && ctx.charName && ctx.mode !== "group") return {runId: String(ctx.runId), name: String(ctx.charName)};
@@ -231,7 +236,7 @@ reg({id: "clear_chat_history", cat: "chat", perm: "danger",
       (left === 0 ? "，已回读确认为空" : "") + "），记忆与动态关系一并清掉。";
   },
   summary: function(){ return "清空当前聊天记录（含记忆与关系，不可撤销）"; }});
-reg({id: "tts_speak", cat: "chat", perm: "read",
+reg({id: "tts_speak", cat: "chat", perm: "write",
   desc: "朗读当前聊天里某条 AI 消息（index 从 0 数，缺省最后一条 AI 消息）；再调一次停止",
   params: {index: "n?"},
   run: function(a){
@@ -247,7 +252,8 @@ reg({id: "tts_speak", cat: "chat", perm: "read",
     var p = ttsMsg(idx);
     if(p && typeof p.then === "function") return p.then(function(){ return "已开始/停止朗读第 " + (idx + 1) + " 条消息。"; });
     return "已开始/停止朗读第 " + (idx + 1) + " 条消息。";
-  }});
+  },
+  summary: function(a){ return "朗读" + (a.index == null ? "最后一条 AI 消息" : "第 " + (a.index + 1) + " 条消息") + "（可能产生语音费用）"; }});
 
 /* ================= 群聊 ================= */
 reg({id: "group_start", cat: "group", perm: "write",
@@ -408,7 +414,7 @@ reg({id: "distill_delete_package", cat: "distill", perm: "danger",
       if(!p) return "找不到 pkgId=" + a.pkgId + " 的剧本包（用 distill_list_packages 看）。";
       var title = p.novel || p.id, n = (p.characters || []).length;
       DISTILL_PACKAGE.deletePackage(p.id);
-      if(pkgGet(p.id) || pkgList().some(function(e){ return e.id === p.id; })) return "删除失败：包仍在。";
+      if(pkgGet(p.id) || pkgList().some(function(e){ return e.id === p.id; })) return {err: "删除失败：包仍在。"};
       return "已删除剧本包《" + title + "》（" + n + " 位角色及其聊天/存档/记忆一并清除）。";
     });
   },
@@ -466,6 +472,15 @@ reg({id: "package_delete", cat: "package", perm: "danger",
 
 /* ================= 记忆 ================= */
 function memPair(a, ctx){
+  if((typeof NAV !== "undefined" || typeof asstOnChatPage === "function") && !inChat()){
+    var run = String((a && a.runId) || "").trim();
+    var name = String((a && a.name) || "").trim();
+    var valid = run === "imported" ? (name && typeof RP_CARDIMPORT !== "undefined" && RP_CARDIMPORT.find && RP_CARDIMPORT.find(name))
+      : (run && ((typeof isRealRun === "function" && isRealRun(run)) ||
+        (typeof window !== "undefined" && window.__DATA__ && Object.prototype.hasOwnProperty.call(window.__DATA__.runs || {}, run))));
+    if(!name || !valid) return {err: "当前不在聊天里，请明确给出有效的书籍 runId 与角色 name。"};
+    return {runId: run, name: name};
+  }
   var p = chatPair(ctx);
   var name = (a && a.name) || (p && p.name) || (ctx && ctx.charName) || null;
   var runId = (a && a.runId) || (p && p.runId) || (ctx && ctx.runId) || null;
@@ -647,6 +662,7 @@ reg({id: "image_generate", cat: "image", perm: "write",
           showImg(url); return "图已生成：" + cut(url, 200);
         });
       })
+      // Legacy direct callers display this string; execPending recognizes the failure prefix.
       .catch(function(e){ return "生图失败：" + (e && e.message || e); });
   },
   summary: function(a){ return "生成一张图：「" + cut(a.prompt, 50) + "」"; }});

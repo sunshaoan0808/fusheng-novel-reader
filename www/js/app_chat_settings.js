@@ -350,10 +350,15 @@ function asstSnapshot(ctx){
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return parts.length ? parts.join("；") : "（在首页/书架，没有进入具体书或聊天）";
 }
+function asstOnChatPage(){
+  // Some subpages (e.g. lore editor) keep NAV but remove the chat view.
+  return typeof NAV !== "undefined" && NAV === "chat" &&
+    (typeof document === "undefined" || !document.body || document.body.classList.contains("chatmode"));
+}
 function asstCtx(){
   var ctx = {hooks: {injectNote: asstInjectNote, navigate: asstNavigate, undoInject: asstUndoInject}};
   try{
-    if(typeof CHAT !== "undefined" && CHAT){
+    if(asstOnChatPage() && typeof CHAT !== "undefined" && CHAT){
       ctx.mode = CHAT.mode || "single";
       ctx.runId = CHAT.runId || null;
       ctx.charName = CHAT.name || null;
@@ -417,12 +422,18 @@ function asstCtx(){
           }
         }
       }
+    }else if(typeof NAV !== "undefined" && (NAV === "book" || (NAV === "product" &&
+      typeof tabs !== "undefined" && !tabs.classList.contains("hidden"))) &&
+      typeof RUN !== "undefined" && RUN && typeof isRealRun === "function" && isRealRun(RUN.run_id)){
+      ctx.runId = ctx.worldId = RUN.run_id;
+      ctx.worldKind = "book";
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   ctx.snapshot = asstSnapshot(ctx);
   return ctx;
 }
 function asstInjectNote(text){
+  if(!asstOnChatPage()) throw new Error("当前不在聊天里");
   var k = (typeof chatHistKey === "function") ? chatHistKey() : null;
   if(!k) throw new Error("当前不在聊天里");
   var h = getHist(k) || [];
@@ -434,6 +445,7 @@ function asstInjectNote(text){
   if(typeof renderChat === "function") renderChat();
 }
 function asstUndoInject(text){
+  if(!asstOnChatPage()) throw new Error("当前不在聊天里");
   var k = (typeof chatHistKey === "function") ? chatHistKey() : null;
   if(!k) return;
   var h = getHist(k) || [];
@@ -556,15 +568,14 @@ function asstAskCard(ask){
     b.className = "btn ghost asst_ask_op";
     b.textContent = op + (ask.recommend && op === ask.recommend ? "（推荐）" : "");
     b.onclick = function(){
-      d.querySelectorAll("button").forEach(function(x){ x.disabled = true; });
       var inp = document.getElementById("asst_in");
-      if(inp){ inp.value = op; window.sendAssistant(); }
+      if(inp){ inp.value = op; inp.focus(); }
     };
     d.appendChild(b);
   });
   var hint = document.createElement("div");
   hint.className = "asst_ask_hint";
-  hint.textContent = "也可以直接打字回复。";
+  hint.textContent = "点选只会填入输入框，检查后再发送，也可以直接打字回复。";
   d.appendChild(hint);
   box.appendChild(d); box.scrollTop = box.scrollHeight;
 }
@@ -949,6 +960,13 @@ function asstDrainQueue(){
   if(item.el && item.el.classList) item.el.classList.remove("queued");
   asstSendText(item.text, null, item.el).catch(function(e){ console.warn('[fusheng]', e && e.message || e); });
 }
+function asstModelCfg(){
+  var chat = typeof getCfg === "function" ? getCfg() : {};
+  var role = typeof LLM !== "undefined" ? LLM.resolve("assist") : null;
+  if(!role) return chat;
+  // Treat the resolved endpoint and credential as a pair, including an empty key.
+  return Object.assign({}, chat, role, {key: role.key || "", keyBase: role.keyBase || role.base || ""});
+}
 async function asstSendText(text, inp, existingEl){
   if(__asstBusy){ asstQueueAdd(text, inp); return; }
   __asstBusy = true;
@@ -960,7 +978,7 @@ async function asstSendText(text, inp, existingEl){
     asstSay(text, true);
   }
   var think = asstSay("想一想…", false);
-  var cfg = (typeof getCfg !== "undefined") ? getCfg() : {};
+  var cfg = asstModelCfg();
   var ctx = asstCtx();
   try{
     if(ctx.runId && typeof RP_LAZY !== "undefined" && RP_LAZY.ensureRunFs)
@@ -989,7 +1007,7 @@ window.asstExecPending = async (cardEl, doubleOk, actionId)=>{
   __asstBusy = true;
   try{ if(window.asstLogoState) asstLogoState("think"); }catch(e){}
   var think = asstSay("执行中…", false);
-  var cfg = (typeof getCfg !== "undefined") ? getCfg() : {};
+  var cfg = asstModelCfg();
   asstSetStopVisible(true);
   try{
     var hk = asstHooks(think);

@@ -32,10 +32,10 @@ const getLore = (runId, name)=>{
   }
   catch(e){ return []; }
 };
-const saveLore = (runId, arr)=>{
+const saveLore = (runId, arr, name)=>{
   /* P1-8: 世界书增删改在 inline onclick 里调 saveLore，原先裸抛无提示且中断 renderLoreList */
-  /* 返回写入是否成功: 供 importStLore 等调用方避免失败后谎报成功(签名不变,仅新增返回值) */
-  try{ RP_SCOPE.write(loreKey(runId), arr); return true; }
+  /* 返回写入是否成功；显式卡名使延迟操作与读侧使用同一存储键。 */
+  try{ RP_SCOPE.write(loreKey(runId, name), arr); return true; }
   catch(e){ rpToastOnce(isQuotaErr(e) ? "存储空间已满，世界书保存失败" : "世界书保存失败"); return false; }
 };
 /* 世界书双层只读接口：个人层覆盖蒸馏/导入层同触发词条目。

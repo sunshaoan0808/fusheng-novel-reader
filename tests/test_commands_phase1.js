@@ -245,6 +245,16 @@ function callSync(id, args){
   saves = vm.runInContext("getSaves()", ctx);
   t("delete_save 删除存档", saves.length === 0);
 
+  for(const send of [() => false, async () => false]){
+    const oldSend = ctx.sendChatText;
+    ctx.sendChatText = send;
+    const direct = await call("chat_send", {text: "未被接受"});
+    const asst = ctx.ASSISTANT, scope = {runId:"r1"}, calls = [];
+    const proposal = await asst.chat("发送消息", {key:"fixture"}, async () => '<tool>{"name":"chat_send","args":{"text":"未被接受"}}</tool>', scope, {});
+    const result = await asst.execPending({}, null, scope, {onToolFail: () => calls.push("fail"), onTool: () => calls.push("ok")}, {actionId: proposal.pending.id});
+    t("chat_send false 返回错误、确认后也不报成功", !!direct.err && calls.join() === "fail" && /未接受/.test(result.text));
+    ctx.sendChatText = oldSend;
+  }
   /* ---------- 静态守卫：execPending 会 await 异步写命令 ---------- */
   const asstSrc = fs.readFileSync(WWW + "/rp/assistant.js", "utf8");
   t("execPending 对写命令 await", /out = await tool\.run\(p\.args/.test(asstSrc));

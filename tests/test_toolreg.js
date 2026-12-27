@@ -103,7 +103,7 @@ const DANGER = ["plot_abandon", "delete_lorebook_entry", "delete_stage", "chat_d
   t("拦截原因回喂模型", ASST.getHistory().some(m => /【系统拦截】/.test(m.content)));
   r = await ASST.execPending({key: "k"}, async () => "x", {runId: "r1"}, {shouldStop: () => false}, {double: true});
   t("带 double 的 execPending 真执行", ran === 100 && !ASST.hasPending());
-  t("执行结果进对话", ASST.getHistory().some(m => /\[工具结果·_t_boom\]\n炸了/.test(m.content)));
+  t("执行结果进对话", ASST.getHistory().some(m => m.content === '[工具结果·_t_boom]\n<tool_output name="_t_boom">\n炸了\n</tool_output>'));
   delete ASST._tools._t_boom; delete REG._REG._t_boom;
 
   /* 普通写操作仍是单次确认 */

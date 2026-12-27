@@ -82,6 +82,25 @@ const origRun = tool.run;
   t("成功走 onTool 且标签含已执行", calls3.length === 1 && !calls3[0].kind && /已执行/.test(calls3[0].l));
   t("成功生效并写撤销栈", rpCfg.directorStyle === "b" && A.undoDepth() === undoBefore + 1 && !!res.undoLabel);
 
+  for(const [label, output] of [["旧删除失败文案", "删除失败：包仍在。"], ["读回复核告警", "已切换"]]){
+    A.clearHistory();
+    rpCfg.directorStyle = "a";
+    tool.run = () => output;
+    const before = A.undoDepth(), results = [];
+    r = await A.chat("切乙", CFG, scripted([styleCall]), CTX, {});
+    res = await A.execPending({}, null, CTX, {onToolFail: () => results.push("fail"), onTool: () => results.push("ok")}, {actionId: r.pending.id});
+    t(label + "走失败回调且不入撤销栈", results.join() === "fail" && A.undoDepth() === before && !res.undoLabel);
+  }
+  tool.run = origRun;
+  A.clearHistory();
+  sb.getWorldcard = () => ({directorDefinitions: [{stages: [{id:"original", title:"原著幕"}], nodes: []}]});
+  sb.RP_WCOVERRIDE = {isCustomStage: () => false, load: () => ({})};
+  const stageTools = scripted(['<tool>{"name":"list_custom_stages","args":{}}</tool>', '<tool>{"name":"delete_stage","args":{"stage":"原著幕"}}</tool>']);
+  r = await A.chat("删除这幕", CFG, stageTools, CTX, {});
+  const stageBefore = A.undoDepth(), stageResults = [];
+  res = await A.execPending({}, null, CTX, {onToolFail: () => stageResults.push("fail")}, {actionId: r.pending.id, double: true});
+  t("原著幕不能删且不入撤销栈", /原著幕，不能删/.test(res.text) && stageResults.join() === "fail" && A.undoDepth() === stageBefore && !res.undoLabel);
+
   /* UI 接线：asstHooks 必须接失败回调，失败行文本不含“已执行”（静态核验） */
   const uiSrc = fs.readFileSync(WWW + "/js/app_chat_settings.js", "utf8");
   t("UI hooks 接 onToolFail", /onToolFail:\s*function\(name, label\)\{\s*asstToolLine\(name, label, true\)/.test(uiSrc));

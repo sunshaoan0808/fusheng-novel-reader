@@ -245,6 +245,7 @@ function summarySetConfig(a){
 /* ================= 聊天消息操作 ================= */
 function inChat(){
   try{
+    if(typeof asstOnChatPage === "function" ? !asstOnChatPage() : (typeof NAV !== "undefined" && NAV !== "chat")) return false;
     if(typeof CHAT === "undefined" || !CHAT) return false;
     if(CHAT.mode === "traverse") return !!CHAT.travId;
     if(CHAT.mode === "group") return !!(CHAT.runId && CHAT.members && CHAT.members.length);
@@ -260,11 +261,14 @@ function cmdChatSend(args){
   if(!text) return "要发的内容不能为空。";
   if(!inChat()) return "当前不在聊天里，先打开一个角色聊天再发。";
   if(typeof sendChatText !== "function") return "发送管线 sendChatText 不可用。";
+  function accepted(ok){
+    if(ok === false) return {err: "当前聊天未接受发送（可能正在回复中或未配置模型）。"};
+    return "已把这条用户消息发进当前聊天：" + cut(text, 60);
+  }
   var p = sendChatText(text);
   if(p && typeof p.then === "function")
-    return p.then(function(){ return "已把这条用户消息发进当前聊天：" + cut(text, 60); })
-      .catch(function(e){ return "发送失败：" + (e && e.message || e); });
-  return "已把这条用户消息发进当前聊天：" + cut(text, 60);
+    return p.then(accepted).catch(function(e){ return {err: "发送失败：" + (e && e.message || e)}; });
+  return accepted(p);
 }
 async function cmdChatRegen(args){
   if(!inChat()) return "当前不在聊天里，没有可重生的回复。";
@@ -400,6 +404,7 @@ function cmdOpenChat(args){
 
 /* ================= 平行存档 ================= */
 function savesCtx(){
+  if(!inChat()) return {err: "当前不在聊天里，存档是按聊天分的。"};
   if(typeof chatHistKey !== "function" || typeof getSaves !== "function" ||
      typeof savesKey !== "function" || typeof savesStoreSet !== "function")
     return {err: "平行存档接口不可用。"};
@@ -1679,13 +1684,13 @@ function cmdAdjustWorldTime(args){
   var n = parseInt(args.minutes, 10);
   if(!isFinite(n)) return {err: "minutes 必须是数字（分钟，正推进/负回拨）。"};
   if(!n) return {err: "minutes 是 0，时间不会变。要推进给正数，要回拨给负数。"};
-  var before = RP_WORLDSIM.get(c.k);
+  // Capture the baseline before mutating, including the default for new chats.
+  var before = RP_WORLDSIM.get(c.k) || RP_WORLDSIM.ensure(c.k, {});
+  var want = Object.assign({}, before);
+  RP_WORLDSIM.addMinutes(want, n);
   RP_WORLDSIM.adjustTime(c.k, n, {});
   var back = RP_WORLDSIM.get(c.k);
   if(!back) return {err: "时间调整后读回不到状态，请重试。"};
-  /* 写后读回：同一期望状态（ensure→addMinutes 后的快照）应与实际落盘一致 */
-  var want = RP_WORLDSIM.ensure(c.k, {});
-  if(!before) RP_WORLDSIM.addMinutes(want, n);
   if(want.min !== back.min || want.d !== back.d || want.m !== back.m || want.y !== back.y)
     return {err: "时间写入后读回不一致，请重试。"};
   return "已把当前聊天时间" + (n > 0 ? "推进" : "回拨") + " " + Math.abs(n) + " 分钟。" +
