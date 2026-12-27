@@ -1017,7 +1017,12 @@ if(wlR && wlR.ok === false){
 if(wlR && Array.isArray(wlR.failed) && wlR.failed.length)
   rpToastOnce("部分状态写入失败，已保留当前值：" + wlR.failed.join("、"));
 saveHist(k, s.history || []);
-restoreSaveMemory(s);
+/* Q2: 完整旧穿越档没有记忆及穿越快照，蓝图/世界状态已按旧线重置，
+ * 记忆也须重建，不能配上未来剧透。仅在 UI 完整读档边界转成显式空快照；
+ * 有 trav 的缺 mem 档、单聊及 load_save 命令仍遵循 Q18-6：缺字段保留。 */
+const memorySlot = CHAT.mode === "traverse" && !s.trav && !Object.prototype.hasOwnProperty.call(s, "mem")
+  ? {mem: null} : s;
+restoreSaveMemory(memorySlot);
 if(typeof restoreGroupHostSnap === "function") restoreGroupHostSnap(s);
 try{ savePlot(s.plot === undefined ? null : s.plot); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 LAST_STATS = null;

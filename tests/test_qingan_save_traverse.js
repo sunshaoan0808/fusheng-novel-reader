@@ -122,6 +122,33 @@ const t = (n, c)=>{ c ? pass++ : (fail++, console.log("FAIL:", n)); };
   await E("loadSaveSlot(" + legacy.id + ")");
   t("Q2: 旧存档不沿用后期记忆", !mem["trav/t1"] || mem["trav/t1"].profile3[0].text !== "后期剧透");
   t("Q2: 旧存档不沿用后期蓝图", !plotrun.pr1 || plotrun.pr1.completedNodeIds.length < 20);
+  const loadedLegacy = E("getSaves()").find(x=>x.id === legacy.id);
+  t("Q2: 旧档兼容不篡改原档 mem 字段", !!loadedLegacy && !Object.prototype.hasOwnProperty.call(loadedLegacy, "mem"));
+  t("Q2: 清旧档记忆前已备份未来记忆", E("getSaves()").some(x=>x.name &&
+    x.name.indexOf("读档前自动备份 ") === 0 && x.mem && x.mem.profile3[0].text === "后期剧透"));
+
+  /* Q18-6 边界：仅完整旧穿越档重建记忆，不能把所有缺 mem 都当 null。 */
+  let caseId = early.id + 100000;
+  async function loadMemoryCase(field, withTrav){
+    const slot = JSON.parse(JSON.stringify(early));
+    slot.id = ++caseId;
+    delete slot.mem;
+    if(field !== undefined) slot.mem = field;
+    if(!withTrav) delete slot.trav;
+    const list = E("getSaves()");
+    list.push(slot);
+    E(`savesStoreSet(savesKey(), ${JSON.stringify(JSON.stringify(list))})`);
+    mem["trav/t1"] = {profile3: [{text: "当前记忆"}], event3: [], record3: []};
+    await E("loadSaveSlot(" + slot.id + ")");
+    return E("getSaves()").find(x=>x.id === slot.id);
+  }
+  const partial = await loadMemoryCase(undefined, true);
+  t("Q18-6: 有穿越快照的缺 mem 档保留当前记忆", mem["trav/t1"].profile3[0].text === "当前记忆");
+  t("Q18-6: 缺 mem 档读后仍无该字段", !Object.prototype.hasOwnProperty.call(partial, "mem"));
+  await loadMemoryCase(null, true);
+  t("Q18-6: 显式 mem:null 清除穿越记忆", !mem["trav/t1"]);
+  await loadMemoryCase(early.mem, false);
+  t("Q2: 无 trav 但有 mem 的旧档仍恢复早期记忆", mem["trav/t1"].profile3[0].text === "只知道青铜钥匙");
 
   console.log(`qingan_save_traverse: ${pass} pass, ${fail} fail`);
   process.exit(fail ? 1 : 0);
