@@ -392,10 +392,15 @@ function resolveRunForName(name){
     var arr = rp[k] || [];
     for(var j = 0; j < arr.length; j++) if(arr[j] && arr[j].name === name) return k;
   }
+  try{
+    if(typeof RP_CARDIMPORT !== "undefined" && RP_CARDIMPORT && typeof RP_CARDIMPORT.find === "function"){
+      var imported = RP_CARDIMPORT.find(name);
+      if(imported) return imported.runId || "imported";
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return null;
 }
-/* 当前是否正停在某个聊天里（与 setNav 的 NAV 同一口径）。
- * 只有 NAV==="chat" 才做"同角色不重开"守卫：其它页面即便 CHAT 还指着上个会话，
+/* 当前是否正停在某个聊天里
  * 正常进入也不算重开。单聊按 runId+name 认；穿越按会话的 worldId+charName 认
  * （魂穿/异世界会话里 charName 就是用户正在对话/扮演的角色）。 */
 function currentChatView(){
