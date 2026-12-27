@@ -498,9 +498,9 @@ function factsOf(st, history){
   return p3.filter(function(p){ return isFactEntry(p) && !(p && p.void) &&
     (!Array.isArray(history) || sourceStatus(p, history) !== "invalid"); });
 }
-function factsChars(st){
+function factsChars(st, history){
   var n = 0;
-  factsOf(st).forEach(function(p){ n += String(p.text || "").length; });
+  factsOf(st, history).forEach(function(p){ n += String(p.text || "").length; });
   return n;
 }
 function getFacts(st, history){

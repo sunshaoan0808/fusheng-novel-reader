@@ -504,7 +504,7 @@ reg({id: "memory_get", cat: "memory", perm: "read",
     try{
       var history = RP_MEM.sourceHistory ? RP_MEM.sourceHistory(p.runId, p.name) : undefined;
       var gf = RP_MEM.getFacts(st, history), auto = gf.auto || [], man = gf.manual || [];
-      L.push("事实：自动 " + auto.length + " 条 · 手动 " + man.length + " 条（共 " + (RP_MEM.factsChars ? RP_MEM.factsChars(st) : "?") + "/" + (RP_MEM.FACTS_MAX_CHARS || "?") + " 字）");
+      L.push("事实：自动 " + auto.length + " 条 · 手动 " + man.length + " 条（共 " + (RP_MEM.factsChars ? RP_MEM.factsChars(st, history) : "?") + "/" + (RP_MEM.FACTS_MAX_CHARS || "?") + " 字）");
       man.concat(auto).slice(0, 10).forEach(function(f){
         L.push("  · id=" + f.id + " [" + (f.cat || "未分类") + "] " + cut(f.text || "", 80) + (f.pin ? " 📌" : ""));
       });
@@ -566,11 +566,12 @@ reg({id: "memory_delete_fact", cat: "memory", perm: "danger",
     if(typeof RP_MEM === "undefined" || typeof RP_MEM.delFact !== "function") return "记忆模块不可用。";
     var p = memPair(a, ctx); if(p.err) return p.err;
     var st = RP_MEM.get(p.runId, p.name) || {};
-    var gf = RP_MEM.getFacts(st);
+    var history = RP_MEM.sourceHistory ? RP_MEM.sourceHistory(p.runId, p.name) : undefined;
+    var gf = RP_MEM.getFacts(st, history);
     if(!(gf.auto.concat(gf.manual).some(function(f){ return f && String(f.id) === String(a.id); }))) return "「" + p.name + "」的事实里没有 id=" + a.id + " 这条。";
     RP_MEM.delFact(p.runId, p.name, a.id);
     st = RP_MEM.get(p.runId, p.name) || {};
-    gf = RP_MEM.getFacts(st);
+    gf = RP_MEM.getFacts(st, history);
     return (gf.auto.concat(gf.manual).some(function(f){ return f && String(f.id) === String(a.id); })) ? "删除失败：事实仍在。" : "已删除「" + p.name + "」的事实 id=" + a.id + "。";
   },
   summary: function(a){ return "删除一条事实记忆（id=" + a.id + "，不可撤销）"; }});
