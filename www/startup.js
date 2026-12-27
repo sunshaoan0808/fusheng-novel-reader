@@ -8533,9 +8533,9 @@ function factsOf(st, history){
   return p3.filter(function(p){ return isFactEntry(p) && !(p && p.void) &&
     (!Array.isArray(history) || sourceStatus(p, history) !== "invalid"); });
 }
-function factsChars(st){
+function factsChars(st, history){
   var n = 0;
-  factsOf(st).forEach(function(p){ n += String(p.text || "").length; });
+  factsOf(st, history).forEach(function(p){ n += String(p.text || "").length; });
   return n;
 }
 function getFacts(st, history){
@@ -13063,15 +13063,16 @@ function providerRow(p){
   var usedBy = [];
   var roles = LLM_ROLES.getRoles();
   LLM_ROLES.ROLES.forEach(function(k){ if(roles[k] && roles[k].pid === p.id) usedBy.push(LLM_ROLES.ROLE_NAMES[k]); });
+  var actionId = escHtml(JSON.stringify(String(p.id))).replace(/'/g, "&#39;");
   return '<div style="padding:8px 0;border-bottom:1px solid var(--line)">'
     + '<b>' + escHtml(p.name) + '</b> <span style="color:var(--ink-dim);font-size:12px">' + escHtml(p.base || "(未填地址)") + '</span>'
     + '<div style="font-size:12px;color:var(--ink-dim);margin-top:2px">Key ' + (p.key ? "已保存" : "未填")
     + ' · 模型 ' + ((p.models || []).length) + ' 个'
     + (usedBy.length ? ' · 用于：' + escHtml(usedBy.join("、")) : "") + '</div>'
     + '<div class="btnrow" style="margin-top:6px">'
-    + '<button class="btn ghost" onclick="LLM_ROLES_UI.edit(\'' + p.id + '\')">编辑</button>'
-    + '<button class="btn ghost" onclick="LLM_ROLES_UI.fetchModels(\'' + p.id + '\')">拉取模型列表</button>'
-    + '<button class="btn ghost" onclick="LLM_ROLES_UI.remove(\'' + p.id + '\')">删除</button>'
+    + '<button class="btn ghost" onclick="LLM_ROLES_UI.edit(' + actionId + ')">编辑</button>'
+    + '<button class="btn ghost" onclick="LLM_ROLES_UI.fetchModels(' + actionId + ')">拉取模型列表</button>'
+    + '<button class="btn ghost" onclick="LLM_ROLES_UI.remove(' + actionId + ')">删除</button>'
     + '</div></div>';
 }
 
@@ -30938,8 +30939,8 @@ function createScriptSession(flow, opts){
   var runId = str(opts.runId || (flow && flow.runId) || "imported");
   var card = flow && flow.card ? flow.card : {};
   var cardName = str(card.name || "");
-  var grants = isObj(opts.grants) ? opts.grants
-    : (flow && isObj(flow.grants) ? flow.grants : {});
+  var grants = clone(isObj(opts.grants) ? opts.grants
+    : (flow && isObj(flow.grants) ? flow.grants : {}));
   var progOf = opts.authorize;              /* 可选：宿主 UI 按次审批 */
   var runtimes = {};
 
@@ -30991,7 +30992,7 @@ function createScriptSession(flow, opts){
   var session = {
     runId: runId,
     cardName: cardName,
-    granted: clone(grants),
+    get granted(){ return clone(grants); },
     plugin: function(id){ var p = null; (flow && flow.script && flow.script.manifests || []).forEach(function(x){ if(x.id === id) p = x; }); return p; },
     capabilitiesOf: function(id){ var p = session.plugin(id); return p ? p.capabilities.slice() : []; },
     isGranted: function(id, cap){
