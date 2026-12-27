@@ -1,0 +1,2 @@
+const {env,assert}=require('./anyp2_helpers.cjs');let paints=0;const c=env(['rp/commands.js'],{RP_THEME:{THEMES:[],apply:()=>{},setBgMode:m=>c.mode=m,getBgMode:()=>c.mode,effectiveWp:()=>({kind:'upload'})},paintChatBg:()=>paints++});
+(async()=>{await c.RP_COMMANDS.get('set_wallpaper').run({source:'custom'},{});assert.equal(paints,1);console.log('Q18-2 pass')})().catch(e=>{console.error(e);process.exit(1)});

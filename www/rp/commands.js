@@ -1357,6 +1357,7 @@ async function cmdSetWallpaper(args){
   if(!mode) return {err: "source 只能是 theme（跟随主题）或 custom（用我上传的自定义壁纸）。"};
   if(!themeReady()) return {err: "主题模块 RP_THEME 未加载，改不了壁纸来源。"};
   RP_THEME.setBgMode(mode);
+  try{ if(typeof paintChatBg === "function") paintChatBg(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var back = RP_THEME.getBgMode();
   if(back !== mode) return {err: "壁纸来源写入后读回不一致（期望 " + mode + "，实际 " + back + "）。"};
   var wp = null; try{ wp = RP_THEME.effectiveWp(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
