@@ -201,7 +201,7 @@ function tGetFavor(args, ctx){
   if(!name) return "不知道查谁的好感。";
   try{
     if(typeof RP_WIRING !== "undefined" && RP_WIRING.favorOf)
-      return name + " 当前好感值：" + RP_WIRING.favorOf(ctx.runId, name) + "（-100..100，聊天中实时演变）";
+      return name + " 当前好感值：" + RP_WIRING.favorOf(rid(ctx, args), name) + "（-100..100，聊天中实时演变）";
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return "好感系统当前不可用。";
 }
@@ -1526,7 +1526,7 @@ var TOOLS = {
   get_character: {ro: 1, desc: "查角色卡档案字段", args: "{name, runId?}", run: tGetCharacter},
   search_worldbook: {ro: 1, desc: "按关键词查世界书条目(含自建)", args: "{keyword, runId?}", run: tSearchWorldbook},
   get_relations: {ro: 1, desc: "查人物关系与数值", args: "{name?, runId?}", run: tGetRelations},
-  get_favor: {ro: 1, desc: "查某角色当前好感值", args: "{name}", run: tGetFavor},
+  get_favor: {ro: 1, desc: "查某角色当前好感值", args: "{name, runId?}", run: tGetFavor},
   get_plot_progress: {ro: 1, desc: "查剧情线各幕进度", args: "{runId?}", run: tPlotProgress},
   get_stage_detail: {ro: 1, desc: "查某一幕的梗概与节点清单", args: "{stage: 幕序号或幕id或标题片段, runId?}", run: tStageDetail},
   get_current_scene: {ro: 1, desc: "查进行中的剧本现场：当前幕/当前节点/要演什么/在场人物/命运骰（没开演也会说明，并指路蓝图与大纲）", args: "{runId?}", run: tCurrentScene},

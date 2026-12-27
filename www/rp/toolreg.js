@@ -261,7 +261,7 @@ var LEGACY_META = {
   read_original: {cat: "book", params: {chapter: "n", runId: "s?"}},
   compare_original: {cat: "book", params: {name: "s?", topic: "s?", runId: "s?"}},
   get_relations: {cat: "book", params: {name: "s?", runId: "s?"}},
-  get_favor: {cat: "book", params: {name: "s"}},
+  get_favor: {cat: "book", params: {name: "s", runId: "s?"}},
   relations_lock: {cat: "book", params: {a: "s", b: "s", locked: "b"}},
   /* 单聊 */
   open_chat: {cat: "chat", params: {name: "s", runId: "s?"}},
