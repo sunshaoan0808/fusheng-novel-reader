@@ -1714,6 +1714,7 @@ function cmdSetWeather(args){
   }
   if(wid == null) return {err: "不认识的天气「" + raw + "」。可选：" + (RP_WORLDSIM.WEATHER || []).map(function(w){ return w.name; }).join("/") + "。"};
   RP_WORLDSIM.setWeather(c.k, wid, {});
+  try{ if(typeof renderSimBar === "function") renderSimBar(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var back = RP_WORLDSIM.get(c.k);
   if(!back || back.wx !== wid) return {err: "天气写入后读回不一致，请重试。"};
   return "当前聊天天气已改为「" + wsWeatherName(back.wx) + "」。" +
@@ -1733,6 +1734,7 @@ function cmdAdjustWorldTime(args){
   var want = Object.assign({}, before);
   RP_WORLDSIM.addMinutes(want, n);
   RP_WORLDSIM.adjustTime(c.k, n, {});
+  try{ if(typeof renderSimBar === "function") renderSimBar(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var back = RP_WORLDSIM.get(c.k);
   if(!back) return {err: "时间调整后读回不到状态，请重试。"};
   if(want.min !== back.min || want.d !== back.d || want.m !== back.m || want.y !== back.y)
