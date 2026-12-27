@@ -1128,7 +1128,7 @@ async function cmdDistillUpgrade(args, ctx){
   if(typeof DISTILL_UI === "undefined" || !DISTILL_UI || typeof DISTILL_UI.startUpgrade !== "function")
     return {err: "单人补蒸入口 DISTILL_UI.startUpgrade 不可用（蒸馏界面模块未加载）。请先打开蒸馏页再试。"};
   await ensureDistillPkg();
-  var ctx = distillResolveCtx(args), pkg = ctx.pkg;
+  var pkg = distillResolveCtx(args).pkg;
   var pkgHasChar = !!pkg && Array.isArray(pkg.characters) &&
     pkg.characters.some(function(c){ return c.name === name; });
   if(!pkg || !pkgHasChar){

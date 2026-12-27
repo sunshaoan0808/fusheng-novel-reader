@@ -114,6 +114,13 @@ function mkEl() {
     t("A3 停止后 execPending 立即收束(不挂死)", settled !== "__TIMEOUT__");
     t("A4 本轮新起的蒸馏被中止", fake.runs["pkg_long"] === undefined && !fake.runs["pkg_long"]);
     t("A5 后台原有蒸馏未被误伤", !!fake.runs["pkg_other"] && fake.runs["pkg_other"].aborted === false);
+    const upgrade = {DISTILL_UI:fake, ensureDistillPkg:async()=>{}, distillResolveCtx:()=>({pkg:{id:'pkg_long',characters:[{name:'甲'}]}}), distillPkgMode:()=> 'batch'};
+    const source=rp('commands.js');
+    vm.runInNewContext(['function distillStopWatch','async function cmdDistillUpgrade'].map(k=>source.slice(source.indexOf(k),source.indexOf('\n}',source.indexOf(k))+2)).join('\n'),upgrade);
+    let stopUpgrade;
+    fake.startUpgrade=function(){const p=this.startDistill(); if(stopUpgrade) stopUpgrade(); else this.runs.pkg_long.resolve({ok:true}); return p;};
+    const result=await upgrade.cmdDistillUpgrade({name:'甲'},{onStop(fn){stopUpgrade=fn},isStopped:()=>true});
+    t('A7 补蒸停止保留后台任务', !fake.runs.pkg_long && !!fake.runs.pkg_other && /已中止/.test(result));
     t("A6 收束结果带已停止文案", settled && typeof settled === "object" && /已停下|已中止/.test(String(settled.text || "")));
   }
 
