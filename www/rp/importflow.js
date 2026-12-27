@@ -206,8 +206,8 @@ function createScriptSession(flow, opts){
   var runId = str(opts.runId || (flow && flow.runId) || "imported");
   var card = flow && flow.card ? flow.card : {};
   var cardName = str(card.name || "");
-  var grants = isObj(opts.grants) ? opts.grants
-    : (flow && isObj(flow.grants) ? flow.grants : {});
+  var grants = clone(isObj(opts.grants) ? opts.grants
+    : (flow && isObj(flow.grants) ? flow.grants : {}));
   var progOf = opts.authorize;              /* 可选：宿主 UI 按次审批 */
   var runtimes = {};
 
@@ -259,7 +259,7 @@ function createScriptSession(flow, opts){
   var session = {
     runId: runId,
     cardName: cardName,
-    granted: clone(grants),
+    get granted(){ return clone(grants); },
     plugin: function(id){ var p = null; (flow && flow.script && flow.script.manifests || []).forEach(function(x){ if(x.id === id) p = x; }); return p; },
     capabilitiesOf: function(id){ var p = session.plugin(id); return p ? p.capabilities.slice() : []; },
     isGranted: function(id, cap){
