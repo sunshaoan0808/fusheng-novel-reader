@@ -1807,7 +1807,8 @@ function sameActionCtx(a, b){
 }
 var MAX_STEPS = 8;
 
-function buildSystem(ctx){
+function buildSystem(ctx, nativeFc){
+  var domains = typeof RP_TOOLREG !== "undefined" && RP_TOOLREG.categories ? RP_TOOLREG.categories().join("、") : "剧情、记忆、设置、角色";
   var _p0 = (typeof ND_CLASSICS !== "undefined" && ND_CLASSICS.persona) ? ND_CLASSICS.persona() : null;
   var _ta0 = (typeof ND_CLASSICS !== "undefined" && ND_CLASSICS.themeAsst) ? ND_CLASSICS.themeAsst() : null;
   var _brand0 = (_p0 && _p0.text) ? _p0.name : (_ta0 ? _ta0.name : "浮生小助手");
@@ -1836,7 +1837,8 @@ function buildSystem(ctx){
     "跟用户讨论剧情走向时，结合进度/伏笔/弧光/聊天现场给有依据的建议；商量定了，用 set_plot_plan 把走向写成几条要点钉住——之后每轮生成都会遵循它。改计划前先 get_plot_plan 看现版。",
     "",
     "【可用工具】",
-    toolCatalog(),
+    "工具域：" + domains + "。可用 tools_list(category) 查参数与说明。",
+    nativeFc ? "优先使用随请求提供的工具定义。" : Object.keys(TOOLS).join(", "),
     "",
     "【当前上下文】",
     (ctx && ctx.snapshot) || "（未知，可能在首页）",
@@ -2005,7 +2007,7 @@ function toolOutText(out){
 var turnRes = [];
 /* 硬截断时保住开头的滚动摘要（二档⑥）：摘要被切掉等于白总结 */
 function trimConvo(){
-  if(convo.length <= 34) return;
+  if(convo.length <= 48) return;
   if(convo.length && String(convo[0].content || "").indexOf("[早前对话摘要]") === 0)
     convo = [convo[0]].concat(convo.slice(convo.length - 29));
   else convo = convo.slice(convo.length - 30);
@@ -2028,14 +2030,20 @@ function pushResult(name, out, prefetch){
   trimConvo();
 }
 
-/* 滚动摘要（二档⑥）：convo 超过 36 条时，把最老的 22 条压成一段摘要顶在开头，
- * 不再硬截断丢史。摘要失败回退旧的硬截断，绝不因为总结把对话卡死。 */
+/* 在硬截断前按条数或历史估算 token 触发，至少保留最近两条。 */
 var summarizing = false;
-async function maybeSummarize(cfg, callChat){
-  if(summarizing || !callChat || convo.length < 36) return;
+async function maybeSummarize(cfg, callChat, hooks){
+  if(isAbortErr(null, hooks)) return false;
+  if(summarizing || !callChat || convo.length < 4) return;
+  var max = Number((typeof getRpCfg === "function" && (getRpCfg() || {}).maxContext) || cfg.maxContext) || 8192;
+  var tokens = convo.reduce(function(n,m){
+    var s = String(m.content || "");
+    return n + 4 + s.length / 4 + s.replace(/[\x00-\x7f]/g, "").length * 0.75;
+  }, 0);
+  if(convo.length < 28 && tokens < max * 0.65) return;
   summarizing = true;
   try{
-    var chunk = convo.slice(0, 22);
+    var chunk = convo.slice(0, Math.min(22, convo.length - 2));
     var text = chunk.map(function(m){
       return (m.role === "assistant" ? "助手：" : "用户/系统：") + String(m.content || "");
     }).join("\n").slice(0, 9000);
@@ -2044,11 +2052,12 @@ async function maybeSummarize(cfg, callChat){
       {role: "user", content: text}], 0.3);
     sum = String(sum || "").trim();
     if(sum.length < 10) throw new Error("摘要太短");
-    convo = [{role: "user", content: "[早前对话摘要] " + sum}].concat(convo.slice(22));
+    if(isAbortErr(null, hooks)) return false;
+    convo = [{role: "user", content: "[早前对话摘要] " + sum}].concat(convo.slice(chunk.length));
   }catch(e){
-    convo = convo.slice(convo.length - 30);
-  }
-  summarizing = false;
+    if(isAbortErr(e, hooks)) return false;
+    trimConvo();
+  }finally{ summarizing = false; }
 }
 
 /* 确定性预取（2026-12-03 第一档①）：高频意图不靠模型自觉决定查什么——引擎按问题
@@ -2194,7 +2203,7 @@ async function runLoop(cfg, callChat, ctx, hooks, userText){
   for(var step = 0; step < cap; step++){
     if(hooks && hooks.shouldStop && hooks.shouldStop()) return {text: STOPPED_TEXT, stopped: 1};
     if(hooks && hooks.onStep) hooks.onStep(step + 1, cap);
-    var msgs = [{role: "system", content: buildSystem(ctx)}].concat(convo);
+    var msgs = [{role: "system", content: buildSystem(ctx, hooks && hooks.callChatEx)}].concat(convo);
     var raw = "", calls = null;
     try{
       if(hooks && hooks.callChatEx){
@@ -2418,7 +2427,7 @@ async function chat(text, cfg, callChat, ctx, hooks){
     return {text: ans, fromKB: !!kb};
   }
   turnRes = [];
-  try{ await maybeSummarize(cfg, callChat); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  if(await maybeSummarize(cfg, callChat, hooks) === false) return {text: STOPPED_TEXT, stopped: 1};
   convo.push({role: "user", content: text});
   var rr = await runLoop(cfg, callChat, ctx, hooks, text);
   saveConvo();

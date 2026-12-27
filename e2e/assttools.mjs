@@ -72,7 +72,7 @@ ok("工具总数 116（81 旧 + 35 补齐）", reg.n === 116, reg.n);
 ok("每个工具都有 schema/权限/确认策略", reg.bad.length === 0, reg.bad.join(","));
 ok("分类 16 域", reg.cats === 16, reg.cats);
 ok("危险名单 11 条", reg.dangers.length === 11, reg.dangers.join(","));
-ok("原生 FC schema 数 = 有执行体工具数", reg.schemas === reg.n - 3, reg.schemas);
+ok("原生 FC schema 数 = 注册工具数", reg.schemas === reg.n, reg.schemas);
 ok("原生 FC schema 带 properties", await page.evaluate(() => { const s = RP_TOOLREG.schemas().find(x => x.function.name === "hide_stage"); return s && s.function.parameters.properties.hide && s.function.parameters.required.includes("hide"); }));
 
 /* ② 危险操作二次确认 */
