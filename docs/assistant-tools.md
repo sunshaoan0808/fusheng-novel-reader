@@ -127,7 +127,7 @@ RP_TOOLREG.define({
 | `create_character_card` | `{name:str, fields:obj, greeting?:str}` | 写 | 改动单一次确认 | 创建一张自创角色卡并保存 |
 | `edit_card_field` | `{name:str, field:str, value:str, runId?:str}` | 写 | 改动单一次确认 | 修改角色卡的一个字段：自创卡直改本体；原著卡（蒸馏/导入卡）走本地覆盖层——原著数据不动，聊天、导演与卡面即刻按新值生效，卡面标「已改」，可撤销还原。补红线 ooc_redline、改设定都用它，别再说原著卡改不了 |
 | `get_character` | `{name:str, runId?:str}` | 只读 | 无需确认 | 查角色卡档案字段 |
-| `get_favor` | `{name:str}` | 只读 | 无需确认 | 查某角色当前好感值 |
+| `get_favor` | `{name:str, runId?:str}` | 只读 | 无需确认 | 查某角色当前好感值 |
 | `get_relations` | `{name?:str, runId?:str}` | 只读 | 无需确认 | 查人物关系与数值 |
 | `list_books` | `{}` | 只读 | 无需确认 | 列出书架所有书与 runId |
 | `list_characters` | `{runId?:str}` | 只读 | 无需确认 | 列出某本书的全部角色名（含自创角色卡）；不带 runId 用当前书 |
@@ -287,19 +287,19 @@ RP_TOOLREG.define({
 | `image_generate` | `{prompt:str, seed?:num}` | 写 | 改动单一次确认 | 按提示词生成一张图（走设置里的生图来源：Pollinations 免费或自定义端点；自定义端点会计费）。返回图片地址并弹出查看 |
 | `image_portrait` | `{name:str, runId?:str}` | 写 | 改动单一次确认 | 给某角色生成一张立绘（按角色卡外貌字段拼提示词；卡没有外貌描述时提示先补 appearance_feature） |
 
-### 备份（3）
+### 备份（4）
 
 | 工具 | 参数 | 权限 | 确认策略 | 说明 |
 |---|---|---|---|---|
 | `backup_now` | `{saf?:bool}` | 写 | 改动单一次确认 | 立即做一次整包备份（采集→打包→校验→写入 App 私有目录；saf=true 同时导出到系统文件）。只在 App 内可用 |
+| `backup_overview` | `{}` | 只读 | 无需确认 | 盘点可备份内容：剧本包数量与名单（附每包角色数）、经典收录数、API 是否已配置（只报有无、绝不回 Key 明文）、当前主题 |
 | `backup_set_auto` | `{on:bool, safExport?:bool}` | 写 | 改动单一次确认 | 开/关自动备份；safExport 可选，开时自动备份同时导出到系统文件 |
 | `backup_status` | `{}` | 只读 | 无需确认 | 看备份状态：自动备份是否开启、上次成功备份时间/大小/文件名、上次失败原因、原生备份桥是否可用 |
 
-### 其他（2）
+### 其他（1）
 
 | 工具 | 参数 | 权限 | 确认策略 | 说明 |
 |---|---|---|---|---|
 | `achievements_list` | `{}` | 只读 | 无需确认 | 列出全部成就及解锁状态 |
-| `backup_overview` | `{}` | 只读 | 无需确认 | 盘点可备份内容：剧本包数量与名单（附每包角色数）、经典收录数、API 是否已配置（只报有无、绝不回 Key 明文）、当前主题 |
 
 <!-- END AUTO -->
