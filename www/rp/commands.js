@@ -110,6 +110,14 @@ function cmdSetConfig(args){
   if(!scope) return "要给 scope（api / rp / role）。";
   if(!key) return "要给 key。";
 
+  var v2 = typeof LLM !== "undefined" && LLM.v2 && LLM.v2.mode() === "on" ? LLM.v2 : null;
+  function finishV2(ok){
+    if(!ok) return {err:"用途分配接口拒绝写入。"};
+    if(typeof LLM_UI !== "undefined" && LLM_UI.refresh) LLM_UI.refresh();
+    return "已更新 " + scope + "." + key + "，下一条消息立即生效。";
+  }
+  var state = v2 && v2.state && v2.state();
+  var roles = state && state.roles || {};
   if(scope === "api"){
     if(API_KEYS.indexOf(key) < 0)
       return "api 不允许改 key「" + key + "」。允许的 key：" + API_KEYS.join("、") + "。";
@@ -117,6 +125,12 @@ function cmdSetConfig(args){
     if(key === "model"){
       var m = String(value == null ? "" : value).trim();
       if(!m) return "模型名不能为空。";
+      if(v2){
+        var chat = roles.chat || {};
+        var current = chat.conn ? {conn:chat.conn} : Object.assign({}, LLM.resolve("chat"));
+        current.model = m;
+        return finishV2(v2.saveChat(current));
+      }
       var role = null;
       try{ if(typeof LLM_ROLES !== "undefined" && LLM_ROLES.resolve) role = LLM_ROLES.resolve("chat"); }catch(e){ role = null; }
       if(role){
@@ -130,6 +144,18 @@ function cmdSetConfig(args){
       if(typeof saveCfg !== "function") return "saveCfg 不可用，配置没写回。";
       saveCfg(rawM);
       return "当前对话未指定连接，已写入旧表单 model =「" + m + "」。下一条消息立即生效。";
+    }
+    if(v2 && (key === "base" || key === "key")){
+      var resolved = LLM.resolve("chat") || {};
+      var next = {base:resolved.base, key:resolved.key, model:resolved.model};
+      next[key] = String(value == null ? "" : value).trim();
+      if(key === "base"){
+        var url;
+        try{ url = new URL(next.base); }catch(e){ return {err:"无效的接口地址。"}; }
+        if(url.protocol !== "https:" && !(url.protocol === "http:" && /^(localhost|127\.0\.0\.1|\[::1\])$/.test(url.hostname))) return {err:"接口地址必须使用 HTTPS。"};
+        try{ if(new URL(resolved.base).origin !== url.origin) next.key = ""; }catch(e){ next.key = ""; }
+      }
+      return finishV2(v2.saveChat(next));
     }
     var raw = readRawCfg();
     var nv = (key === "timeoutMs") ? parseNum(value) : String(value == null ? "" : value);
@@ -199,6 +225,12 @@ function cmdSetConfig(args){
   if(scope === "role"){
     if(ROLE_KEYS.indexOf(key) < 0)
       return "role 的 key 必须是用途名：" + ROLE_KEYS.join("、") + "。";
+    if(v2){
+      var prev = roles[key] || {};
+      var change = value && typeof value === "object" ? value : {model:value};
+      var assignment = {conn:change.conn || change.pid || prev.conn, model:String(change.model == null ? prev.model || "" : change.model).trim()};
+      return finishV2(v2.saveRole(key, assignment));
+    }
     if(typeof LLM_ROLES === "undefined" || typeof LLM_ROLES.setRole !== "function")
       return "LLM_ROLES 分配接口不可用。";
     var curRole = null;
