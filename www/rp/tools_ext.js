@@ -236,7 +236,7 @@ reg({id: "clear_chat_history", cat: "chat", perm: "danger",
       (left === 0 ? "，已回读确认为空" : "") + "），记忆与动态关系一并清掉。";
   },
   summary: function(){ return "清空当前聊天记录（含记忆与关系，不可撤销）"; }});
-reg({id: "tts_speak", cat: "chat", perm: "read",
+reg({id: "tts_speak", cat: "chat", perm: "write",
   desc: "朗读当前聊天里某条 AI 消息（index 从 0 数，缺省最后一条 AI 消息）；再调一次停止",
   params: {index: "n?"},
   run: function(a){
@@ -252,7 +252,8 @@ reg({id: "tts_speak", cat: "chat", perm: "read",
     var p = ttsMsg(idx);
     if(p && typeof p.then === "function") return p.then(function(){ return "已开始/停止朗读第 " + (idx + 1) + " 条消息。"; });
     return "已开始/停止朗读第 " + (idx + 1) + " 条消息。";
-  }});
+  },
+  summary: function(a){ return "朗读" + (a.index == null ? "最后一条 AI 消息" : "第 " + (a.index + 1) + " 条消息") + "（可能产生语音费用）"; }});
 
 /* ================= 群聊 ================= */
 reg({id: "group_start", cat: "group", perm: "write",

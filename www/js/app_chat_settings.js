@@ -568,15 +568,14 @@ function asstAskCard(ask){
     b.className = "btn ghost asst_ask_op";
     b.textContent = op + (ask.recommend && op === ask.recommend ? "（推荐）" : "");
     b.onclick = function(){
-      d.querySelectorAll("button").forEach(function(x){ x.disabled = true; });
       var inp = document.getElementById("asst_in");
-      if(inp){ inp.value = op; window.sendAssistant(); }
+      if(inp){ inp.value = op; inp.focus(); }
     };
     d.appendChild(b);
   });
   var hint = document.createElement("div");
   hint.className = "asst_ask_hint";
-  hint.textContent = "也可以直接打字回复。";
+  hint.textContent = "点选只会填入输入框，检查后再发送，也可以直接打字回复。";
   d.appendChild(hint);
   box.appendChild(d); box.scrollTop = box.scrollHeight;
 }
