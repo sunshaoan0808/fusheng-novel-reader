@@ -51,11 +51,16 @@ function chunkNum(s){ var m = String(s || "").match(/(\d+)/); return m ? +m[1] :
 function novelOf(runId){ var r = runOf(runId); return (r && r.novel) || runId || ""; }
 
 /* 防剧透锁: ctx.spoiler={stageIdx, chunkMax} 由 UI 快照给 (有进行中剧情线时);
- * 解锁是模块级会话状态, 用户明说后本会话内有效。 */
-var spoilerUnlocked = false;
-function lockOf(ctx){
-  if(spoilerUnlocked) return null;
-  return (ctx && ctx.spoiler) || null;
+ * 解锁只对当前助手会话里的当前书有效。 */
+var spoilerUnlocks = new Set();
+var lastSpoilerRun = Object.create(null);
+function spoilerKey(runId){ return JSON.stringify([currentSessionId(), runId || null]); }
+function isSpoilerUnlocked(ctx){
+  return spoilerUnlocks.has(spoilerKey(ctx ? ctx.runId : lastSpoilerRun[currentSessionId()]));
+}
+function lockOf(ctx, targetRunId){
+  if(!ctx || (targetRunId != null && targetRunId !== ctx.runId) || isSpoilerUnlocked(ctx)) return null;
+  return ctx.spoiler || null;
 }
 /* ---------- Horon P0 借鉴：统一门禁结果 / 规则审计 / 事件（无 RP_RULES 时降级 no-op） ---------- */
 function _rules(){
@@ -206,7 +211,7 @@ function tPlotProgress(args, ctx){
   if(typeof RP_PLOTRUN === "undefined") return "剧情线模块不可用。";
   var stages = RP_PLOTRUN.listStages(r);
   if(!stages.length) return "《" + novelOf(r) + "》没有世界卡剧情线。";
-  var lock = lockOf(ctx);
+  var lock = lockOf(ctx, r);
   var lines = ["《" + novelOf(r) + "》共 " + stages.length + " 幕："];
   stages.forEach(function(s, i){
     var tag = s.finished ? "已演完" : (s.resumable ? "进行中 " + s.done + "/" + s.total + " 节点" : "未开始");
@@ -233,12 +238,9 @@ function tStageDetail(args, ctx){
       if(String(i + 1) === want || stages[i].id === want || (stages[i].title || "").indexOf(want) >= 0){ idx = i; break; }
     }
   }
-  if(idx < 0){
-    var lock0 = lockOf(ctx);
-    idx = (lock0 && lock0.stageIdx != null) ? lock0.stageIdx : 0;
-  }
+  var lock = lockOf(ctx, r);
+  if(idx < 0) idx = (lock && lock.stageIdx != null) ? lock.stageIdx : 0;
   var st = stages[idx]; if(!st) return "没有这一幕。";
-  var lock = lockOf(ctx);
   if(lock && idx > lock.stageIdx){
     var _sr = _gateRes("spoiler.stage-boundary", false, {
       reason: "当前只解锁到第 " + (lock.stageIdx + 1) + " 幕，第 " + (idx + 1) + " 幕内容被防剧透锁挡住",
@@ -309,11 +311,12 @@ function tOutline(args, ctx){
   var run = runOf(r); if(!run) return "没有这本书的数据。";
   var md = run.outline_md || "";
   if(typeof md !== "string" || !md.trim()) return "《" + novelOf(r) + "》没有蒸馏出全书大纲。";
-  if(lockOf(ctx)){
+  var lock = lockOf(ctx, r);
+  if(lock){
     var _or = _gateRes("spoiler.outline-lock", false, {
       reason: "全书大纲含结局走向，当前剧情线防剧透锁定中",
       missing: ["用户明确说「不怕剧透」解锁"],
-      evidence: { runId: r, stageIdx: lockOf(ctx).stageIdx, chunkMax: lockOf(ctx).chunkMax },
+      evidence: { runId: r, stageIdx: lock.stageIdx, chunkMax: lock.chunkMax },
       retry: "unlock_spoiler"
     });
     _note(_or.ruleId, "blocked", _or);
@@ -344,7 +347,7 @@ async function origData(args, ctx){
   return {data: data, runId: r};
 }
 function origGate(ctx, runId, totalCh){
-  var lock = (ctx && ctx.runId === runId) ? lockOf(ctx) : null;
+  var lock = lockOf(ctx, runId);
   if(!lock) return {allowed: totalCh, gated: false};
   var run = runOf(runId) || {};
   var ratio = run.n_chunks ? (lock.chunkMax / run.n_chunks) : 0;
@@ -354,15 +357,16 @@ function origGate(ctx, runId, totalCh){
 /* 纯诊断：不写审计、不改状态，回答“某章/当前锁为何被挡、缺什么”。 */
 function explainSpoiler(ctx, query){
   query = query || {};
-  var lock = lockOf(ctx);
+  var runId = query.runId || (ctx && ctx.runId) || null;
+  var lock = lockOf(ctx, runId);
   if(!lock){
+    var unlocked = !!ctx && runId === (ctx.runId || null) && isSpoilerUnlocked(ctx);
     return _gateRes("spoiler.chapter-boundary", true, {
-      reason: spoilerUnlocked ? "用户已明确解锁剧透" : "当前没有进行中的剧情线锁",
-      evidence: { locked: false, spoilerUnlocked: !!spoilerUnlocked, query: query },
+      reason: unlocked ? "用户已明确解锁剧透" : "目标书没有适用的剧情线锁",
+      evidence: { locked: false, spoilerUnlocked: unlocked, query: query },
       status: "allowed"
     });
   }
-  var runId = query.runId || (ctx && ctx.runId) || null;
   if(query.chapter != null && runId){
     var run = runOf(runId) || {};
     var total = parseInt(query.total, 10) || 0;
@@ -488,7 +492,7 @@ function tForeshadow(args, ctx){
   var fs = run.foreshadowing || [];
   if(!fs.length) return "伏笔数据还没加载好（打开这本书的页面后会自动加载），或本书没有伏笔表。";
   var kw = String(args.keyword || "").trim();
-  var lock = lockOf(ctx), cmax = lock ? lock.chunkMax : null;
+  var lock = lockOf(ctx, r), cmax = lock ? lock.chunkMax : null;
   var counts = {resolved: 0, partial: 0, open: 0}, hidden = 0, out = [];
   fs.forEach(function(f){
     counts[f.status] = (counts[f.status] || 0) + 1;
@@ -1269,11 +1273,17 @@ function asstStoreDel(k){
 
 /* ================= 写前快照与撤销 (一档①) ================= */
 var UNDO_KEY = "nd_asst_undo_v1";
-function undoLoad(){
-  try{ return JSON.parse(asstStoreGet(UNDO_KEY) || "[]"); }catch(e){ return []; }
+// Keep the legacy unsuffixed key exclusively for the default session.
+function sessionStoreKey(base, sid){
+  sid = sid || currentSessionId();
+  return sid === DEFAULT_SESSION_ID ? base : base + "_" + sid;
 }
-function undoSave(list){
-  asstStoreSet(UNDO_KEY, JSON.stringify(list.slice(-20)));
+function undoStoreKey(sid){ return sessionStoreKey(UNDO_KEY, sid); }
+function undoLoad(sid){
+  try{ return JSON.parse(asstStoreGet(undoStoreKey(sid)) || "[]"); }catch(e){ return []; }
+}
+function undoSave(list, sid){
+  asstStoreSet(undoStoreKey(sid), JSON.stringify(list.slice(-20)));
 }
 function lsSnap(key){ var v = null; try{ v = localStorage.getItem(key); }catch(e){ console.warn('[fusheng]', e && e.message || e); } return {kind: "ls", key: key, prev: v}; }
 var SNAPS = {
@@ -1433,15 +1443,16 @@ var READ_REQ = {
 
 /* ================= 可见计划 (二档⑤) ================= */
 var PLAN_KEY = "nd_asst_plan_v1";
+function planStoreKey(){ return sessionStoreKey(PLAN_KEY); }
 function getPlan(){
   try{
-    var pl = JSON.parse(asstStoreGet(PLAN_KEY) || "null");
+    var pl = JSON.parse(asstStoreGet(planStoreKey()) || "null");
     return (pl && Array.isArray(pl.steps) && pl.steps.length) ? pl : null;
   }catch(e){ return null; }
 }
 function planSave(pl){
-  if(pl) asstStoreSet(PLAN_KEY, JSON.stringify(pl));
-  else asstStoreDel(PLAN_KEY);
+  if(pl) asstStoreSet(planStoreKey(), JSON.stringify(pl));
+  else asstStoreDel(planStoreKey());
 }
 function clearPlan(){ planSave(null); }
 function planUnfinished(pl){
@@ -1845,7 +1856,7 @@ function buildSystem(ctx){
   }
   var lock = lockOf(ctx);
   if(lock) lines.push("【防剧透】用户正在演剧情线，未来幕与未到达伏笔已被工具层过滤；不要试图绕开，用户明说不怕剧透后会自动解锁。");
-  if(spoilerUnlocked) lines.push("【剧透】用户已明确不介意剧透，可畅所欲言。");
+  if(isSpoilerUnlocked(ctx)) lines.push("【剧透】用户已明确不介意剧透，可畅所欲言。");
   var mm = memLoad(ctx);
   if(mm.length) lines.push("【长期记忆（用户让你记住的）】\n" + mm.map(function(x){ return "- " + x; }).join("\n"));
   var pl = getPlan();
@@ -2389,12 +2400,13 @@ async function runLoop(cfg, callChat, ctx, hooks, userText){
 
 async function chat(text, cfg, callChat, ctx, hooks){
   ctx = ctx || {};
+  lastSpoilerRun[currentSessionId()] = ctx.runId || null;
   _emit("user_message", { text: S(text, 200) }, ctx);
   if(/剧透/.test(text) && /不怕|全剧透|解锁|直接说|没关系/.test(text)){
-    if(!spoilerUnlocked){
+    if(!isSpoilerUnlocked(ctx)){
       SPOILER_RULES.forEach(function(rid){ _note(rid, "bypass", { via: "user_text", text: S(text, 80) }); });
     }
-    spoilerUnlocked = true;
+    spoilerUnlocks.add(spoilerKey(ctx.runId));
   }
   if(!cfg || !cfg.key){
     var kb = searchKB(text);
@@ -2432,7 +2444,7 @@ async function execPending(cfg, callChat, ctx, hooks, opts){
     return {text: "这是危险操作，需要在改动单上再点一次「确认执行」才会真正执行。", pendingKept: 1};
   }
   pendingAction = null;
-  var tool = TOOLS[p.name], out;
+  var tool = TOOLS[p.name], out, undoSid = currentSessionId();
   var snap = null;
   try{ snap = SNAPS[p.name] ? SNAPS[p.name](p.args || {}, ctx || {}) : null; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   /* 命令层里的写命令（chat_send/regen/open_chat/load_save 等）是异步的：
@@ -2452,9 +2464,9 @@ async function execPending(cfg, callChat, ctx, hooks, opts){
     }
   }
   if(snap && !execFailed){
-    var ul = undoLoad();
+    var ul = undoLoad(undoSid);
     ul.push({ts: Date.now(), tool: p.name, label: p.summary, snap: snap});
-    undoSave(ul);
+    undoSave(ul, undoSid);
     undoLabel = p.summary;
   }
   /* 工具失败或复核未通过时不显示“已执行”，不提供撤销入口。 */
@@ -2504,7 +2516,7 @@ function getContextView(ctx){
   var out = [];
   out.push("位置：" + (ctx.snapshot || "（未知）"));
   out.push("防剧透：" + (lockOf(ctx) ? "锁定中（未来幕与未到达伏笔被工具层过滤）"
-    : (spoilerUnlocked ? "已解锁（用户不介意剧透）" : "无进行中剧情线，不过滤")));
+    : (isSpoilerUnlocked(ctx) ? "已解锁（用户不介意剧透）" : "无进行中剧情线，不过滤")));
   var pl = getPlan();
   if(pl){
     var dn = pl.steps.filter(function(x){ return x.status === "done"; }).length;
@@ -2533,7 +2545,8 @@ function chips(){
   ];
 }
 function getHistory(){ return convo; }
-function clearHistory(){
+function clearHistory(ctx){
+  spoilerUnlocks.delete(spoilerKey(ctx ? ctx.runId : lastSpoilerRun[currentSessionId()]));
   convo = []; pendingAction = null;
   readDone = {};  /* 新会话：已查标记一并归零，写前必读的纪律按新会话重新算 */
   var sid = sessionsMeta.active;
@@ -2548,7 +2561,7 @@ return {
   execPending: execPending,
   cancelPending: cancelPending,
   hasPending: function(){ return !!pendingAction; },
-  isSpoilerUnlocked: function(){ return spoilerUnlocked; },
+  isSpoilerUnlocked: isSpoilerUnlocked,
   explainSpoiler: explainSpoiler,
   chips: chips,
   undoLast: undoLast,

@@ -657,7 +657,7 @@ window.asstToggleCtx = ()=>{
  * 撤销记录是另一个键，不受影响。清完面板消息区一并清空并给 toast 确认。 */
 window.asstClearHistory = async ()=>{
   if(!(await uiConfirm("清空助手对话", "清空小助手的全部对话记录？（已执行过的改动和撤销记录不受影响）", "清空"))) return;
-  try{ ASSISTANT.clearHistory(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{ ASSISTANT.clearHistory(asstCtx()); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   __asstQueue = [];
   var box = document.getElementById("asst_msgs"); if(box) box.innerHTML = "";
   var pc = document.getElementById("asst_plan_card"); if(pc) pc.remove();
