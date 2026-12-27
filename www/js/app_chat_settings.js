@@ -129,7 +129,7 @@ function asstRenderSessions(){
   var box = document.getElementById("asst_sessions"); if(!box) return;
   if(typeof ASSISTANT === "undefined" || typeof ASSISTANT.listSessions !== "function"){ box.innerHTML = ""; return; }
   var escT = (typeof escH === "function") ? escH : function(x){ return String(x == null ? "" : x).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); };
-  var jqT = (typeof jq === "function") ? jq : function(x){ return String(x == null ? "" : x).replace(/\\/g, "\\\\").replace(/'/g, "\\'").replace(/"/g, "&quot;"); };
+  var jqT = function(x){ return escT(String(x == null ? "" : x).replace(/\\/g, "\\\\").replace(/'/g, "\\'").replace(/\r/g, "\\r").replace(/\n/g, "\\n").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029")).replace(/'/g, "&#39;"); };
   var list = [];
   try{ list = ASSISTANT.listSessions() || []; }catch(e){ list = []; }
   box.innerHTML = list.map(function(s){
@@ -1974,7 +1974,7 @@ let HB_TOAST_TIMER = null;
 function hbToast(msg){
 let el = document.getElementById("hbToast");
 if(!el){ el = document.createElement("div"); el.id = "hbToast"; el.className = "achv-toast"; document.body.appendChild(el); }
-el.innerHTML = msg;
+el.textContent = String(msg == null ? "" : msg);
 openAnimated(el, "show");
 if(HB_TOAST_TIMER) clearTimeout(HB_TOAST_TIMER);
 HB_TOAST_TIMER = setTimeout(()=>closeAnimated(el, "show"), 3200);

@@ -214,15 +214,16 @@ function providerRow(p){
   var usedBy = [];
   var roles = LLM_ROLES.getRoles();
   LLM_ROLES.ROLES.forEach(function(k){ if(roles[k] && roles[k].pid === p.id) usedBy.push(LLM_ROLES.ROLE_NAMES[k]); });
+  var actionId = escHtml(JSON.stringify(String(p.id))).replace(/'/g, "&#39;");
   return '<div style="padding:8px 0;border-bottom:1px solid var(--line)">'
     + '<b>' + escHtml(p.name) + '</b> <span style="color:var(--ink-dim);font-size:12px">' + escHtml(p.base || "(未填地址)") + '</span>'
     + '<div style="font-size:12px;color:var(--ink-dim);margin-top:2px">Key ' + (p.key ? "已保存" : "未填")
     + ' · 模型 ' + ((p.models || []).length) + ' 个'
     + (usedBy.length ? ' · 用于：' + escHtml(usedBy.join("、")) : "") + '</div>'
     + '<div class="btnrow" style="margin-top:6px">'
-    + '<button class="btn ghost" onclick="LLM_ROLES_UI.edit(\'' + p.id + '\')">编辑</button>'
-    + '<button class="btn ghost" onclick="LLM_ROLES_UI.fetchModels(\'' + p.id + '\')">拉取模型列表</button>'
-    + '<button class="btn ghost" onclick="LLM_ROLES_UI.remove(\'' + p.id + '\')">删除</button>'
+    + '<button class="btn ghost" onclick="LLM_ROLES_UI.edit(' + actionId + ')">编辑</button>'
+    + '<button class="btn ghost" onclick="LLM_ROLES_UI.fetchModels(' + actionId + ')">拉取模型列表</button>'
+    + '<button class="btn ghost" onclick="LLM_ROLES_UI.remove(' + actionId + ')">删除</button>'
     + '</div></div>';
 }
 

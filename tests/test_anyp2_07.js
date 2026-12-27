@@ -1,0 +1,3 @@
+const {env,assert,fs}=require('./anyp2_helpers.cjs');const src=process.env.BASELINE?fs.readFileSync(process.env.BASELINE,'utf8'):fs.readFileSync('www/js/app_chat_settings.js','utf8');
+const code=src.slice(src.indexOf('let HB_TOAST_TIMER'),src.indexOf('window.hbCheckOnce'));
+const el={innerHTML:'',textContent:''}; const c=env([],{document:{getElementById:()=>el},openAnimated:()=>{},closeAnimated:()=>{},setTimeout:()=>1});require('vm').runInContext(code+';hbToast("<img onerror=evil()>");',c);assert.equal(el.textContent,'<img onerror=evil()>');assert.equal(el.innerHTML,'');console.log('P2-07 pass');
