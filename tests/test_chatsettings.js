@@ -291,12 +291,19 @@ t("showChatSettings 的 Soul 调试区抛错不拖垮整个面板", () => {
   }
 });
 
-t("asstCtx 群聊 chatId 与 soulChatId 同口径", () => {
+t("asstCtx 群聊 chatId 与群史同口径，且 transcript 能读到群消息", () => {
   resetStore();
-  run('CHAT.mode="group";CHAT.runId="r1";CHAT.name=null;CHAT.members=["甲","乙"];');
-  const got = run("asstCtx().chatId");
-  const exp = run("soulChatId()");
-  assert.equal(got, exp);
+  run('NAV="chat"; CHAT.mode="group"; CHAT.runId="imported"; CHAT.name="甲"; CHAT.members=["乙","甲"];');
+  doc.body.classList.add("chatmode");
+  try {
+    const got = run("asstCtx().chatId");
+    const exp = run("chatHistKey()");
+    assert.strictEqual(got, exp);
+    run('saveHist(chatHistKey(), [{role:"assistant",name:"乙",content:"群史验收标记"}]);');
+    vm.runInContext(fs.readFileSync(WWW + "/rp/assistant.js", "utf8"), ctx);
+    assert.match(run("ASSISTANT._tools.get_chat_transcript.run({}, asstCtx())"), /乙：群史验收标记/);
+    assert.match(run('ASSISTANT._tools.search_chat.run({keyword:"验收标记"}, asstCtx())'), /乙.*群史验收标记/);
+  } finally { doc.body.classList.remove("chatmode"); }
 });
 
 console.log(`${pass} passed, ${fail} failed`);

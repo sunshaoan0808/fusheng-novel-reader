@@ -390,9 +390,10 @@ function asstCtx(){
           ctx.worldId = String(CHAT.runId);
         }
       }
-      if(ctx.runId && CHAT.mode !== "traverse" && typeof chatKey === "function")
-        ctx.chatId = (CHAT.mode === "group" && typeof soulChatId === "function")
-          ? soulChatId() : chatKey(ctx.runId, CHAT.name);
+      if(ctx.runId && CHAT.mode === "group" && typeof chatHistKey === "function")
+        ctx.chatId = chatHistKey();
+      else if(ctx.runId && CHAT.mode !== "traverse" && typeof chatKey === "function")
+        ctx.chatId = chatKey(ctx.runId, CHAT.name);
       if(ctx.runId && typeof RP_PLOTRUN !== "undefined"){
         var st = ctx.plotrunId ? RP_PLOTRUN.load(ctx.plotrunId) : null;
         var stages = [];

@@ -1148,6 +1148,16 @@ var OPTCARDS_INSTR = optCardsInstr(4, "none");
  * system 段」之前：正常组装下就是最后一条 user 之后、叙事硬边界（玩家行动铁律）
  * 之前，既贴近生成点，又不越过硬边界。找不到尾部 system 时追加到末尾。
  * 四个发送入口（send/regenerate/sendGroup/sendTraverse）统一走这里。 */
+function injectPlotPlan(b, chatId){
+  if(typeof RP_PLOTPLAN !== "undefined"){
+    var text = RP_PLOTPLAN.injectPrompt(chatId);
+    if(text && b.messages.length && b.messages[0].role === "system"){
+      b.messages[0].content += "\n\n" + text;
+      b.stats.hasPlotPlan = true;
+    }
+  }
+}
+
 function injectTailSystem(messages, content){
   if(!messages || !messages.length || !content) return messages;
   /* 插在最后一条非 system 消息之后 = 尾部连续 system 段的段首（硬边界之前）；
@@ -2258,12 +2268,7 @@ async function send(runId, name, text, opts){
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   /* 剧情计划: 持续性导演备忘, 每轮注入直到清除 */
   try{
-    if(typeof RP_PLOTPLAN !== "undefined"){
-      var planText = RP_PLOTPLAN.injectPrompt(wsId);
-      if(planText && b.messages.length && b.messages[0].role === "system")
-        b.messages[0].content += "\n\n" + planText;
-      if(planText) b.stats.hasPlotPlan = true;
-    }
+    injectPlotPlan(b, wsId);
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   /* 送礼纸条: 一次性注入, 让角色对刚收到的礼物自然反应 */
   try{
@@ -2852,7 +2857,17 @@ async function sendGroup(runId, members, speakers, text, opts){
   try{
     if(typeof RP_SOUL_ORCH !== "undefined" && typeof chatKey !== "undefined"){
       var _sChatId = chatKey(runId, (members || []).join(","));
-      if(RP_SOUL_ORCH.shouldUseSoulMode(runId, members, _sChatId)){
+      var _useSoul = RP_SOUL_ORCH.shouldUseSoulMode(runId, members, _sChatId);
+      if(_useSoul && typeof groupKey === "function"){
+        var _groupId = groupKey(runId, members);
+        // Soul cannot consume these prompts; temporarily use the regular group path.
+        if((typeof AGENT_PUSHSTORY !== "undefined" && AGENT_PUSHSTORY.isArmed(_groupId)) ||
+           (typeof RP_PLOTPLAN !== "undefined" && RP_PLOTPLAN.get(_groupId))){
+          _useSoul = false;
+          if(typeof rpToast === "function") rpToast("本轮有推剧情或剧情计划，使用普通群聊生成（Soul 设置不变）。");
+        }
+      }
+      if(_useSoul){
         var sr = await RP_SOUL_ORCH.sendGroupSoul(runId, members, text, {
           cfg: cfg, history: h, temperature: opts.temperature,
           maxTokens: opts.maxTokens, reasoningEffort: opts.reasoningEffort, chatId: _sChatId,
@@ -3110,6 +3125,19 @@ async function genOneSpeaker(runId, run, members, speaker, text, h, opts, budget
     if(opts._dirText && b.messages.length && b.messages[0].role === "system")
       b.messages[0].content += "\n\n" + opts._dirText;
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  // Use the same group history key as the assistant. Push is consumed by the
+  // first generated reply; the plan stays active until explicitly cleared.
+  if(b.messages.length && b.messages[0].role === "system"){
+    try{
+      if(!regenLast && typeof AGENT_PUSHSTORY !== "undefined"){
+        var pushTextSpk = AGENT_PUSHSTORY.injectPrompt(wsIdSpk);
+        if(pushTextSpk){ b.messages[0].content += "\n\n" + pushTextSpk; b.stats.hasPushStory = true; }
+      }
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    try{
+      injectPlotPlan(b, wsIdSpk);
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  }
   var gpost = RP_GROUP.groupPostInstructions(speaker, others, opts.pov, opts.person);
   if(opts.hostMode) gpost += " 当前是主持人手动控场：只写「" + speaker + "」这一位的回复，不得替其他角色、主持人或用户发言；不得输出主持元话语、JSON或调度理由。";
   if(opts.autoContinue){

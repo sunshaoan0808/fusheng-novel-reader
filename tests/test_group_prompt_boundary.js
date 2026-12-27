@@ -1,12 +1,13 @@
 /* Execute the real group generator with real classic/ST prompt builders; network is captured. */
 const fs = require('fs'), vm = require('vm'), assert = require('assert');
 const source = fs.readFileSync(process.env.CHAT_SOURCE || 'www/rp/chat.js','utf8');
-const generator = source.slice(source.indexOf('async function genOneSpeaker('), source.indexOf('/* 群聊重生最后一条'));
+const planInjector = source.match(/function injectPlotPlan\([^]*?\n\}/)?.[0] || '';
 const injector = source.slice(source.indexOf('function injectTailSystem('), source.indexOf('function injectTailSystem(') + source.slice(source.indexOf('function injectTailSystem(')).indexOf('\n}') + 2);
 function context(){
-  const ctx = {console, setTimeout, clearTimeout, localStorage:{getItem:()=>null,setItem(){}},window:null};
+  const kv = new Map();
+  const ctx = {console, setTimeout, clearTimeout, localStorage:{getItem:k=>kv.get(k)??null,setItem:(k,v)=>kv.set(k,v),removeItem:k=>kv.delete(k)},window:null};
   ctx.window=ctx; vm.createContext(ctx);
-  for(const file of ['lorebook','prompt','preset','group']) vm.runInContext(fs.readFileSync(`www/rp/${file}.js`,'utf8'),ctx);
+  for(const file of ['lorebook','prompt','preset','group','agent_pushstory','plotplan']) vm.runInContext(fs.readFileSync(`www/rp/${file}.js`,'utf8'),ctx);
   Object.assign(ctx, {
     cardOrEmpty:()=>({name:'甲',fields:{core_identity:'掌柜'},postHistoryInstructions:'卡片尾部约束'}),
     findCard:()=>null, varScopeFor:()=> 'scope', stageCardFor:(r,n,c)=>c, stageAutoCtx:()=>({}),
@@ -17,8 +18,10 @@ function context(){
     buildChapterInstr:()=>'', optCardsInstr:()=> '剧情选项测试指令',
     RP_NET:{complete:async(c,m)=>{ctx.captured=JSON.parse(JSON.stringify(m));return '甲说：好。';}},
     applyRegex:r=>r,getRegex:()=>[],newMsg:(role,content)=>({role,content}),
+    groupKey:(r,m)=>`nd_group_${r}_${m.slice().sort().join('_')}`,
+    chatKey:(r,n)=>`nd_chat_${r}_${n}`, tagUserMsg:m=>m,
   });
-  vm.runInContext(injector + '\n' + generator,ctx);
+  vm.runInContext(planInjector + '\n' + injector + '\n' + source.slice(source.indexOf('async function sendGroup('), source.indexOf('/* 群聊重生最后一条')),ctx);
   return ctx;
 }
 const stPreset={name:'ST测试',prompts:[
@@ -48,5 +51,32 @@ const stPreset={name:'ST测试',prompts:[
     if(host) assert(text.includes('主持人手动控场'));
     pass++;
   }
-  console.log(`group_prompt_boundary: ${pass} classic/ST × normal/host cases pass`);
+  assert.equal(pass, 4);
+  for(const st of [false,true]){
+    const ctx=context(), members=['乙','甲'], key=ctx.groupKey('r',members), requests=[];
+    ctx.__DATA__={runs:{r:{novel:'测试书'}}};
+    ctx.RP_NET.complete=async (_c,ms)=>{ requests.push(ms.map(m=>m.content).join('\n')); return '好的。'; };
+    let soulCalls=0;
+    ctx.RP_SOUL_ORCH={shouldUseSoulMode:()=>true,sendGroupSoul:async (_r,_m,_t,o)=>{
+      soulCalls++; return {history:o.history,speakers:['甲']};
+    }};
+    ctx.AGENT_PUSHSTORY.arm(key,'event');
+    ctx.RP_PLOTPLAN.set(key,'群聊计划验收标记');
+    let stats;
+    const opts={stream:false,draftOnly:true,oocOn:false,budget:{maxContext:32768,stPreset:st ? stPreset : null},onSystem:(_s,s)=>{stats=s;}};
+    await ctx.sendGroup('r',members,['甲'],'你好',opts);
+    assert.match(requests[0] || '',/剧情转折指令/);
+    assert.match(requests[0],/群聊计划验收标记/);
+    assert.ok(stats.hasPushStory && stats.hasPlotPlan);
+    assert.equal(ctx.AGENT_PUSHSTORY.isArmed(key),null);
+    await ctx.sendGroup('r',members,['甲'],'继续',opts);
+    assert.doesNotMatch(requests[1],/剧情转折指令/);
+    assert.match(requests[1],/群聊计划验收标记/);
+    assert.ok(!stats.hasPushStory && stats.hasPlotPlan);
+    assert.equal(soulCalls,0);
+    ctx.RP_PLOTPLAN.clear(key);
+    await ctx.sendGroup('r',members,['甲'],'继续',opts);
+    assert.equal(soulCalls,1);
+  }
+  console.log('group_prompt_boundary: 4 boundary + 2 push/plan/Soul cases pass');
 })().catch(e=>{console.error(e);process.exitCode=1;});
