@@ -245,6 +245,7 @@ function summarySetConfig(a){
 /* ================= 聊天消息操作 ================= */
 function inChat(){
   try{
+    if(typeof asstOnChatPage === "function" ? !asstOnChatPage() : (typeof NAV !== "undefined" && NAV !== "chat")) return false;
     if(typeof CHAT === "undefined" || !CHAT) return false;
     if(CHAT.mode === "traverse") return !!CHAT.travId;
     if(CHAT.mode === "group") return !!(CHAT.runId && CHAT.members && CHAT.members.length);
@@ -400,6 +401,7 @@ function cmdOpenChat(args){
 
 /* ================= 平行存档 ================= */
 function savesCtx(){
+  if(!inChat()) return {err: "当前不在聊天里，存档是按聊天分的。"};
   if(typeof chatHistKey !== "function" || typeof getSaves !== "function" ||
      typeof savesKey !== "function" || typeof savesStoreSet !== "function")
     return {err: "平行存档接口不可用。"};

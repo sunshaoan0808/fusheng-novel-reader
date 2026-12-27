@@ -46,11 +46,16 @@ function parseBool(v){
   if(["false", "0", "no", "off", "关", "否", ""].indexOf(s) >= 0) return false;
   return null;
 }
-function inChat(){ try{ return !!(typeof CHAT !== "undefined" && CHAT && (CHAT.mode === "group" || CHAT.name)); }catch(e){ return false; } }
+function inChat(){
+  try{
+    if(typeof asstOnChatPage === "function" ? !asstOnChatPage() : (typeof NAV !== "undefined" && NAV !== "chat")) return false;
+    return !!(typeof CHAT !== "undefined" && CHAT && (CHAT.mode === "group" || CHAT.name));
+  }catch(e){ return false; }
+}
 function chatPair(ctx){
   /* 当前单聊的 (runId, name)；群聊/不在聊天里返回 null */
   try{
-    if(typeof CHAT !== "undefined" && CHAT && CHAT.mode === "single" && CHAT.runId && CHAT.name)
+    if(inChat() && CHAT && CHAT.mode === "single" && CHAT.runId && CHAT.name)
       return {runId: String(CHAT.runId), name: String(CHAT.name)};
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   if(ctx && ctx.runId && ctx.charName && ctx.mode !== "group") return {runId: String(ctx.runId), name: String(ctx.charName)};
@@ -466,6 +471,15 @@ reg({id: "package_delete", cat: "package", perm: "danger",
 
 /* ================= 记忆 ================= */
 function memPair(a, ctx){
+  if((typeof NAV !== "undefined" || typeof asstOnChatPage === "function") && !inChat()){
+    var run = String((a && a.runId) || "").trim();
+    var name = String((a && a.name) || "").trim();
+    var valid = run === "imported" ? (name && typeof RP_CARDIMPORT !== "undefined" && RP_CARDIMPORT.find && RP_CARDIMPORT.find(name))
+      : (run && ((typeof isRealRun === "function" && isRealRun(run)) ||
+        (typeof window !== "undefined" && window.__DATA__ && Object.prototype.hasOwnProperty.call(window.__DATA__.runs || {}, run))));
+    if(!name || !valid) return {err: "当前不在聊天里，请明确给出有效的书籍 runId 与角色 name。"};
+    return {runId: run, name: name};
+  }
   var p = chatPair(ctx);
   var name = (a && a.name) || (p && p.name) || (ctx && ctx.charName) || null;
   var runId = (a && a.runId) || (p && p.runId) || (ctx && ctx.runId) || null;

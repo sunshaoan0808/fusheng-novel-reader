@@ -350,10 +350,15 @@ function asstSnapshot(ctx){
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return parts.length ? parts.join("；") : "（在首页/书架，没有进入具体书或聊天）";
 }
+function asstOnChatPage(){
+  // Some subpages (e.g. lore editor) keep NAV but remove the chat view.
+  return typeof NAV !== "undefined" && NAV === "chat" &&
+    (typeof document === "undefined" || !document.body || document.body.classList.contains("chatmode"));
+}
 function asstCtx(){
   var ctx = {hooks: {injectNote: asstInjectNote, navigate: asstNavigate, undoInject: asstUndoInject}};
   try{
-    if(typeof CHAT !== "undefined" && CHAT){
+    if(asstOnChatPage() && typeof CHAT !== "undefined" && CHAT){
       ctx.mode = CHAT.mode || "single";
       ctx.runId = CHAT.runId || null;
       ctx.charName = CHAT.name || null;
@@ -417,12 +422,18 @@ function asstCtx(){
           }
         }
       }
+    }else if(typeof NAV !== "undefined" && (NAV === "book" || (NAV === "product" &&
+      typeof tabs !== "undefined" && !tabs.classList.contains("hidden"))) &&
+      typeof RUN !== "undefined" && RUN && typeof isRealRun === "function" && isRealRun(RUN.run_id)){
+      ctx.runId = ctx.worldId = RUN.run_id;
+      ctx.worldKind = "book";
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   ctx.snapshot = asstSnapshot(ctx);
   return ctx;
 }
 function asstInjectNote(text){
+  if(!asstOnChatPage()) throw new Error("当前不在聊天里");
   var k = (typeof chatHistKey === "function") ? chatHistKey() : null;
   if(!k) throw new Error("当前不在聊天里");
   var h = getHist(k) || [];
@@ -434,6 +445,7 @@ function asstInjectNote(text){
   if(typeof renderChat === "function") renderChat();
 }
 function asstUndoInject(text){
+  if(!asstOnChatPage()) throw new Error("当前不在聊天里");
   var k = (typeof chatHistKey === "function") ? chatHistKey() : null;
   if(!k) return;
   var h = getHist(k) || [];
