@@ -960,6 +960,13 @@ function asstDrainQueue(){
   if(item.el && item.el.classList) item.el.classList.remove("queued");
   asstSendText(item.text, null, item.el).catch(function(e){ console.warn('[fusheng]', e && e.message || e); });
 }
+function asstModelCfg(){
+  var chat = typeof getCfg === "function" ? getCfg() : {};
+  var role = typeof LLM !== "undefined" ? LLM.resolve("assist") : null;
+  if(!role) return chat;
+  // Treat the resolved endpoint and credential as a pair, including an empty key.
+  return Object.assign({}, chat, role, {key: role.key || "", keyBase: role.keyBase || role.base || ""});
+}
 async function asstSendText(text, inp, existingEl){
   if(__asstBusy){ asstQueueAdd(text, inp); return; }
   __asstBusy = true;
@@ -971,7 +978,7 @@ async function asstSendText(text, inp, existingEl){
     asstSay(text, true);
   }
   var think = asstSay("想一想…", false);
-  var cfg = (typeof getCfg !== "undefined") ? getCfg() : {};
+  var cfg = asstModelCfg();
   var ctx = asstCtx();
   try{
     if(ctx.runId && typeof RP_LAZY !== "undefined" && RP_LAZY.ensureRunFs)
@@ -1000,7 +1007,7 @@ window.asstExecPending = async (cardEl, doubleOk, actionId)=>{
   __asstBusy = true;
   try{ if(window.asstLogoState) asstLogoState("think"); }catch(e){}
   var think = asstSay("执行中…", false);
-  var cfg = (typeof getCfg !== "undefined") ? getCfg() : {};
+  var cfg = asstModelCfg();
   asstSetStopVisible(true);
   try{
     var hk = asstHooks(think);

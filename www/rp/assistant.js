@@ -153,7 +153,9 @@ function tSearchWorldbook(args, ctx){
   });
   try{
     if(typeof getLore === "function"){
-      (getLore(r, args.name || ctx.charName) || []).forEach(function(e, li){
+      var scope = loreScopeOf({runId: r, charName: args.name || ctx.charName,
+        worldId: !args.name && r === ctx.runId ? ctx.worldId : null, mode: args.name ? null : ctx.mode});
+      readScopedLore(scope).forEach(function(e, li){
         var t = e.title || e.name || "", c = e.content || "";
         var ks = [];
         ["keys", "key", "trigger_keywords"].forEach(function(k){
@@ -739,10 +741,31 @@ function wGroupMute(args, ctx){
   }catch(e){ return "存储不可用：" + e.message; }
   return "已" + (args.mute ? "禁言 " : "解除禁言 ") + args.name + "（本书记忆，群聊发言规划立即生效）。";
 }
+function loreScopeOf(ctx){
+  var runId = ctx && ctx.runId, name = ctx && ctx.charName;
+  if(!runId) return null;
+  if(runId === "imported"){
+    var card = ctx.worldId && typeof RP_CARDIMPORT !== "undefined" && RP_CARDIMPORT.findById
+      ? RP_CARDIMPORT.findById(ctx.worldId) : null;
+    if(card && card.name) name = card.name;
+    else if(ctx.mode === "traverse" || ctx.mode === "group") return null;
+    if(!name) return null;
+  }
+  return {runId: runId, name: name};
+}
+function readScopedLore(scope){ return scope ? (getLore(scope.runId, scope.name) || []) : []; }
+function snapLore(a, ctx){
+  try{
+    var scope = loreScopeOf(ctx);
+    return scope ? {kind: "lore", runId: scope.runId, name: scope.name,
+      prev: JSON.parse(JSON.stringify(readScopedLore(scope)))} : null;
+  }catch(e){ return null; }
+}
 function wAddLore(args, ctx){
-  if(!ctx.runId) return "不知道往哪本书里加。";
-  if(typeof getLore !== "function" || typeof saveLore !== "function") return "世界书接口不可用。";
-  var arr = getLore(ctx.runId, ctx.charName) || [];
+  var scope = loreScopeOf(ctx);
+  if(!scope) return {err: "不知道往哪本书里加。"};
+  if(typeof getLore !== "function" || typeof saveLore !== "function") return {err: "世界书接口不可用。"};
+  var arr = readScopedLore(scope);
   /* 落盘形状与世界书编辑器 loreSave 统一 (Janitor 规范形 name/key/content
    * + 同款默认字段): 旧写法 {title, keys} 是池里的异形存量, 靠注入侧
    * userLore 归一才能触发; 新写一律规范形, 不再新增异形。 */
@@ -752,7 +775,7 @@ function wAddLore(args, ctx){
     keysecondary: [], selectiveLogic: 0, inclusionGroup: [], groupWeight: 100,
     knowers: [], prioritizeInclusion: false, placement: "default",
     placementPosition: "after", depth: null, priority: arr.length + 1});
-  saveLore(ctx.runId, arr);
+  if(saveLore(scope.runId, arr, scope.name) === false) return {err: "世界书保存失败。"};
   return "世界书条目「" + args.title + "」已加入《" + novelOf(ctx.runId) + "》，关键词触发即生效。";
 }
 /* 世界书条目定位 (2026-12-04): 改/删只认自建条目 —— 与世界书页手动编辑
@@ -779,19 +802,20 @@ function loreMissMsg(ctx, want, verb){
       return "「" + t + "」是蒸馏条目（管线数据），" + verb + "不了——世界书页里同样只能管自建条目。要调整它，可以新建一条自建条目补充说明。";
   }
   var arr = [];
-  try{ arr = getLore(ctx.runId, ctx.charName) || []; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{ arr = readScopedLore(loreScopeOf(ctx)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return "自建世界书里没有「" + want + "」。" + (arr.length
     ? "现在能" + verb + "的自建条目有：" + arr.map(function(e, i){ return (i + 1) + ".「" + loreTitleOf(e) + "」"; }).join("、") + "。"
     : "这本书还没有自建条目（蒸馏条目是管线数据，" + verb + "不了）。");
 }
 function wEditLore(args, ctx){
-  if(!ctx.runId) return "不知道改哪本书的世界书。";
+  var scope = loreScopeOf(ctx);
+  if(!scope) return {err: "不知道改哪本书的世界书。"};
   if(typeof getLore !== "function" || typeof saveLore !== "function") return "世界书接口不可用。";
   if(args.title == null && args.keys == null && args.content == null)
     return "没说要改什么：标题、触发词、内容至少给一项。";
   if(args.content != null && !String(args.content).trim())
     return "内容不能改成空的（想清空这条，不如直接删掉它）。";
-  var arr = getLore(ctx.runId, ctx.charName) || [];
+  var arr = readScopedLore(scope);
   var hit = resolveLoreEntry(arr, args.entry);
   if(!hit) return loreMissMsg(ctx, args.entry, "改");
   var e = hit.entry;
@@ -806,18 +830,19 @@ function wEditLore(args, ctx){
   }
   if(args.content != null){ e.content = String(args.content); changed.push("内容"); }
   arr[hit.idx] = e;
-  saveLore(ctx.runId, arr);
+  if(saveLore(scope.runId, arr, scope.name) === false) return {err: "世界书保存失败。"};
   return "世界书条目「" + loreTitleOf(e) + "」的" + changed.join("、") + "已更新（自建条目，关键词触发即生效）。";
 }
 function wDeleteLore(args, ctx){
-  if(!ctx.runId) return "不知道删哪本书的世界书条目。";
+  var scope = loreScopeOf(ctx);
+  if(!scope) return {err: "不知道删哪本书的世界书条目。"};
   if(typeof getLore !== "function" || typeof saveLore !== "function") return "世界书接口不可用。";
-  var arr = getLore(ctx.runId, ctx.charName) || [];
+  var arr = readScopedLore(scope);
   var hit = resolveLoreEntry(arr, args.entry);
   if(!hit) return loreMissMsg(ctx, args.entry, "删");
   var t = loreTitleOf(hit.entry);
   arr.splice(hit.idx, 1);
-  saveLore(ctx.runId, arr);
+  if(saveLore(scope.runId, arr, scope.name) === false) return {err: "世界书保存失败。"};
   return "世界书条目「" + t + "」已删除（自建条目）。删错了可以让我撤销。";
 }
 function wCreateCard(args, ctx){
@@ -987,7 +1012,7 @@ var PREVIEWS = {
   edit_lorebook_entry: function(a, ctx){
     var out = [];
     try{
-      var arr = getLore(ctx.runId, ctx.charName) || [];
+      var arr = readScopedLore(loreScopeOf(ctx));
       var hit = resolveLoreEntry(arr, a.entry);
       if(!hit) return [{k: "条目", from: "（找不到）", to: "改动无法预览"}];
       var e = hit.entry;
@@ -999,7 +1024,7 @@ var PREVIEWS = {
   },
   delete_lorebook_entry: function(a, ctx){
     try{
-      var arr = getLore(ctx.runId, ctx.charName) || [];
+      var arr = readScopedLore(loreScopeOf(ctx));
       var hit = resolveLoreEntry(arr, a.entry);
       if(!hit) return [{k: "删除条目", from: "（找不到）", to: "（删除）"}];
       return [{k: "删除条目", from: "「" + loreTitleOf(hit.entry) + "」" + S(String(hit.entry.content || ""), 60), to: "（删除）"}];
@@ -1160,19 +1185,19 @@ var VERIFIES = {
     return hit ? "已回读确认" : "已执行（按标题复核不到，可能改的是意图）";
   },
   add_lorebook_entry: function(a, ctx){
-    var arr = getLore(ctx.runId, ctx.charName) || [];
+    var arr = readScopedLore(loreScopeOf(ctx));
     return arr.some(function(e){ return loreTitleOf(e) === a.title; })
       ? "世界书现有 " + arr.length + " 条，含「" + a.title + "」" : "⚠ 世界书里没找到新条目";
   },
   edit_lorebook_entry: function(a, ctx){
-    var arr = getLore(ctx.runId, ctx.charName) || [];
+    var arr = readScopedLore(loreScopeOf(ctx));
     var hit = resolveLoreEntry(arr, a.title || a.entry);
     if(!hit) return "⚠ 世界书里没找到改后的条目";
     if(a.content != null && String(hit.entry.content || "") !== String(a.content)) return "⚠ 条目内容未生效";
     return "已回读确认（自建条目共 " + arr.length + " 条）";
   },
   delete_lorebook_entry: function(a, ctx){
-    var arr = getLore(ctx.runId, ctx.charName) || [];
+    var arr = readScopedLore(loreScopeOf(ctx));
     /* 只按标题精确匹配复核: 片段匹配会把同名前缀的其它条目误判成「还在」 */
     var w = String(a.entry || "");
     var still = arr.some(function(e){ return loreTitleOf(e) === w; });
@@ -1259,19 +1284,9 @@ var SNAPS = {
     var s = lsSnap("nd_theme_v1"); s.kind = "lstheme"; return s;
   },
   group_mute: function(a, ctx){ return lsSnap("nd_mute_" + ctx.runId + "_" + a.name); },
-  add_lorebook_entry: function(a, ctx){
-    try{ return {kind: "lore", runId: ctx.runId, prev: JSON.parse(JSON.stringify(getLore(ctx.runId, ctx.charName) || []))}; }
-    catch(e){ return null; }
-  },
-  /* 改/删自建条目与新增共用整表快照: 撤销一次还原整张自建表 */
-  edit_lorebook_entry: function(a, ctx){
-    try{ return {kind: "lore", runId: ctx.runId, prev: JSON.parse(JSON.stringify(getLore(ctx.runId, ctx.charName) || []))}; }
-    catch(e){ return null; }
-  },
-  delete_lorebook_entry: function(a, ctx){
-    try{ return {kind: "lore", runId: ctx.runId, prev: JSON.parse(JSON.stringify(getLore(ctx.runId, ctx.charName) || []))}; }
-    catch(e){ return null; }
-  },
+  add_lorebook_entry: snapLore,
+  edit_lorebook_entry: snapLore,
+  delete_lorebook_entry: snapLore,
   create_character_card: function(a){
     var ex = false;
     try{ ex = !!(RP_WRITER.findCustom && RP_WRITER.findCustom(a.name)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -1321,7 +1336,8 @@ function restoreSnap(snap){
   }else if(snap.kind === "rpcfg"){
     saveRpCfg(snap.prev);
   }else if(snap.kind === "lore"){
-    saveLore(snap.runId, snap.prev);
+    if(!snap.runId || (snap.runId === "imported" && !snap.name)) throw new Error("撤销快照缺少世界书归属");
+    if(saveLore(snap.runId, snap.prev, snap.name) === false) throw new Error("世界书撤销保存失败");
   }else if(snap.kind === "cards"){
     if(!snap.existed && typeof RP_WRITER !== "undefined")
       RP_WRITER.saveCustomChars(RP_WRITER.getCustomChars().filter(function(c){ return c.name !== snap.name; }));
