@@ -140,7 +140,6 @@ function asstRenderHistory(){
   var box = document.getElementById("asst_msgs"); if(box) box.innerHTML = "";
   var pc = document.getElementById("asst_plan_card"); if(pc) pc.remove();
   var cp = document.getElementById("asst_ctx"); if(cp){ cp.style.display = "none"; cp.innerHTML = ""; }
-  __asstQueue = [];
   var dh = [];
   try{ dh = ASSISTANT.displayHistory(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   if(dh.length) dh.forEach(function(x){ asstSay(x.text, !!x.me); });
@@ -149,19 +148,30 @@ function asstRenderHistory(){
     var pl = ASSISTANT.getPlan();
     if(pl && pl.steps.some(function(x){ return x.status !== "done" && x.status !== "skip"; })) asstPlanRender(pl);
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  if(__asstBusy){
+    asstSetStopVisible(true);
+    if(box && __asstThink) box.appendChild(__asstThink);
+  }else{
+    var pending = ASSISTANT._pending && ASSISTANT._pending();
+    if(pending) asstConfirmCard(pending);
+    else if(__asstAsk) asstAskCard(__asstAsk);
+  }
+  if(box) __asstQueue.forEach(function(q){ if(q.el) box.appendChild(q.el); });
   asstRenderSessions();
 }
 window.asstNewSession = ()=>{
   if(__asstBusy){ try{ asstSay("上一条还在处理中，等它回复完再新建会话。", false); }catch(e){ console.warn('[fusheng]', e && e.message || e); } return; }
   try{ ASSISTANT.newSession(); }catch(e){ console.warn('[fusheng]', e && e.message || e); return; }
+  asstClearQueue(); __asstAsk = null;
   asstRenderHistory();
 };
 window.asstSwitchSession = (id)=>{
   if(__asstBusy){ try{ asstSay("上一条还在处理中，等它回复完再切换会话。", false); }catch(e){ console.warn('[fusheng]', e && e.message || e); } return; }
   var ok = false;
   try{ ok = ASSISTANT.switchSession(id); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  if(ok) asstRenderHistory();
+  if(ok){ asstClearQueue(); __asstAsk = null; asstRenderHistory(); }
 };
+// Closing hides the drawer; the active request and its stop handle survive reopening.
 window.closeAssistant = ()=>{
   __asstImm = null;
   try{ if(window.asstLogoState) asstLogoState("idle"); }catch(e){}
@@ -540,7 +550,7 @@ function asstConfirmCard(p){
     var cancelRet = (ASSISTANT && typeof ASSISTANT.cancelPending === "function") ? ASSISTANT.cancelPending(p.id) : false;
     d.remove();
     if(cancelRet === false) asstSay("这张改动单已失效，未改动当前待办。", false);
-    else asstSay("已取消，没动它。", false);
+    else { asstSay("已取消，没动它。", false); asstDrainQueue(); }
   };
   row.appendChild(ok); row.appendChild(no);
   d.appendChild(t); d.appendChild(row);
@@ -658,7 +668,7 @@ window.asstToggleCtx = ()=>{
 window.asstClearHistory = async ()=>{
   if(!(await uiConfirm("清空助手对话", "清空小助手的全部对话记录？（已执行过的改动和撤销记录不受影响）", "清空"))) return;
   try{ ASSISTANT.clearHistory(asstCtx()); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  __asstQueue = [];
+  asstClearQueue(); __asstAsk = null;
   var box = document.getElementById("asst_msgs"); if(box) box.innerHTML = "";
   var pc = document.getElementById("asst_plan_card"); if(pc) pc.remove();
   var cp = document.getElementById("asst_ctx"); if(cp){ cp.style.display = "none"; cp.innerHTML = ""; }
@@ -671,7 +681,7 @@ window.asstClearHistory = async ()=>{
  * 空转（无文本无工具）时，本轮自动切备用并给用户一行提示，下一轮重新先试主模型。 */
 /* 二档停止键：当前运行的 hooks 在创建时登记停止函数，按钮只管触发 */
 var __asstStopFn = null;
-window.asstStopRun = ()=>{ if(__asstStopFn) __asstStopFn(); };
+window.asstStopRun = ()=>{ asstClearQueue(); if(__asstStopFn) __asstStopFn(); };
 function asstSetStopVisible(v){
   var b = document.getElementById("asst_stop");
   if(b) b.style.display = v ? "" : "none";
@@ -938,8 +948,12 @@ function asstHooks(think){
  * 再发送/再执行一律忽略并给一句轻提示；结束（成功/失败/停止）后在
  * finally 里可靠释放。sendAssistant 与 asstExecPending 共用同一把锁。
  * 2026-12-15：执行中允许继续输入——消息进排队队列（带 queued 气泡），
- * 本轮结束/停止后按 FIFO 自动发出，不再丢弃也不提示「等它说完再发」。 */
+ * 确认或澄清期间暂停，停止时丢弃。 */
 var __asstBusy = false;
+var __asstAsk = null, __asstThink = null;
+function asstClearQueue(){
+  __asstQueue.splice(0).forEach(function(q){ if(q.el) q.el.remove(); });
+}
 var __asstQueue = [];
 function asstQueueAdd(text, inp){
   var el = null;
@@ -954,7 +968,9 @@ function asstQueueAdd(text, inp){
   __asstQueue.push({text: text, el: el});
   if(inp) inp.value = "";
 }
-function asstDrainQueue(){
+function asstDrainQueue(r){
+  if(r && r.stopped){ asstClearQueue(); return; }
+  if((r && (r.pending || r.ask || r.pendingKept)) || __asstAsk || (ASSISTANT.hasPending && ASSISTANT.hasPending())) return;
   if(__asstBusy || !__asstQueue.length) return;
   var item = __asstQueue.shift();
   if(!item) return;
@@ -978,7 +994,9 @@ async function asstSendText(text, inp, existingEl){
   }else{
     asstSay(text, true);
   }
-  var think = asstSay("想一想…", false);
+  __asstAsk = null;
+  var think = __asstThink = asstSay("想一想…", false);
+  var hk2 = asstHooks(think);
   var cfg = asstModelCfg();
   var ctx = asstCtx();
   try{
@@ -987,7 +1005,6 @@ async function asstSendText(text, inp, existingEl){
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   asstSetStopVisible(true);
   try{
-    var hk2 = asstHooks(think);
     var r = await ASSISTANT.chat(text, cfg, hk2.callChat, ctx, hk2);
     if(think) think.remove();
     asstRun(r);
@@ -999,15 +1016,20 @@ async function asstSendText(text, inp, existingEl){
     asstSetStopVisible(false);
     try{ if(window.asstLogoState) asstLogoState("done"); }catch(e){}
     try{ asstRenderSessions(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-    asstDrainQueue();
+    asstFinishQueue(r);
   }
+}
+function asstFinishQueue(r){
+  __asstStopFn = __asstThink = null;
+  __asstAsk = r && r.ask;
+  asstDrainQueue(r);
 }
 window.asstExecPending = async (cardEl, doubleOk, actionId)=>{
   if(__asstBusy){ try{ asstSay("上一条还在处理中，等它回复完再执行。", false); }catch(e){ console.warn('[fusheng]', e && e.message || e); } return; }
   if(cardEl) cardEl.remove();
   __asstBusy = true;
   try{ if(window.asstLogoState) asstLogoState("think"); }catch(e){}
-  var think = asstSay("执行中…", false);
+  var think = __asstThink = asstSay("执行中…", false);
   var cfg = asstModelCfg();
   asstSetStopVisible(true);
   try{
@@ -1024,7 +1046,7 @@ window.asstExecPending = async (cardEl, doubleOk, actionId)=>{
     asstSetStopVisible(false);
     try{ if(window.asstLogoState) asstLogoState("done"); }catch(e){}
     try{ asstRenderSessions(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-    asstDrainQueue();
+    asstFinishQueue(r);
   }
 };
 window.sendAssistant = async ()=>{
