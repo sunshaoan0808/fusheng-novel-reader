@@ -849,7 +849,7 @@ function asstHooks(think){
       function onTurnAbort(){ if(cc) try{ cc.abort(); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
       if(ctrl && ctrl.signal){
         if(ctrl.signal.aborted) onTurnAbort();
-        else ctrl.signal.addEventListener("abort", onTurnAbort);
+        else ctrl.signal.addEventListener("abort", onTurnAbort, {once: true});
       }
       /* 赛跑语义：不指望底层 promise 被 abort 后一定拒绝（completeTools 曾把
        * abort 吞掉偷偷重发）——到点且进度没变就由本层判卡死、直接拒绝，
@@ -857,6 +857,10 @@ function asstHooks(think){
        * 还在吐字就续命一个周期，停住才判死。 */
       var lastProg = progOf ? progOf() : 0;
       var timer = null;
+      function cleanup(){
+        clearTimeout(timer);
+        if(ctrl && ctrl.signal) ctrl.signal.removeEventListener("abort", onTurnAbort);
+      }
       function arm(){
         timer = setTimeout(function(){
           if(settled) return;
@@ -864,6 +868,7 @@ function asstHooks(think){
           if(p !== lastProg){ lastProg = p; arm(); return; }
           stalled = true; onTurnAbort();
           settled = true;
+          cleanup();
           var e = new Error("主模型长时间无响应");
           e.__stalled = true;
           reject(e);
@@ -871,8 +876,8 @@ function asstHooks(think){
       }
       arm();
       var sg = cc ? {signal: cc.signal} : undefined;
-      makeCall(sg).then(function(r){ if(settled) return; settled = true; clearTimeout(timer); resolve(r); },
-        function(e){ if(settled) return; settled = true; clearTimeout(timer); try{ e.__stalled = stalled || e.__stalled; }catch(_){ console.warn('[fusheng]', _ && _.message || _); } reject(e); });
+      Promise.resolve().then(function(){ return makeCall(sg); }).then(function(r){ if(settled) return; settled = true; cleanup(); resolve(r); },
+        function(e){ if(settled) return; settled = true; cleanup(); try{ e.__stalled = stalled || e.__stalled; }catch(_){ console.warn('[fusheng]', _ && _.message || _); } reject(e); });
     });
   }
   function isEmpty(r){ return !r || (emptyText(r.text) && (!r.calls || !r.calls.length)); }
