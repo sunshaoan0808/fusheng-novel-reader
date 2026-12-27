@@ -102,7 +102,7 @@ RP_TOOLREG.define({
 
 <!-- BEGIN AUTO -->
 
-自动生成（`node tools/gen_tool_docs.js`），勿手改。共 **116** 个工具：只读 48 · 写 57 · 危险 11。
+自动生成（`node tools/gen_tool_docs.js`），勿手改。共 **116** 个工具：只读 47 · 写 58 · 危险 11。
 
 
 
