@@ -79,7 +79,9 @@ function cmdGetConfig(){
   L.push("【聊天接口（getCfg 生效值）】");
   L.push("- 端点 host：" + hostOf(cfg.base));
   L.push("- 当前模型：" + (cfg.model || "（未设置）"));
-  L.push("- 备用模型：" + (cfg.asstBackup || "（未设置）"));
+  var backup = cfg.asstBackup || "";
+  try{ if(typeof LLM !== "undefined" && LLM.resolve) backup = (LLM.resolve("assistBackup") || {}).model || backup; }catch(e){}
+  L.push("- 备用模型：" + (backup || "（未设置）"));
   L.push("- API Key：" + maskKey(cfg.key) + "（只回掩码，明文不出口）");
 
   L.push("");
@@ -206,7 +208,11 @@ function cmdSetConfig(args){
     try{ cur = (typeof getRpCfg === "function") ? getRpCfg() : null; }catch(e){ cur = null; }
     if(!cur || typeof cur !== "object") return "getRpCfg 不可用，读不到当前 RP 配置。";
     var rv;
-    if(RP_BOOL[key]){
+    if(key === "memPoolRatio"){
+      rv = String(value == null ? "" : value).trim();
+      if(!/^\d+\/\d+\/\d+$/.test(rv) || !rv.split("/").some(function(n){ return Number(n) > 0; }))
+        return "memPoolRatio 必须是三段非负整数比例，且不能全为 0（如 3/2/1）。";
+    }else if(RP_BOOL[key]){
       rv = parseBool(value);
       if(rv === null) return key + " 必须是布尔值（true/false）。";
     }else if(RP_NUM[key]){
