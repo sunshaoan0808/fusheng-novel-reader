@@ -596,7 +596,7 @@ async function visionComplete(cfg, imageDataUrl, prompt, modelOverride, extra){
 
 /* completeTools (2026-12-02, 小助手二档⑥): 原生 function calling 优先 ——
  * 把 tools schema 注入 OpenAI 兼容请求体, 解析 message.tool_calls 返回 {text, calls, native}。
- * 适配器不支持 / HTTP 错误 / 无 tool_calls 时回退 complete() 纯文本 (calls 为空, 由调用方走文本协议)。 */
+ * 仅适配器或接口明确不支持工具时降级，其余错误交主备策略处理。 */
 async function completeTools(cfg, messages, temperature, tools, extra){
   try{
     var c = {base: cfg.base, key: cfg.key, model: cfg.model};
@@ -611,7 +611,12 @@ async function completeTools(cfg, messages, temperature, tools, extra){
       r = await __fetch(q.url, {method: "POST", headers: q.headers, body: JSON.stringify(q.body), signal: ts.signal});
     }catch(e){ ts.clear(); if(ts.timedOut()) throw __timeoutErr(ts); throw e; }
     ts.clear();
-    if(!r.ok) throw httpErr(r.status);
+    if(!r.ok){
+      var reason = (r.status === 400 || r.status === 422) ? await r.text() : "";
+      if(!/\btools?\b|tool_choice|function.calling/i.test(reason) ||
+         !/unsupported|not supported|does not support|unrecognized|unknown parameter|not allowed|不支持/i.test(reason)) throw httpErr(r.status);
+      throw new Error("adapter-no-tools");
+    }
     var d = await r.json();
     var m = d.choices && d.choices[0] && d.choices[0].message;
     var calls = [];
@@ -631,7 +636,8 @@ async function completeTools(cfg, messages, temperature, tools, extra){
      * 2026-12-03 实证——abort 被这里的兜底吞掉后又挂出一个 300 秒的请求，
      * 上层的主备切换永远等不到拒绝。 */
     if(extra && extra.signal && extra.signal.aborted) throw e;
-    var t = await complete(cfg, messages, temperature);
+    if(!e || e.message !== "adapter-no-tools") throw e;
+    var t = await complete(cfg, messages, temperature, null, extra);
     return {text: t, calls: [], native: false};
   }
 }
