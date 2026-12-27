@@ -1105,9 +1105,9 @@ function distillPersistDiscovered(fileName, chars, textLen){
   lsSetJSON(key, prep);
   if(typeof DISTILL_UI !== "undefined" && DISTILL_UI && typeof DISTILL_UI.syncDiscovered === "function") DISTILL_UI.syncDiscovered(prep);
   var selectedCount = Object.keys(selected).filter(function(k){ return selected[k]; }).length;
-  var full = 0, batch = 0;
-  discovered.forEach(function(c){ if(modes[c.name] === "batch") batch++; else full++; });
-  return {selectedCount: selectedCount, full: full, batch: batch, prepKey: key};
+  var full = 0, batch = 0, skeleton = 0;
+  discovered.forEach(function(c){ if(modes[c.name] === "batch") batch++; else if(modes[c.name] === "skeleton") skeleton++; else full++; });
+  return {selectedCount: selectedCount, full: full, batch: batch, skeleton: skeleton, prepKey: key};
 }
 async function cmdDistillDiscover(args){
   var src = await distillResolveText(args);
@@ -1122,7 +1122,7 @@ async function cmdDistillDiscover(args){
   var saved = distillPersistDiscovered(src.title, chars, src.textLen);
   var top = chars.slice(0, 10).map(function(c){ return c.name; });
   return "已对《" + src.title + "》跑完角色发现：发现 " + chars.length + " 人；默认选中 " +
-    saved.selectedCount + " 人（精蒸 " + saved.full + " · 粗蒸 " + saved.batch + "）。前 10：" +
+    saved.selectedCount + " 人（精蒸 " + saved.full + " · 粗蒸 " + saved.batch + " · 骨架 " + saved.skeleton + "）。前 10：" +
     top.join("、") + (chars.length > 10 ? " 等" : "") + "。结果已写回准备状态；回蒸馏页重新载入同一本书会自动恢复。";
 }
 
@@ -1288,7 +1288,7 @@ var DISTILL_COMMANDS = [
     summary: function(a){ return "对《" + (a && (a.bookId || a.novel) || "当前待蒸文本") + "》跑角色发现（会调用模型）"; }},
   {id: "distill_set_grade",
     desc: "设置某角色的蒸馏档位：full=精蒸，sketch=粗蒸。写回剧本包 distillModes 与准备状态 charModes（与蒸馏界面同一事实源）",
-    args: "{name, grade: full|sketch, pkgId? | novel?}", run: cmdDistillSetGrade,
+    args: "{name, grade: full|sketch|skeleton, pkgId? | novel?}", run: cmdDistillSetGrade,
     summary: function(a){
       var g = distillNormGrade(a && a.grade);
       var label = g === "batch" ? "粗蒸（sketch）" : (g === "full" ? "精蒸（full）" : "未知档位");
