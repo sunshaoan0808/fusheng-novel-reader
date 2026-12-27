@@ -1570,10 +1570,20 @@ function bagqKey(){
   if(!k) return {err: "拿不到当前聊天的会话键（chatHistKey），读写不了行囊/任务。"};
   return {k: k};
 }
+function bagItems(k){
+  if(CHAT.mode === "traverse" && typeof RP_TRAVERSE !== "undefined"){
+    var st = RP_TRAVERSE.getState(CHAT.travId) || {};
+    return (st.items || []).map(function(n, i){ return {id: String(i + 1), name: String(n), n: 1}; });
+  }
+  return RP_BAGQ.bag(k);
+}
+function refreshBagPage(){
+  try{ if(typeof showBagQuest === "function") showBagQuest(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
 function cmdListBagQuests(){
   var c = bagqKey(); if(c.err) return {err: c.err};
   if(!bagqReady()) return {err: "行囊/任务模块 RP_BAGQ 未加载。"};
-  var bag = RP_BAGQ.bag(c.k), qs = RP_BAGQ.quests(c.k);
+  var bag = bagItems(c.k), qs = RP_BAGQ.quests(c.k);
   if(!bag.length && !qs.length) return "当前聊天的行囊和任务都是空的。在行囊页可添加物品与任务；未完成任务会注入对话提示。";
   var L = ["【行囊】" + (bag.length ? "" : "（空）")];
   bag.forEach(function(it, i){
@@ -1600,6 +1610,7 @@ function cmdAddQuest(args){
   if(!q) return {err: "任务没写进去（addQuest 拒绝，可能为空或超 60 字）。"};
   var back = RP_BAGQ.quests(c.k).filter(function(x){ return x.id === q.id; })[0];
   if(!back) return {err: "任务写入后读回不一致，请重试。"};
+  refreshBagPage();
   return "已给当前聊天记下任务：" + back.title + "（id=" + back.id + "，未完成）。未完成任务会注入对话提示。";
 }
 function cmdCompleteQuest(args){
@@ -1627,13 +1638,14 @@ function cmdCompleteQuest(args){
   if(!RP_BAGQ.setQuestDone(c.k, q.id, true)) return {err: "任务标记失败（setQuestDone 返回 false）。"};
   var back = RP_BAGQ.quests(c.k).filter(function(x){ return x.id === q.id; })[0];
   if(!back || !back.done) return {err: "任务标记后读回不一致，请重试。"};
+  refreshBagPage();
   return "已把任务「" + back.title + "」（id=" + back.id + "）标为完成。";
 }
 function cmdDropBagItem(args){
   args = args || {};
   var c = bagqKey(); if(c.err) return {err: c.err};
   if(!bagqReady()) return {err: "行囊/任务模块 RP_BAGQ 未加载。"};
-  var bag = RP_BAGQ.bag(c.k);
+  var bag = bagItems(c.k);
   if(!bag.length) return {err: "当前聊天的行囊是空的，没东西可移除。"};
   var id = String(args.id == null ? "" : args.id).trim();
   var name = String(args.name == null ? "" : args.name).trim();
@@ -1651,10 +1663,19 @@ function cmdDropBagItem(args){
   } else {
     return {err: "要给物品 id 或名字 name（用 list_bag_quests 查）。"};
   }
+  if(CHAT.mode === "traverse" && typeof RP_TRAVERSE !== "undefined"){
+    var st = RP_TRAVERSE.getState(CHAT.travId) || {};
+    st.items = (st.items || []).filter(function(n, i){ return String(i + 1) !== it.id; });
+    RP_TRAVERSE.saveState(CHAT.travId, st);
+    if(bagItems(c.k).length !== bag.length - 1) return {err: "物品移除后读回不一致，请重试。"};
+    refreshBagPage();
+    return "已从行囊移除「" + it.name + "」，剩 " + st.items.length + " 件。";
+  }
   /* 移除真入口：RP_BAGQ.delItem（只按 id）；按名字时先读回定位 id，再走同一入口 */
   if(!RP_BAGQ.delItem(c.k, it.id)) return {err: "物品移除失败（delItem 返回 false）。"};
   var back = RP_BAGQ.bag(c.k).filter(function(x){ return x.id === it.id; })[0];
   if(back) return {err: "物品移除后读回仍在，请重试。"};
+  refreshBagPage();
   return "已从行囊移除「" + it.name + "」（id=" + it.id + "），剩 " + RP_BAGQ.bag(c.k).length + " 件。";
 }
 
