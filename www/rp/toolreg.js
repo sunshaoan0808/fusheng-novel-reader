@@ -143,7 +143,8 @@ function normalize(def){
     id: id, cat: def.cat || "misc", desc: String(def.desc || id),
     params: def.params && def.params.properties ? def.params : expandParams(def.params),
     perm: pol.perm, confirm: pol.confirm,
-    run: def.run || null, summary: def.summary || null, preview: def.preview || null,
+    run: def.run || null, ask: !!def.ask, plan: !!def.plan,
+    summary: def.summary || null, preview: def.preview || null,
     verify: def.verify || null, snap: def.snap || null, readReq: def.readReq || null,
     tags: def.tags || null,
   };
@@ -349,7 +350,7 @@ function importLegacy(toolsObj){
   Object.keys(toolsObj || {}).forEach(function(id){
     var t = toolsObj[id];
     var m = LEGACY_META[id] || {cat: "misc"};
-    var base = {id: id, cat: m.cat, params: m.params, run: t.run, summary: t.summary,
+    var base = {id: id, cat: m.cat, params: m.params, run: t.run, ask: t.ask, plan: t.plan, summary: t.summary,
       desc: t.desc || id, readReq: t.readReq || null,
       perm: t.perm || (t.ro ? "read" : (t.ask || t.plan ? "read" : (isDanger(id) ? "danger" : "write")))};
     if(REG[id] && REG[id]._full) return;   /* tools_ext 已完整定义的不覆盖 */
@@ -389,7 +390,7 @@ function catalog(opts){
   return out.join("\n");
 }
 function schemas(){
-  return list().filter(function(d){ return !!d.run; }).map(function(d){
+  return list().filter(function(d){ return d.run || d.ask || d.plan; }).map(function(d){
     return {type: "function", function: {name: d.id,
       description: d.desc + " 参数格式: " + argsHint(d),
       parameters: d.params}};

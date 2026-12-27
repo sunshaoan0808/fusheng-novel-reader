@@ -200,7 +200,18 @@ const DANGER = ["plot_abandon", "delete_lorebook_entry", "delete_stage", "chat_d
 
   /* ---------- 6. 原生 FC schema / 文档同步 ---------- */
   const ss = ASST._tools && (typeof REG.schemas === "function") ? REG.schemas() : [];
-  t("schema 数 = 有执行体的工具数", ss.length === tools.length - 3);  /* ask_user/make_plan/plan_update 无 run */
+  t("schema 数 = 可调用工具数（含对话控制工具）", ss.length === tools.length);
+  for(const [id, required, types] of [
+    ["ask_user", "question,options", {question:"string", options:"array", recommend:"string"}],
+    ["make_plan", "steps", {steps:"array"}],
+    ["plan_update", "index,status", {index:"number", status:"string"}],
+  ]){
+    const p = ss.find(x => x.type === "function" && x.function.name === id)?.function.parameters;
+    t(id + " 原生 schema 符合定义", p && p.type === "object" && p.required.join() === required &&
+      Object.keys(p.properties).length === Object.keys(types).length &&
+      Object.entries(types).every(([k, type]) => p.properties[k]?.type === type) &&
+      (id !== "plan_update" || p.properties.status.enum.join() === "done,doing,skip,todo"));
+  }
   const sc = ss.find(x => x.function.name === "hide_stage");
   t("schema 带 properties/required", sc && sc.function.parameters.properties.hide.type === "boolean" && sc.function.parameters.required.join() === "stage,hide");
   const doc = fs.readFileSync(path.join(__dirname, "..", "docs/assistant-tools.md"), "utf8");
