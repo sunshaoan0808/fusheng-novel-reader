@@ -2049,7 +2049,7 @@ function prefetchFor(userText){
   var progress = /演到哪|演到|进度|第几幕|哪一幕|这一场|当前(幕|场|节点|剧情)/.test(t);
   var analysis = /分析|走向|接下来|后面会|预测|会怎样|怎么发展|后续/.test(t);
   if(progress || analysis){ add("get_plot_progress"); add("get_current_scene"); }
-  if(/伏笔/.test(t) || analysis) add("search_foreshadows");
+  if(/伏笔/.test(t) || analysis) add("search_foreshadow");
   if(analysis) add("get_outline");
   if(/关系/.test(t)) add("get_relations");
   if(/对照|原著里|和原著比|本来/.test(t)) add("compare_original");
@@ -2146,6 +2146,19 @@ function bindToolCtx(ctx, hooks){
   return out;
 }
 
+async function runToolChecked(name, tool, args, tctx){
+  var r = rid(tctx, args);
+  var index = data().index;
+  if(r && typeof RP_LAZY !== "undefined" && RP_LAZY && Array.isArray(index) &&
+     index.some(function(entry){ return entry && entry.run_id === r; })){
+    if(!runOf(r) && typeof RP_LAZY.ensureRun === "function") await RP_LAZY.ensureRun(r);
+    var run = runOf(r);
+    if(name === "search_foreshadow" && run && run.foreshadowing === undefined &&
+       typeof RP_LAZY.ensureRunFs === "function") await RP_LAZY.ensureRunFs(r, "foreshadowing");
+  }
+  return tool.run(args, tctx);
+}
+
 async function runLoop(cfg, callChat, ctx, hooks, userText){
   var cap = planUnfinished(getPlan()) ? 16 : MAX_STEPS;
   var tctx = bindToolCtx(ctx, hooks);
@@ -2157,7 +2170,7 @@ async function runLoop(cfg, callChat, ctx, hooks, userText){
       var ptool = TOOLS[preNames[pi]];
       if(!ptool || !ptool.ro || !ptool.run) continue;
       try{
-        var pout = toolOutText(await ptool.run({}, tctx));
+        var pout = toolOutText(await runToolChecked(preNames[pi], ptool, {}, tctx));
         readDone[preNames[pi]] = 1;
         readCache[preNames[pi] + "|{}"] = String(pout == null ? "" : pout);
         pushResult(preNames[pi], pout, true);
@@ -2329,7 +2342,7 @@ async function runLoop(cfg, callChat, ctx, hooks, userText){
         _emit("tool_result", { name: call.name, ok: false, error: S(out, 200) }, ctx);
       }else{
         try{
-          out = toolOutText(await tool.run(vres2.args, tctx));
+          out = toolOutText(await runToolChecked(call.name, tool, vres2.args, tctx));
           readCache[rkey] = String(out == null ? "" : out);
           _emit("tool_result", { name: call.name, ok: true, out: S(readCache[rkey], 300) }, ctx);
         }
@@ -2425,7 +2438,7 @@ async function execPending(cfg, callChat, ctx, hooks, opts){
   /* 命令层里的写命令（chat_send/regen/open_chat/load_save 等）是异步的：
    * execPending 本身 async，这里必须 await，否则拿到的是 Promise 对象。 */
   var tctx = bindToolCtx(ctx, hooks);
-  try{ out = await tool.run(p.args || {}, tctx); out = toolOutText(out); }
+  try{ out = await runToolChecked(p.name, tool, p.args || {}, tctx); out = toolOutText(out); }
   catch(e){ out = "执行失败：" + (e && e.message || e); }
   var execFailed = /^\s*(?:【失败】|执行失败|[^\n。]{0,80}失败[：:]|这一幕是原著幕，不能删)/.test(String(out));
   var undoLabel = null;
