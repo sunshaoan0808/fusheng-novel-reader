@@ -513,8 +513,10 @@ function cmdLoadSave(args){
   if(typeof saveHist !== "function") return "历史写入接口不可用。";
   saveHist(c.k, s.history || []);
   try{
-    if(typeof CHAT !== "undefined" && CHAT && CHAT.mode === "single" && s.mem && typeof RP_MEM !== "undefined")
-      RP_MEM.save(CHAT.runId, CHAT.name, s.mem);
+    if(typeof CHAT !== "undefined" && CHAT && CHAT.mode === "single" && Object.prototype.hasOwnProperty.call(s, "mem") && typeof RP_MEM !== "undefined"){
+      if(s.mem === null && RP_MEM.clear) RP_MEM.clear(CHAT.runId, CHAT.name);
+      else if(s.mem) RP_MEM.save(CHAT.runId, CHAT.name, s.mem);
+    }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   try{ if(typeof savePlot === "function") savePlot(s.plot === undefined ? null : s.plot); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   try{ if(typeof setBranchSrc === "function") setBranchSrc(c.k, s.id); }catch(e){ console.warn('[fusheng]', e && e.message || e); }

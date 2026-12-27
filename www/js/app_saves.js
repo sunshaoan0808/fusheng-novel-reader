@@ -335,12 +335,12 @@ function currentTravSnap(){
   return out;
 }
 function restoreSaveMemory(s){
-  if(!s) return;
+  if(!s || !Object.prototype.hasOwnProperty.call(s, "mem")) return;
   const c = saveMemCtx();
   if(!c || typeof RP_MEM === "undefined") return;
   try{
     if(s.mem) RP_MEM.save(c.runId, c.name, cloneSnap(s.mem));
-    else if(CHAT.mode === "traverse" && RP_MEM.clear) RP_MEM.clear(c.runId, c.name);
+    else if(s.mem === null && RP_MEM.clear) RP_MEM.clear(c.runId, c.name);
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 function restoreSaveTrav(s){
