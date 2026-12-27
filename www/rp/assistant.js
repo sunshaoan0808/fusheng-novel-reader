@@ -1610,7 +1610,8 @@ function mergeCommands(){
     RP_COMMANDS.list().forEach(function(c){
       if(!c || !c.id || TOOLS[c.id]) return;
       TOOLS[c.id] = {ro: c.ro ? 1 : 0, desc: c.desc || c.id,
-        args: c.args || "{}", run: c.run, summary: c.summary, readReq: c.readReq, _cmd: 1};
+        args: c.args || "{}", run: c.run, summary: c.summary, readReq: c.readReq,
+        preview: c.preview, snap: c.snap, verify: c.verify, _cmd: 1};
       n++;
     });
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -2337,7 +2338,7 @@ async function runLoop(cfg, callChat, ctx, hooks, userText){
           continue;
         }
         var diffs = [];
-        try{ diffs = (PREVIEWS[call.name] ? PREVIEWS[call.name](call.args || {}, ctx || {}) : []) || []; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+        try{ diffs = ((PREVIEWS[call.name] || tool.preview) ? (PREVIEWS[call.name] || tool.preview)(call.args || {}, ctx || {}) : []) || []; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
         pendingAction = {id: nextPendingId(), ctx: actionCtxSnapshot(ctx),
           name: call.name, args: call.args || {},
           summary: tool.summary ? tool.summary(call.args || {}) : call.name, diffs: diffs,
@@ -2455,7 +2456,7 @@ async function execPending(cfg, callChat, ctx, hooks, opts){
   pendingAction = null;
   var tool = TOOLS[p.name], out, undoSid = currentSessionId();
   var snap = null;
-  try{ snap = SNAPS[p.name] ? SNAPS[p.name](p.args || {}, ctx || {}) : null; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{ snap = (SNAPS[p.name] || tool.snap) ? (SNAPS[p.name] || tool.snap)(p.args || {}, ctx || {}) : null; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   /* 命令层里的写命令（chat_send/regen/open_chat/load_save 等）是异步的：
    * execPending 本身 async，这里必须 await，否则拿到的是 Promise 对象。 */
   var tctx = bindToolCtx(ctx, hooks);
@@ -2463,9 +2464,9 @@ async function execPending(cfg, callChat, ctx, hooks, opts){
   catch(e){ out = "执行失败：" + (e && e.message || e); }
   var execFailed = /^\s*(?:【失败】|执行失败|[^\n。]{0,80}失败[：:]|这一幕是原著幕，不能删)/.test(String(out));
   var undoLabel = null;
-  if(!execFailed && VERIFIES[p.name]){
+  if(!execFailed && (VERIFIES[p.name] || tool.verify)){
     var vf;
-    try{ vf = VERIFIES[p.name](p.args || {}, ctx || {}); }
+    try{ vf = (VERIFIES[p.name] || tool.verify)(p.args || {}, ctx || {}); }
     catch(e){ vf = "⚠ 复核异常：" + (e && e.message || e); }
     if(vf){
       out = String(out) + "\n（复核：" + vf + "）";

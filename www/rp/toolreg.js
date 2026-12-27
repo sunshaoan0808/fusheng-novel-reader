@@ -203,6 +203,7 @@ function syncOne(id){
     if(!t) return;
     t.perm = d.perm; t.confirm = d.confirm; t.params = d.params; t.cat = d.cat;
     if(d.readReq) t.readReq = d.readReq;
+    ["preview", "snap", "verify"].forEach(function(k){ if(d[k]) t[k] = d[k]; });
     /* 旧引擎只认 ro 标志：read ⇒ ro=1；write/danger ⇒ ro=0（走改动单） */
     if(d.perm === "read"){ if(!t.ask && !t.plan) t.ro = 1; }
     else t.ro = 0;
@@ -352,6 +353,7 @@ function importLegacy(toolsObj){
     var t = toolsObj[id];
     var m = LEGACY_META[id] || {cat: "misc"};
     var base = {id: id, cat: m.cat, params: m.params, run: t.run, ask: t.ask, plan: t.plan, summary: t.summary,
+      preview: t.preview, snap: t.snap, verify: t.verify,
       desc: t.desc || id, readReq: t.readReq || null,
       perm: t.perm || (t.ro ? "read" : (t.ask || t.plan ? "read" : (isDanger(id) ? "danger" : "write")))};
     if(REG[id] && REG[id]._full) return;   /* tools_ext 已完整定义的不覆盖 */
