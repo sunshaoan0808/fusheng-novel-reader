@@ -222,7 +222,13 @@ const CFG = {key: "sk-test", base: "https://llm.test/v1", model: "m"};
   /* 11) 书架二三期（2026-12-03）: 原著检索/按章读/防剧透门/交叉对照/关系预取修复 */
   const so = await A._tools.search_original.run({keyword: "圆坑"}, {runId: "r1"});
   t("原著检索命中带章回", so.indexOf("【第1章") >= 0 && so.indexOf("圆坑") >= 0);
-  const cmp = await A._tools.compare_original.run({name: "林远"}, {runId: "r1", charName: "林远"});
+  ctx.getHist = k => k === 'chat1' ? [{content:'林远推开木门'}] : [];
+  const cmp = await A._tools.compare_original.run({name: "林远"}, {runId: "r1", chatId:'chat1', charName: "林远"});
+  t('对照带剧情进度',cmp.includes('剧情进度：') && cmp.includes('乡村暑假'));
+  t('对照带现场记录',cmp.includes('聊天里最近提到：林远推开木门'));
+  script=['已查伏笔。'];
+  await A.chat('伏笔有哪些？',CFG,callChat,{runId:'r1'},{});
+  t('伏笔预取名称正确',JSON.stringify(lastMsgs).includes('[系统预取·工具结果·search_foreshadow]'));
   t("对照两栏齐", cmp.indexOf("【原著里的「林远」】") >= 0 && cmp.indexOf("【你演成的「林远」】") >= 0);
   t("对照带演化侧关系", cmp.indexOf("母子") >= 0);
   A.clearHistory();

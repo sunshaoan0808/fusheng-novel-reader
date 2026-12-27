@@ -473,13 +473,13 @@ async function tCompareOriginal(args, ctx){
     return x.source_character + "↔" + x.target_character + "：" + String(x.relationship_summary || "").slice(0, 90);
   }).join("；") : "（暂无关系数据）"));
   var prog = "";
-  try{ prog = tProgress({}, ctx); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{ prog = tPlotProgress({}, ctx); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   if(prog && prog.indexOf("不在") < 0 && prog.indexOf("先告诉我") < 0) L.push("剧情进度：" + prog.split("\n").slice(0, 3).join(" "));
   var hist = [];
-  try{ hist = getHist(ctx) || []; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{ hist = readHist(ctx).h || []; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var mentions = [];
   for(var i = hist.length - 1; i >= 0 && mentions.length < 2; i--){
-    var tx = String((hist[i] && hist[i].text) || "");
+    var tx = String((hist[i] && (hist[i].content || hist[i].text)) || "");
     if(tx.indexOf(q) >= 0) mentions.push(tx.slice(0, 150));
   }
   L.push("聊天里最近提到：" + (mentions.length ? mentions.join(" ／ ") : "（最近聊天没提到）"));
