@@ -1,0 +1,5 @@
+const {env,assert,fs}=require('./anyp2_helpers.cjs');let refreshed=0;const c=env(['rp/commands.js'],{ND_CLASSICS:{list:()=>[],clearPersona:()=>{},persona:()=>null},refreshAsstIdentity:()=>refreshed++});
+(async()=>{await c.RP_COMMANDS.get('set_assistant_persona').run({clear:true},{});assert.equal(refreshed,1);
+const src=fs.readFileSync('www/js/app_chat_settings.js','utf8'); const code=src.slice(src.indexOf('function refreshAsstIdentity('),src.indexOf('try{ if(typeof document',src.indexOf('function refreshAsstIdentity(')));
+let removed=0, inserted=0;const w={setAttribute:()=>{},querySelector:s=>s==='.asst-standee'?{remove:()=>removed++}:s==='.asst_head'?{insertAdjacentHTML:()=>inserted++}:null};
+const d=env([],{document:{getElementById:()=>w},asstCurName:()=> 'x',asstStandeeHTML:()=> '<button>new</button>'});require('vm').runInContext(code+';refreshAsstIdentity();',d);assert.equal(removed,1);assert.equal(inserted,1);console.log('Q18-4 pass')})().catch(e=>{console.error(e);process.exit(1)});

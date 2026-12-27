@@ -115,6 +115,10 @@ function asstCurGreeting(){
 function refreshAsstIdentity(){
   var w = document.getElementById("asst_win"); if(!w) return;
   try{
+    var oldStandee = w.querySelector(".asst-standee");
+    if(oldStandee) oldStandee.remove();
+    var head = w.querySelector(".asst_head"), standee = asstStandeeHTML();
+    if(head && standee) head.insertAdjacentHTML("afterend", standee);
     w.setAttribute("aria-label", asstCurName());
     var b = w.querySelector(".asst_brand");
     if(b && b.lastChild){ /* 保留 logo span，只换文字节点 */ }

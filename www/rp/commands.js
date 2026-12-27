@@ -1483,6 +1483,7 @@ async function cmdSetAssistantPersona(args){
   if(!classicsReady()) return {err: "经典收录模块 ND_CLASSICS 未加载。"};
   if(args.clear){
     ND_CLASSICS.clearPersona();
+    try{ if(typeof refreshAsstIdentity === "function") refreshAsstIdentity(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     return ND_CLASSICS.persona() ? {err: "清除人设后读回不一致，请重试。"}
       : "已清除小助手人设，恢复默认浮生小助手。";
   }
@@ -1500,6 +1501,7 @@ async function cmdSetAssistantPersona(args){
   if(!text) return {err: "读不到「" + name + "」的角色卡，组装不出人设文本，设不了（卡可能已被删或未蒸出）。"};
   ND_CLASSICS.setPersona({pkgId: rec.pkgId, name: rec.name, novel: rec.novel || "", text: text, ts: Date.now()});
   var back = ND_CLASSICS.persona();
+  try{ if(typeof refreshAsstIdentity === "function") refreshAsstIdentity(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   if(!back || back.name !== rec.name) return {err: "人设写入后读回不一致，请重试。"};
   return "已把小助手人设换成「" + rec.name + "」（《" + (rec.novel || "未命名") + "》）：去小助手聊天就是 TA 在跟你说话，能力与工具照旧（与收录架「设为小助手」同一路径）。";
 }
