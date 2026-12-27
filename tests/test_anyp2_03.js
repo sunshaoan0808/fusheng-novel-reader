@@ -1,0 +1,1 @@
+const {env,assert}=require('./anyp2_helpers.cjs'); const c=env(['rp/toolreg.js','rp/commands.js']); c.RP_TOOLREG.importLegacy(Object.fromEntries(c.RP_COMMANDS.ids().map(id=>[id,c.RP_COMMANDS.get(id)])));assert.equal(c.RP_TOOLREG.get('backup_overview').cat,'backup');console.log('P2-03 pass');

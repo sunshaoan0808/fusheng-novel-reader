@@ -329,6 +329,7 @@ var LEGACY_META = {
   image_generate: {cat: "image", params: {prompt: "s", seed: "n?"}},
   image_portrait: {cat: "image", params: {name: "s", runId: "s?"}},
   /* 备份 */
+  backup_overview: {cat: "backup", params: {}},
   backup_status: {cat: "backup", params: {}},
   backup_now: {cat: "backup", params: {saf: "b?"}},
   backup_set_auto: {cat: "backup", params: {on: "b", safExport: "b?"}},
