@@ -261,11 +261,14 @@ function cmdChatSend(args){
   if(!text) return "要发的内容不能为空。";
   if(!inChat()) return "当前不在聊天里，先打开一个角色聊天再发。";
   if(typeof sendChatText !== "function") return "发送管线 sendChatText 不可用。";
+  function accepted(ok){
+    if(ok === false) return {err: "当前聊天未接受发送（可能正在回复中或未配置模型）。"};
+    return "已把这条用户消息发进当前聊天：" + cut(text, 60);
+  }
   var p = sendChatText(text);
   if(p && typeof p.then === "function")
-    return p.then(function(){ return "已把这条用户消息发进当前聊天：" + cut(text, 60); })
-      .catch(function(e){ return "发送失败：" + (e && e.message || e); });
-  return "已把这条用户消息发进当前聊天：" + cut(text, 60);
+    return p.then(accepted).catch(function(e){ return {err: "发送失败：" + (e && e.message || e)}; });
+  return accepted(p);
 }
 async function cmdChatRegen(args){
   if(!inChat()) return "当前不在聊天里，没有可重生的回复。";
