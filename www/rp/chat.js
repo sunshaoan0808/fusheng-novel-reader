@@ -3373,34 +3373,51 @@ async function sendGroupHost(runId, members, speaker, text, opts){
   var cfg = opts.cfg || {}, h = opts.history || [];
   var budgetHost = opts.budget || {};
   try{ if(!budgetHost.stPreset && typeof resolveStPreset === "function") budgetHost.stPreset = resolveStPreset(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  var hk = (typeof groupKey === "function") ? groupKey(runId, members) : (runId + "|" + members.join("_"));
+  var hk = (typeof groupKey === 'function') ? groupKey(runId, members) :
+    'nd_group_v2:' + encodeURIComponent(JSON.stringify([String(runId),members.map(String).sort()]));
   var eventId = String(opts.eventId || opts.inputMid || ("evt-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 8)));
   /* 2026-12-15 自动接话: autoContinue=true 时本轮没有用户消息 —— 仍过幂等门/主持状态机,
    * 但不往历史里塞 user 气泡 (text 只供 prompt)。 */
   var auto = !!opts.autoContinue;
   var input = auto ? null : newMsg("user", text);
-  var accepted = RP_GROUP_HOST.acceptInput(hk, runId, members, {eventId:eventId, mid:input ? input.mid : null, text:text, source:auto ? "auto" : (opts.source || "typed")});
+  function boundary(rows){
+    var last = rows[rows.length-1];
+    return JSON.stringify([rows.length,last && (last.mid || last.id)]);
+  }
+  var accepted = RP_GROUP_HOST.acceptInput(hk, runId, members, {eventId:eventId, mid:input ? input.mid : null,
+    pending:!auto, boundary:auto ? undefined : boundary(h), text:text, source:auto ? 'auto' : (opts.source || 'typed')});
   if(!accepted.ok) return {history:h, failed:true, code:accepted.code, inputAccepted:false};
   if(accepted.duplicate) return {history:h, failed:false, duplicate:true, inputAccepted:false};
   if(!auto){
-    h.push(tagUserMsg(input, opts));
-    var inputSaved = typeof saveHist === "function" ? saveHist(hk, h) : {durableSaved:true};
-    if(inputSaved && inputSaved.durableSaved === false){
-      RP_GROUP_HOST.rollbackInput(hk, eventId);
-      h.pop();
-      if(typeof saveHist === "function") saveHist(hk, h);
-      return {history:h, failed:true, code:"history-save-failed", inputAccepted:false};
+    if(accepted.pending){
+      var prior = accepted.pending, disk;
+      try{ disk = getHist(hk); }
+      catch(e){ return {history:h, failed:true, code:'history-read-failed', inputAccepted:false}; }
+      if(disk.some(function(m){return (m.mid || m.id) === prior.mid;})){
+        var repaired = RP_GROUP_HOST.confirmInput(hk,eventId);
+        return {history:disk, failed:repaired.ok === false, code:repaired.code, duplicate:true, inputAccepted:true};
+      }
+      if(!speaker || boundary(disk) !== prior.boundary || prior.text !== String(text).slice(0,4000))
+        return {history:h, failed:true, code:'pending-input-conflict', inputAccepted:false};
+      input.mid = prior.mid;
+      h.splice(0,h.length,...disk);
     }
+    h.push(tagUserMsg(input, opts));
+    var inputSaved = saveHist(hk, h, true);
+    if(!inputSaved || !inputSaved.durableSaved){
+      h.pop();
+      var rollback = RP_GROUP_HOST.rollbackInput(hk,eventId);
+      return {history:h, failed:true, code:'history-save-failed', inputAccepted:false,
+        rollbackFailed:rollback.ok === false, rollbackCode:rollback.code};
+    }
+    var confirmed = RP_GROUP_HOST.confirmInput(hk,eventId);
+    if(confirmed.ok === false) return {history:h, failed:true, code:confirmed.code, inputAccepted:true};
   }
   if(opts.onPush) opts.onPush();
   var started = RP_GROUP_HOST.begin(hk, runId, members, speaker, input ? input.mid : null);
   if(!started.ok){
-    if(!auto){
-      RP_GROUP_HOST.rollbackInput(hk, eventId);
-      h.pop();
-      if(typeof saveHist === "function") saveHist(hk, h);
-    }
-    return {history:h, failed:true, code:started.code, inputAccepted:false};
+    // 历史已持久化，不能因调度失败撤销其去重凭据。
+    return {history:h, failed:true, code:started.code, inputAccepted:!auto};
   }
   var op = started.op;
   /* 快捷指令 once：主持首版校验通过、即将生成草稿请求时消费当前 scope pending。 */

@@ -15,12 +15,11 @@ function clone(v){
   try{ return v == null ? v : JSON.parse(JSON.stringify(v)); }
   catch(e){ return null; }
 }
-function lsGet(k){
-  try{ return typeof localStorage === "undefined" ? null : localStorage.getItem(k); }
-  catch(e){ return null; }
-}
+var cancellations = new Map();
+function failure(code){ return {ok:false, code:code}; }
+function persisted(s){ return write(s) ? s : failure('host-state-save-failed'); }
 function lsSet(k, v){
-  try{ if(typeof localStorage !== "undefined") localStorage.setItem(k, v); return true; }
+  try{ localStorage.setItem(k, v); return true; }
   catch(e){ return false; }
 }
 function keyFor(historyKey){ return PREFIX + encodeURIComponent(String(historyKey || "")); }
@@ -51,7 +50,7 @@ function defaultState(historyKey, runId, members){
 function normalize(raw, historyKey, runId, members){
   var base = defaultState(historyKey, runId, members);
   if(!raw || typeof raw !== "object") return base;
-  var s = Object.assign(base, raw);
+  var s = Object.assign({}, base, raw);
   s.historyKey = String(historyKey || raw.historyKey || "");
   s.runId = String(runId || raw.runId || "");
   s.members = membersOf(members && members.length ? members : (raw.members || []).map(function(m){ return m.name || m; }));
@@ -68,11 +67,32 @@ function normalize(raw, historyKey, runId, members){
   return s;
 }
 function read(historyKey, runId, members){
-  var raw = null;
-  try{ raw = JSON.parse(lsGet(keyFor(historyKey)) || "null"); }catch(e){ raw = null; }
-  var s = normalize(raw, historyKey, runId, members);
-  if(!raw) write(s);
-  return s;
+  var identity = typeof groupKey === 'function' && groupKey.identity && groupKey.identity(historyKey);
+  if(identity){
+    if(runId != null && String(runId) !== identity[0] || members && groupKey(identity[0], members) !== historyKey)
+      return failure('host-identity-mismatch');
+    runId = identity[0]; members = members || identity[1];
+  }
+  var source = historyKey, value;
+  try{
+    value = localStorage.getItem(keyFor(source));
+    if(value === null && identity){
+      var old = groupKey.legacy(historyKey);
+      if(old){ source = old; value = localStorage.getItem(keyFor(old)); }
+    }
+  }catch(e){ return failure('host-state-read-failed'); }
+  if(value === null) return persisted(defaultState(historyKey, runId, members));
+  try{
+    var raw = JSON.parse(value);
+    if(!raw || !Array.isArray(raw.members) || !raw.guard || !raw.scheduler || !raw.turn)
+      return failure('host-state-invalid');
+    var names = raw.members.map(function(m){ return m.name || m; }).sort();
+    if(raw.historyKey !== source || runId != null && raw.runId !== String(runId) ||
+       members && JSON.stringify(names) !== JSON.stringify(members.map(String).sort()))
+      return failure('host-identity-mismatch');
+    var s = normalize(raw, historyKey, runId, members);
+    return source === historyKey ? s : persisted(s);
+  }catch(e){ return failure('host-state-invalid'); }
 }
 function write(s){
   s.updatedAt = now();
@@ -109,39 +129,53 @@ function freshOp(s, speaker, inputMid){
     revision:s.guard.revision || 0, epoch:s.scheduler.sessionEpoch, ts:now()});
   s.guard.events = s.guard.events.slice(-MAX_EVENTS);
   if(!write(s)) return null;
-  return {opId:id, epoch:s.scheduler.sessionEpoch, revision:s.guard.revision || 0};
+  return {opId:id, cancellation:cancellations.get(s.historyKey) || 0, epoch:s.scheduler.sessionEpoch, revision:s.guard.revision || 0};
 }
 function ensure(historyKey, runId, members){ return read(historyKey, runId, members); }
 function isAccepted(historyKey, eventId){
   var s = read(historyKey);
-  return !!eventId && (s.guard.acceptedInputIds || []).indexOf(String(eventId)) >= 0;
+  return s.ok !== false && !!eventId && (s.guard.acceptedInputIds || []).indexOf(String(eventId)) >= 0;
 }
 function acceptInput(historyKey, runId, members, input){
   input = input || {};
   var s = read(historyKey, runId, members);
+  if(s.ok === false) return s;
   var id = String(input.eventId || input.mid || "");
   if(!id) return {ok:false, code:"missing-event-id", state:s};
   if(s.guard.acceptedInputIds.indexOf(id) >= 0){
+    var prior = s.guard.events.find(function(e){return e.type === 'input' && e.id === id;});
+    if(input.pending && prior && prior.pending)
+      return {ok:true, pending:prior, state:s, eventId:id};
     return {ok:true, duplicate:true, state:s, eventId:id};
   }
   s.guard.acceptedInputIds.push(id);
   s.guard.acceptedInputIds = s.guard.acceptedInputIds.slice(-MAX_EVENTS);
   s.guard.revision = (s.guard.revision || 0) + 1;
   s.guard.events.push({id:id, type:"input", mid:input.mid || id, text:String(input.text || "").slice(0, 4000),
-    source:input.source || "typed", revision:s.guard.revision, ts:now()});
+    pending:!!input.pending, boundary:input.boundary, source:input.source || "typed", revision:s.guard.revision, ts:now()});
   s.guard.events = s.guard.events.slice(-MAX_EVENTS);
   if(!write(s)) return {ok:false, code:"host-state-save-failed", state:read(historyKey, runId, members)};
   return {ok:true, duplicate:false, state:s, eventId:id, revision:s.guard.revision};
 }
+function confirmInput(historyKey, eventId){
+  var s = read(historyKey);
+  if(s.ok === false) return s;
+  var event = s.guard.events.find(function(e){return e.type === 'input' && e.id === eventId;});
+  if(!event) return failure('host-input-missing');
+  event.pending = false; delete event.boundary;
+  return persisted(s);
+}
 function rollbackInput(historyKey, eventId){
   var s = read(historyKey);
+  if(s.ok === false) return s;
   s.guard.acceptedInputIds = (s.guard.acceptedInputIds || []).filter(function(id){ return id !== String(eventId || ""); });
   s.guard.events = (s.guard.events || []).filter(function(e){ return !(e && e.type === "input" && e.id === String(eventId || "")); });
   s.guard.revision = (s.guard.revision || 0) + 1;
-  write(s); return s;
+  return persisted(s);
 }
 function begin(historyKey, runId, members, speaker, inputMid){
   var s = read(historyKey, runId, members);
+  if(s.ok === false) return s;
   var actor = actorIdFor(s, speaker);
   if(!actor || !canSpeak(s, actor)) return {ok:false, code:"speaker-blocked", state:s};
   var op = freshOp(s, actor, inputMid);
@@ -149,13 +183,15 @@ function begin(historyKey, runId, members, speaker, inputMid){
   return {ok:true, state:s, op:op};
 }
 function isCurrent(historyKey, op){
+  if(!op || (op.cancellation || 0) !== (cancellations.get(historyKey) || 0)) return false;
   var s = read(historyKey);
-  return !!(op && s.scheduler.currentOpId === op.opId &&
+  return !!(s.ok !== false && s.scheduler.currentOpId === op.opId &&
     s.scheduler.sessionEpoch === op.epoch && (s.guard.revision || 0) === (op.revision || 0) &&
     s.scheduler.phase === "AI_TURN");
 }
 function commitOne(historyKey, op, draft, speaker){
   var s = read(historyKey);
+  if(s.ok === false) return s;
   var actor = actorIdFor(s, speaker || (draft && draft.speaker));
   if(!isCurrent(historyKey, op) || !actor || !canSpeak(s, actor))
     return {ok:false, code:"stale-or-blocked", state:s};
@@ -171,23 +207,28 @@ function commitOne(historyKey, op, draft, speaker){
   return {ok:true, state:s, revision:s.guard.revision};
 }
 function stop(historyKey, reason){
+  cancellations.set(historyKey, (cancellations.get(historyKey) || 0) + 1);
   var s = read(historyKey);
+  if(s.ok === false) return s;
   s.scheduler.sessionEpoch = (s.scheduler.sessionEpoch || 0) + 1;
   s.scheduler.currentOpId = null; s.scheduler.phase = "PAUSED"; s.scheduler.pendingTimer = false;
   s.scheduler.lastError = String(reason || "用户停止");
   s.guard.pausedReason = s.scheduler.lastError;
   s.turn.currentSpeaker = null; s.turn.awaiting = "host"; s.nextSpeaker = null;
-  write(s); return s;
+  return persisted(s);
 }
 function resume(historyKey){
   var s = read(historyKey);
+  if(s.ok === false) return s;
   s.scheduler.sessionEpoch = (s.scheduler.sessionEpoch || 0) + 1;
   s.scheduler.currentOpId = null; s.scheduler.phase = "READY"; s.scheduler.pendingTimer = false; s.scheduler.lastError = "";
   s.guard.pausedReason = ""; s.turn.awaiting = "host";
-  write(s); return s;
+  return persisted(s);
 }
 function setNext(historyKey, runId, members, speaker){
-  var s = read(historyKey, runId, members), actor = actorIdFor(s, speaker);
+  var s = read(historyKey, runId, members);
+  if(s.ok === false) return s;
+  var actor = actorIdFor(s, speaker);
   if(!actor || !canSpeak(s, actor)) return {ok:false, code:"speaker-blocked", state:s};
   s.nextSpeaker = actor; s.turn.queue = [actor]; s.turn.queueIndex = 0; s.turn.awaiting = "host";
   s.guard.revision = (s.guard.revision || 0) + 1;
@@ -195,12 +236,15 @@ function setNext(historyKey, runId, members, speaker){
   return {ok:true, state:s};
 }
 function clearNext(historyKey){
-  var s = read(historyKey); s.nextSpeaker = null; s.turn.queue = []; s.turn.queueIndex = 0;
+  var s = read(historyKey);
+  if(s.ok === false) return s;
+  s.nextSpeaker = null; s.turn.queue = []; s.turn.queueIndex = 0;
   s.guard.revision = (s.guard.revision || 0) + 1; write(s); return s;
 }
 function snapshot(historyKey, runId, members){ return clone(read(historyKey, runId, members)); }
 function reconcile(historyKey, history){
   var s = read(historyKey);
+  if(s.ok === false) return s;
   var ids = {};
   (Array.isArray(history) ? history : []).forEach(function(m){ if(m && (m.mid || m.id)) ids[String(m.mid || m.id)] = true; });
   s.guard.events = (s.guard.events || []).filter(function(e){
@@ -224,9 +268,12 @@ function reconcile(historyKey, history){
   return s;
 }
 function restore(historyKey, snap, history){
-  var s = snap && typeof snap === "object"
-    ? normalize(clone(snap), historyKey, snap.runId, (snap.members || []).map(function(m){return m.name || m;}))
-    : read(historyKey);
+  var current = read(historyKey);
+  if(current.ok === false) return current;
+  if(snap && (snap.historyKey !== historyKey || snap.runId !== current.runId || !Array.isArray(snap.members) ||
+    JSON.stringify(snap.members.map(m=>m.name).sort()) !== JSON.stringify(current.members.map(m=>m.name).sort())))
+    return failure('host-identity-mismatch');
+  var s = snap ? normalize(clone(snap), historyKey, snap.runId, snap.members.map(m=>m.name)) : current;
   /* 读档永远从当前历史重建提交边界，不能把存档后的未来 op/input/fact 带回来。 */
   s.scheduler.sessionEpoch = (s.scheduler.sessionEpoch || 0) + 1;
   s.scheduler.currentOpId = null; s.scheduler.phase = "READY"; s.scheduler.pendingTimer = false;
@@ -236,12 +283,14 @@ function restore(historyKey, snap, history){
   return reconcile(historyKey, history);
 }
 function hostEvent(historyKey, type, text){
-  var s = read(historyKey); s.guard.revision = (s.guard.revision || 0) + 1;
+  var s = read(historyKey);
+  if(s.ok === false) return s;
+  s.guard.revision = (s.guard.revision || 0) + 1;
   s.guard.events.push({id:"event-"+now().toString(36), type:type, text:String(text || "").slice(0, 500), revision:s.guard.revision, ts:now()});
   s.guard.events = s.guard.events.slice(-MAX_EVENTS); write(s); return s;
 }
 return {VERSION:VERSION, keyFor:keyFor, ensure:ensure, read:read, write:write,
-  isAccepted:isAccepted, acceptInput:acceptInput, rollbackInput:rollbackInput, begin:begin, isCurrent:isCurrent, commitOne:commitOne,
+  confirmInput:confirmInput, isAccepted:isAccepted, acceptInput:acceptInput, rollbackInput:rollbackInput, begin:begin, isCurrent:isCurrent, commitOne:commitOne,
   stop:stop, resume:resume, setNext:setNext, clearNext:clearNext, snapshot:snapshot, restore:restore,
   reconcile:reconcile, hostEvent:hostEvent, canSpeak:canSpeak};
 })();

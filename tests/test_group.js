@@ -76,4 +76,28 @@ const writeAt = greetingBody.indexOf("saveHist(k,");
 t("greeting 写入前检查导航", greetingStart >= 0 && guardAt >= 0 && writeAt >= 0 && guardAt < writeAt);
 
 const safetyFail = !noEventOk || !(greetingStart >= 0 && guardAt >= 0 && writeAt >= 0 && guardAt < writeAt);
+{
+  const core = fs.readFileSync('www/js/app_chat_core.js','utf8');
+  const db = {}, c = {localStorage:{getItem:k=>db[k]??null,setItem:(k,v)=>db[k]=v}, console};
+  vm.createContext(c);
+  vm.runInContext(core.slice(core.indexOf('const groupKey ='),core.indexOf('const chatHistKey =')) + '\nthis.key=groupKey;',c);
+  vm.runInContext(core.match(/const getHist = [\s\S]*?\n};/)[0]+'\nthis.hist=getHist;',c);
+  vm.runInContext(fs.readFileSync('www/rp/group_host.js','utf8')+'\nthis.host=RP_GROUP_HOST;',c);
+  const x=['A_','B'], y=['A','_B'], a=c.key('r',x), b=c.key('r',y);
+  t('边界下划线隔离且换序稳定',a!==b && a===c.key('r',x.slice().reverse()));
+  db.nd_group_r_A___B='[{"mid":"old"}]';
+  t('歧义不分发',!c.hist(a).length && !c.hist(b).length && !!db.nd_group_r_A___B);
+  for(const [k,m,id] of [[a,x,'one'],[b,y,'two']]){
+    db[k]=JSON.stringify([{mid:id}]); c.host.acceptInput(k,'r',m,{eventId:id});
+  }
+  for(const [k,m,id] of [[a,x,'one'],[b,y,'two']]){
+    const events=c.host.ensure(k,'r',m).guard.events;
+    t('重开隔离 '+id,c.hist(k)[0].mid===id && events.length===1 && events[0].id===id);
+  }
+  t('拒绝身份不符',c.host.ensure(a,'r',y).ok===false);
+  const old='nd_group_r_A_B', names=['A','B'], fresh=c.key('r',names);
+  db[old]='[{"mid":"legacy"}]';
+  c.host.acceptInput(old,'r',names,{eventId:'legacy'});
+  t('旧历史与主持迁移',fresh!==old && c.hist(fresh)[0]?.mid==='legacy' && db[fresh]===db[old] && c.host.ensure(fresh,'r',names).guard.events[0]?.id==='legacy');
+}
 process.exit(fail || safetyFail ? 1 : 0);

@@ -107,4 +107,72 @@ t("读档恢复不会带回存档后的 in-flight 操作", ()=>{
   assert.strictEqual(s.guard.events.some(e=>e.inputMid === "future-save-mid"), false);
 });
 
-console.log(`group_host: ${pass} pass`);
+const sendSrc = fs.readFileSync('www/rp/chat.js','utf8').match(/async function sendGroupHost\([\s\S]*?\n}/)[0];
+function fixture(){
+  const db={}, writes=[];
+  const f={writes,db,history:[],serial:0,groupKey:()=>K, tagUserMsg:m=>m,
+    newMsg:(role,content)=>({role,content,mid:'u'+(++f.serial)}),
+    localStorage:{getItem:k=>{if(f.badRead) throw Error(); return db[k]??null;},
+      setItem:(k,v)=>{if(f.badWrite) throw Error(); writes.push(k); db[k]=v;}},
+    getHist:()=>JSON.parse(db[K]||'[]'),
+    saveHist:(k,h)=>{if(f.reject){f.badWrite=true; return {durableSaved:false};}
+      f.localStorage.setItem(k,JSON.stringify(h)); return {durableSaved:true};},
+    genOneSpeaker:()=>new Promise(resolve=>{f.release=()=>resolve({draft:{mid:'late',content:'reply'}});})};
+  f.window=f; vm.createContext(f); vm.runInContext(src+'\nthis.H=RP_GROUP_HOST;\n'+sendSrc,f);
+  f.send=(autoContinue=false)=>f.sendGroupHost('run',M,'甲','hello',{history:f.history,eventId:'retry',autoContinue});
+  return f;
+}
+async function check(name,fn){
+  try{await fn(); pass++; console.log('ok -',name);}
+  catch(e){console.error('FAIL',name,e.message);process.exitCode=1;}
+}
+(async()=>{
+  await check('读异常零写',()=>{
+    const f=fixture(); f.H.ensure(K,'run',M); assert.equal(f.writes.length,1);
+    f.H.acceptInput(K,'run',M,{eventId:'e'}); f.writes.length=0; f.badRead=true;
+    const r=f.H.ensure(K,'run',M); f.badRead=false;
+    assert.equal(f.writes.length,0); assert.strictEqual(r.ok,false);
+    assert(f.H.acceptInput(K,'run',M,{eventId:'e'}).duplicate);
+  });
+  await check('损坏留存',()=>{
+    const f=fixture(), k=f.H.keyFor(K); f.db[k]='{';
+    assert.strictEqual(f.H.acceptInput(K,'run',M,{eventId:'e'}).ok,false); assert.equal(f.db[k],'{');
+  });
+  for(const reject of [true,false]) await check('切走 stop 拒写='+reject,async()=>{
+    const f=fixture(), p=f.send(); f.badWrite=reject;
+    const r=f.H.stop(K,'离开'); f.badWrite=false; f.CHAT={runId:'s'}; f.release(); const out=await p;
+    assert.equal(f.writes.filter(k=>k===K).length,1); assert(out.aborted); assert.equal(f.H.read(K).turn.turnNo,0);
+    if(reject) assert.strictEqual(r.ok,false);
+  });
+  await check('拒写后新 op',async()=>{
+    const f=fixture(), p=f.send(); f.badWrite=true; f.H.stop(K); f.badWrite=false;
+    const next=f.H.begin(K,'run',M,'乙','new'); f.release(); assert((await p).aborted); assert(f.H.isCurrent(K,next.op));
+  });
+  await check('双拒写后重试',async()=>{
+    const f=fixture(); f.reject=true; const r=await f.send(); f.reject=f.badWrite=false;
+    f.genOneSpeaker=()=>({failed:true}); await f.send();
+    assert.deepStrictEqual(f.getHist().map(m=>m.mid),['u1']); assert(r.failed && r.rollbackFailed);
+    f.history=[]; f.db[K]='[]'; assert((await f.send()).duplicate);
+  });
+  await check('拒写后直接提交也失效',()=>{
+    const f=fixture(), old=f.H.begin(K,'run',M,'甲','u');
+    f.badWrite=true; f.H.stop(K); f.badWrite=false;
+    assert(!f.H.isCurrent(K,old.op)); assert(!f.H.commitOne(K,old.op,{mid:'late'},'甲').ok);
+  });
+  await check('历史成功但确认拒写，重试只修复凭据',async()=>{
+    const f=fixture(), save=f.saveHist;
+    f.saveHist=(k,h)=>{const result=save(k,h); f.badWrite=true; return result;};
+    assert((await f.send()).failed); f.badWrite=false;
+    assert((await f.send()).duplicate); assert.equal(f.writes.filter(k=>k===K).length,1);
+    f.db[K]='[]'; assert((await f.send()).duplicate);
+  });
+  await check('未确认且历史边界改变，拒绝重放',async()=>{
+    const f=fixture(); f.reject=true; await f.send(); f.reject=f.badWrite=false;
+    f.db[K]='[{"mid":"other"}]'; assert.equal((await f.send()).code,'pending-input-conflict');
+  });
+  await check('自动接话独立去重',async()=>{
+    const f=fixture(); f.genOneSpeaker=()=>({failed:true}); await f.send(true);
+    assert((await f.send(true)).duplicate); assert.equal(f.history.length,0);
+  });
+  console.log(`group_host: ${pass} pass`);
+})();
