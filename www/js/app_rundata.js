@@ -573,7 +573,7 @@ else if(CHAT.name) add(CHAT.name);
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 return names;
 }
-function __sceneAppearance(runId, names){
+function __sceneAppearance(runId, names, source = typeof CHAT !== "undefined" ? CHAT : null){
 const out = {};
 const findPortraitCard = (nm)=>{
 try{
@@ -581,16 +581,16 @@ if(typeof portraitCardFor === "function"){
 const hit = portraitCardFor(runId, nm);
 if(hit) return hit;
 }
-if(typeof CHAT !== "undefined" && CHAT && (!CHAT.mode || CHAT.mode === "single")){
+if(source && (!source.mode || source.mode === "single")){
 if(typeof portraitCardFor === "function"){
-const cur = portraitCardFor(runId, CHAT.name);
+const cur = portraitCardFor(runId, source.name);
 if(cur) return cur;
 }
 /* 导入卡只有一张且卡名≠在场角色名（如卡名「十二年的冬夏」/角色「林若澄」）：
  * 从卡片库找内容里确实提到该角色的卡，只有一张卡时直接兜底，不跨卡串味。 */
 if(typeof RP_CARDIMPORT !== "undefined" && RP_CARDIMPORT && typeof RP_CARDIMPORT.list === "function"){
 const list = RP_CARDIMPORT.list() || [];
-const nm2 = String(nm || ""), cn = String(CHAT.name || "");
+const nm2 = String(nm || ""), cn = String(source.name || "");
 if(list.length){
 let hit = null;
 for(const c of list){
@@ -710,13 +710,13 @@ return rows.join("");
 }catch(e){ console.warn('[fusheng]', e && e.message || e); return ""; }
 }
 /* 场景画风：按聊天/作品判断古典或现代，交给 RP_SCENEIMG.styleFor 挑选具体画风。 */
-function __sceneClassicStyle(runId){
+function __sceneClassicStyle(runId, source = typeof CHAT !== "undefined" ? CHAT : null){
 try{
   const D = /** @type {Partial<NdDataIndex>} */ (window.__DATA__ || {});
   const run = (D.runs || {})[runId] || {};
   let src = [run.novel, run.tags, runId].join(" ");
-  if(typeof CHAT !== "undefined" && CHAT && CHAT.name && typeof RP !== "undefined" && typeof RP.findCard === "function"){
-    const c = RP.findCard(runId, CHAT.name);
+  if(source && source.name && typeof RP !== "undefined" && typeof RP.findCard === "function"){
+    const c = RP.findCard(runId, source.name);
     const f = (c && c.fields) || {};
     src += " " + String((c && c.novel) || "") + " " + String((c && c.description) || "").slice(0, 200) + " " + String(f.tags || "") + " " + String(f.world_type || "");
   }
@@ -730,6 +730,13 @@ const k = chatHistKey();
 const h = getHistSafe(k);
 const m = h[idx];
 if(!m || typeof RP_SCENEIMG === "undefined") return;
+const mid = __sceneAutoMidOf(m);
+const revisionOf = x => RP_SCENEIMG.revisionIdOf ? RP_SCENEIMG.revisionIdOf(x) : String(x.revisionId || "");
+const rid = revisionOf(m);
+if(!mid || !rid){
+  if(typeof rpToast === "function") rpToast("无法确认消息版本，请重新打开聊天");
+  return;
+}
 let scene = m.scene || null;
 if(!scene && typeof parseSceneTail === "function"){
 const stl = parseSceneTail(m.content || "");
@@ -816,13 +823,24 @@ if(lastAutoPrompt === trBase) lastAutoPrompt = en;
 }).catch(()=>{});
 }
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-let seed = (Date.now() % 100000), lastUrl = "";
+/* 生成和挂卡共用只读输入快照，不在保存时回读表单。 */
+function attachPreview(m2, storedRef, ta){
+  m2.scene.img = storedRef;
+  m2.scene.imgPrompt = ta.value;
+}
+const generatePreview = ta => RP_SCENEIMG.generate(getCfg(), getRpCfg(), ta.value, seed++);
+let seed = Date.now() % 100000, request = 0, preview = null;
+const saveButton = /** @type {HTMLButtonElement} */ (ov.querySelector("#v_save"));
 const box = /** @type {HTMLDivElement} */ (ov.querySelector("#v_img"));
 /** @type {HTMLButtonElement} */ (ov.querySelector("#v_gen")).onclick = async ()=>{
+const seq = ++request, input = Object.freeze({value:ta.value});
+preview = null;
+saveButton.textContent = "挂到场景卡";
 box.innerHTML = `<div class="empty">画画中…（十几秒到一分钟）</div>`;
-/** @type {HTMLButtonElement} */ (ov.querySelector("#v_save")).style.display = "none";
+saveButton.style.display = "none";
 try{
-const url = await RP_SCENEIMG.generate(getCfg(), getRpCfg(), ta.value, seed++);
+const url = await generatePreview(input);
+if(seq !== request) return;
 /* 远端返回不可信：只放行 data:image/ 与 https:（同立绘口径）；
  * 再等图片真加载出来才给保存——免费通道 503 时 <img> 只会裂图，先验活。 */
 const safeUrl = (typeof url === "string" && /^(data:image\/|https:\/\/)/i.test(url)) ? url : "";
@@ -832,48 +850,77 @@ const im = new Image();
 im.onload = res; im.onerror = ()=>rej(new Error("通道繁忙或图片加载失败，稍后再点一次生成"));
 im.src = safeUrl;
 });
-lastUrl = safeUrl;
+if(seq !== request) return;
+preview = {url:safeUrl, input, saving:false, ref:null, imgId:null};
 box.innerHTML = `<img src="${escH(safeUrl)}">`;
-/** @type {HTMLButtonElement} */ (ov.querySelector("#v_save")).style.display = "";
-}catch(e){ box.innerHTML = `<div class="empty">失败：${esc(e.message)}</div>`; }
+saveButton.style.display = "";
+}catch(e){ if(seq === request) box.innerHTML = `<div class="empty">失败：${esc(e.message)}</div>`; }
 };
-/** @type {HTMLButtonElement} */ (ov.querySelector("#v_save")).onclick = async ()=>{
-if(!lastUrl) return;
-const stored = await window.shrinkImgForStore(lastUrl);
-const storedRef = (()=>{
+saveButton.onclick = async ()=>{
+const shot = preview;
+if(!shot || shot.saving) return;
+shot.saving = true;
 try{
-if(typeof RP_IMGSTORE !== "undefined" && RP_IMGSTORE && typeof RP_IMGSTORE.store === "function")
-return RP_IMGSTORE.store(stored, {kind: "image", name: (scene && scene.place) ? String(scene.place) : "scene"});
-}catch(e){ console.warn('[fusheng]', e && e.message || e); }
-return stored;
-})();
+const stored = shot.ref || await window.shrinkImgForStore(shot.url);
+if(shot !== preview) return;
 const h2 = getHistSafe(k);
-const m2 = h2[idx];
-if(!m2){ ov.remove(); return; }
+const index = h2.findIndex(x => __sceneAutoMidOf(x) === mid);
+const m2 = h2[index];
+if(!m2 || revisionOf(m2) !== rid){
+  preview = null;
+  saveButton.style.display = "none";
+  if(typeof rpToast === "function") rpToast("消息已变更，请重新打开配图");
+  return;
+}
+/* 重试只重写历史，不重复入库或签发图号。 */
+if(!shot.ref){
+  const name = scene.place ? String(scene.place) : "scene";
+  shot.ref = stored;
+  try{
+    if(typeof RP_IMGSTORE !== "undefined" && RP_IMGSTORE && RP_IMGSTORE.store)
+      shot.ref = RP_IMGSTORE.store(stored, {kind:"image", name}) || stored;
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{
+    if(typeof RP_IMAGEPACK !== "undefined" && RP_IMAGEPACK && RP_IMAGEPACK.issue)
+      shot.imgId = RP_IMAGEPACK.issue({kind:"scene", ref:shot.ref, prompt:shot.input.value, name});
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
 if(!m2.scene) m2.scene = scene;
-m2.scene.img = storedRef;
-m2.scene.imgPrompt = ta.value;
+attachPreview(m2, shot.ref, shot.input);
+if(shot.imgId != null) m2.scene.imgId = shot.imgId;
+else delete m2.scene.imgId;
 try{
   if(typeof RP_SCENEIMG !== "undefined" && RP_SCENEIMG.bindingFor){
-    const rid = RP_SCENEIMG.revisionIdOf ? RP_SCENEIMG.revisionIdOf(m2) : String(m2.revisionId || "");
     const view = RP_SCENEIMG.framingContext
-      ? RP_SCENEIMG.framingContext(m2.scene, {excerpt: m2.content || "", history: h2, historyIndex: idx, appearance: appearance}) : {};
+      ? RP_SCENEIMG.framingContext(m2.scene, {excerpt: m2.content || "", history: h2, historyIndex: index, appearance: appearance}) : {};
     m2.scene.imageBinding = RP_SCENEIMG.bindingFor(m2, view, "scene");
     m2.scene.boundRevisionId = rid;
     m2.scene.imageStatus = "valid";
   }
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-try{ if(typeof RP_IMAGEPACK !== "undefined" && RP_IMAGEPACK && typeof RP_IMAGEPACK.issue === "function"){
-  m2.scene.imgId = RP_IMAGEPACK.issue({ kind:"scene", ref:storedRef, prompt:ta.value, name:(scene && scene.place) ? String(scene.place) : "scene" });
-} }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-try{ if(typeof markFreshImg === "function"){ markFreshImg(stored); markFreshImg(storedRef); } }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+try{ if(typeof markFreshImg === "function"){ markFreshImg(stored); markFreshImg(shot.ref); } }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 window.capChatImgs(h2);
-saveHist(k, h2);
+if(!__saveSceneHistory(k, h2)){
+  saveButton.textContent = "重试保存";
+  if(typeof rpToast === "function") rpToast("配图仅在内存中，历史保存失败，请重试");
+  return;
+}
+preview = null;
 ov.remove();
 if(typeof rpToast === "function") rpToast("配图已挂到场景卡");
 __chatRenderSig = null; renderChat();
+}finally{ shot.saving = false; }
 };
 };
+
+function __saveSceneHistory(k, history){
+  try{ return saveHist(k, history).ok === true; }
+  catch(e){ return false; }
+}
+function __saveAutoSceneHistory(k, history, scene){
+  if(__saveSceneHistory(k, history)) delete scene.__autoSaveFailed;
+  else Object.defineProperty(scene, "__autoSaveFailed", {value:true, configurable:true, enumerable:false});
+}
 
 /* ===== 场景自动配图（2026-12-15）：LLM 正文落定后自动为场景卡生图 =====
  * 触发：sendChatText / regenMsg 落盘后调 autoSceneImgsAfterSend（不 await，不阻塞阅读与输入）。
@@ -912,24 +959,27 @@ if(prevAc){ try{ prevAc.abort(); }catch(e){} }
 const ac = (typeof AbortController === "function") ? new AbortController() : null;
 if(ac) aborts[k] = ac;
 try{
+/* 补拉期间可能切书或原地更换群成员，后续只用发起时的身份。 */
+const source = {mode:CHAT.mode, name:CHAT.name};
 const runId = __sceneRunId();
+const names = __scenePresentNames(card, msg, null, 0);
+const promptScene = Object.assign({}, card, {present:names});
+const exclusions = __sceneExclMap(names, __sceneExclState());
+const boundRevisionId = (typeof RP_SCENEIMG.revisionIdOf === "function") ? RP_SCENEIMG.revisionIdOf(msg) : "";
+const excerpt = msg.content || "";
 /* 走原著线/穿越会话不经过 chatWith，run 数据（rp_cards）可能还没拉；先补拉再取人物锚点 */
 try{
 if(runId && typeof RP_LAZY !== "undefined" && typeof RP_LAZY.ensureRun === "function"
 && typeof runReady === "function" && !runReady(runId)) await RP_LAZY.ensureRun(runId);
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-const names = __scenePresentNames(card, msg, null, 0);
-const appearance = __sceneAppearance(runId, names);
-const promptScene = Object.assign({}, card, {present: names.length ? names : (card.present || [])});
-const exclusions = __sceneExclMap(names, __sceneExclState());
+const appearance = __sceneAppearance(runId, names, source);
 const seedKey = (runId || "") + "|" + names.slice().sort().join("|");
 const cfg = (typeof getCfg === "function") ? getCfg() : {};
 const rpCfg = (typeof getRpCfg === "function") ? getRpCfg() : null;
 const viewContext = (typeof RP_SCENEIMG.framingContext === "function")
-  ? RP_SCENEIMG.framingContext(promptScene, {appearance: appearance, excerpt: (msg && msg.content) || "",
+  ? RP_SCENEIMG.framingContext(promptScene, {appearance, excerpt,
       history: getHistSafe(k), historyIndex: (getHistSafe(k) || []).findIndex(x => x === msg)}) : null;
-const boundRevisionId = (typeof RP_SCENEIMG.revisionIdOf === "function") ? RP_SCENEIMG.revisionIdOf(msg) : "";
-let excerptText = (msg && msg.content) || "";
+let excerptText = excerpt;
 try{
 if(typeof RP_SCENEIMG.cleanExcerpt === "function") excerptText = RP_SCENEIMG.cleanExcerpt(excerptText, 200);
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -937,7 +987,7 @@ const url = await RP_SCENEIMG.autoSceneImage({
 cfg: cfg, rpCfg: rpCfg, scene: promptScene, appearance: appearance,
 excerpt: excerptText, history: getHistSafe(k), historyIndex: (getHistSafe(k) || []).findIndex(x => x === msg),
 viewContext: viewContext, boundRevisionId: boundRevisionId, exclusions: exclusions,
-seedKey: seedKey, styleKey: names[0] || "", classic: __sceneClassicStyle(runId), chatKey: k,
+seedKey: seedKey, styleKey: names[0] || "", classic: __sceneClassicStyle(runId, source), chatKey: k,
 signal: ac ? ac.signal : undefined, timeoutMs: (opts.timeoutMs != null) ? opts.timeoutMs : undefined,
 budget: opts.budget, budgetReserved: true,
 retries: (opts.retries != null) ? opts.retries : 2,
@@ -968,7 +1018,7 @@ target.scene.boundRevisionId = boundRevisionId || currentRevision;
 target.scene.imageStatus = "valid";
 try{ if(typeof markFreshImg === "function"){ markFreshImg(stored); markFreshImg(storedRef); } }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 try{ if(typeof window.capChatImgs === "function") window.capChatImgs(h2); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-saveHist(k, h2);
+__saveAutoSceneHistory(k, h2, target.scene);
 }
 }catch(e){ /* 失败静默：不弹错、不阻塞 */ }
 finally{
@@ -993,6 +1043,7 @@ renderChat();
 window.autoSceneImgsAfterSend = (k, history, fromIdx, opts)=>{
 try{
 if(typeof RP_SCENEIMG === "undefined" || !history || !history.length) return;
+if(!k || typeof CHAT === "undefined" || !CHAT || __sceneChatKey() !== k) return;
 if(typeof RP_SCENEIMG.shouldAutoScene !== "function") return;
 opts = opts || {};
 const start = Math.max(0, (fromIdx == null) ? history.length - 1 : fromIdx);
@@ -1029,7 +1080,7 @@ if(!m.scene) m.scene = scene;
 scene.autoTried = 1;
 /* 用传入的 history 落盘（而非重读旧盘）：调用方可在 saveHist 前先启动生图，正文与
  * 自动配图并行隐藏延迟，且不会用旧历史盖掉刚生成的新回复。 */
-try{ saveHist(k, history); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+__saveAutoSceneHistory(k, history, scene);
 __runSceneAutoImg(k, mid, scene, m, Object.assign({}, opts, {_autoToken: __runToken}));
 if(typeof chatHistKey === "function" && chatHistKey() === k && typeof renderChat === "function"){
 __chatRenderSig = null;
