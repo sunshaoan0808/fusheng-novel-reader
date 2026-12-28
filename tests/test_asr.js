@@ -338,6 +338,47 @@ function resetAsr(){
   t("原生录音16k PCM16与60秒上限", java.includes('CHANNEL_IN_MONO') && java.includes('ENCODING_PCM_16BIT') && java.includes('+ 60000') && java.includes('1920000'));
   t("ASR Key 接入本机加密字段", fs.readFileSync(WWW + '/rp/securekey.js','utf8').includes('"ttsKey", "asrKey"'));
 
+  resetAsr();
+  ctx.asrProbe = async () => ({recognition:true});
+  ctx.asrResolveEngine = () => 'native';
+  const click = () => run('asrMicClick()');
+  chatIn.value = '草稿';
+  await click();
+  chatIn.value += '手打';
+  ctx.__asrEvent({type:'partial',text:'结'});
+  t('手打不被覆盖', chatIn.value === '草稿手打结');
+  ctx.__asrEvent({type:'partial',text:'结果'});
+  ctx.__asrEvent({type:'final',text:'结果。'});
+  t('编辑后连续 partial 不重复', chatIn.value === '草稿手打结果。');
+  ctx.asrResolveEngine = () => 'cloud';
+  let resolveCloud;
+  ctx.asrCloudTranscribe = () => new Promise(r => resolveCloud=r);
+  await click();
+  const cloud = ctx.asrHandleWav('AAAA');
+  chatIn.value = '新稿';
+  resolveCloud('云'); await cloud;
+  t('云端悬挂保留修改', chatIn.value === '新稿云');
+
+  ctx.asrResolveEngine = () => 'native';
+  const timers = new Set();
+  ctx.setTimeout = (fn,ms) => { const job={fn,ms}; timers.add(job); return job; };
+  ctx.clearTimeout = job => timers.delete(job);
+  const advance = () => { for(const job of [...timers]) if(job.ms <= 10000){ timers.delete(job); job.fn(); } };
+  for(const start of [click,ctx.asrTestNative]){
+    resetAsr(); await start(); await start(); advance();
+    t('停止超时释放 '+start.name, run("ASR_STATE.mode==='idle' && !ASR_STATE.target"));
+    ctx.__asrEvent({type:'final',text:'迟到'});
+    await start();
+    t('超时能重试 '+start.name, run("ASR_STATE.mode==='listening'"));
+    await start();
+    const old = run('ASR_STATE.waitTimer');
+    ctx.__asrEvent({type:'final',text:'好'});
+    t('final 撤销本轮计时', !!old && !timers.has(old));
+    await start(); await start();
+    if(old) old.fn();
+    t('过期回调不清新轮',run("ASR_STATE.mode==='transcribing'"));
+    ctx.__asrEvent({type:'end'});
+  }
   console.log(`asr: ${pass} pass, ${fail} fail`);
   process.exit(fail ? 1 : 0);
 })();
