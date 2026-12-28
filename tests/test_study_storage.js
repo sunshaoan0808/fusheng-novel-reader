@@ -211,6 +211,39 @@ t("页面：设置区有导出入口，未落盘提示可见", () => {
   assert(notice.includes("只存在内存"), notice);
 });
 
+function toggleScope(result){
+  const calls = [], notices = [];
+  const page = loadPage({
+    currentLesson: () => ({ id: "L", kps: [{ id: "a" }, { id: "b" }] }),
+    load: () => ({}),
+    setRunScope(id, ids){ calls.push([id, ids]); return result; }
+  }, mkStore());
+  page.studyNotice = msg => notices.push(msg);
+  page.renderStudy = () => {};
+  page.studyToggleScope("b");
+  assert.deepStrictEqual(calls, [["L", ["a"]]]);
+  return notices;
+}
+
+t("页面：范围仅在内存更新时只提示刷新风险", () => {
+  const notices = toggleScope({ ok: true, durableSaved: false, scopeKps: 1, total: 3 });
+  assert.strictEqual(notices.length, 1);
+  assert.match(notices[0], /内存.*刷新.*不会保留/);
+  assert.doesNotMatch(notices[0], /本次范围已更新/);
+});
+
+t("页面：范围落盘后保留步数摘要，缺少保存标记时不误报", () => {
+  for(const durableSaved of [true, undefined]){
+    assert.deepStrictEqual(toggleScope({ ok: true, durableSaved, scopeKps: 1, total: 3 }),
+      ["本次范围已更新：1 个知识点 / 3 步。"]);
+  }
+});
+
+t("页面：范围保存冲突优先显示原错误", () => {
+  const error = "其他窗口已更新进度。";
+  assert.deepStrictEqual(toggleScope({ ok: false, conflict: true, durableSaved: false, error }), [error]);
+});
+
 (async () => {
   let n = 0;
   for(const [name, fn] of tests){ await fn(); n++; console.log("ok -", name); }

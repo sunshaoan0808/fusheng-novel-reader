@@ -2446,6 +2446,7 @@ window.studyToggleScope = (kpId)=>{
   try{ r = ND_STUDY.setRunScope(L.id, keep); }
   catch(e){ console.warn('[fusheng]', e && e.message || e); }
   if(!r || !r.ok) studyNotice((r && r.error) || "本次范围保存失败。");
+  else if(r.durableSaved === false) studyDurableNotice(r);
   else studyNotice("本次范围已更新：" + r.scopeKps + " 个知识点 / " + r.total + " 步。");
   renderStudy();
 };
