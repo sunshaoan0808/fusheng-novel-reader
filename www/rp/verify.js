@@ -212,16 +212,26 @@ var RP_VERIFY = (function () {
   /* ---------- 一次性纠偏注（按会话键存，noteFor 取走即清） ---------- */
   var NKEY = "nd_verify_note_v1";
   function loadNotes() { try { var v = JSON.parse(localStorage.getItem(NKEY) || "{}"); return (v && typeof v === "object") ? v : {}; } catch (e) { return {}; } }
-  function saveNotes(o) { try { localStorage.setItem(NKEY, JSON.stringify(o)); } catch (e) { console.warn('[fusheng]', e && e.message || e); } }
+  // 仅记本次运行中已交付但尚未删掉的备注；后续读取仍重试删除。
+  var consumed = Object.create(null);
+  function saveNotes(o) {
+    try { localStorage.setItem(NKEY, JSON.stringify(o)); return true; }
+    catch (e) { console.warn('[fusheng]', e && e.message || e); return false; }
+  }
   function addNote(key, text) {
     if (!key || !text) return;
-    var all = loadNotes(); all[key] = text; saveNotes(all);
+    var all = loadNotes(); all[key] = text;
+    if (saveNotes(all)) delete consumed[key];
   }
   function noteFor(key) {
     if (!key) return "";
     var all = loadNotes(); var v = all[key];
-    if (v) { delete all[key]; saveNotes(all); }
-    return v || "";
+    if (!v) return "";
+    var repeated = consumed[key] === v;
+    delete all[key];
+    if (saveNotes(all)) delete consumed[key];
+    else consumed[key] = v;
+    return repeated ? "" : v;
   }
   function summarize(issues) {
     if (!issues || !issues.length) return "";
