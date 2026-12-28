@@ -23,6 +23,22 @@ const t = (n, c)=>{ c ? pass++ : (fail++, console.log("FAIL:", n)); };
 const ctx = mkCtx();
 const run = (code)=> vm.runInContext(code, ctx);
 
+const lore = run("RP_LOREBOOK");
+function checkProbability(label, fields, expected, enabled = true){
+  const entries = {0:{key:["fog"], content:"rain", probability:0, ...fields}};
+  const list = lore.importST({entries});
+  const back = lore.importST(JSON.parse(JSON.stringify(lore.exportST(list))));
+  t(label, list[0].probability === expected && list[0].enabled === enabled);
+  t(label + " roundtrip", back[0].probability === expected && back[0].enabled === enabled);
+}
+checkProbability("top off", {useProbability:false}, 100);
+checkProbability("extension off", {extensions:{useProbability:false}}, 100);
+checkProbability("explicit zero", {useProbability:true}, 0);
+checkProbability("number only", {probability:37}, 37);
+checkProbability("top false wins", {useProbability:false, extensions:{useProbability:true}}, 100);
+checkProbability("top true wins", {useProbability:true, extensions:{useProbability:false}}, 0);
+checkProbability("disabled independently", {disable:true, useProbability:false}, 100, false);
+
 const fix = JSON.parse(fs.readFileSync("tests/fixtures/lorebook-jiangxueying.json", "utf8"));
 t("fixture 4 条", fix.entries.length === 4);
 ctx.__fix = fix;

@@ -802,7 +802,9 @@ function importST(d){
     var grpRaw = firstVal(e.inclusionGroup, e.group, ext.group);
     var mw = firstVal(e.matchWholeWords, e.match_whole_word, e.matchWholeWord, ext.match_whole_words);
     var pos = mapStPosition(firstVal(e.position, ext.position));
-    var prob = (ext.useProbability === false) ? 100 : firstVal(e.probability, ext.probability);
+    /* 顶层布尔开关优先，与独立书导出一致；缺失时兼容卡内扩展。 */
+    var useProb = typeof e.useProbability === "boolean" ? e.useProbability : ext.useProbability;
+    var prob = useProb === false ? 100 : firstVal(e.probability, ext.probability);
     var mergedExt = {};
     /* 安全审计 F-P1: 扩展来自导入卡(不可信), JSON 里的 __proto__ 自有键会在
      * 赋值时改掉目标对象原型(读缺失字段拿到伪造值); constructor/prototype 同理

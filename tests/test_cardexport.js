@@ -105,12 +105,30 @@ t("export button on card", asrc.indexOf("exportCard('${jq(c.id)}')") >= 0); /* P
 const csrc = fs.readFileSync(WWW+"/rp/cardimport.js", "utf8");
 const cctx = {console};
 vm.createContext(cctx);
+vm.runInContext(fs.readFileSync(WWW+"/rp/lorebook.js", "utf8"), cctx);
 vm.runInContext(csrc + "\n;globalThis.RP_CARDIMPORT = RP_CARDIMPORT;", cctx);
 const c2 = {name: "武松", novel: "水浒传", greeting: "洒家行不更名",
   altGreetings: ["这厮好生无礼", "且吃洒家一拳"],
   fields: {core_identity: "行者", appearance_feature: "身长八尺",
     core_traits: "豪爽", speech_style: "直来直去",
     typical_lines: ["第一句", "第二句"]}};
+const normalizeCard = cctx.RP_CARDIMPORT.normalizeTavern;
+const fogCard = normalizeCard({name:"甲", description:"乙", character_book:{entries:[{keys:["fog"], content:"rain"}]}});
+t("book first import", fogCard.worldbook.length === 1 && fogCard.worldbook[0].key[0] === "fog");
+const wire = JSON.parse(JSON.stringify(X.buildTavernCard(fogCard))).data;
+t("book entries array", Array.isArray(wire.character_book?.entries));
+const reread = normalizeCard(wire).worldbook;
+t("book count", reread.length === 1);
+t("book content", reread[0]?.content === "rain");
+t("book keys", JSON.stringify(reread[0]?.key) === '["fog"]');
+t("book enabled", reread[0]?.enabled === true);
+t("no book omitted", !("character_book" in X.buildTavernCard(c2).data));
+fogCard.worldbook[0].enabled = false;
+fogCard.worldbook[0].extensions = {privateNote:"local-only"};
+fogCard.raw = {character_book:{entries:[{content:"local-only"}]}};
+const edited = JSON.stringify(X.buildTavernCard(fogCard));
+t("book disabled", normalizeCard(JSON.parse(edited).data).worldbook[0]?.enabled === false);
+t("book excludes raw and unknown extensions", !edited.includes("local-only"));
 const back2 = cctx.RP_CARDIMPORT.normalizeTavern(X.buildTavernCard(c2).data);
 t("rt name", back2.name === "武松");
 t("rt greeting", back2.greeting === "洒家行不更名");

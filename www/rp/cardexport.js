@@ -108,6 +108,29 @@ function buildTavernCard(c, opts){
       extensions: ext
     }
   };
+  /* 卡内书使用数组，不复制 raw、个人覆盖或未知扩展。 */
+  if(c && Array.isArray(c.worldbook)){
+    var entries = [];
+    c.worldbook.forEach(function(e){
+      if(!e || typeof e.content !== "string" || !e.content.trim()) return;
+      var keys = e.key || e.trigger_keywords || e.keys;
+      var secondary = Array.isArray(e.keysecondary) ? e.keysecondary.slice() : [];
+      var prob = typeof e.probability === "number" ? e.probability : 100;
+      entries.push({
+        name: e.name || e.title || "", content: e.content,
+        keys: Array.isArray(keys) ? keys.slice() : [],
+        secondary_keys: secondary, selective: secondary.length > 0,
+        enabled: e.enabled !== false && e.disable !== true,
+        constant: !!e.constant, case_sensitive: !!e.case_sensitive,
+        insertion_order: entries.length,
+        extensions: {
+          probability: prob, useProbability: prob < 100,
+          match_whole_words: !!e.matchWholeWords, selectiveLogic: e.selectiveLogic
+        }
+      });
+    });
+    if(entries.length) out.data.character_book = {entries: entries, extensions: {}};
+  }
   /* v3 字段 roundtrip (ST v2 导入器会忽略未知字段, v3 可读回) */
   if(dp) out.data.depth_prompt = dp;
   if(c && c.groupOnlyGreetings && c.groupOnlyGreetings.length) out.data.group_only_greetings = c.groupOnlyGreetings;
