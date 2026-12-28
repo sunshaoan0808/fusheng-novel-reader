@@ -268,8 +268,16 @@ function _load(){
   try{ var a = JSON.parse(localStorage.getItem(LS_KEY) || "[]"); return Array.isArray(a) ? a : []; }
   catch(e){ return []; }
 }
-function _saveAll(a){ try{ localStorage.setItem(LS_KEY, JSON.stringify(a)); }
-catch(e){ typeof RP_WARN!=="undefined"&&RP_WARN.saveFail("预设保存失败", e); } }
+function _saveAll(a){
+  try{
+    var data = JSON.stringify(a);
+    localStorage.setItem(LS_KEY, data);
+    return localStorage.getItem(LS_KEY) === data;
+  }catch(e){
+    if(typeof RP_WARN!=="undefined") RP_WARN.saveFail("预设保存失败", e);
+    return false;
+  }
+}
 
 /* ---- 内置预设（preset_builtin.js 注册到 window.RP_PRESET_BUILTINS）----
  * 独立脚本按需加载：未加载内置包时 list() 仍只返回用户预设，旧用例/旧页面
@@ -498,8 +506,7 @@ function save(p){
   var a = _load(), found = false;
   for(var i = 0; i < a.length; i++) if(a[i] && a[i].id === p.id){ a[i] = stored; found = true; break; }
   if(!found) a.push(stored);
-  _saveAll(a);
-  return true;
+  return _saveAll(a);
 }
 function remove(id){
   if(_isBuiltinId(id)) return false; /* 内置预设不可删除 */
