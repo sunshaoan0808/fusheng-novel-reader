@@ -42,6 +42,29 @@ const V = require("../" + WWW + "/rp/verify.js");
   t("summarize 成指令", s.indexOf("验货纠偏") >= 0 && s.indexOf("问题甲") >= 0 && s.indexOf("问题乙") >= 0);
 }
 
+/* 删除回写失败：存储仍可读，旧值仍在。 */
+{
+  const write = localStorage.setItem;
+  const notes = () => JSON.parse(localStorage.getItem("nd_verify_note_v1"));
+  V.addNote("a", "旧注");
+  V.addNote("b", "别注");
+  V.addNote("c", "同文");
+  try {
+    localStorage.setItem = () => { throw new Error("模拟备注写失败"); };
+    t("删除失败仍交付一次", V.noteFor("a") === "旧注");
+    t("连续读不重复", V.noteFor("a") === "");
+    t("另一键也可独立消费", V.noteFor("c") === "同文");
+    V.addNote("a", "写不进去");
+    t("新增失败不复活旧注", V.noteFor("a") === "");
+    t("故障期间确有残留", notes().a === "旧注");
+  } finally { localStorage.setItem = write; }
+  t("恢复后只清理不交付", V.noteFor("a") === "");
+  t("清理已落盘且保留其他键", !("a" in notes()) && notes().b === "别注");
+  V.addNote("c", "同文");
+  t("同键同文新增可再取一次", V.noteFor("c") === "同文" && V.noteFor("c") === "");
+  t("其他键正常消费", V.noteFor("b") === "别注" && V.noteFor("b") === "");
+}
+
 /* --- plotContext：真 plotrun 状态组装 --- */
 {
   const WC = { directorDefinitions: [{ title: "蓝图",
