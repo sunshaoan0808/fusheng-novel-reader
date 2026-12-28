@@ -3578,9 +3578,10 @@ function studyExamOpen(L){
   subBtn.addEventListener("click", ()=>{
     const ans = {}; inputs.forEach(x => ans[x.dataset.qid] = x.value);
     const r = RP_STUDY_EXAM.grade(exam, ans);
-    if(typeof RP_STUDY_EXAM.recordAttempt === "function") RP_STUDY_EXAM.recordAttempt(exam, r);
-    msg.textContent = r.passed ? "🎖 及格 · " + r.percent + " 分" : r.percent + " 分（未及格）";
-    msg.style.color = r.passed ? "#2e7d32" : "#b23a2e";
+    const saved = RP_STUDY_EXAM.recordAttempt?.(exam, r)?.persisted === true;
+    const score = r.passed ? "及格 · " + r.percent + " 分" : r.percent + " 分（未及格）";
+    msg.textContent = (saved && r.passed ? "🎖 " : "") + score + (saved ? "" : " · 成绩保存失败，请重新交卷");
+    msg.style.color = saved && r.passed ? "#2e7d32" : "#b23a2e";
     res.textContent = "";
     r.details.forEach((d, i)=>{
       const row = document.createElement("div");

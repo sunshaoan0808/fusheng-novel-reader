@@ -14,8 +14,11 @@ function readStore(){
   }catch(e){ return {}; }
 }
 function writeStore(o){
-  try{ if(typeof localStorage !== "undefined") localStorage.setItem(STORE_KEY, JSON.stringify(o || {})); }catch(e){}
-  return o || {};
+  try{
+    if(typeof localStorage === "undefined") return false;
+    localStorage.setItem(STORE_KEY, JSON.stringify(o));
+    return true;
+  }catch(e){ return false; }
 }
 function expectKind(expect){
   if(!expect || typeof expect !== "object") return "open";
@@ -131,8 +134,9 @@ function recordAttempt(exam, result){
   var next = { attempts: (Number(cur.attempts) || 0) + 1,
     best: Math.max(Number(cur.best) || 0, pct), lastScore: pct,
     passed: !!(cur.passed || (result && result.passed)), bestAt: Date.now() };
-  S[id] = next; writeStore(S);
-  return next;
+  S[id] = next;
+  if(!writeStore(S)) return { persisted: false };
+  return Object.assign({ persisted: true }, next);
 }
 function getStats(lessonId){
   var v = readStore()[String(lessonId || "")];
@@ -140,7 +144,9 @@ function getStats(lessonId){
     lastScore: Number(v.lastScore) || 0, passed: !!v.passed, bestAt: Number(v.bestAt) || 0 } : null;
 }
 function resetStats(lessonId){
-  var S = readStore(); delete S[String(lessonId || "")]; writeStore(S); return true;
+  var S = readStore();
+  delete S[String(lessonId || "")];
+  return writeStore(S);
 }
 var api = { STORE_KEY: STORE_KEY, buildExam: buildExam, grade: grade, gradeQuestion: gradeQuestion,
   recordAttempt: recordAttempt, getStats: getStats, medalFor: medalFor, resetStats: resetStats };
