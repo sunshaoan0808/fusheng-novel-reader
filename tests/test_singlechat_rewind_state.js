@@ -72,7 +72,7 @@ const ctx = {
 ctx.window = ctx;
 vm.createContext(ctx);
 vm.runInContext("var REWIND_MAX = 20, REWIND_DAYS = 7;", ctx);
-for(const f of ["savesKey", "savesStoreGet", "savesStoreSet", "getSaves", "getBranchSrc",
+for(const f of ["savesKey", "savesStoreGet", "savesStoreSet", "getSaves", "readSavesForUpdate", "undoSaveSnapshot", "notifySavesPruned", "getBranchSrc",
   "setBranchSrc", "rewindCheck", "snapRewindIdx", "stateJournalKey", "stateJournalRead",
   "stateJournalWrite", "cloneState","cloneSnap","currentSingleSnap", "captureStateSnapshot", "restoreStateForRewind",
   "wlHas", "lsTextRaw", "lsParseRaw", "lsWriteRaw", "wlSlotRead",
@@ -193,7 +193,11 @@ const t = (n, c) => { c ? pass++ : (fail++, console.log("FAIL:", n)); };
   toasts.length = 0;
   failOnKey = "nd_bonds_v1"; /* 第4个键写失败，前面三个必须回滚 */
   const histBeforeFail = JSON.stringify(histDB[k]);
-  const savesBeforeFail = JSON.parse(store["nd_saves_" + k] || "[]").length;
+  const limits = require('../www/rp/limits.js');
+  ctx.RP_LIMITS = {savesMax: ()=>2, pruneSaves: (a, _, keep)=>limits.pruneSaves(a, 2, keep)};
+  vm.runInContext(extract('savesPrune'), ctx);
+  const savesBeforeFail = store['nd_saves_' + k] = '[{"id":1}, {"id":2}]';
+  const branchBefore = store.nd_branchsrc = JSON.stringify({[k]:2});
   await vm.runInContext("rewindMsg(2)", ctx);
   failOnKey = null;
   t("wl写失败时五键全部回滚到原值",
@@ -205,8 +209,31 @@ const t = (n, c) => { c ? pass++ : (fail++, console.log("FAIL:", n)); };
   t("wl写失败不留半状态且历史未动", JSON.stringify(histDB[k]) === histBeforeFail);
   t("wl写失败记忆/关系不回退", state.mem.long === "未来" && state.favor === 80);
   t("wl写失败撤销分支存档不留痕",
-    JSON.parse(store["nd_saves_" + k] || "[]").length === savesBeforeFail);
+    store['nd_saves_' + k] === savesBeforeFail);
+  t('满额回溯中止分支源原样', store.nd_branchsrc === branchBefore);
+  t('中止不提前报告清理', !toasts.some(m=>m.includes('已清理')));
   t("wl写失败明确提示已回滚", toasts.some(m=>/世界线状态恢复失败/.test(m) && /已回滚/.test(m) && /未留下半状态/.test(m)));
+
+  toasts.length = 0;
+  const write = localStorage.setItem;
+  localStorage.setItem = (key,v)=>{
+    if(key === 'nd_saves_' + k && v === savesBeforeFail) return;
+    write(key,v);
+  };
+  failOnKey = 'nd_bonds_v1';
+  await vm.runInContext('rewindMsg(2)', ctx);
+  failOnKey = null;
+  localStorage.setItem = write;
+  t('回溯补偿丢写须告警', toasts.some(m=>m.includes('存档列表回滚失败'))
+    && !toasts.some(m=>/未留下半状态|分支存档均未改动|已清理/.test(m)));
+  store['nd_saves_' + k] = savesBeforeFail;
+  store.nd_branchsrc = JSON.stringify({[k]:1});
+  toasts.length = 0;
+  await vm.runInContext('rewindMsg(2)', ctx);
+  const committed = JSON.parse(store['nd_saves_' + k]);
+  t('满额回溯成功保护最旧源和新分支', committed.length===2 && committed[0].id===1
+    && committed[1].parentId===1 && committed[1].id===JSON.parse(store.nd_branchsrc)[k]);
+  t('回溯提交后提示清理一次', toasts.filter(m=>m.includes('已清理')).length===1);
 
   /* 静态守卫：发送前接线 + agent_relations 导出 setDyn */
   const relSrc = fs.readFileSync(WWW + "/rp/agent_relations.js", "utf8");

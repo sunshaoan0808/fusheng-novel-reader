@@ -87,10 +87,27 @@ if(bsrc != null && !has(bsrc)) keep.push(bsrc);
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 if(typeof __pruneKeepExtra !== "undefined" && Array.isArray(__pruneKeepExtra))
   __pruneKeepExtra.forEach(id=>{ if(id != null && !has(id)) keep.push(id); });
-const r = RP_LIMITS.pruneSaves(ss, null, keep);
-if(r.pruned) rpToast("存档已达上限 " + r.pruned + " 份已清理，保留最新 " + RP_LIMITS.savesMax() + " 份");
-return r.pruned;
+return RP_LIMITS.pruneSaves(ss, null, keep).pruned;
 }catch(e){ console.warn('[fusheng]', e && e.message || e); return 0; }
+}
+function notifySavesPruned(count){
+if(count) rpToast("存档已达上限 " + count + " 份已清理，保留最新 " + RP_LIMITS.savesMax() + " 份");
+}
+/* 仅撤销本次写入，不用弹窗前的列表覆盖并发更新。返回值直接并入失败提示。 */
+function undoSaveSnapshot(snapshot){
+if(!snapshot) return "";
+const {key, before, written} = snapshot;
+try{
+  const current = readSavesForUpdate(key);
+  if(current.ok && current.raw === written){
+    const expected = before == null && typeof RP_STORE !== "undefined" ? "[]" : before;
+    if(expected == null) localStorage.removeItem(key);
+    else savesStoreSet(key, expected);
+    const restored = readSavesForUpdate(key);
+    if(restored.ok && restored.raw === expected) return "";
+  }else if(current.ok && current.raw === before && localStorage.getItem(key) !== written) return "";
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
+return "存档列表回滚失败，旧档可能缺失或仍有临时备份，请检查平行存档。";
 }
 /* ============ P1-5: 平行存档故事树: 分支来源(按聊天维度记) ============ */
 const BRANCH_KEY = "nd_branchsrc";
@@ -848,7 +865,7 @@ mem: RP_MEM.get(CHAT.runId, CHAT.name),
 single: currentSingleSnap(), host: (typeof currentGroupHostSnap === "function" ? currentGroupHostSnap() : null),
 plot: getPlot()};
 ss.push(slot);
-if(typeof savesPrune === "function") savesPrune(ss, slot.id); /* B7 上限裁剪 */
+const pruned = typeof savesPrune === "function" ? savesPrune(ss, slot.id) : 0;
 try{ savesStoreSet(savesKey(), JSON.stringify(ss)); }
 catch(e){ uiMessage("自动备份失败", "请先手动新建存档。"); return; }
 /* 打磨#5: 开新聊天清历史清记忆,但世界线五键(情绪/认知图/世界模拟/羁绊簿/生活痕迹)
@@ -888,6 +905,7 @@ st2.up_to = 0; st2.up_to_msg_id = null; st2.watermark = null;
 RP_MEM.save(CHAT.runId, CHAT.name, st2);
 }
 setBranchSrc(k, slot.id);
+if(pruned) notifySavesPruned(pruned);
 LAST_STATS = null;
 showChat();
 };
@@ -919,26 +937,28 @@ mem: CHAT.mode === "single" ? (carry ? currentMemSnap() : null) : currentMemSnap
 trav: currentTravSnap(), single: currentSingleSnap(), host: (typeof currentGroupHostSnap === "function" ? currentGroupHostSnap() : null),
 plot: getPlot()};
 ss.push(slot);
-if(typeof savesPrune === "function") savesPrune(ss, slot.id); /* B7 上限裁剪 */
+const pruned = typeof savesPrune === "function" ? savesPrune(ss, slot.id) : 0;
 try{ savesStoreSet(savesKey(), JSON.stringify(ss)); }
 catch(e){ uiMessage("存档失败", "存储空间不足，试试删除旧存档。"); return; }
 setBranchSrc(k, id); /* 新存档成为当前分支位置, 下次存档继续从这里分叉 */
+if(pruned) notifySavesPruned(pruned);
 achvUnlock("save_1");
 if(slot.parentId) achvUnlock("branch_1");
 renderSaves();
 };
 window.loadSaveSlot = async (id)=>{
-const s = getSaves().find(x=>x.id==id);
+const sk = savesKey(), original = readSavesForUpdate(sk);
+if(!original.ok) return savesBrokenRefuse();
+const ss = original.list;
+const s = ss.find(x=>x.id==id);
 if(!s) return;
 const k = chatHistKey();
 let current = null;
 try{ current = getHist(k); }catch(e){ rpToast("聊天记录读取失败，自动备份已中止"); return; }
-let backedUp = false, backupId = null;
+let backup = null, pruned = 0;
 if(current && current.length){
 try{
-const ss = getSaves();
-const snapshotId = nextSaveId(ss); /* 打磨#2: 备份 id 也要防碰撞 */
-backupId = snapshotId;
+const snapshotId = nextSaveId(ss);
 const def = new Date().toLocaleString("zh-CN",{month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit"});
 ss.push({id: snapshotId, name: "读档前自动备份 " + def, ts: Date.now(),
 parentId: getBranchSrc()[k] || null,
@@ -950,14 +970,13 @@ plot: getPlot()});
 /* 打磨#3: 被加载档马上要成为分支源(setBranchSrc),但此刻分支源还是旧值——
  * 若它是列表里最旧档,备份裁剪会把它误删(用户刚加载的档从故事树消失)。 */
 __pruneKeepExtra = [s.id];
-try{ if(typeof savesPrune === "function") savesPrune(ss, snapshotId); } /* B7 上限裁剪 */
+try{ if(typeof savesPrune === "function") pruned = savesPrune(ss, snapshotId); }
 finally{ __pruneKeepExtra = []; }
-const sk = savesKey(), raw = JSON.stringify(ss);
+const raw = JSON.stringify(ss);
 savesStoreSet(sk, raw);
-/* savesStoreSet 内部会记录存储异常；读回不一致同样视为快照失败，绝不继续覆盖。 */
+backup = {key:sk, before:original.raw, written:raw};
 if(savesStoreGet(sk) !== raw) throw new Error("snapshot write verification failed");
-backedUp = true;
-}catch(e){ uiMessage("自动备份失败", "已中止加载。请先手动新建存档。"); return; }
+}catch(e){ uiMessage("自动备份失败", "已中止加载。请先手动新建存档。" + undoSaveSnapshot(backup)); return; }
 }
 const legacyNote = CHAT.mode === "single" && !s.single ? "<br>此旧存档未包含好感、关系与场景快照，这些状态会保留当前值。" : "";
 /* 旧存档无情绪/认知/羁绊/生活痕迹/世界模拟快照：回落保留当前值并明确提示（仿 legacyNote） */
@@ -965,21 +984,17 @@ const legacyWl = (CHAT.mode === "single" && s.single && !s.single.wl)
   ? "<br>此旧存档未包含情绪、认知图、羁绊与生活痕迹快照，这些状态会保留当前值。"
   : ((CHAT.mode === "traverse" && s.trav && !s.trav.wl)
   ? "<br>此旧存档未包含世界线状态快照（情绪/认知图/羁绊/生活痕迹），这些状态会保留当前值。" : "");
-const backupNote = backedUp ? "\n当前进度已自动备份，可在平行存档中恢复。" : "";
+const backupNote = backup ? "\n当前进度已自动备份，可在平行存档中恢复。" : "";
 const legacyRuntime = !s.runtime || s.runtime.v !== 1
   ? "<br>此旧存档未包含变量与裁定快照，本线变量、待释放裁定账及裁定审计将按空账恢复。" : "";
 if(!(await uiConfirm("加载存档", `加载「${esc(s.name)}」？<br>当前聊天记录会被替换。${legacyNote}${legacyWl}${legacyRuntime}${backupNote.replace(/\n/g, "<br>")}`, "加载"))){
-  /* 打磨#7: 取消即未发生加载,刚才写入的「读档前自动备份」是幽灵档——
-   * 留在列表会占 B7 上限挤掉真实旧档、污染故事树。取消时撤销(best effort)。 */
-  if(backupId != null){
-    try{ savesStoreSet(savesKey(), JSON.stringify(getSaves().filter(x=>x.id !== backupId))); }
-    catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  }
+  const warning = undoSaveSnapshot(backup);
+  if(warning) uiMessage("加载已取消", warning);
   return;
 }
 /* P0-13: 确认后先中止在飞流并作废旧轮；确认期间若切走会话也中止读档 */
 try{ if(typeof cancelInFlightForMutation === "function") cancelInFlightForMutation(); else if(typeof abortStreaming === "function") abortStreaming(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-if(typeof chatHistKey === "function" && chatHistKey() !== k){ rpToast("当前聊天已切换，加载已取消"); return; }
+if(typeof chatHistKey === "function" && chatHistKey() !== k){ rpToast("当前聊天已切换，加载已取消。" + undoSaveSnapshot(backup)); return; }
 /* 世界线五键先恢复：写失败已回滚，中止读档、聊天记录未动（不留半状态） */
 const runtimeBefore = typeof currentSaveRuntimeSnap === "function" ? currentSaveRuntimeSnap() : null;
 let runtimeApplied = false;
@@ -988,14 +1003,11 @@ const wlAbort = (msg, result)=>{
     const rollback = restoreSaveRuntimeSnap(runtimeBefore);
     if(!rollback.ok) result = Object.assign({}, result, {rollbackComplete:false});
   }
-  if(backupId != null){
-    try{ savesStoreSet(savesKey(), JSON.stringify(getSaves().filter(x=>x.id !== backupId))); }
-    catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  }
-  const rollbackNote = result && result.rollbackComplete === false
+  const warning = undoSaveSnapshot(backup);
+  const rollbackNote = warning || (result && result.rollbackComplete === false)
     ? "补偿回滚也有写入失败，部分状态可能未恢复；聊天记录未改动。"
     : "已回滚到加载前状态，未留下半状态；聊天记录未改动。";
-  uiMessage("世界线状态恢复失败", esc(msg) + rollbackNote);
+  uiMessage("世界线状态恢复失败", esc(msg) + rollbackNote + warning);
 };
 if(typeof restoreSaveRuntimeSnap === "function"){
   const runtimeR = restoreSaveRuntimeSnap(s.runtime);
@@ -1027,6 +1039,7 @@ if(typeof restoreGroupHostSnap === "function") restoreGroupHostSnap(s);
 try{ savePlot(s.plot === undefined ? null : s.plot); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 LAST_STATS = null;
 setBranchSrc(k, s.id); /* P1-5: 加载后, 后续存档从这里分叉 */
+if(pruned) notifySavesPruned(pruned);
 showChat();
 };
 /* ============ Tier3-21: 长按 Rewind 回溯分支（对标 Talkie Rewind）============
@@ -1108,7 +1121,7 @@ function restoreStateForRewind(h, idx){
     let wlRes = {ok: true, skipped: "legacy"};
     if(wlHas(snap, "wl") && snap.wl && typeof restoreWorldlineSnap === "function"){
       wlRes = restoreWorldlineSnap(snap.wl);
-      if(wlRes && wlRes.ok === false) return {restored: false, reason: "wl-failed"};
+      if(wlRes && wlRes.ok === false) return {restored: false, reason: "wl-failed", rollbackComplete:wlRes.rollbackComplete};
     }
     if(Object.prototype.hasOwnProperty.call(snap, "mem")){
       try{
@@ -1173,7 +1186,9 @@ try{
   if(typeof RP_SCENEIMG !== "undefined" && RP_SCENEIMG.invalidateMessageImages)
     tail.forEach(function(x){ RP_SCENEIMG.invalidateMessageImages(x, "rewound"); });
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-const ss = getSaves();
+const sk = savesKey(), original = readSavesForUpdate(sk);
+if(!original.ok) return savesBrokenRefuse();
+const ss = original.list;
 /* 跨测试兼容: 外部 harness 按名单抽取函数,未必带 nextSaveId(如
  * test_singlechat_rewind_state.js 的清单);缺函数时内联同口径递增防碰撞。 */
 const id = (typeof nextSaveId === "function") ? nextSaveId(ss)
@@ -1189,15 +1204,21 @@ trav: (typeof currentTravSnap === "function" ? currentTravSnap() : null),
 single: currentSingleSnap(), host: (typeof currentGroupHostSnap === "function" ? currentGroupHostSnap() : null),
 plot: getPlot()};
 ss.push(slot);
-if(typeof savesPrune === "function") savesPrune(ss, slot.id); /* B7 上限裁剪 */
-try{ savesStoreSet(savesKey(), JSON.stringify(ss)); }
-catch(e){ uiMessage("存档失败", "存储空间不足，试试删除旧存档。"); return; }
+const pruned = typeof savesPrune === "function" ? savesPrune(ss, slot.id) : 0;
+let snapshot = null;
+try{
+  const raw = JSON.stringify(ss);
+  savesStoreSet(sk, raw);
+  snapshot = {key:sk, before:original.raw, written:raw};
+  if(savesStoreGet(sk) !== raw) throw new Error("snapshot write verification failed");
+}catch(e){ uiMessage("存档失败", "分支快照未能保存，已中止回溯。" + undoSaveSnapshot(snapshot)); return; }
 const stateR = restoreStateForRewind(h, idx);
 if(stateR && stateR.reason === "wl-failed"){
-  /* 世界线五键恢复失败已自行回滚：撤销刚落的分支快照，聊天记录/状态/存档均保持原样 */
-  try{ savesStoreSet(savesKey(), JSON.stringify(getSaves().filter(x=>x.id !== id))); }
-  catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  uiMessage("世界线状态恢复失败", "情绪/认知/羁绊/生活痕迹快照写入失败（可能是存储空间不足），已回滚到回溯前状态，未留下半状态；聊天记录与分支存档均未改动。");
+  const warning = undoSaveSnapshot(snapshot);
+  const note = warning || stateR.rollbackComplete === false
+    ? "部分状态可能未恢复；聊天记录未改动。" + warning
+    : "已回滚到回溯前状态，未留下半状态；聊天记录与分支存档均未改动。";
+  uiMessage("世界线状态恢复失败", "情绪/认知/羁绊/生活痕迹快照写入失败（可能是存储空间不足），" + note);
   return;
 }
 if(!stateR.restored && typeof revertMessageFavor === "function") tail.slice().reverse().forEach(revertMessageFavor);
@@ -1207,6 +1228,7 @@ if(CHAT.mode === "group" && typeof RP_GROUP_HOST !== "undefined"){
   try{ RP_GROUP_HOST.reconcile(k, h.slice(0, idx + 1)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 setBranchSrc(k, id);
+if(pruned) notifySavesPruned(pruned);
 if(slot.parentId) achvUnlock("branch_1");
 rpToast("已回溯：之后 " + tail.length + " 条消息已移入新分支「" + slot.name + "」，可在「平行存档」里查看或加载。"
   + (stateR && stateR.restored
@@ -1257,7 +1279,7 @@ try{
     list = raw == null || raw === "" ? [] : JSON.parse(raw);
   }
   if(!Array.isArray(list) || !list.every(x=>x && (Number.isFinite(x.id) || (typeof x.id === "string" && x.id.trim())))) return {ok:false};
-  return {ok:true, list, brokenMirror};
+  return {ok:true, list, raw, brokenMirror};
 }catch(e){ console.warn('[fusheng]', e && e.message || e); return {ok:false}; }
 }
 window.delSaveSlot = async (id)=>{
