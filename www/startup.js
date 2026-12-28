@@ -2390,7 +2390,9 @@ function importST(d){
     var grpRaw = firstVal(e.inclusionGroup, e.group, ext.group);
     var mw = firstVal(e.matchWholeWords, e.match_whole_word, e.matchWholeWord, ext.match_whole_words);
     var pos = mapStPosition(firstVal(e.position, ext.position));
-    var prob = (ext.useProbability === false) ? 100 : firstVal(e.probability, ext.probability);
+    /* 顶层布尔开关优先，与独立书导出一致；缺失时兼容卡内扩展。 */
+    var useProb = typeof e.useProbability === "boolean" ? e.useProbability : ext.useProbability;
+    var prob = useProb === false ? 100 : firstVal(e.probability, ext.probability);
     var mergedExt = {};
     /* 安全审计 F-P1: 扩展来自导入卡(不可信), JSON 里的 __proto__ 自有键会在
      * 赋值时改掉目标对象原型(读缺失字段拿到伪造值); constructor/prototype 同理
@@ -5945,8 +5947,16 @@ function _load(){
   try{ var a = JSON.parse(localStorage.getItem(LS_KEY) || "[]"); return Array.isArray(a) ? a : []; }
   catch(e){ return []; }
 }
-function _saveAll(a){ try{ localStorage.setItem(LS_KEY, JSON.stringify(a)); }
-catch(e){ typeof RP_WARN!=="undefined"&&RP_WARN.saveFail("预设保存失败", e); } }
+function _saveAll(a){
+  try{
+    var data = JSON.stringify(a);
+    localStorage.setItem(LS_KEY, data);
+    return localStorage.getItem(LS_KEY) === data;
+  }catch(e){
+    if(typeof RP_WARN!=="undefined") RP_WARN.saveFail("预设保存失败", e);
+    return false;
+  }
+}
 
 /* ---- 内置预设（preset_builtin.js 注册到 window.RP_PRESET_BUILTINS）----
  * 独立脚本按需加载：未加载内置包时 list() 仍只返回用户预设，旧用例/旧页面
@@ -6175,8 +6185,7 @@ function save(p){
   var a = _load(), found = false;
   for(var i = 0; i < a.length; i++) if(a[i] && a[i].id === p.id){ a[i] = stored; found = true; break; }
   if(!found) a.push(stored);
-  _saveAll(a);
-  return true;
+  return _saveAll(a);
 }
 function remove(id){
   if(_isBuiltinId(id)) return false; /* 内置预设不可删除 */
@@ -26137,6 +26146,29 @@ function buildTavernCard(c, opts){
       extensions: ext
     }
   };
+  /* 卡内书使用数组，不复制 raw、个人覆盖或未知扩展。 */
+  if(c && Array.isArray(c.worldbook)){
+    var entries = [];
+    c.worldbook.forEach(function(e){
+      if(!e || typeof e.content !== "string" || !e.content.trim()) return;
+      var keys = e.key || e.trigger_keywords || e.keys;
+      var secondary = Array.isArray(e.keysecondary) ? e.keysecondary.slice() : [];
+      var prob = typeof e.probability === "number" ? e.probability : 100;
+      entries.push({
+        name: e.name || e.title || "", content: e.content,
+        keys: Array.isArray(keys) ? keys.slice() : [],
+        secondary_keys: secondary, selective: secondary.length > 0,
+        enabled: e.enabled !== false && e.disable !== true,
+        constant: !!e.constant, case_sensitive: !!e.case_sensitive,
+        insertion_order: entries.length,
+        extensions: {
+          probability: prob, useProbability: prob < 100,
+          match_whole_words: !!e.matchWholeWords, selectiveLogic: e.selectiveLogic
+        }
+      });
+    });
+    if(entries.length) out.data.character_book = {entries: entries, extensions: {}};
+  }
   /* v3 字段 roundtrip (ST v2 导入器会忽略未知字段, v3 可读回) */
   if(dp) out.data.depth_prompt = dp;
   if(c && c.groupOnlyGreetings && c.groupOnlyGreetings.length) out.data.group_only_greetings = c.groupOnlyGreetings;
