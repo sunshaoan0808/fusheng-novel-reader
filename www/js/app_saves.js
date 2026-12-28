@@ -1239,11 +1239,41 @@ try{ savesStoreSet(savesKey(), JSON.stringify(ss2)); }
 catch(e){ rpToastOnce(isQuotaErr(e) ? "存储空间已满，存档名未保存" : "存档名保存失败"); return; }
 renderSaves();
 };
+/* 删除不能把读取失败当成空表，也不能在校验期间写回修复镜像。 */
+function readSavesForUpdate(key, previous){
+try{
+  let raw = typeof RP_STORE !== "undefined" ? RP_STORE.getSync(key) : null;
+  let list, brokenMirror;
+  if(raw != null){
+    try{ list = JSON.parse(raw); }catch(e){ /* 下方判断是否允许使用本地副本 */ }
+    if(!Array.isArray(list)){
+      // 仅兼容弹窗前已损坏且未变化的镜像；新损坏时不能拿旧副本覆盖。
+      if(previous && previous.brokenMirror !== raw) return {ok:false};
+      brokenMirror = raw;
+    }
+  }
+  if(raw == null || brokenMirror != null){
+    raw = localStorage.getItem(key);
+    list = raw == null || raw === "" ? [] : JSON.parse(raw);
+  }
+  if(!Array.isArray(list) || !list.every(x=>x && (Number.isFinite(x.id) || (typeof x.id === "string" && x.id.trim())))) return {ok:false};
+  return {ok:true, list, brokenMirror};
+}catch(e){ console.warn('[fusheng]', e && e.message || e); return {ok:false}; }
+}
 window.delSaveSlot = async (id)=>{
-if(typeof savesListBroken === "function" && savesListBroken()) return savesBrokenRefuse(); /* 打磨#8 */
-const s = getSaves().find(x=>x.id==id);
-if(!(await uiConfirm("删除存档", `删除存档「${esc(s?s.name:"")}」？`, "删除"))) return;
-try{ savesStoreSet(savesKey(), JSON.stringify(getSaves().filter(x=>x.id!=id))); }
+const key = savesKey();
+const before = readSavesForUpdate(key);
+if(!before.ok) return savesBrokenRefuse();
+const s = before.list.find(x=>x.id==id);
+if(!s){ rpToastOnce("存档已不存在，删除已中止"); return; }
+if(!(await uiConfirm("删除存档", `删除存档「${esc(s.name)}」？`, "删除"))) return;
+if(key !== savesKey()){ rpToastOnce("聊天已切换，删除已中止"); return; }
+const current = readSavesForUpdate(key, before);
+if(!current.ok) return savesBrokenRefuse();
+const remaining = current.list.filter(x=>x.id!=id);
+if(remaining.length === current.list.length){ rpToastOnce("存档已不存在，删除已中止"); return; }
+if(remaining.length !== current.list.length - 1) return savesBrokenRefuse();
+try{ savesStoreSet(key, JSON.stringify(remaining)); }
 catch(e){ rpToastOnce(isQuotaErr(e) ? "存储空间已满，存档未删除" : "存档删除失败"); return; }
 /* P1-5: 删掉的是当前分支源 -> 清掉, 避免新存档挂到悬空节点 */
 const k = chatHistKey();
