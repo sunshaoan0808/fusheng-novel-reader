@@ -46,6 +46,47 @@ function loadPage(E, store){
 const tests = [];
 const t = (name, fn) => tests.push([name, fn]);
 
+function card(E, front){ return E.addManualCard({ front, back: "卡片背面" }); }
+function rejectedCard(){
+  const { E, store } = loadEngine();
+  E.start(1000);
+  assert(card(E, "原正面").durableSaved);
+  const set = store.setItem;
+  store.setItem = () => { throw Error("quota"); };
+  assert.strictEqual(card(E, "甲正面").ok, false);
+  store.setItem = set;
+  return { E, store };
+}
+function fronts(store){ return Array.from(loadEngine({ store }).E.load().reviews, c => c.front); }
+
+t("闪卡：拒写后另一窗口保存，冲突保留乙且可导出甲", () => {
+  const { E, store } = rejectedCard();
+  assert(card(loadEngine({ store }).E, "乙正面").durableSaved);
+  const r = card(E, "丙正面");
+  assert.deepStrictEqual(fronts(store), ["原正面", "乙正面"]);
+  assert.strictEqual(r.conflict, true);
+  assert(!r.ok && !r.durableSaved);
+  const draft = JSON.parse(E.exportData().keys[E.KEY_PREFIX + "doe-interaction"]);
+  assert(draft.reviews.some(c => c.front === "甲正面"));
+});
+
+t("闪卡：无另一窗口时拒写恢复可续存", () => {
+  const { E, store } = rejectedCard();
+  assert(card(E, "丙正面").durableSaved);
+  assert.deepStrictEqual(fronts(store), ["原正面", "甲正面", "丙正面"]);
+});
+
+t("闪卡：脏稿重试读错不写", () => {
+  const { E, store } = rejectedCard();
+  const get = store.getItem, set = store.setItem, key = E.KEY_PREFIX + "doe-interaction";
+  let writes = 0;
+  store.getItem = k => { if(k === key) throw Error("read"); return get(k); };
+  store.setItem = (k,v) => { if(k === key) writes++; set(k,v); };
+  const r = card(E, "丙正面");
+  assert.strictEqual(writes, 0);
+  assert(!r.ok && !r.durableSaved && r.error);
+});
+
 t("无 storage：不报 durableSaved，内存仍可续课", async () => {
   const { E } = loadEngine({ store: null });
   assert.equal(E.storageStatus().mode, "memory");

@@ -76,6 +76,45 @@ function seedReviews(E, courseId, list){
 const tests = [];
 const t = (name, fn) => tests.push([name, fn]);
 
+t("访问：冷启动读错不写，恢复后中断提示仍在", () => {
+  const { E, store } = loadEngine();
+  E.studyVisit(NOW);
+  assert(E.studyVisit(NOW + 10 * DAY).interrupted);
+  const key = E.PLAN_KEY, get = store.getItem, set = store.setItem, before = get(key);
+  assert(JSON.parse(before).interruptedAt);
+  let writes = 0;
+  store.getItem = k => { if(k === key) throw Error("read"); return get(k); };
+  store.setItem = (k,v) => { if(k === key) writes++; set(k,v); };
+  const cold = loadEngine({ store }).E;
+  const r = cold.studyVisit(NOW + 11 * DAY);
+  assert.strictEqual(writes, 0);
+  assert.strictEqual(get(key), before);
+  assert(!r.ok && r.error && !r.durableSaved);
+  store.getItem = get;
+  const retry = cold.studyVisit(NOW + 11 * DAY);
+  assert(retry.ok && retry.interrupted && retry.daysAway === 1);
+});
+t("访问：首次建键", () => {
+  const { E, store } = loadEngine();
+  const r = E.studyVisit(NOW);
+  assert(r.ok && r.durableSaved && !r.error);
+  assert.strictEqual(JSON.parse(store.getItem(E.PLAN_KEY)).lastVisit, NOW);
+});
+t("访问：拒写如实返回", () => {
+  const { E, store } = loadEngine();
+  store.setItem = () => { throw Error("quota"); };
+  const r = E.studyVisit(NOW);
+  assert.strictEqual(r.ok, false);
+  assert(r.error && !r.durableSaved);
+});
+t("访问：解析失败不覆盖", () => {
+  const { E, store } = loadEngine();
+  store.setItem(E.PLAN_KEY, "{");
+  const r = E.studyVisit(NOW);
+  assert.strictEqual(store.getItem(E.PLAN_KEY), "{");
+  assert(!r.ok && r.error && !r.durableSaved);
+});
+
 t("导师学科视角层：历史卡按卡内 lens；只进教学/出题 prompt，不进判分", () => {
   const { E } = loadEngine({ cards: true });
   E.startLesson("doe-interaction", NOW);

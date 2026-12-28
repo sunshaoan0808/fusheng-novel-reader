@@ -79,6 +79,7 @@ var queueCritique = I.queueCritique;
 var queueDiary = I.queueDiary;
 var queueReviewChat = I.queueReviewChat;
 var rawDelKey = I.rawDelKey;
+var readStoredKey = I.readStoredKey;
 var rawGetKey = I.rawGetKey;
 var readActiveId = I.readActiveId;
 var reviewCount = I.reviewCount;
@@ -233,6 +234,7 @@ function normalize(s, lesson){
   if(typeof s.phase !== "string") s.phase = (s.completedAt || s.runCompletedAt) ? "done" : "ask";
   return s;
 }
+var draftBases = {}; /* 首次拒写前的盘面原串，null 为确认缺键。 */
 var sessionBaselines = {}; /* 每个进度键读取时的 revision，用于拒绝旧快照覆盖 */
 function verifySessionJson(json, lessonId){
   try{
@@ -263,20 +265,19 @@ function readSession(lessonId){
     return null;
   }
   var migId = "session-v2:" + lessonId;
-  if(!migrationKnown[migId] && !migrationCommitted(migId)){
+  if(!dirty[targetKey] && !migrationKnown[migId] && !migrationCommitted(migId)){
     var json = JSON.stringify(s);
     if(legacy || raw !== json || rawGetKey(SHADOW_PREFIX + migId) != null){
       var mr = migrateShadow(migId, raw, targetKey, function(){ return json; }, function(back){
         return verifySessionJson(back, lessonId);
       });
-      if(mr.ok) migrationKnown[migId] = 1;
+      if(mr.ok){ migrationKnown[migId] = 1; raw = json; legacy = false; }
     }else{
       /* 当前代码写入的进度已是目标结构：读查询不补写 manifest。 */
       migrationKnown[migId] = 1;
     }
   }
-  var stored = rawGetKey(targetKey);
-  sessionBaselines[targetKey] = stored == null ? null : revisionOf(stored);
+  if(!dirty[targetKey]) sessionBaselines[targetKey] = revisionOf(legacy ? "" : raw);
   return s;
 }
 /* 统一保存：返回 repository 结果；expectedRevision 缺省用读取 baseline。
@@ -286,28 +287,34 @@ function save(s, expectedRevision, opts){
   if(!s || !s.lessonId) return { ok: false, durableSaved: false, storageMode: storageStatus().mode, revision: "", conflict: false, error: "无课次身份" };
   s.updatedAt = Date.now();
   var key = progressKey(s.lessonId);
-  var storedRev = revisionOf(rawGetKey(key) || "");
-  var expected = (expectedRevision === undefined || expectedRevision === null)
-    ? sessionBaselines[key]
-    : String(expectedRevision);
-  if(!opts.force && !dirty[key] && expected != null && expected !== "" && storedRev !== expected){
-    return {
-      ok: false, durableSaved: false, storageMode: storageStatus().mode,
+  var disk = readStoredKey(key);
+  var storedRev = revisionOf(disk.raw);
+  var expected = expectedRevision == null ? sessionBaselines[key] : String(expectedRevision);
+  var retry = !!dirty[key] && disk.storageMode === "localStorage";
+  var w;
+  if(!disk.ok){
+    w = disk;
+  }else if(retry ? draftBases[key] !== disk.raw : (!opts.force && expected && storedRev !== expected)){
+    w = {
+      ok: false, durableSaved: false, storageMode: disk.storageMode,
       revision: storedRev, conflict: true,
       error: "学习进度已在其他窗口更新，本次修改未写入；请重新载入或先导出本地草稿。"
     };
+  }else{
+    w = writeKey(key, JSON.stringify(s));
+    if(w.durableSaved){
+      sessionBaselines[key] = w.revision;
+      delete draftBases[key];
+    }else if(!retry && disk.storageMode === "localStorage"){
+      draftBases[key] = disk.raw;
+    }
   }
-  var json = JSON.stringify(s);
-  var w = writeKey(key, json);
-  if(w.durableSaved) sessionBaselines[key] = w.revision;
-  else if(w.ok) sessionBaselines[key] = revisionOf(json); /* memory：本次会话可续 */
-  else sessionBaselines[key] = storedRev;
   s.lastSave = {
     at: Date.now(), ok: !!w.ok, durableSaved: !!w.durableSaved,
     storageMode: w.storageMode, conflict: !!w.conflict, error: w.error || null
   };
   lastWriteByLesson[String(s.lessonId || "")] = {
-    ok: !!w.ok, durableSaved: !!w.durableSaved, at: Date.now(), error: w.error || null
+    ok: !!w.ok, durableSaved: !!w.durableSaved, conflict: !!w.conflict, at: Date.now(), error: w.error || null
   };
   return w;
 }
@@ -1366,7 +1373,16 @@ function writePlan(p){
 }
 function studyVisit(now){
   now = now == null ? Date.now() : now;
-  var p = readPlan();
+  var disk = readStoredKey(PLAN_KEY);
+  if(!disk.ok) return disk;
+  var p;
+  try{
+    var parsed = disk.raw === null ? {} : JSON.parse(disk.raw);
+    if(!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw Error("plan");
+    p = normalizePlan(parsed);
+  }catch(e){
+    return { ok: false, durableSaved: false, error: "学习计划解析失败，已跳过访问记录" };
+  }
   var daysAway = p.lastVisit ? Math.max(0, Math.floor((dayStart(now) - dayStart(p.lastVisit)) / DAY)) : 0;
   if(daysAway >= 7){
     /* 每次新的 ≥7 天中断都覆盖旧记录，避免恢复页一直显示上一次的天数。 */
@@ -1380,7 +1396,7 @@ function studyVisit(now){
   }
   p.lastVisit = now;
   var w = writePlan(p);
-  return { ok: true, daysAway: daysAway, interrupted: !!p.interruptedAt, durableSaved: w.durableSaved };
+  return { ok: w.ok, error: w.error, daysAway: daysAway, interrupted: !!p.interruptedAt, durableSaved: w.durableSaved };
 }
 function dayKeyToTs(key){
   var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(key || ""));
