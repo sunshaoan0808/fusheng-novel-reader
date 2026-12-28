@@ -1,5 +1,5 @@
 /* P1-r2 页面冒烟：手札三分类（错题本 / 闪卡 / 计划）、换例重练页、
- * 抽样与 FSRS 区块、课堂费曼复述面板。只验证路由、渲染与处理器可达。 */
+ * 抽样与 FSRS 区块、课堂费曼复述面板，以及重练并发和保存提示。 */
 const fs = require("fs"), vm = require("vm"), assert = require("assert");
 const { STUDY_FILES } = require("./study_files");
 const WWW = fs.existsSync("assets/www") ? "assets/www" : "www";
@@ -12,8 +12,7 @@ function mkStore(){
     removeItem: k => { delete m[k]; }, clear: () => { for(const k in m) delete m[k]; },
     key: i => Object.keys(m)[i] || null, get length(){ return Object.keys(m).length; } };
 }
-function loadAll(){
-  const store = mkStore();
+function loadAll(store = mkStore()){
   const ctx = {
     console, JSON, Math,
     Date: class FixedDate extends Date {
@@ -185,6 +184,91 @@ t("课堂费曼复述面板：有输入、有缺口结果，且不改课堂答�
   /* 课堂主输入区仍只属于自己的作答，不被复述面板替换。 */
   assert(!html.includes('id="studyInput"'));
 });
+
+for(const scenario of ["未答 B", "A 先成功", "A 先拒绝", "同题重开"]){
+  t("迟到重练：" + scenario, async () => {
+    const { ctx, E } = loadAll();
+    const ui = ctx.__studyP1UI, pending = [];
+    let paints = 0;
+    ctx.studyRouteShow = () => { paints++; };
+    ctx.document.getElementById = () => ({ value: "4" });
+    E.retryWrongEntry = id => ({ ok: true, retry: { id, lessonId: "L", resolved: false } });
+    E.submitWrongRetry = () => new Promise((resolve, reject) => pending.push({ resolve, reject }));
+    ctx.studyP1Retry("A");
+    ctx.studyP1SubmitRetry();
+    await Promise.resolve();
+    const next = scenario === "同题重开" ? "A" : "B";
+    const busy = scenario !== "未答 B";
+    ctx.studyP1Retry(next);
+    if(busy) ctx.studyP1SubmitRetry();
+    await Promise.resolve();
+    const before = paints, attempt = ui.retryAttempt;
+    if(scenario === "A 先拒绝") pending[0].reject(new Error("旧判定"));
+    else pending[0].resolve({ resolved: true, feedback: "旧反馈" });
+    await new Promise(setImmediate);
+    assert.strictEqual(ui.retryBusy, busy);
+    assert.strictEqual(ui.retry.id, next);
+    assert.strictEqual(ui.retry.resolved, false);
+    assert.strictEqual(ui.retryResult, null);
+    assert.strictEqual(ui.retryError, "");
+    assert.strictEqual(ui.retryAttempt, attempt);
+    assert.strictEqual(paints, before);
+    if(busy){
+      pending[1].resolve({ resolved: true, feedback: "新反馈" });
+      await new Promise(setImmediate);
+      assert.strictEqual(ui.retryBusy, false);
+      assert.strictEqual(ui.retryResult.feedback, "新反馈");
+      assert.strictEqual(ui.retry.resolved, true);
+    }
+  });
+}
+
+for(const mode of ["可写", "无存储", "拒写"]){
+  for(const [action, success, failure] of [
+    ["AddCard", "已收进卡组。", "存储空间已满"],
+    ["ClearPlan", "已恢复原路线。", "恢复失败。"],
+    ["ToggleFSRS", "已开启影子计算；实际 due 不改。", "存储空间已满"]
+  ]) t(action + "：" + mode, () => {
+    const { ctx, E, store } = loadAll(mode === "无存储" ? null : mkStore());
+    const cid = "doe-interaction";
+    startAndSeed(E, cid);
+    const ui = ctx.__studyP1UI;
+    ctx.document.getElementById = id => ({ value: id });
+    ctx.studyRouteShow = () => {};
+    ui.fsrs = { recommend: true };
+    if(action === "ClearPlan"){
+      E.studyVisit(NOW - 10 * DAY);
+      E.studyVisit(NOW);
+      const prop = E.proposePlanChange(NOW).proposal;
+      assert(E.acceptPlan(prop.revision, NOW).ok);
+      assert(E.readPlan().revision);
+    }
+    const cards = engine => (engine.readSession(cid) || {}).reviews || [];
+    const due = engine => cards(engine).map(c => c.due).join(",");
+    const before = due(E);
+    assert(before);
+    if(mode === "拒写") store.setItem = () => { throw new Error("quota"); };
+    ctx["studyP1" + action]();
+    const reload = loadAll(store).E;
+    if(action === "AddCard"){
+      const added = engine => cards(engine).some(c => c.front === "studyCardFront");
+      if(mode !== "拒写") assert(added(E));
+      assert.equal(added(reload), mode === "可写");
+    }else if(action === "ClearPlan"){
+      if(mode !== "拒写") assert(!E.readPlan().revision);
+      assert.equal(!!reload.readPlan().revision, mode === "拒写");
+    }else{
+      assert.equal(due(E), before);
+      if(mode !== "无存储") assert.equal(due(reload), before);
+      if(mode !== "拒写") assert.equal(E.fsrsStatus(NOW).mode, "shadow");
+      assert.equal(reload.fsrsStatus(NOW).mode, mode === "可写" ? "shadow" : "off");
+    }
+    if(mode === "可写") assert.equal(ui.msg, success);
+    else if(mode === "无存储") assert.match(ui.msg, /仅本次会话生效，刷新后可能丢失/);
+    else assert.equal(ui.msg, failure);
+    assert.equal(ui.msgBad, mode !== "可写");
+  });
+}
 
 (async () => {
   let pass = 0;

@@ -1089,7 +1089,7 @@ window.studyRouteEnterClassroom = studyRouteEnterClassroom;
 /* ---------- P1-r2：错题本 / 闪卡卡组 / 计划与恢复 ---------- */
 var __studyP1UI = {
   msg: "", msgBad: false,
-  retry: null, retryBusy: false, retryError: "", retryResult: null, retryAttempt: "",
+  retry: null, retryGeneration: 0, retryBusy: false, retryError: "", retryResult: null, retryAttempt: "",
   cardMsg: "", verify: null, fsrs: null
 };
 window.__studyP1UI = __studyP1UI;
@@ -1337,6 +1337,7 @@ window.studyP1Retry = function(entryId){
     studyRouteShow();
     return;
   }
+  __studyP1UI.retryGeneration++;
   __studyP1UI.retry = r.retry;
   __studyP1UI.retryResult = null;
   __studyP1UI.retryError = "";
@@ -1356,13 +1357,21 @@ window.studyP1SubmitRetry = function(){
   }
   if(!__studyP1UI.retryAttempt)
     __studyP1UI.retryAttempt = "wrongui:" + retry.id + ":" + studyP1Now().toString(36);
+  var generation = __studyP1UI.retryGeneration, attemptId = __studyP1UI.retryAttempt;
+  var lessonId = retry.lessonId, retryId = retry.id;
+  function isCurrentRetry(){
+    var current = __studyP1UI.retry;
+    return generation === __studyP1UI.retryGeneration && current &&
+      current.lessonId === lessonId && current.id === retryId &&
+      __studyP1UI.retryAttempt === attemptId;
+  }
   __studyP1UI.retryBusy = true;
   __studyP1UI.retryError = "";
   studyRouteShow();
   Promise.resolve().then(function(){
-    return ND_STUDY.submitWrongRetry(retry.lessonId, retry.id, text, studyP1Now(),
-      { attemptId: __studyP1UI.retryAttempt });
+    return ND_STUDY.submitWrongRetry(lessonId, retryId, text, studyP1Now(), { attemptId: attemptId });
   }).then(function(res){
+    if(!isCurrentRetry()) return;
     __studyP1UI.retryBusy = false;
     if(!res || res.error){
       __studyP1UI.retryError = (res && res.error) || "提交失败，请稍后重试。";
@@ -1376,6 +1385,7 @@ window.studyP1SubmitRetry = function(){
     }
     studyRouteShow();
   }).catch(function(e){
+    if(!isCurrentRetry()) return;
     __studyP1UI.retryBusy = false;
     __studyP1UI.retryError = "提交失败：" + String(e && e.message || e);
     studyRouteShow();
@@ -1398,6 +1408,12 @@ window.studyP1VerifyDeck = function(deckId){
   studyP1SetMsg(r.note || "抽样完成。", !!r.bad);
   studyRouteShow();
 };
+function studyP1SaveMsg(r, success, failure){
+  if(!r || !r.ok) studyP1SetMsg((r && r.error) || failure, true);
+  else if(r.durableSaved === false) studyP1SetMsg("仅本次会话生效，刷新后可能丢失。", true);
+  else if(r.durableSaved === true) studyP1SetMsg(success, false);
+  else studyP1SetMsg("无法确认是否已保存。", true);
+}
 window.studyP1AddCard = function(){
   var front = document.getElementById("studyCardFront");
   var back = document.getElementById("studyCardBack");
@@ -1414,8 +1430,7 @@ window.studyP1AddCard = function(){
       standard: standard ? standard.value : ""
     }, studyP1Now());
   }catch(e){ r = null; }
-  if(!r || !r.ok){ studyP1SetMsg((r && r.error) || "收卡失败。", true); studyRouteShow(); return; }
-  studyP1SetMsg("已收进卡组。", false);
+  studyP1SaveMsg(r, "已收进卡组。", "收卡失败。");
   studyRouteShow();
 };
 window.studyP1RepairCard = function(lessonId, cardId){
@@ -1444,7 +1459,7 @@ window.studyP1ClearPlan = function(){
   var r = null;
   try{ r = ND_STUDY.clearPlan(studyP1Now()); }
   catch(e){ r = null; }
-  studyP1SetMsg(r && r.ok ? "已恢复原路线。" : "恢复失败。", !(r && r.ok));
+  studyP1SaveMsg(r, "已恢复原路线。", "恢复失败。");
   studyRouteShow();
 };
 window.studyP1RecoveryStart = function(){
@@ -1480,6 +1495,6 @@ window.studyP1ToggleFSRS = function(){
   var r = null;
   try{ r = ND_STUDY.setFSRSMode(on ? "off" : "shadow", studyP1Now()); }
   catch(e){ r = null; }
-  studyP1SetMsg(r && r.ok ? (on ? "已关闭影子计算。" : "已开启影子计算；实际 due 不改。") : "设置失败。", !(r && r.ok));
+  studyP1SaveMsg(r, on ? "已关闭影子计算。" : "已开启影子计算；实际 due 不改。", "设置失败。");
   studyRouteShow();
 };
