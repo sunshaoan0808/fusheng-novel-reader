@@ -9,6 +9,57 @@ let pass = 0, fail = 0;
 const t = (n, c)=>{ c ? pass++ : (fail++, console.log("FAIL:", n)); };
 const eq = (a, b)=>JSON.stringify(a) === JSON.stringify(b);
 
+/* 场景持久化：假时钟只替换定时器，重建 VM 模拟重载。 */
+{
+  const shelf = fs.readFileSync(WWW + '/js/app_shelf.js', 'utf8');
+  const debounceSrc = shelf.match(/function debounce\([^]*?\n}/)[0];
+  const sceneSrc = SRC.slice(SRC.indexOf('function sceneKey('), SRC.indexOf('window.toggleScenario ='));
+  const disk = new Map(), writes = [], timers = new Map();
+  let key = 'A', now = 0, id = 0;
+  function load(){
+    const ctx = vm.createContext({
+      chatHistKey: ()=>key,
+      localStorage: {
+        getItem: k=>disk.get(k),
+        setItem(k,v){ writes.push([k,v]); disk.set(k,v); }
+      },
+      setTimeout(fn,ms){ timers.set(++id, {fn, at:now+ms}); return id; },
+      clearTimeout(i){ timers.delete(i); }
+    });
+    vm.runInContext(debounceSrc + '\n' + sceneSrc, ctx);
+    return ctx;
+  }
+  function tick(ms){
+    now += ms;
+    for(const [i,job] of timers){
+      if(job.at > now) continue;
+      timers.delete(i);
+      job.fn();
+    }
+  }
+  const c = load();
+  c.setSceneText('雨夜');
+  tick(100);
+  key = 'B';
+  c.setSceneText('晴天');
+  tick(300);
+  t('400ms 仅 A 到期', eq(writes, [['nd_scene_A','雨夜']]));
+  tick(100);
+  const fresh = load();
+  t('回调结束后重载 B', !timers.size && fresh.getSceneText() === '晴天');
+  key = 'A';
+  t('回调结束后重载 A', fresh.getSceneText() === '雨夜');
+
+  writes.length = 0;
+  fresh.setSceneText('雪');
+  tick(100);
+  fresh.setSceneText('雪山');
+  tick(399);
+  t('同键末次输入 399ms 内只更新内存', !writes.length && fresh.getSceneText() === '雪山');
+  tick(1);
+  t('同键仅写末值一次', !timers.size && eq(writes, [['nd_scene_A','雪山']]));
+}
+
 /* 与 test_pov.js 同款提取器 */
 function extract(name){
   const pats = [
