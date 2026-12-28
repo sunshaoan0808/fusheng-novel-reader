@@ -70,7 +70,7 @@ vm.createContext(ctx);
 for(const f of ["saveMemCtx","cloneSnap","currentMemSnap","currentTravSnap","currentSingleSnap","restoreSingleSnap","restoreSaveMemory","restoreSaveTrav",
   "wlHas","lsTextRaw","lsParseRaw","lsWriteRaw","wlSlotRead","currentWorldlineSnap","restoreWorldlineSnap",
   "wlSnippet","wlWho","wlMsgBrief","wlKeyMems","worldlineDiff","worldlineCardHtml",
-  "savesKey","savesStoreGet","savesStoreSet","getSaves","readSavesForUpdate","savesListBroken","savesBrokenRefuse","nextSaveId","savesPrune","getBranchSrc","setBranchSrc","newSaveSlot","loadSaveSlot","delSaveSlot","renameSaveSlot","newChatSameRole"])
+  "savesKey","savesStoreGet","savesStoreSet","getSaves","readSavesForUpdate","savesListBroken","savesBrokenRefuse","nextSaveId","savesPrune","undoSaveSnapshot","notifySavesPruned","getBranchSrc","setBranchSrc","newSaveSlot","loadSaveSlot","delSaveSlot","renameSaveSlot","newChatSameRole"])
   vm.runInContext(extract(src, f), ctx);
 // window.X 赋值需要挂到 ctx.window
 ctx.window = ctx;
@@ -399,6 +399,38 @@ ctx.RP_LIMITS = {
     return out;
   }
 };
+const fullKey = 'nd_saves_' + K;
+const fullRaw = JSON.stringify([{id:1}, {...wlSlot,id:2}], null, 1);
+const fullBranch = JSON.stringify({[K]:2});
+__bmax = 2;
+for(const accept of [false,true]){
+  for(const fault of ['none','quota','silent']){
+    const label = (accept ? '读档世界线失败' : '取消加载') + '/' + fault;
+    store[fullKey] = fullRaw;
+    store.nd_branchsrc = fullBranch;
+    E(`saveHist("${K}", [{role:"user",content:"旧进度"}])`);
+    const beforeHist = JSON.stringify(E(`getHist("${K}")`));
+    const write = localStorage.setItem;
+    alerts.length = toasts.length = 0;
+    confirmHook = ()=>{
+      t(label+' 确认前已发生裁剪', !JSON.parse(store[fullKey]).some(x=>x.id===1));
+      localStorage.setItem = (key,v)=>{
+        if(key===fullKey && fault==='quota') throw new Error('rollback quota');
+        if(key===fullKey && fault==='silent') return;
+        write(key,v);
+      };
+      if(accept) failOnKey = 'nd_bonds_v1';
+      return accept;
+    };
+    await E('loadSaveSlot(2)');
+    localStorage.setItem = write;
+    confirmHook = failOnKey = null;
+    t(label+' 历史和分支源原样', JSON.stringify(E(`getHist("${K}")`))===beforeHist && store.nd_branchsrc===fullBranch);
+    t(label+' 不报清理', !toasts.some(x=>x.includes('已清理')));
+    if(fault==='none') t(label+' 列表逐字恢复', store[fullKey]===fullRaw);
+    else t(label+' 补偿异常明确告警', alerts.some(x=>/存档列表.*失败/.test(x)) && !alerts.some(x=>/未留下半状态/.test(x)));
+  }
+}
 __bmax = 3;
 store["nd_saves_" + K] = JSON.stringify([
   {id: 43001, name: "最旧要被加载", ts: 43001, parentId: null, history: [{role:"user",content:"加载我别消失"}], mem: null, plot: null},
@@ -413,6 +445,8 @@ confirmHook = null;
 const g3 = E("getSaves()");
 t("#3 被加载档不被备份裁剪误删(旧:最旧档直接消失)", g3.some(x=>String(x.id)==="43001"));
 t("#3 读档后分支源不悬空(目标档仍在列表)", String(E(`getBranchSrc()["${K}"]`))==="43001" && g3.some(x=>String(x.id)==="43001"));
+t('提交后报告清理一次', toasts.filter(x=>x.includes('已清理')).length===1);
+t('提交保留原分支源', g3.some(x=>x.id===43003));
 t("#3 裁剪仍守上限", g3.length <= 3);
 /* 分支源保护:满上限新建时,当前分支源(最旧档)不得被裁,新档 parentId 不悬空 */
 store["nd_saves_" + K] = JSON.stringify([
