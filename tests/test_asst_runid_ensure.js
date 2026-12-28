@@ -18,7 +18,7 @@ function boot(){
       ensureRunFs:async (r,f)=>{calls.push(`${r}:${f}`); c.__DATA__.runs[r][f]=[{hook:'伏笔标记'}];}},
   };
   c.window=c; vm.createContext(c);
-  for(const name of ['toolreg','commands','tools_ext','assistant']) vm.runInContext(fs.readFileSync(`www/rp/${name}.js`,'utf8'),c);
+  for(const name of ['toolreg','commands','tools_ext','plotplan','assistant']) vm.runInContext(fs.readFileSync(`www/rp/${name}.js`,'utf8'),c);
   return {c,calls,asst:c.ASSISTANT};
 }
 const llm = async()=> '完成。';
@@ -62,5 +62,31 @@ async function read(asst,name,args,ctx=A){
     c.RP_LAZY.ensureRun=async()=>{throw new Error('模拟加载失败');};
     assert.match(await read(asst,'get_outline',{runId:'B'}),/模拟加载失败/);
   }
-  console.log('asst_runid_ensure: 9 read + 2 confirmed write + prefetch/non-distilled/error pass');
+  for(const mode of ['stop','ok','reject','before']){
+    const {asst,c}=boot(), ctx={runId:'B',chatId:'A'};
+    const card=await asst.chat('钉计划',cfg,llm,ctx,hooks({name:'get_plot_progress',args:{}},{name:'set_plot_plan',args:{text:'late'}}));
+    assert.ok(card.pending);
+    delete c.__DATA__.runs.B; // 前置读取已加载，确认时模拟冷缓存
+    let stop=mode==='before', loads=0, runs=0, reports=0, events=[];
+    let resolve,reject;
+    c.RP_LAZY.ensureRun=()=>{ loads++; return new Promise((yes,no)=>{resolve=yes;reject=no;}); };
+    const tool=asst._tools.set_plot_plan, real=tool.run;
+    tool.run=(...args)=>{runs++;return real(...args);};
+    const pending=asst.execPending(cfg,async()=>{reports++;return '完成';},ctx,{
+      shouldStop:()=>stop,onTool:()=>events.push('ok'),onToolFail:()=>events.push('fail')
+    });
+    assert.equal(loads,mode==='before'?0:1);
+    if(mode==='stop') stop=true;
+    if(mode==='reject') reject(Error('加载失败'));
+    else if(resolve){ c.__DATA__.runs.B={...run}; resolve(); }
+    const result=await pending;
+    assert.equal(runs,mode==='ok'?1:0,mode+' tool runs');
+    assert.equal(!!result.stopped,stop);
+    assert.equal(asst.undoDepth(),mode==='ok'?1:0);
+    if(mode==='ok') assert.equal(c.RP_PLOTPLAN.get('A').text,'late');
+    else assert.equal(c.localStorage.getItem(c.RP_PLOTPLAN.KEY),null);
+    assert.deepEqual(events,stop?[]:[mode==='ok'?'ok':'fail']);
+    if(stop){assert.equal(reports,0);assert.ok(!result.undoLabel);}
+  }
+  console.log('asst_runid_ensure: 9 read + 2 confirmed write + prefetch/non-distilled/error + 4 stop controls pass');
 })().catch(e=>{console.error(e);process.exitCode=1;});

@@ -19,6 +19,16 @@ vm.runInContext(fs.readFileSync(WWW + "/rp/assistant.js", "utf8"), sb);
 const PP = sb.RP_PLOTPLAN, A = sb.ASSISTANT;
 
 /* 模块层 */
+for(const raw of ["{", "", "null", "[]", "false", "42", '"str"']){
+  store[PP.KEY] = raw;
+  ok("坏表拒写 " + raw, PP.set("A", "new") === false && store[PP.KEY] === raw);
+  store[PP.KEY] = raw;
+  ok("坏表拒清 " + raw, PP.clear("A") === false && store[PP.KEY] === raw);
+}
+delete store[PP.KEY];
+ok("首次建表", PP.set("B", "keep") && PP.get("B").text === "keep");
+ok("合表保留 B", PP.set("A", "new") && PP.get("B").text === "keep");
+ok("清除保留 B", PP.clear("A") && !PP.get("A") && PP.get("B").text === "keep");
 ok("无计划注入为空", PP.injectPrompt("c1") === "");
 PP.set("c1", "1. 林远先回村\n2. 圆坑只暗示不揭底");
 ok("注入带计划与遵循语", /剧情计划/.test(PP.injectPrompt("c1")) && /圆坑只暗示/.test(PP.injectPrompt("c1")));

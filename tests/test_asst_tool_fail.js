@@ -40,9 +40,48 @@ const styleCall = '<tool>{"name":"director_set_style","args":{"style":"b"}}</too
 const tool = A._tools.director_set_style;
 const origRun = tool.run;
 
+function planCase(name = 'set_plot_plan') {
+  const data = new Map();
+  const storage = {getItem:k=>data.get(k)??null, setItem:(k,v)=>data.set(k,v), removeItem:k=>data.delete(k)};
+  const c = vm.createContext({console, localStorage:storage, __DATA__:sb.__DATA__});
+  c.window = c;
+  vm.runInContext(fs.readFileSync(WWW + '/rp/plotplan.js','utf8'), c);
+  vm.runInContext(SRC.replace('var p = pendingAction, actionId', `pendingAction={name:'${name}',args:{text:'NEW'},summary:'changeA'}; var p = pendingAction, actionId`), c);
+  const pp = c.RP_PLOTPLAN, api = c.ASSISTANT, events = [];
+  pp.set('B','keep');
+  const exec = () => api.execPending(null,null,{chatId:'A'},{onTool:()=>events.push('ok'),onToolFail:()=>events.push('fail')});
+  return {pp,api,storage,events,exec};
+}
 (async () => {
+  for(const [name,n] of [['set_plot_plan',1],['set_plot_plan',2],['clear_plot_plan',3],['clear_plot_plan',4]]){
+    const {pp,api,storage,events,exec} = planCase(name);
+    if(name==='clear_plot_plan') pp.set('A','old');
+    const read = storage.getItem, before = read(pp.KEY), tag = name+' read '+n;
+    let count = 0;
+    storage.getItem = k => { if(k===pp.KEY && ++count===n) throw Error('read'); return read(k); };
+    const res = await exec();
+    storage.getItem = read;
+    if(n!==4) t(tag+' unchanged',read(pp.KEY)===before);
+    t(tag+' retains B',pp.get('B')?.text==='keep');
+    t(tag+' failure only',events.join()==='fail');
+    t(tag+' no undo',!res.undoLabel && api.undoDepth()===0);
+  }
   /* 1) 工具抛错 */
   A.clearHistory();
+  for(const old of [null, 'OLD']){
+    const {pp,api,storage,exec} = planCase();
+    if(old) pp.set('A',old);
+    await exec();
+    const write = storage.setItem;
+    storage.setItem = (k,v) => { if(k===pp.KEY) throw Error('quota'); write(k,v); };
+    t('undo rejected '+old,api.undoLast()===null);
+    t('undo retained '+old,api.undoDepth()===1 && pp.get('A')?.text==='NEW');
+    storage.setItem = (k,v) => { if(k!==pp.KEY) write(k,v); };
+    t('silent drop detected '+old,api.undoLast()===null && api.undoDepth()===1);
+    storage.setItem = write;
+    t('retry '+old,api.undoLast()==='changeA' && api.undoDepth()===0);
+    t('restored '+old,(pp.get('A')?.text??null)===old && pp.get('B')?.text==='keep');
+  }
   tool.run = async function(){ throw new Error("磁盘写满了"); };
   let r = await A.chat("切乙", CFG, scripted([styleCall]), CTX, {});
   t("抛错前提案成功", !!r.pending && r.pending.name === "director_set_style");
