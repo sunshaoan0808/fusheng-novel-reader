@@ -409,7 +409,8 @@ return `${isClassic ? "中国古典小说人物立绘" : "人物立绘"}，${nam
 }
 window.genPortrait = (runId, name)=>{
 const cfg = getCfg();
-if(!(cfg.imgBase||cfg.base)||!(cfg.imgKey||cfg.key)||!cfg.imgModel){ llmNeedCfg("image"); return; }
+const hasImageKey = cfg.imgKey || (cfg.key && RP_NET.canShareImageKey(cfg));
+if(!(cfg.imgBase||cfg.base)||!hasImageKey||!cfg.imgModel){ llmNeedCfg("image"); return; }
 const prompt = portraitPrompt(runId, name);
 const pClassic = portraitIsClassic(runId, name);
 let pStyles = [];
