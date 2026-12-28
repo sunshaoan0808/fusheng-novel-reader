@@ -195,7 +195,15 @@ function sceneKey(){ try{ return "nd_scene_" + chatHistKey(); }catch(e){ return 
  * 读取优先内存值，保证"刚输入就发送"也能带上最新内容。 */
 const __sceneMem = {};   /* sceneKey -> 最新文本（按会话隔离，防止切角色串值） */
 function getSceneText(){ const k = sceneKey(); if(__sceneMem[k] != null) return __sceneMem[k]; try{ return localStorage.getItem(k) || ""; }catch(e){ return ""; } }
-const __sceneSave = debounce((k, s)=>{ try{ localStorage.setItem(k, s); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }, 400);
+/* 只合并同一会话的输入，切换会话不撤销前一个键的写入。 */
+const __sceneTimers = new Map();
+function __sceneSave(k, s){
+  if(__sceneTimers.has(k)) clearTimeout(__sceneTimers.get(k));
+  __sceneTimers.set(k, setTimeout(()=>{
+    __sceneTimers.delete(k);
+    try{ localStorage.setItem(k, s); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  }, 400));
+}
 function setSceneText(v){ const k = sceneKey(); __sceneMem[k] = String(v == null ? "" : v).slice(0, 160); __sceneSave(k, __sceneMem[k]); }
 window.toggleScenario = (id)=>{
 if(!id || CHAT.scenario===id){ CHAT.scenario = null; renderScenChips(); return; }
