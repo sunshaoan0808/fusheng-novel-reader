@@ -70,7 +70,7 @@ vm.createContext(ctx);
 for(const f of ["saveMemCtx","cloneSnap","currentMemSnap","currentTravSnap","currentSingleSnap","restoreSingleSnap","restoreSaveMemory","restoreSaveTrav",
   "wlHas","lsTextRaw","lsParseRaw","lsWriteRaw","wlSlotRead","currentWorldlineSnap","restoreWorldlineSnap",
   "wlSnippet","wlWho","wlMsgBrief","wlKeyMems","worldlineDiff","worldlineCardHtml",
-  "savesKey","savesStoreGet","savesStoreSet","getSaves","savesListBroken","savesBrokenRefuse","nextSaveId","savesPrune","getBranchSrc","setBranchSrc","newSaveSlot","loadSaveSlot","delSaveSlot","renameSaveSlot","newChatSameRole"])
+  "savesKey","savesStoreGet","savesStoreSet","getSaves","readSavesForUpdate","savesListBroken","savesBrokenRefuse","nextSaveId","savesPrune","getBranchSrc","setBranchSrc","newSaveSlot","loadSaveSlot","delSaveSlot","renameSaveSlot","newChatSameRole"])
   vm.runInContext(extract(src, f), ctx);
 // window.X 赋值需要挂到 ctx.window
 ctx.window = ctx;
@@ -582,6 +582,46 @@ confirmHook = null;
 t("#10 LS有效+镜像坏:回退后正常删(闸不误伤)",
   JSON.parse(store["nd_saves_"+K]).length === 0 && !toasts.some(x=>x.indexOf("读取异常") >= 0));
 delete ctx.RP_STORE;
+
+/* 删除确认后的快照才是写入依据。直接改 store 模拟弹窗期间外部更新。 */
+{
+  const key = "nd_saves_" + K, original = '[ {"id":1}, {"id":2} ]';
+  const {getItem, setItem} = localStorage;
+  for(const [scenario, raw] of [
+    ["读失败", original], ["截断", '[{"id":1}'], ["非列表", '{}'],
+    ["缺少编号", '[{"id":1},{}]'], ["目标消失", '[ {"id":2} ]'],
+    ["新增", '[{"id":1},{"id":2},{"id":3}]']
+  ]){
+    store[key] = original;
+    const branch = store.nd_branchsrc = JSON.stringify({[K]:1});
+    let reads = 0, writes = 0;
+    toasts.length = 0;
+    localStorage.setItem = (k,v)=>{ if(k === key) writes++; setItem(k,v); };
+    confirmHook = ()=>{
+      store[key] = raw;
+      localStorage.getItem = k=>{
+        if(k === key){
+          reads++;
+          if(scenario === "读失败") throw new Error("read");
+        }
+        return getItem(k);
+      };
+      return true;
+    };
+    try{ await E("delSaveSlot(1)"); }
+    finally{ Object.assign(localStorage, {getItem, setItem}); confirmHook = null; }
+    t(`删除确认后${scenario}: 只读一次`, reads === 1);
+    if(scenario === "新增"){
+      t("删除保留弹窗期间新增档和原有档", writes === 1 && store[key] === '[{"id":2},{"id":3}]');
+      t("删除成功清理分支源", JSON.parse(store.nd_branchsrc)[K] == null);
+    }else{
+      t(`${scenario}: 列表零写入`, writes === 0);
+      t(`${scenario}: 原串逐字不变`, store[key] === raw);
+      t(`${scenario}: 分支源不变`, store.nd_branchsrc === branch);
+      t(`${scenario}: 提示中止`, toasts.some(x=>x.includes("中止")));
+    }
+  }
+}
 
 /* ===== 打磨#5: newChatSameRole 清记忆不清世界线五键——新开局带旧线情绪 =====
  * 开新聊天清历史+清 RP_MEM,但情绪/认知图/世界模拟/羁绊簿/生活痕迹仍留在同一
