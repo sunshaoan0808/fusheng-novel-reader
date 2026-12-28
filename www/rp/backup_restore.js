@@ -129,12 +129,20 @@ function _writeRaw(ctx, key, str){
 }
 function _removeRaw(ctx, key){
   var st = ctx.storage, store = ctx.store;
-  if(store && store.removeItemAsync){
-    return Promise.resolve().then(function(){ return store.removeItemAsync(key); }).then(function(){ return true; });
-  }
-  try{ if(st && st.removeItem) st.removeItem(key); }catch(e){ /* 忽略：不可用就退回下一层 */ }
-  try{ if(store && store.evictFile) store.evictFile(key); }catch(e){ /* 忽略：不可用就退回下一层 */ }
-  return Promise.resolve(true);
+  return Promise.resolve().then(function(){
+    if(store && store.removeItemAsync) return store.removeItemAsync(key);
+    st.removeItem(key);
+    if(store && store.evictFile) return store.evictFile(key);
+  }).then(function(){
+    /* 不能走容错读取：读失败不代表键不存在。 */
+    if(st && st.getItem(key) != null) throw Error("本地键仍存在");
+    if(store && store.getItemAsync) return store.getItemAsync(key);
+    if(!st || (store && store.removeItemAsync)) throw Error("无法核实持久化删除");
+  }).then(function(value){
+    if(value != null) throw Error("存储键仍存在");
+  }).catch(function(e){
+    throw fail("回滚删除失败：" + key + "（" + (e && e.message || e) + "）", "prune-remove");
+  });
 }
 
 /* ---------- 合并：角色卡 ---------- */
@@ -672,16 +680,40 @@ function _pruneMissing(ctx, sel, domains){
     inSnap[id] = {};
     (sel.byDomain[id] || []).forEach(function(j){ inSnap[id][j.key] = 1; });
   });
-  try{ all = ctx.b1.listKeys(ctx.storage, ctx.store, null) || []; }catch(e){ all = []; }
+  /* B1 为采集容忍部分枚举失败。先严格取键，再交给 B1 展开索引、过滤内部键。 */
+  try{
+    var st = ctx.storage, store = ctx.store, keys = [];
+    if(st && typeof st.length === "number"){
+      var count = st.length;
+      for(var i = 0; i < count; i++){
+        var key = st.key(i);
+        if(key == null) throw Error("无法读取键序号 " + i);
+        keys.push(key);
+      }
+      st = { length: keys.length, key: function(i){ return keys[i]; } };
+    }
+    var list = store && (store.listKeys || store.keys || store.allKeys);
+    if(typeof list === "function"){
+      var raw = list.call(store);
+      if(!raw || (typeof raw.length !== "number" && !raw[Symbol.iterator])) throw Error("存储键列表无效");
+      var extra = Array.from(raw);
+      store = { listKeys: function(){ return extra; } };
+    }else if(!st) throw Error("没有可枚举的存储");
+    all = ctx.b1.listKeys(st, store, null);
+    if(!Array.isArray(all)) throw Error("键列表无效");
+  }catch(e){ throw fail("回滚枚举失败：" + (e && e.message || e), "prune-list"); }
   var jobs = [];
   all.forEach(function(k){
     var d = null;
-    try{ d = ctx.b1.domainOf(k); }catch(e){ /* 忽略：不可用就退回下一层 */ }
+    try{ d = ctx.b1.domainOf(k); }
+    catch(e){ throw fail("回滚枚举失败：" + k + "（" + (e && e.message || e) + "）", "prune-list"); }
     if(!d || !affected[d.id]) return;
     if(inSnap[d.id] && inSnap[d.id][k]) return;   /* 快照里有 -> 由写回覆盖，不删 */
-    jobs.push(_removeRaw(ctx, k).then(function(){ removed++; }));
+    jobs.push(k);
   });
-  return Promise.all(jobs).then(function(){ return removed; });
+  return jobs.reduce(function(chain, k){
+    return chain.then(function(){ return _removeRaw(ctx, k); }).then(function(){ return ++removed; });
+  }, Promise.resolve(0));
 }
 
 /* ---------- 解包（含完整校验） ---------- */
@@ -702,7 +734,7 @@ function _unpack(ctx, input){
 
 /* ---------- rollback 入口（返回给 UI/失败结果） ---------- */
 function _makeRollback(ctx, snap, opts, domains){
-  return function(){
+  return function retryRollback(){
     if(!snap || !snap.name) return Promise.reject(fail("没有可用的恢复前快照（当时无可快照数据）。", "nosnapshot"));
     if(!ctx.bridge || typeof ctx.bridge.read !== "function")
       return Promise.reject(fail("没有备份桥，无法读回快照。", "no-bridge"));
@@ -711,7 +743,13 @@ function _makeRollback(ctx, snap, opts, domains){
       return restore(bytes, { b1: ctx.b1, pkg: ctx.pkg, bridge: ctx.bridge,
         storage: ctx.storage, store: ctx.store,
         scope: "full", skipSnapshot: true, replaceAll: true, pruneDomains: domains || [],
-        now: opts && opts.now });
+        now: opts && opts.now }).then(function(result){
+          if(!result.ok){
+            result.snapshot = snap;
+            result.rollback = retryRollback;
+          }
+          return result;
+        });
     });
   };
 }

@@ -317,6 +317,33 @@ const read = (st, k) => { const v = st.getItem(k); return v == null ? null : JSO
   t("H5 rollback 把聊天退回恢复前", J(read(dstH, "nd_chat_run_a")) === J([{ role: "user", content: "旧聊天" }]));
   t("H6 rollback 清掉本次新增键", dstH.getItem("nd_lore_run_a") == null);
 
+  /* H7：保持 H 的部分写入现场，只在回滚时注入故障。 */
+  for(const fault of ["throw", "noop", "list", "key"]){
+    const lore = "nd_lore_run_a", old = J([{ role: "user", content: "旧聊天" }]);
+    const dst = mkStorage({ nd_chat_run_a: old, nd_theme_v1: "light" },
+      { failOn: "nd_theme_v1", failLeft: 99 });
+    const b1 = { ...B1 }, label = "H7 " + fault;
+    const first = await R.restore(bytes, { storage: dst, bridge: mkBridge(), b1, pkg: B2, now: NOW });
+    t(label + " 写入失败前已新增世界书", first.code === "write" && dst.getItem(lore) != null);
+    dst.failOn = null;
+    const { removeItem, key } = dst;
+    if(fault === "list") b1.listKeys = () => { throw Error("list io"); };
+    else if(fault === "key") dst.key = () => { throw Error("key io"); };
+    else dst.removeItem = k => {
+      if(k !== lore) return removeItem(k);
+      if(fault === "throw") throw Error("remove io");
+    };
+    const failed = await first.rollback();
+    t(label + " 残留不得报成功", failed.ok === false && dst.getItem(lore) != null);
+    t(label + " 标明阶段和故障键", fault === "list" || fault === "key"
+      ? failed.code === "prune-list" : failed.code === "prune-remove" && failed.error.includes(lore));
+    t(label + " 仍指向恢复前快照", failed.snapshot === first.snapshot);
+    Object.assign(dst, { removeItem, key });
+    b1.listKeys = B1.listKeys;
+    const retry = await (failed.ok ? first : failed).rollback();
+    t(label + " 重试恢复旧聊天并清除新增键", retry.ok && dst.getItem("nd_chat_run_a") === old && dst.getItem(lore) == null);
+  }
+
   /* ---------- I. 按角色 scope ---------- */
   const SRC_I = {
     "nd_chat_run_林黛玉": J([{ role: "user", content: "黛玉" }]),
