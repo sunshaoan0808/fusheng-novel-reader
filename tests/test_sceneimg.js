@@ -137,6 +137,25 @@ t("pin: sceneCardHTML 出图 + 配图按钮 + 地址白名单", () => {
   assert.ok(s.includes("sceneImgForm("));
   assert.ok(s.includes("data:image\\/"));
 });
+t("genPortrait: 仅同源可借主 Key，独立 Key 可跨源", () => {
+  const ctx = vm.createContext({ window: {}, URL, console });
+  vm.runInContext(R("www/rp/chat.js"), ctx);
+  vm.runInContext(R("www/js/app_rundata.js"), ctx);
+  const passed = new Error("reached portrait prompt");
+  ctx.portraitPrompt = () => { throw passed; };
+  function check(extra) {
+    const calls = [];
+    ctx.getCfg = () => ({ base: "https://chat.test/v1", key: "main", imgModel: "m", ...extra });
+    ctx.llmNeedCfg = kind => calls.push(kind);
+    try { ctx.window.genPortrait(1, "林黛玉"); }
+    catch (err) { if (err !== passed) throw err; calls.push("prompt"); }
+    return calls;
+  }
+  assert.deepStrictEqual(check({ imgBase: "https://img.test" }), ["image"]);
+  assert.deepStrictEqual(check({ imgBase: "https://chat.test/images" }), ["prompt"]);
+  assert.deepStrictEqual(check({ imgBase: "https://img.test", imgKey: "own", key: "" }), ["prompt"]);
+});
+
 t("pin: app_rundata 浮层/压缩/限量/大图", () => {
   const s = R("www/js/app_rundata.js");
   assert.ok(s.includes("window.sceneImgForm"));
