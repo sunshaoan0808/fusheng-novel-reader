@@ -125,7 +125,7 @@ const ES=c=>vm.runInContext(c,sctx);
 const hist1=[{role:"assistant", content:"新版", candidates:["旧版","新版"], ci:1},{role:"user",content:"好"}];
 let readKey=null, savedKey=null, savedHist1=null, swiped=null, delTarget=null;
 sctx.getHist=(k)=>{readKey=k; return k==="nd_group_r1_贾宝玉_林黛玉" ? hist1 : [];};
-sctx.saveHist=(k,h)=>{savedKey=k; savedHist1=h;};
+sctx.saveHist=(k,h)=>{savedKey=k; savedHist1=h; return {ok:true};};
 sctx.RP={swipe:(m,d)=>{if(!m||!m.candidates) throw new TypeError("swipe(undefined)"); swiped=[m,d]; m.ci=(m.ci+1)%m.candidates.length; return true;}, /* 轮换同 chat.js:2196 */
   delCandidate:(m)=>{if(!m||!m.candidates) return false; delTarget=m; return true;}};
 vm.runInContext(takeWin(asrc,"swipeMsg"), sctx);
@@ -144,6 +144,30 @@ t("陈旧 idx 越界不炸不误存", swiped===null && savedKey===null);
 ESsafe("window.swipeMsg(1,1)");
 t("非 assistant 消息不进 swipe", swiped===null);
 
+// 读操作共享原引用，只有成功写入才替换历史，防止原地修改掩盖写失败。
+function historyFixture(history, ok){
+  const events=[], notices=[];
+  return vm.createContext({console, window:{}, events, notices,
+    chatHistKey:()=>"session", getHist:()=>history, getHistSafe:()=>history,
+    saveHist:(k,next)=>{events.push("save"); if(ok) history=next; return {ok};},
+    rpToast:text=>notices.push(text), renderChat:()=>events.push("render")});
+}
+for(const ok of [false,true]){
+  const original=[{role:"assistant",content:"新版",candidates:["旧版","新版"],ci:1}];
+  const ctx=historyFixture(original,ok);
+  ctx.RP={delCandidate:vm.runInContext(`(${takeFn(csrc,"delCandidate")})`,ctx)};
+  vm.runInContext(takeWin(asrc,"delCandidateMsg"),ctx);
+  ctx.window.delCandidateMsg(0);
+  const msg=ctx.getHist()[0];
+  if(!ok){
+    t("删除写失败保留原候选及当前版本",msg.candidates.join() === "旧版,新版" && msg.ci===1 && msg.content==="新版");
+    t("删除写失败不刷新不报成功",ctx.events.join()==="save" && !ctx.notices.some(s=>s.includes("已删除")));
+  }else{
+    t("删除成功重读仅剩旧版",msg.candidates.join()==="旧版" && msg.ci===0 && msg.content==="旧版");
+    t("删除保存后刷新并提示",ctx.events.join()==="save,render" && ctx.notices.includes("已删除这个版本"));
+  }
+}
+
 // F3: 离线摘要写盘失败(durableSaved===false)时不能 markDigest, 否则下次不再生成 → 摘要永久丢
 // (同文件主动消息路径已有 P0-10 范式, 摘要路径漏了)
 const actx3 = {console, window:{}, AbortController,
@@ -161,6 +185,27 @@ actx3.saveHist=(k,h)=>{savedHist2=h; return failSave?{durableSaved:false}:{durab
 vm.runInContext(takeWin(asrc,"ambientOnOpen"), actx3);
 
 (async()=>{
+for(const ok of [false,true]){
+  const card={role:"assistant",content:"过桥还是绕行？"};
+  const original=[card,{role:"user",content:"过桥"},{role:"assistant",content:"你走上桥。"}];
+  const before=JSON.stringify(original);
+  const ctx=historyFixture(original,ok);
+  Object.assign(ctx,{CHAT:{travId:"t"},uiConfirm:async()=>true,
+    parseAnyOptCard:text=>text===card.content ? {options:["过桥","绕行"]} : null,
+    RP_TRAVERSE:{get:()=>({plotrunId:"p"})},
+    RP_PLOTRUN:{load:()=>({}),revertLast:()=>ctx.events.push("revert")}});
+  vm.runInContext(takeFn(asrc,"repickInfo"),ctx);
+  vm.runInContext(takeWin(asrc,"repickOption"),ctx);
+  await ctx.window.repickOption();
+  if(!ok){
+    t("重选写失败原历史不变",JSON.stringify(original)===before);
+    t("重选写失败不撤销不刷新",ctx.events.join()==="save");
+    t("重选写失败不报成功",!ctx.notices.some(s=>s.includes("已回到决策点")));
+  }else{
+    t("重选成功仅留下决策卡",JSON.stringify(ctx.getHist())===JSON.stringify([card]));
+    t("重选保存后只撤销一次并刷新提示",ctx.events.join()==="save,revert,render" && ctx.notices.some(s=>s.includes("已回到决策点")));
+  }
+}
 await EA("window.ambientOnOpen()");
 t("摘要落盘成功时 markDigest", markDigestCalls===1);
 t("落盘的摘要卡带 digest 字段", !!savedHist2 && savedHist2.some(m=>m.digest));
