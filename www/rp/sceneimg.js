@@ -670,7 +670,7 @@ if(c > 127){ total++; if(c >= 0x4e00 && c <= 0x9fff) cjk++; }
 }
 return total > 0 && cjk / total > 0.3;
 }
-async function translatePrompt(cfg, zh){
+async function translatePrompt(cfg, zh, signal){
 if(!zh || !_mostlyCjk(zh)) return zh;
 if(_trCache[zh]) return _trCache[zh];
 var out = zh;
@@ -679,11 +679,12 @@ if(typeof RP_NET !== "undefined" && RP_NET.complete){
 var model = (cfg && (cfg.summaryModel || cfg.model)) || undefined;
 var r = await RP_NET.complete(cfg,
 [{role: "user", content: "Rewrite the following Chinese scene description as one English image-generation prompt. Output ONLY the English prompt, no explanation. Keep place, time of day, weather, characters and the key action. Preserve every character's gender, age, hair color and hairstyle, and every tattoo (exact body location and design) exactly as written; do not change or omit them.\n\n" + zh}],
-0.3, model);
+0.3, model, signal ? {signal: signal} : undefined);
 var en = String(r || "").trim().replace(/^["']|["']$/g, "");
 if(en && !_mostlyCjk(en)) out = en;
 }
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+if(signal && signal.aborted) return zh;
 _trCache[zh] = out;
 if(Object.keys(_trCache).length > 40) delete _trCache[Object.keys(_trCache)[0]];
 return out;
@@ -691,14 +692,14 @@ return out;
 
 /* 返回图片引用：api 通道是 data URL（b64），pollinations 是 https URL。
  * 界面层落盘前会把 data URL 压成 768 宽 JPEG（见 app_rundata shrinkImgForStore）。 */
-async function generate(cfg, rpCfg, prompt, seed){
+async function generate(cfg, rpCfg, prompt, seed, signal){
 var ch = channelOf(cfg, rpCfg);
 if(!ch) throw new Error("生图未配置：请检查生图地址和模型，跨站点请单独设置生图 Key。");
 if(ch === "api"){
 if(typeof RP_NET === "undefined" || !RP_NET.generateImage) throw new Error("生图通道不可用");
-return await RP_NET.generateImage(cfg, prompt, cfg.imgModel);
+return await RP_NET.generateImage(cfg, prompt, cfg.imgModel, signal ? {signal: signal} : undefined);
 }
-var en = await translatePrompt(cfg, prompt);
+var en = await translatePrompt(cfg, prompt, signal);
 return pollinationsUrl(en, seed);
 }
 
@@ -992,32 +993,72 @@ var s = String(str == null ? "" : str), h = 2166136261;
 for(var i = 0; i < s.length; i++){ h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
 return Math.abs(h >>> 0) % 100000;
 }
-function _sleep(ms){
-return new Promise(function(res){ setTimeout(res, ms); });
+/* 同一任务只有一个活动阶段。即使网络层忽略 signal，也能结束等待。 */
+function _sceneRun(parent, deadline){
+var controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+var timer, wake, stopped = false;
+function stop(){
+if(stopped) return;
+stopped = true;
+if(controller) controller.abort();
+if(wake) wake();
+}
+function ended(){
+if((parent && parent.aborted) || Date.now() >= deadline) stop();
+return stopped;
+}
+if(parent && parent.addEventListener) parent.addEventListener("abort", stop);
+if(isFinite(deadline)) timer = setTimeout(stop, Math.max(0, deadline - Date.now()));
+return {
+signal: controller ? controller.signal : parent,
+ended: ended,
+wait: async function(start){
+if(ended()) return null;
+var cancel = new Promise(function(resolve){ wake = function(){ resolve(null); }; });
+try{ return await Promise.race([start(), cancel]); }
+finally{ wake = null; }
+},
+close: function(){
+if(timer != null) clearTimeout(timer);
+if(parent && parent.removeEventListener) parent.removeEventListener("abort", stop);
+}
+};
+}
+async function _sleep(ms, run){
+var timer;
+try{
+await run.wait(function(){ return new Promise(function(res){ timer = setTimeout(res, ms); }); });
+}finally{ if(timer != null) clearTimeout(timer); }
 }
 function _safeImgRef(u){
 return typeof u === "string" && /^(data:image\/|https:\/\/)/i.test(u);
 }
 /* 免费通道返回的是远端 URL，503/限流时 <img> 只会裂图；浏览器里先预加载验活。
  * 无 Image（单测环境）直接放行。 */
-function _probeImage(url, timeoutMs){
-return new Promise(function(resolve){
-if(typeof Image === "undefined"){ resolve(true); return; }
-var done = false;
-var finish = function(ok){
-if(done) return;
-done = true;
-try{ clearTimeout(timer); }catch(e){}
-resolve(ok);
-};
-var timer = setTimeout(function(){ finish(false); }, timeoutMs || 20000);
+async function _probeImage(url, timeoutMs, run){
+if(typeof Image === "undefined") return true;
+var im, timer, done = false;
 try{
-var im = new Image();
-im.onload = function(){ finish(true); };
-im.onerror = function(){ finish(false); };
+return await run.wait(function(){
+return new Promise(function(resolve){
+im = new Image();
+im.onload = function(){
+done = true;
+// 部分环境没有自然尺寸；仅拒绝明确退化的图片。
+resolve(!(im.naturalWidth <= 1 || im.naturalHeight <= 1));
+};
+im.onerror = function(){ done = true; resolve(false); };
+timer = setTimeout(function(){ resolve(false); }, timeoutMs);
 im.src = url;
-}catch(e){ finish(false); }
 });
+});
+}finally{
+if(timer != null) clearTimeout(timer);
+if(im){
+im.onload = im.onerror = null;
+if(!done && im.removeAttribute) im.removeAttribute("src");
+}
+}
 }
 /* 自动场景配图：失败静默重试（默认总共 3 次，退避递增），全部失败返回 null 不抛错。
  * 不阻塞阅读/输入：调用方 fire-and-forget。 */
@@ -1028,6 +1069,7 @@ var cfg = args.cfg || {};
 var rpCfg = args.rpCfg || null;
 var chatKey = args.chatKey || args.chat || "";
 var budgetReserved = (args.budgetReserved === true || args.reserved === true);
+var deadline = args.timeoutMs != null && isFinite(args.timeoutMs) ? Date.now() + Number(args.timeoutMs) : Infinity;
 var now0 = _budgetNow();
 if(budgetReserved){
 if(_budgetReservations > 0) _budgetReservations--;
@@ -1035,6 +1077,7 @@ if(_budgetReservations > 0) _budgetReservations--;
 _budgetReservations--;
 budgetReserved = true;
 }
+if(args.signal && args.signal.aborted) return null;
 if(!budgetReserved){
 var gate = consumeAutoBudget(chatKey, args);
 if(!gate.ok) return null;
@@ -1045,23 +1088,32 @@ var delay = (args.retryDelay == null) ? 1500 : Math.max(0, parseInt(args.retryDe
 var seedBase = (args.seed != null) ? (parseInt(args.seed, 10) || 0)
 : (args.seedKey ? hashSeed(args.seedKey) : (Date.now() % 100000));
 var lastErr = null;
-for(var attempt = 0; attempt <= retries; attempt++){
+var run = _sceneRun(args.signal, deadline);
 try{
-var url = await generate(cfg, rpCfg, prompt, (seedBase + attempt) % 100000);
+for(var attempt = 0; attempt <= retries && !run.ended(); attempt++){
+try{
+var url = await run.wait(function(){
+return generate(cfg, rpCfg, prompt, (seedBase + attempt) % 100000, run.signal);
+});
+if(run.ended()) break;
 if(!_safeImgRef(url)) throw new Error("bad image ref");
-var ok = await _probeImage(url, args.loadTimeout || 20000);
+var ok = await _probeImage(url, args.loadTimeout || 20000, run);
+if(run.ended()) break;
 if(!ok) throw new Error("image load failed");
 _recordAutoOutcome(chatKey, true, "", args);
 return url;
 }catch(e){
 lastErr = e;
 if(attempt < retries && delay){
-try{ await _sleep(delay * (attempt + 1)); }catch(_e){}
+await _sleep(delay * (attempt + 1), run);
 }
 }
 }
+if(args.signal && args.signal.aborted) return null;
+if(run.ended()) lastErr = new Error("scene image timeout");
 _recordAutoOutcome(chatKey, false, lastErr, args);
 return null;
+}finally{ run.close(); }
 }
 
 var lastAutoAt = 0;
