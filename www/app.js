@@ -663,9 +663,27 @@ rpToast(r.err==="noprompts" ? "这不是 ST 预设文件（缺少 prompts 数组
       r.err==="empty" ? "预设里没有可用的条目。" : "JSON 解析失败。");
 return;
 }
-RP_PRESET.save(r.preset);
-const rc = getRpCfg(); rc.stPreset = r.preset.id; saveRpCfg(rc);
+// 只重试上次已保存但未启用的同一文件，不重复创建预设。
+const retry = window.importStPromptPreset.pending;
+if(retry && retry.fname === fname && retry.text === text && RP_PRESET.get(retry.id)){
+  r.preset.id = retry.id;
+}else if(!RP_PRESET.save(r.preset)){
+  rpToast("预设保存失败，未更改当前预设。");
+  return;
+}
+const id = r.preset.id;
+let enabled = false;
+try{
+  // saveRpCfg 会自行捕获写入异常，必须重新读取配置。
+  saveRpCfg(Object.assign({}, getRpCfg(), {stPreset:id}));
+  enabled = getRpCfg().stPreset === id;
+}catch(_){ /* 列表已写入，保留条目供重试 */ }
+window.importStPromptPreset.pending = enabled ? null : {fname, text, id};
 renderStPresetSel();
+if(!enabled){
+  rpToast("预设已保存但未启用，请在预设列表中选择它重试。");
+  return;
+}
 const all = r.preset.prompts, on = all.filter(p=>p.enabled!==false).length;
 const mk = all.filter(p=>p.marker).length;
 rpToast("已导入预设「" + r.preset.name + "」：" + all.length + " 条（" + on + " 启用），" + mk + " 个定位标记。" +
