@@ -235,6 +235,29 @@ const EXPECT = {
     && run(h, 'RP_BACKUP.domainOf("nd_unknown_x").id') === "raw"
     && run(h, "RP_BACKUP.domainOf('foo')") === null);
 
+  const key = "nd_chat_original";
+  const bad = mkSandbox({ [key]: "[1]" });
+  const io = () => { throw new Error("IO"); };
+  bad.sb.localStorage.getItem = io;
+  const rejected = () => collect(bad).then(() => false, e => e.message.includes(key));
+  t("B1: 同步读取异常后异步返回 null 不能当作缺失", await rejected());
+  bad.sb.RP_STORE.getItemAsync = async k => bad.store.get(k);
+  t("B1: 异步回退取到原值", J((await collect(bad)).domains.chats.keys[key]) === "[1]");
+  bad.sb.localStorage.getItem = () => null;
+  bad.sb.RP_STORE.getItemAsync = async () => io();
+  t("B1: 异步拒绝阻止导出", await rejected());
+  bad.sb.RP_STORE.getItemAsync = io;
+  t("B1: 异步接口同步抛错阻止导出", await rejected());
+  const fallback = mkSandbox({ [key]: "[2]" });
+  fallback.sb.RP_STORE.getSync = io;
+  t("B1: 本地回退有效", J((await collect(fallback)).domains.chats.keys[key]) === "[2]");
+  const missing = await collect(mkSandbox({}), { extraKeys: [key] });
+  t("B1: 无异常且各层均缺失可跳过", missing.counts.chats === 0);
+  const excluded = mkSandbox({ "packs/test": "blob" });
+  let reads = 0;
+  excluded.sb.RP_STORE.getSync = () => { reads++; io(); };
+  t("B1: 策略排除不读值", (await collect(excluded)).dropped.packs === 1 && reads === 0);
+
   console.log("b1_backup_collect: " + pass + " pass, " + fail + " fail");
   process.exit(fail ? 1 : 0);
 })();

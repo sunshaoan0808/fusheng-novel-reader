@@ -202,14 +202,20 @@ function collect(opts){
   });
   var s = _storage(st);
   function readVal(k){
-    var v = null;
-    try{ if(store && store.getSync) v = store.getSync(k); }catch(e){ }
+    /* 只有回退读到实际值才能消除读错；后续 null 不能证明键不存在。 */
+    var v = null, failed = false;
+    function readError(){ return new Error("备份读取失败：" + k); }
+    try{ if(store && store.getSync) v = store.getSync(k); }catch(e){ failed = true; }
     if(v != null) return Promise.resolve(v);
-    try{ if(s){ var lv = s.getItem(k); if(lv != null) return Promise.resolve(lv); } }catch(e){ }
+    try{ if(s) v = s.getItem(k); }catch(e){ failed = true; }
+    if(v != null) return Promise.resolve(v);
     try{
-      if(store && store.getItemAsync) return Promise.resolve(store.getItemAsync(k)).then(function(x){ return x; }, function(){ return null; });
-    }catch(e){ }
-    return Promise.resolve(null);
+      if(store && store.getItemAsync) v = store.getItemAsync(k);
+    }catch(e){ failed = true; }
+    return Promise.resolve(v).then(function(x){
+      if(x == null && failed) throw readError();
+      return x;
+    }, function(){ throw readError(); });
   }
   return Promise.all(jobs.map(function(j){
     return readVal(j.key).then(function(raw){
@@ -221,7 +227,7 @@ function collect(opts){
       box.count++;
       if(r.meta) box.meta = box.meta || {}, Object.keys(r.meta).forEach(function(m){ box.meta[m] = (box.meta[m] || 0) + r.meta[m]; });
       return null;
-    }, function(){ return null; });
+    });
   })).then(function(){
     var counts = {}, bytes = { total: 0, byDomain: {} };
     Object.keys(domains).forEach(function(id){
