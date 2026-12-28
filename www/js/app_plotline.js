@@ -388,8 +388,8 @@ window.repickOption = async ()=>{
   const k = chatHistKey();
   let h = null;
   try{ h = getHist(k); }catch(e){ rpToast("聊天记录读取失败"); return; }
-  h.splice(h.length-2, 2); /* 删掉"你的选择 + AI回复" */
-  saveHist(k, h);
+  const saved = saveHist(k, h.slice(0, -2)); /* 去掉你的选择和 AI 回复，保留原历史 */
+  if(!saved || !saved.ok){ rpToast("聊天记录保存失败，未回退"); return; }
   try{
     const ts = (typeof RP_TRAVERSE!=="undefined") ? RP_TRAVERSE.get(CHAT.travId) : null;
     if(ts && ts.plotrunId && typeof RP_PLOTRUN!=="undefined"){
@@ -418,8 +418,15 @@ const k = chatHistKey();
 let h = null;
 try{ h = getHist(k); }catch(e){ rpToast("聊天记录读取失败"); return; }
 const m = h[idx];
-if(!m || m.role !== "assistant") return;
-if(RP.delCandidate(m)){ saveHist(k, h); renderChat(); rpToast("已删除这个版本"); }
+if(!m || m.role !== "assistant" || !Array.isArray(m.candidates)) return;
+const updated = {...m, candidates: m.candidates.slice()};
+if(!RP.delCandidate(updated)) return;
+const next = h.slice();
+next[idx] = updated;
+const saved = saveHist(k, next);
+if(!saved || !saved.ok){ rpToast("聊天记录保存失败，未删除版本"); return; }
+renderChat();
+rpToast("已删除这个版本");
 };
 window.regenMsg = async (instruction)=>{
 /* 小助手改写思路是本轮独立约束，不写进玩家消息或永久场景。 */
