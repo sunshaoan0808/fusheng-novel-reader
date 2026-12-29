@@ -47764,54 +47764,62 @@ var RP_ALBUM = (function(){
 "use strict";
 var KEY = "nd_albums_v1";
 function load(){
-  try{ var d = JSON.parse(localStorage.getItem(KEY)); return Array.isArray(d) ? d : []; }
-  catch(e){ return []; }
+  try{
+    var raw = localStorage.getItem(KEY);
+    if(raw === null) return [];
+    var d = JSON.parse(raw);
+    return Array.isArray(d) && d.every(function(x){return x && x.id && Array.isArray(x.cards);}) ? d : null;
+  }catch(e){ return null; }
 }
-function save(a){ try{ localStorage.setItem(KEY, JSON.stringify(a)); }
-catch(e){ typeof RP_WARN!=="undefined"&&RP_WARN.saveFail("记忆事件簿保存失败", e); } }
+function save(a){ try{ localStorage.setItem(KEY, JSON.stringify(a)); return true; }
+catch(e){ typeof RP_WARN!=="undefined"&&RP_WARN.saveFail("专辑保存失败", e); return false; } }
 function uid(){ return "alb" + Date.now().toString(36) + Math.floor(Math.random() * 1e4).toString(36); }
-function list(){ return load(); }
+function list(){ return load() || []; }
 function get(id){
-  var a = load();
+  var a = list();
   for(var i = 0; i < a.length; i++) if(a[i].id === id) return a[i];
   return null;
 }
 function create(name){
   var a = load();
+  if(!a) return null;
   var alb = {id: uid(), name: String(name == null ? "" : name).trim().slice(0, 24) || "未命名专辑",
     cards: [], createdAt: Date.now(), updatedAt: Date.now()};
-  a.push(alb); save(a);
-  return alb;
+  a.push(alb); return save(a) ? alb : null;
 }
 function rename(id, name){
   var a = load(), ok = false;
+  if(!a) return false;
   a.forEach(function(alb){
     if(alb.id === id){ alb.name = String(name == null ? "" : name).trim().slice(0, 24) || alb.name; alb.updatedAt = Date.now(); ok = true; }
   });
-  if(ok) save(a);
-  return ok;
+  return ok && save(a);
 }
-function remove(id){ save(load().filter(function(a){ return a.id !== id; })); }
+function remove(id){
+  var a = load(); if(!a) return false;
+  var next = a.filter(function(x){ return x.id !== id; });
+  return next.length < a.length && save(next);
+}
 function addCard(albumId, runId, name){
   var a = load(), added = false;
+  if(!a) return null;
   a.forEach(function(alb){
     if(alb.id !== albumId) return;
     var dup = alb.cards.some(function(c){ return c.runId === runId && c.name === name; });
     if(!dup){ alb.cards.push({runId: runId, name: name}); alb.updatedAt = Date.now(); added = true; }
   });
-  if(added) save(a);
-  return added;
+  return added && !save(a) ? null : added;
 }
 function removeCard(albumId, runId, name){
   var a = load(), changed = false;
+  if(!a) return false;
   a.forEach(function(alb){
     if(alb.id !== albumId) return;
     var n = alb.cards.length;
     alb.cards = alb.cards.filter(function(c){ return !(c.runId === runId && c.name === name); });
     if(alb.cards.length !== n){ alb.updatedAt = Date.now(); changed = true; }
   });
-  if(changed) save(a);
-  return changed;
+  return changed && save(a);
 }
 /* 取卡片完整数据（导出用）：导入/自创卡带全量，内置卡只存引用 */
 function fullCard(runId, name){
@@ -47838,6 +47846,7 @@ function exportData(id){
 function importData(obj){
   if(!obj || obj.kind !== "album" || !obj.album) throw new Error("不是有效的专辑文件");
   var alb = create(obj.album.name || "导入的专辑");
+  if(!alb) throw new Error('专辑读写失败');
   var added = 0, skipped = 0;
   (obj.cards || []).forEach(function(entry){
     if(!entry) return;

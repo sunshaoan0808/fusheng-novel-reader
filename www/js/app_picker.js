@@ -119,17 +119,23 @@ let ok = false, failed = false;
  * setItem 抛错被 album 层吞掉(配额)时 toast 谎报「已加入」。失败路径逐一
  * 验盘, toast 与落盘事实一致。 */
 try{ ok = RP_ALBUM.addCard(id, runId, name); }catch(e){ failed = true; console.warn('[fusheng]', e && e.message || e); }
-if(ok){
+if(ok == null) failed = true;
+if(!failed){
 try{
 const chk = RP_ALBUM.get(id);
 if(!(chk && acards(chk).some(c=>c.runId===runId && c.name===name))) failed = true;
 }catch(e){ failed = true; console.warn('[fusheng]', e && e.message || e); }
 }
 try{ rpToast(failed ? "加卡失败：本地存储不可用" : (ok ? `已加入专辑` : `已经在专辑里了`)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-albumPick(id);
+if(!failed) albumPick(id);
 };
+function albumCommit(action){
+try{ if(action()) return true; }catch(e){ console.warn('[album]',e); }
+rpToast('专辑更新失败，请检查本地存储');
+return false;
+}
 window.albumRemoveCard = (id, runId, name)=>{
-try{ RP_ALBUM.removeCard(id, runId, name); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+if(!albumCommit(()=>RP_ALBUM.removeCard(id, runId, name))) return;
 albumPage(id);
 };
 window.albumRename = async (id)=>{
@@ -138,12 +144,12 @@ try{ alb = RP_ALBUM.get(id); }catch(e){ console.warn('[fusheng]', e && e.message
 if(!alb) return;
 const name = await uiPrompt("重命名专辑", "专辑新名字", alb.name);
 if(name == null) return;
-try{ RP_ALBUM.rename(id, name); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+if(!albumCommit(()=>RP_ALBUM.rename(id, name))) return;
 albumPage(id);
 };
 window.albumDel = async (id)=>{
 if(!(await uiConfirm("删除专辑", "删除这个专辑？（卡片本身不受影响）", "删除"))) return;
-try{ RP_ALBUM.remove(id); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+if(!albumCommit(()=>RP_ALBUM.remove(id))) return;
 showChatPicker();
 };
 window.albumExport = (id)=>{
