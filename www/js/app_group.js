@@ -72,6 +72,7 @@ const ms = CHAT.members;
 const k = chatHistKey();
 const gkey = ms.slice().sort().join("_");
 const hostState = (typeof RP_GROUP_HOST !== "undefined") ? RP_GROUP_HOST.ensure(k, CHAT.runId, ms) : null;
+if(hostState && hostState.ok === false){ rpToast('主持状态读取或初始化失败，请重试'); return; }
 /* 默认保留手动主持；按群持久化导演模式，不在进页时强制覆盖用户选择。 */
 let hostEnabled = !!hostState;
 try{ hostEnabled = hostEnabled && localStorage.getItem("nd_group_host_" + CHAT.runId + "_" + gkey) !== "0"; }catch(e){}
@@ -257,13 +258,17 @@ window.stopGroupHost = ()=>{
   if(typeof RP_GROUP_HOST === "undefined") return;
   try{ abortStreaming(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   window.__autoGroup = {on:false, left:0};
-  CHAT.hostState = RP_GROUP_HOST.stop(chatHistKey(), "用户停止");
+  const stopped = RP_GROUP_HOST.stop(chatHistKey(), '用户停止');
+  if(stopped.ok === false){ rpToast('已取消本次生成，但暂停状态未保存'); return; }
+  CHAT.hostState = stopped;
   rpToast("主持生成已停止；点击恢复后不会自动发言");
   toggleDrawer(false); showChat();
 };
 window.resumeGroupHost = ()=>{
   if(typeof RP_GROUP_HOST === "undefined") return;
-  CHAT.hostState = RP_GROUP_HOST.resume(chatHistKey());
+  const resumed = RP_GROUP_HOST.resume(chatHistKey());
+  if(resumed.ok === false){ rpToast('恢复主持失败，请重试'); return; }
+  CHAT.hostState = resumed;
   rpToast("已恢复手动主持，请点名一人后发送");
   toggleDrawer(false); showChat();
 };

@@ -149,6 +149,7 @@ const getHist = (k)=>{
    * 返回浅拷贝数组：调用方 push 不会污染缓存，消息对象本身共享（字段修改与旧行为一致）。 */
   const C = getHist;
   if(!C.__cache) C.__cache = {raw:null, data:null};
+  function readRaw(k){
   let raw = null;
   if(typeof RP_STORE!=="undefined" && typeof RP_STORE.getSyncStrict==="function"){
     raw = RP_STORE.getSyncStrict(k); /* 文件层持续读失败时抛错 */
@@ -168,6 +169,21 @@ const getHist = (k)=>{
     try{ marked = typeof RP_STORE!=="undefined" && typeof RP_STORE.hasIdbMark==="function"
       && RP_STORE.hasIdbMark(k); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     if(marked) throw new Error("HIST_NOT_WARMED");
+  }
+  return raw;
+  }
+  let raw = readRaw(k);
+  if(raw == null && typeof groupKey === 'function' && groupKey.legacy){
+    const old = groupKey.legacy(k);
+    if(old){
+      raw = readRaw(old);
+      if(raw != null){
+        if(!Array.isArray(JSON.parse(raw))) throw new Error('HIST_INVALID');
+        if(!(typeof RP_STORE !== 'undefined' && RP_STORE.setItemSync && RP_STORE.setItemSync(k,raw)))
+          localStorage.setItem(k,raw);
+        if(typeof RP_STORE !== 'undefined' && RP_STORE.cacheSet) RP_STORE.cacheSet(k,raw);
+      }
+    }
   }
   let h;
   if(raw == null){
@@ -224,7 +240,7 @@ function rpToastOnce(msg){
  * 调用方需要上限时用返回值里的 max。
  * PF-5a：超上限的旧消息不再丢弃，追加进 nd_chatarc_<聊天键> 归档（JSON 数组），
  * 归档失败要 toast 且返回值 archivedOk=false，绝不假装归档成功。 */
-const saveHist = (k,h)=>{
+const saveHist = (k,h,requireSync=false)=>{
   const MAX_KEEP = 80;
   const total = h.length;
   const over = Math.max(0, total - MAX_KEEP);
@@ -355,7 +371,7 @@ const saveHist = (k,h)=>{
           RP_STORE.syncBig(k, s);
         }
       }
-    } else if(typeof RP_STORE !== "undefined" && RP_STORE && !durableSaved &&
+    } else if(!requireSync && typeof RP_STORE !== "undefined" && RP_STORE && !durableSaved &&
               typeof RP_STORE.SUPPORTED === "function" && RP_STORE.SUPPORTED() &&
               typeof RP_STORE.syncBig === "function"){
       RP_STORE.syncBig(k, s);
@@ -370,7 +386,30 @@ const saveHist = (k,h)=>{
 let CHAT = {mode:"single", runId:null, name:null, members:[], forcedSpeaker:null};
 /* P1 修复(2026-10-14): 成员名下划线双写转义, 避免 ['a_b','c'] 与 ['a','b_c'] 拼出同 key。
  * 无下划线的名字转义后不变, 老 key 保持兼容。 */
-const groupKey = (runId, members)=> `nd_group_${runId}_${members.slice().sort().map(function(m){ return String(m).replace(/_/g, "__"); }).join("_")}`;
+const groupKey = (runId, members)=> 'nd_group_v2:' + encodeURIComponent(JSON.stringify([String(runId),members.map(String).sort()]));
+groupKey.identity = k=>String(k).startsWith('nd_group_v2:') ? JSON.parse(decodeURIComponent(k.slice('nd_group_v2:'.length))) : null;
+// 连续奇数个下划线可能把分隔符分给任一侧，绝不猜测归属。
+groupKey.legacy = k=>{
+  const identity = groupKey.identity(k);
+  if(!identity) return null;
+  const [run,names] = identity;
+  if(!names.length || names.some(n=>!n || /^_|_$/.test(n))) return null;
+  const old = 'nd_group_' + run + '_' + names.map(n=>n.replace(/_/g,'__')).join('_');
+  // 旧 runId 没有转义，遇到另一部已知作品也能匹配同一前缀时保留原件。
+  const runs = typeof window !== 'undefined' && window.__DATA__ && window.__DATA__.runs;
+  if(runs && Object.keys(runs).some(id=>id!==run && old.startsWith('nd_group_'+id+'_') &&
+    old.slice(('nd_group_'+id+'_').length).includes('_'))) return null;
+  // 旧主持记录存在时也必须与结构化身份一致，不能把另一群的正文单独搬过来。
+  if(typeof RP_GROUP_HOST !== 'undefined' && RP_GROUP_HOST.keyFor){
+    const value = localStorage.getItem(RP_GROUP_HOST.keyFor(old));
+    if(value !== null){
+      const state = JSON.parse(value);
+      if(!state || state.historyKey !== old || state.runId !== run || !Array.isArray(state.members) ||
+         groupKey(run,state.members.map(m=>m.name || m)) !== k) throw new Error('GROUP_LEGACY_IDENTITY');
+    }
+  }
+  return old;
+};
 const chatHistKey = ()=> CHAT.mode==="group" ? groupKey(CHAT.runId, CHAT.members)
   : CHAT.mode==="traverse" ? `nd_travchat_${CHAT.travId}`
   : chatKey(CHAT.runId, CHAT.name);

@@ -1316,6 +1316,7 @@ if(isTrav && window.__travAutoNext){ __travAutoNext = window.__travAutoNext; win
 const isGroupHost = isGroup && CHAT.hostEnabled !== false && typeof RP_GROUP_HOST !== "undefined";
 if(isGroupHost){
   const hs = RP_GROUP_HOST.ensure(k, CHAT.runId, CHAT.members);
+  if(hs.ok === false){ setStreaming(false); rpToast('主持状态不可用，请重试'); return false; }
   const nextActor = hs.nextSpeaker || (CHAT.forcedSpeaker ? "cast:" + CHAT.forcedSpeaker : null);
   let nextMember = nextActor && hs.members.find(m=>m.actorId === nextActor || m.name === nextActor);
   let __volunteer = null;
@@ -1542,6 +1543,7 @@ if(!__roundAlive()) return false;
 /* 主持单人提交已在 RP.sendGroupHost 内按 op/revision 写盘；旧回调不能再用自己的快照覆盖当前历史。 */
 if(!isGroupHost) saveHist(k, r.history);
 /* 主持取消/失败在提交边界结束，不能继续触发配图、心跳、成就、统计或其它轮后动作。 */
+if(isGroupHost && r.rollbackFailed) rpToast('消息未保存，主持记录回滚失败，请重试');
 if(isGroupHost && (r.aborted || r.stale || r.failed)) return false;
 /* 场景自动配图：正文已返回即先发起（不 await），与落盘/情绪/任务等后处理并行隐藏延迟；
  * 内部用传入的 r.history 标记 autoTried 并落盘。 */
