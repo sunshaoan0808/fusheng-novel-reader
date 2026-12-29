@@ -2112,7 +2112,7 @@ async function send(runId, name, text, opts){
   /* S-6 按卡温度: 卡片温度覆盖全局 */
   opts.temperature = cardTempOf(card, opts.temperature);
 
-  h.push(tagUserMsg(newMsg("user", text), opts));
+  if(!opts.reuseUser) h.push(tagUserMsg(newMsg("user", text), opts));
   if(opts.onPush && await opts.onPush() === false) return {history:h, failed:true, uncommitted:true};
   if(opts.onUserMsg) opts.onUserMsg();
 

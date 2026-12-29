@@ -75,11 +75,11 @@ mk("assistant", "晴空万里"),
 ]);
 // 配好 key, 桩掉 sendChatText (只记录调用)
 store["nd_api_cfg_v1"] = JSON.stringify({key: "k", base: "https://x", model: "m"});
-vm.runInContext(`sendChatText = async function(tx){ window.__sent = tx;
-const k = chatHistKey(); const h = getHist(k);
+vm.runInContext(`sendChatText = async function(tx,replacement){ window.__sent = tx;
+const k = chatHistKey(); const h = replacement.prefix;
 h.push({role:"user", content: tx, ts: Date.now()});
 h.push({role:"assistant", content: "AI重生成回复", ts: Date.now()});
-saveHist(k, h); renderChat(); };`, ctx);
+saveHist(k, h); renderChat(); return true; };`, ctx);
 
 const run=code=>vm.runInContext(code,ctx);
 run('getHist(chatHistKey())');

@@ -98,7 +98,7 @@ const run = (sb, expr) => vm.runInContext(expr, sb);
   t("穿越抽屉接入模型入口", /<h3>穿越<\/h3>\s*<div id="chat_model_slot"><\/div>/.test(app)
     && app.indexOf("mountChatModelEntry();") >= 0);
   t("发送路径每次重读 getCfg（切换后下一条立即生效）",
-    /window\.sendChatText = async \(text\)=>\{[\s\S]{0,500}const cfg = getCfg\(\)/.test(plot));
+    /window\.sendChatText = async \(text,replacement\)=>\{[\s\S]{0,500}const cfg = getCfg\(\)/.test(plot));
 }
 
 console.log("chat_model_switch: " + pass + " pass, " + fail + " fail");
