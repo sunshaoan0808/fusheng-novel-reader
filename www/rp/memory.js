@@ -1700,11 +1700,15 @@ return {text: lines.join("\n"), lastIncluded: last};
 
 async function maybeAnalyzeOnce(runId, name, history, cfg, callChat, cardHint, force){
 if(collectPaused() && !force) return {analyzed: false, paused: true};
-var st = get(runId, name);
+var st, baseline;
+try {
+baseline = localStorage.getItem(memKey(runId, name));
+st = readForUpdate(runId, name);
+} catch(e){ return {analyzed:false, readFailed:true}; }
 var lean = leanmemOn();
-if(lean) st = migrate3(runId, name, st); // 幂等迁移, 先保证三库存在; 不丢水位
+if(lean && (!st || !st.migrated3)) st = seedStores(st || {});
 if(lean && (typeof RP_APEX !== "undefined") && RP_APEX.on()){
-var _ae2 = RP_APEX.ensure(st); st = _ae2.st; if(_ae2.changed) save(runId, name, st);
+var _ae2 = RP_APEX.ensure(st); st = _ae2.st;
 }
 var upId = (st && st.up_to_msg_id) || null;
 var idx = 0;
@@ -1735,13 +1739,22 @@ raw = await callChat(sumCfg, [
 {role: "user", content: lean ? buildAnalysisPrompt3(name, cardHint, st, newMsgs, history) : buildAnalysisPrompt(name, cardHint, st, newMsgs)},
 ], 0.3);
 } catch(e){ setMemStatus(runId, name, "fail"); return {analyzed: false};} // 失败: 不打断, 下次重试
+/* A review or manual edit owns the newer snapshot. Retry on the next cycle,
+ * without advancing the old watermark or publishing stale candidates. */
+try {
+readForUpdate(runId, name);
+if(localStorage.getItem(memKey(runId, name)) !== baseline){
+setMemStatus(runId, name, "fail");
+return {analyzed:false, stale:true};
+}
+} catch(e){ setMemStatus(runId, name, "fail"); return {analyzed:false, readFailed:true}; }
 var citationEvidence = {sources: history.slice(idx, lastIncluded + 1)};
 var next = lean ? parseState3(raw, st, msgRange, citationEvidence) : parseState(raw, st);
 if(!next){ setMemStatus(runId, name, "fail"); return {analyzed: false}; }
 /* 水位只到实际读完的最后一条; 剩余消息下次周期继续, 不会漏读也不会谎报已读。 */
 next.up_to = lastIncluded + 1;
 next.up_to_msg_id = msgIdOf(history[lastIncluded]) || upId || null;
-if(!save(runId, name, next)){
+if(!save(runId, name, next, true)){
 setMemStatus(runId, name, "fail");
 return {analyzed: false, saveFailed: true};
 }
