@@ -161,6 +161,48 @@ for (const quota of [false, true]) {
   t("RP 重试写入原输入后才清脏报成功", !B.rpBase.classList.contains("dirty") && toast.textContent === "已保存" && JSON.parse(ls.getItem(rpKey)).temperature === 0.7);
 }
 
+/* Explicit choices must survive the same migrations on the next boot. */
+const migrateRp = () => run("migrateRpCfgOnce(); migrateRpCfgCtxOnce(); migrateRpCfgOptCardsOnce(); migrateRpCfgNpcCastOnce()");
+const rpChoices = () => JSON.stringify(run("[getRpCfg().maxContext, getRpCfg().respTokens, getRpCfg().optCards, getRpCfg().npcCast]"));
+const entered = '[8192,512,false,false]';
+const markers = ["_migCtx32k", "_migResp2000", "_migOptCardsOn", "_migNpcCastOn"];
+for (const id of ["r_optcards", "r_dir_npccast"]) els[id].checked = false;
+els.r_ctx.value = "8192";
+els.r_resp.value = "512";
+ls.removeItem(rpKey);
+run("saveRpCfgUI()");
+t("首次显式保存带齐四个迁移标记", markers.every(k => JSON.parse(ls.getItem(rpKey))[k] === 1));
+migrateRp();
+t("首次保存的四个明确选择重启后不变", rpChoices() === entered);
+
+const previous = JSON.stringify(Object.assign({temperature: 1.1, sceneAutoMaxChat: 8}, Object.fromEntries(markers.map(k => [k, 1]))));
+ls.setItem(rpKey, previous);
+els.r_ctx.__fire("input");
+toast.textContent = "";
+const getItem = ls.getItem;
+let denyRead = true;
+ls.getItem = k => {
+  if (k === rpKey && denyRead) { denyRead = false; throw new Error("read denied"); }
+  return getItem(k);
+};
+run("saveRpCfgUI()");
+ls.getItem = getItem;
+t("一次读失败不覆盖配置、不清脏、不提示成功", ls.getItem(rpKey) === previous && B.rpBase.classList.contains("dirty") && toast.textContent !== "已保存");
+run("saveRpCfgUI()");
+migrateRp();
+t("读恢复后重试保存并保留明确选择及非表单字段", rpChoices() === entered && JSON.parse(ls.getItem(rpKey)).sceneAutoMaxChat === 8 && toast.textContent === "已保存");
+
+ls.setItem(rpKey, JSON.stringify({maxContext: 8192, respTokens: 512, optCards: false, npcCast: false}));
+migrateRp();
+t("真正旧配置仍正常升级", rpChoices() === '[32768,2000,true,true]');
+const migrated = ls.getItem(rpKey);
+const originalSet = ls.setItem;
+let bootWrites = 0;
+ls.setItem = (k, v) => { if (k === rpKey) bootWrites++; originalSet(k, v); };
+migrateRp();
+ls.setItem = originalSet;
+t("成功迁移后下一次启动不再写", bootWrites === 0 && ls.getItem(rpKey) === migrated);
+
 /* ---------- 5. 心跳段：脏标记 → 保存 → 清脏 + toast ---------- */
 els["r_hb_on"].__fire("change");
 t("心跳段改动后保存按钮出现脏标记", B.hb.classList.contains("dirty") === true);
