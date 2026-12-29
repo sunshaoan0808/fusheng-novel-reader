@@ -48,6 +48,7 @@ function loadRundata(opts) {
     getCfg: () => ({}),
     getRpCfg: opts.getRpCfg,
     chatHistKey: () => opts.k || "nd_chat_suzui_after_夏文嘉",
+    getHist: k => histCache[k].slice(),
     getHistSafe: (k) => (histCache[k] || []).slice(),
     saveHist: (k, h) => { histCache[k] = h.slice(); },
     renderChat: () => {},

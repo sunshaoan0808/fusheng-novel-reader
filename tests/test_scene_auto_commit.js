@@ -9,6 +9,13 @@ function setup(){
  c.window=c;require('vm').runInNewContext(src.slice(src.indexOf('function __saveSceneHistory')),c);
  return {c,h,calls,requests,gates};
 }
+test('latest only, finite timeout, retry without snapshot writes',async()=>{
+ const {c,h,calls,gates,requests}=setup();
+ c.RP_SCENEIMG.autoSceneImage=o=>{requests.push(o);return null};
+ c.autoSceneImgsAfterSend('A',h,0);await tick();
+ assert.deepEqual(gates,['b']);assert.deepEqual(calls,[]);assert.ok(requests[0].timeoutMs>0);
+ c.autoSceneImgsAfterSend('A',h,0);await tick();assert.deepEqual(gates,['b','b']);
+});
 for(const mode of ['cancel','abort','edit','delete','switch'])test(mode,async()=>{
  const {c,h,calls}=setup();let release;c.shrinkImgForStore=()=>new Promise(r=>release=r);c.__sceneAutoSeq.A=1;
  const p=c.__runSceneAutoImg('A','a',h[0].scene,h[0],{_autoToken:1});await tick();

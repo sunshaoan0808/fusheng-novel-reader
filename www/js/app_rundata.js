@@ -988,7 +988,7 @@ cfg: cfg, rpCfg: rpCfg, scene: promptScene, appearance: appearance,
 excerpt: excerptText, history: getHistSafe(k), historyIndex: (getHistSafe(k) || []).findIndex(x => x === msg),
 viewContext: viewContext, boundRevisionId: boundRevisionId, exclusions: exclusions,
 seedKey: seedKey, styleKey: names[0] || "", classic: __sceneClassicStyle(runId, source), chatKey: k,
-signal: ac ? ac.signal : undefined, timeoutMs: (opts.timeoutMs != null) ? opts.timeoutMs : undefined,
+signal: ac ? ac.signal : undefined, timeoutMs: Number.isFinite(opts.timeoutMs) ? opts.timeoutMs : 120000,
 budget: opts.budget, budgetReserved: true,
 retries: (opts.retries != null) ? opts.retries : 2,
 retryDelay: (opts.retryDelay != null) ? opts.retryDelay : undefined
@@ -1014,6 +1014,7 @@ storedRef = RP_IMGSTORE.store(stored, {kind: "image", name: (target.scene && tar
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 if(!target.scene || typeof target.scene !== "object") target.scene = card;
 target.scene.img = storedRef;
+target.scene.autoTried = 1;
 if(typeof RP_SCENEIMG.bindingFor === "function") target.scene.imageBinding = RP_SCENEIMG.bindingFor(target, viewContext, "scene");
 target.scene.boundRevisionId = boundRevisionId || currentRevision;
 target.scene.imageStatus = "valid";
@@ -1050,8 +1051,8 @@ if(!k || typeof CHAT === "undefined" || !CHAT || __sceneChatKey() !== k) return;
 if(typeof RP_SCENEIMG.shouldAutoScene !== "function") return;
 opts = opts || {};
 const start = Math.max(0, (fromIdx == null) ? history.length - 1 : fromIdx);
-let __runToken = null;
-for(let i = start; i < history.length; i++){
+/* 每批只选最新候选，选完才过频率/预算闸。 */
+for(let i = history.length - 1; i >= start; i--){
 const m = history[i];
 if(!m || m.role !== "assistant" || m.ghost) continue;
 /* OOC 存档是原文备份(重试仍误杀时保留), 不为它再花钱生图; 只给替换后的可见消息配图。 */
@@ -1063,31 +1064,20 @@ try{ const stl = parseSceneTail(m.content || ""); if(stl && stl.card) scene = st
 }
 const __autoOn = (typeof RP_SCENEIMG.sceneAutoOn === "function") ? RP_SCENEIMG.sceneAutoOn() : true;
 if(!scene && __autoOn) scene = __sceneFallbackFor(history, i, opts);
-if(scene && (scene.img || scene.autoTried)) continue;
+if(!scene || scene.img) continue;
 const mid = __sceneAutoMidOf(m);
-if(mid && window.__sceneAutoPending.get(k)?.mid === mid) continue;
-if(!RP_SCENEIMG.shouldAutoScene(k, scene, opts)) continue;
-if(!scene) continue;
-/* 同聊只保留最新一批自动配图在飞：新触发时摘掉旧占位并让旧请求回来不再落图 */
-if(__runToken == null){
-__runToken = (window.__sceneAutoSeq[k] = (window.__sceneAutoSeq[k] || 0) + 1);
-for(const om of history){
-if(om && om.scene && om.scene.__autoPending){
-__setSceneAutoPending(om.scene, false);
-
-}
-}
-}
+if(!mid) continue;
+if(window.__sceneAutoPending.get(k)?.mid === mid) return;
+if(!RP_SCENEIMG.shouldAutoScene(k, scene, opts)) return;
+const __runToken = (window.__sceneAutoSeq[k] = (window.__sceneAutoSeq[k] || 0) + 1);
 if(!m.scene) m.scene = scene;
-scene.autoTried = 1;
-/* 用传入的 history 落盘（而非重读旧盘）：调用方可在 saveHist 前先启动生图，正文与
- * 自动配图并行隐藏延迟，且不会用旧历史盖掉刚生成的新回复。 */
-__saveAutoSceneHistory(k, history, scene);
+/* 进行中只用内存占位，绝不写回调用方快照。 */
 __runSceneAutoImg(k, mid, scene, m, Object.assign({}, opts, {_autoToken: __runToken}));
 if(typeof chatHistKey === "function" && chatHistKey() === k && typeof renderChat === "function"){
 __chatRenderSig = null;
 renderChat();
 }
+return;
 }
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 };
