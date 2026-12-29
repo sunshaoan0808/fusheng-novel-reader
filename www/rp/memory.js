@@ -32,6 +32,17 @@ typeof RP_WARN!=="undefined"&&RP_WARN.saveFail(cached ? "长期记忆读取失�
 return cached;
 }
 }
+/* Mutation reads never use the display fallback and never expose the cached object. */
+function readForUpdate(runId, name){
+var raw = localStorage.getItem(memKey(runId, name));
+if(raw == null) return null;
+var st = JSON.parse(raw);
+if(!st || typeof st !== "object" || Array.isArray(st)) throw new Error("invalid memory snapshot");
+return st;
+}
+function mutableState(runId, name){
+try { return readForUpdate(runId, name); } catch(e){ return null; }
+}
 /* 配额异常路径：三库各裁一个最旧逻辑条目，永久事件仍按 pruneEvents 保留；
  * long 最旧内容在前，裁掉前半。只在原写失败后构造瘦身副本，不改调用方对象。 */
 function slimForRetry(m){
@@ -557,10 +568,11 @@ return st;
 }
 /* 一次性迁移 (幂等): seedStores + 落盘。不碰 up_to / up_to_msg_id 水位。 */
 function migrate3(runId, name, st){
-st = st || {};
+/* Display fallback must never become a newly persisted database. */
+try { st = readForUpdate(runId, name) || {}; } catch(e){ return st || {}; }
 if(st.migrated3) return st;
 seedStores(st);
-save(runId, name, st);
+save(runId, name, st, true);
 return st;
 }
 /* 事件同类判定: topic 共有 bigram >= 3 才合并；两个共有 bigram 仅是共同场景，不足以判同事件。 */
@@ -654,7 +666,7 @@ function capReviewedRows(rows,store,limit,apex){
   return rows.filter(function(e){return (e && e.pending) || keep.has(e);});
 }
 function review(runId, name, ids, decision){
-  var old = get(runId,name);
+  var old = mutableState(runId,name);
   if(!old || !Array.isArray(old.pending) || !Array.isArray(ids) || !ids.length ||
       (decision !== 'confirmed' && decision !== 'ignored')) return false;
   var st = JSON.parse(JSON.stringify(old));
@@ -879,8 +891,9 @@ function saveIronLaw(runId, name, cardId, text){
 var raw = String(text || "");
 var truncated = raw.length > IRONLAW_MAX;
 var t = truncated ? raw.slice(0, IRONLAW_MAX) : raw;
-try { localStorage.setItem(ironKey(runId, name, cardId), t); } catch(e){ console.warn('[fusheng]', e && e.message || e); }
-return {saved: t, truncated: truncated, len: t.length};
+try { localStorage.setItem(ironKey(runId, name, cardId), t); }
+catch(e){ return {ok:false, saved:null, truncated:false, len:0}; }
+return {ok:true, saved: t, truncated: truncated, len: t.length};
 }
 
 /* 借鉴清单 Tier2 #11: 本聊摘要手写框 (Janitor "Enter a summary for your chat. This will be
@@ -895,8 +908,9 @@ function saveChatSummary(runId, name, text){
 var raw = String(text || "");
 var truncated = raw.length > CHATSUM_MAX;
 var t = truncated ? raw.slice(0, CHATSUM_MAX) : raw;
-try { localStorage.setItem(sumKey(runId, name), t); } catch(e){ console.warn('[fusheng]', e && e.message || e); }
-return {saved: t, truncated: truncated, len: t.length};
+try { localStorage.setItem(sumKey(runId, name), t); }
+catch(e){ return {ok:false, saved:null, truncated:false, len:0}; }
+return {ok:true, saved: t, truncated: truncated, len: t.length};
 }
 
 /* 借鉴清单 Tier2 #10: 永久记忆 (Talkie permanent memory)。event3 条目 perm 标记:
@@ -912,7 +926,7 @@ if(e && e.perm && !ids[e.id]){ ids[e.id] = 1; n++; }
 return n;
 }
 function setEventPerm(runId, name, id, perm){
-var st = get(runId, name);
+var st = mutableState(runId, name);
 if(!st || !st.event3) return false;
 var apexW = leanmemOn() && (typeof RP_APEX !== "undefined") && RP_APEX.on();
 var latest = apexW ? RP_APEX.latestOf(st.event3) : st.event3;
@@ -936,8 +950,7 @@ st.event3.push(RP_APEX.appendVersion(st.event3, "e3", hit.id, base, false));
 }else{
 hit.perm = !!perm; hit.updatedAt = Date.now();
 }
-save(runId, name, st);
-return true;
+return save(runId, name, st, true);
 }
 /* 置顶事实 (2026-11-25 借鉴 Tipsy pinned memory): profile3 的 fact 条目
  * 此前只有事件能设永久、短期能置顶, 事实缺抓手。置顶事实在 renderBudgeted
@@ -946,7 +959,7 @@ return true;
 var FACT_PIN_MAX = 12;
 function factPinLimitMsg(){ return "置顶事实已达上限（" + FACT_PIN_MAX + " 条），先取消一条再置顶"; }
 function setFactPin(runId, name, id, pin){
-var st = get(runId, name);
+var st = mutableState(runId, name);
 if(!st || !st.profile3) return false;
 var cur = _latestEntry(st, "profile3", id);
 if(!cur || cur.void || !cur.fact) return false;
@@ -966,8 +979,7 @@ arr.push(RP_APEX.appendVersion(arr, "p3", cur.id, payload, false));
 for(var i = 0; i < arr.length; i++) if(arr[i] && arr[i].id == id){ arr[i].pin = !!pin; arr[i].updatedAt = Date.now(); break; }
 }
 st.profile3 = arr;
-save(runId, name, st);
-return true;
+return save(runId, name, st, true);
 }
 /* 事件剪枝: 永久条目优先保留, 其余按新→旧填满 EVENT3_MAX (apex 路径保留被选 id 的全部版本) */
 function pruneEvents(arr, max){
@@ -1157,7 +1169,7 @@ var st = get(runId, name) || {};
 var lean = leanmemOn();
 if(lean) st = migrate3(runId, name, st); // 幂等迁移: 老 short/long 进三库, 不丢水位
 var apex = lean && (typeof RP_APEX !== "undefined") && RP_APEX.on();
-if(apex){ var _ae = RP_APEX.ensure(st); st = _ae.st; if(_ae.changed) save(runId, name, st); }
+if(apex){ var _ae = RP_APEX.ensure(st); st = _ae.st; }
 /* APEX-MEM: 展示默认只看最新版 (旧版本保留在版本链里, 事件簿可展开查看) */
 var P3 = apex ? RP_APEX.latestOf(st.profile3) : (st.profile3 || []);
 var E3 = apex ? RP_APEX.latestOf(st.event3) : (st.event3 || []);
@@ -1690,11 +1702,15 @@ return {text: lines.join("\n"), lastIncluded: last};
 
 async function maybeAnalyzeOnce(runId, name, history, cfg, callChat, cardHint, force){
 if(collectPaused() && !force) return {analyzed: false, paused: true};
-var st = get(runId, name);
+var st, baseline;
+try {
+baseline = localStorage.getItem(memKey(runId, name));
+st = readForUpdate(runId, name);
+} catch(e){ return {analyzed:false, readFailed:true}; }
 var lean = leanmemOn();
-if(lean) st = migrate3(runId, name, st); // 幂等迁移, 先保证三库存在; 不丢水位
+if(lean && (!st || !st.migrated3)) st = seedStores(st || {});
 if(lean && (typeof RP_APEX !== "undefined") && RP_APEX.on()){
-var _ae2 = RP_APEX.ensure(st); st = _ae2.st; if(_ae2.changed) save(runId, name, st);
+var _ae2 = RP_APEX.ensure(st); st = _ae2.st;
 }
 var upId = (st && st.up_to_msg_id) || null;
 var idx = 0;
@@ -1725,13 +1741,22 @@ raw = await callChat(sumCfg, [
 {role: "user", content: lean ? buildAnalysisPrompt3(name, cardHint, st, newMsgs, history) : buildAnalysisPrompt(name, cardHint, st, newMsgs)},
 ], 0.3);
 } catch(e){ setMemStatus(runId, name, "fail"); return {analyzed: false};} // 失败: 不打断, 下次重试
+/* A review or manual edit owns the newer snapshot. Retry on the next cycle,
+ * without advancing the old watermark or publishing stale candidates. */
+try {
+readForUpdate(runId, name);
+if(localStorage.getItem(memKey(runId, name)) !== baseline){
+setMemStatus(runId, name, "fail");
+return {analyzed:false, stale:true};
+}
+} catch(e){ setMemStatus(runId, name, "fail"); return {analyzed:false, readFailed:true}; }
 var citationEvidence = {sources: history.slice(idx, lastIncluded + 1)};
 var next = lean ? parseState3(raw, st, msgRange, citationEvidence) : parseState(raw, st);
 if(!next){ setMemStatus(runId, name, "fail"); return {analyzed: false}; }
 /* 水位只到实际读完的最后一条; 剩余消息下次周期继续, 不会漏读也不会谎报已读。 */
 next.up_to = lastIncluded + 1;
 next.up_to_msg_id = msgIdOf(history[lastIncluded]) || upId || null;
-if(!save(runId, name, next)){
+if(!save(runId, name, next, true)){
 setMemStatus(runId, name, "fail");
 return {analyzed: false, saveFailed: true};
 }
@@ -1741,26 +1766,25 @@ return {analyzed: true};
 
 /* 置顶/取消置顶一条记忆 (按 id, 宽松比较) */
 function togglePin(runId, name, id){
-var st = get(runId, name);
+var st = mutableState(runId, name);
 if(!st || !st.short) return null;
 var cur = null;
 st.short.forEach(function(m){ if(m.id == id){ m.pin = !m.pin; cur = !!m.pin; } });
-if(cur !== null) save(runId, name, st);
+if(cur !== null && !save(runId, name, st, true)) return null;
 return cur;
 }
 /* 删除一条记忆 */
 function delItem(runId, name, id){
-var st = get(runId, name);
+var st = mutableState(runId, name);
 if(!st || !st.short) return false;
 var n0 = st.short.length;
 st.short = st.short.filter(function(m){ return m.id != id; });
 if(st.short.length === n0) return false;
-save(runId, name, st);
-return true;
+return save(runId, name, st, true);
 }
 /* v36: 编辑一条自动记忆（事实/看法/时间）。P0 要求事件簿条目可编辑，之前只有删除。 */
 function editItem(runId, name, id, opt){
-var st = get(runId, name);
+var st = mutableState(runId, name);
 if(!st || !st.short) return {ok: false, err: "none"};
 var cur = null;
 st.short.forEach(function(m){ if(m && m.id == id) cur = m; });
@@ -1771,15 +1795,17 @@ cur.fact = fact;
 if(opt && opt.view !== undefined) cur.view = String(opt.view).trim().slice(0, 200);
 if(opt && opt.time !== undefined) cur.time = String(opt.time).trim().slice(0, 40);
 cur.updatedAt = Date.now();
-save(runId, name, st);
+if(!save(runId, name, st, true)) return {ok:false, err:"save"};
 return {ok: true};
 }
 
 /* 第 4 项 Facts 手动区: 增/改/删 (自动区由 maybeAnalyze 写入)。总量 FACTS_MAX_CHARS 字, 超限返回 over。 */
 function _apexW(){ return (typeof RP_APEX !== "undefined") && RP_APEX.on(); }
 function addFact(runId, name, opt){
-var st = get(runId, name);
-if(leanmemOn()) st = migrate3(runId, name, st);
+var st;
+try { st = readForUpdate(runId, name); } catch(e){ return {ok:false, err:"read"}; }
+st = st || {};
+if(leanmemOn() && !st.migrated3) seedStores(st);
 var text = String((opt && opt.text) || "").trim().slice(0, 120);
 if(!text) return {ok: false, err: "empty"};
 var cat = FACT_CATS.indexOf(opt && opt.cat) >= 0 ? opt.cat : "其他";
@@ -1791,11 +1817,11 @@ if(_apexW()) p3.push(RP_APEX.appendVersion(p3, "p3", nid,
 else p3.push({id: nid, text: text, cat: cat, fact: true, auto: false, updatedAt: Date.now()});
 p3 = _apexW() ? RP_APEX.capLogical(p3, PROFILE3_MAX) : p3.slice(-PROFILE3_MAX);
 st.profile3 = p3;
-save(runId, name, st);
+if(!save(runId, name, st, true)) return {ok:false, err:"save"};
 return {ok: true, id: nid};
 }
 function editFact(runId, name, id, opt){
-var st = get(runId, name);
+var st = mutableState(runId, name);
 if(!st || !st.profile3) return {ok: false, err: "none"};
 var list = _apexW() ? RP_APEX.latestOf(st.profile3) : st.profile3;
 var cur = null, i;
@@ -1812,11 +1838,11 @@ if(_apexW()) p3.push(RP_APEX.appendVersion(p3, "p3", cur.id,
 else for(i = 0; i < p3.length; i++) if(p3[i] && p3[i].id == id){
 p3[i].text = text; p3[i].cat = cat; p3[i].updatedAt = Date.now(); break; }
 st.profile3 = p3;
-save(runId, name, st);
+if(!save(runId, name, st, true)) return {ok:false, err:"save"};
 return {ok: true};
 }
 function delFact(runId, name, id){
-var st = get(runId, name);
+var st = mutableState(runId, name);
 if(!st || !st.profile3) return false;
 if(_apexW()){
 /* 口径统一（2026-11-24）：APEX 开时删除 = 追加作废版本，历史留痕，
@@ -1828,8 +1854,7 @@ return voidStoreEntry(runId, name, "profile3", id);
 var n0 = st.profile3.length;
 st.profile3 = st.profile3.filter(function(p){ return !(p && p.id == id && p.fact); });
 if(st.profile3.length === n0) return false;
-save(runId, name, st);
-return true;
+return save(runId, name, st, true);
 }
 
 /* 三库条目编辑/作废（2026-11-24 用户拍板补齐）：画像库稳定事实 / 事件库 / 记录库。
@@ -1856,7 +1881,7 @@ function restoreEvent(runId, name, id){
 return _setEventReplacement(runId, name, id, null, true);
 }
 function _setEventReplacement(runId, name, id, replacementId, restoring){
-var current = get(runId, name);
+var current = mutableState(runId, name);
 if(!current || !current.event3) return {ok: false, err: "none"};
 var st = JSON.parse(JSON.stringify(current)), cur = _latestEntry(st, "event3", id);
 if(!cur || cur.void) return {ok: false, err: "none"};
@@ -1871,12 +1896,12 @@ payload.supersededBy = restoring ? null : target.id;
 payload.updatedAt = Date.now();
 if(_apexW()) st.event3.push(RP_APEX.appendVersion(st.event3, "e3", cur.id, payload, false));
 else Object.keys(payload).forEach(function(k){ cur[k] = payload[k]; });
-if(!save(runId, name, st)) return {ok: false, err: "save"};
+if(!save(runId, name, st, true)) return {ok: false, err: "save"};
 return {ok: true};
 }
 function editStoreEntry(runId, name, store, id, opt){
 if(!STORE_PREFIX[store]) return {ok: false, err: "store"};
-var st = get(runId, name);
+var st = mutableState(runId, name);
 if(!st || !st[store]) return {ok: false, err: "none"};
 var cur = _latestEntry(st, store, id);
 if(!cur || cur.void) return {ok: false, err: "none"};
@@ -1902,12 +1927,12 @@ var arr = st[store].slice();
 if(_apexW()) arr.push(RP_APEX.appendVersion(arr, STORE_PREFIX[store], cur.id, payload, false));
 else for(var i = 0; i < arr.length; i++) if(arr[i] && arr[i].id == id){ for(var k2 in payload) arr[i][k2] = payload[k2]; break; }
 st[store] = arr;
-save(runId, name, st);
+if(!save(runId, name, st, true)) return {ok:false, err:"save"};
 return {ok: true};
 }
 function voidStoreEntry(runId, name, store, id){
 if(!STORE_PREFIX[store]) return false;
-var st = get(runId, name);
+var st = mutableState(runId, name);
 if(!st || !st[store]) return false;
 var cur = _latestEntry(st, store, id);
 if(!cur || cur.void) return false;
@@ -1920,8 +1945,7 @@ arr.push(RP_APEX.appendVersion(arr, STORE_PREFIX[store], cur.id, payload, false)
 arr = arr.filter(function(e){ return !(e && e.id == id); });
 }
 st[store] = arr;
-save(runId, name, st);
-return true;
+return save(runId, name, st, true);
 }
 
 /* P1-8: 长期记忆库用量统计 {events, pinned, shortN, longN, shortMax, pinMax} */

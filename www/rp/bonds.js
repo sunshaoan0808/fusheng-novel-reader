@@ -12,18 +12,24 @@ var RP_BONDS = (function () {
 
   var KEY = "nd_bonds_v1";
   function load() { try { var v = JSON.parse(localStorage.getItem(KEY) || "{}"); return (v && typeof v === "object") ? v : {}; } catch (e) { return {}; } }
-  function save(o) { try { localStorage.setItem(KEY, JSON.stringify(o)); } catch (e) { console.warn('[fusheng]', e && e.message || e); } }
+  function loadStrict() {
+    var raw = localStorage.getItem(KEY);
+    var all = raw == null ? {} : JSON.parse(raw);
+    if(!all || typeof all !== "object" || Array.isArray(all)) throw new Error("invalid bonds snapshot");
+    return all;
+  }
+  function save(o) { try { localStorage.setItem(KEY, JSON.stringify(o)); return true; } catch (e) { return false; } }
 
   function add(runId, a, b, kind, text) {
     if (!runId || !a || !b || a === b) return false;
-    var all = load();
+    var all;
+    try { all = loadStrict(); } catch(e){ return false; }
     var list = all[runId] || (all[runId] = []);
     var dup = list.some(function (e) { return e.a === a && e.b === b && e.kind === kind && e.text === text; });
     if (dup) return false;
     list.push({ a: a, b: b, kind: kind, text: String(text || "").slice(0, 60), ts: Date.now() });
     if (list.length > 200) list.splice(0, list.length - 200);
-    save(all);
-    return true;
+    return save(all);
   }
   function forPair(runId, a, b) {
     return (load()[runId] || []).filter(function (e) { return (e.a === a && e.b === b) || (e.a === b && e.b === a); });
@@ -49,20 +55,36 @@ var RP_BONDS = (function () {
   /* o: {key, day, names, present, apply(name, delta)}；day 为故事内日序数 */
   function decayTick(o) {
     if (!o || typeof o.day !== "number" || !isFinite(o.day) || typeof o.apply !== "function") return [];
-    var all = load();
+    var all;
+    try { all = loadStrict(); } catch(e){ return []; }
     var meta = all.__meta || (all.__meta = {});
     var last = meta[o.key];
-    meta[o.key] = o.day;
-    save(all);
-    if (typeof last !== "number" || o.day <= last) return [];
-    var amt = -Math.min(3, o.day - last);
-    var present = {};
-    (o.present || []).forEach(function (n) { present[n] = 1; });
-    var applied = [];
-    (o.names || []).forEach(function (n) {
-      if (present[n]) return;
-      try { o.apply(n, amt); applied.push({ name: n, delta: amt }); } catch (e) { console.warn('[fusheng]', e && e.message || e); }
+    if(typeof last !== "number") { meta[o.key] = o.day; save(all); return []; }
+    var pending = all.__decayPending || (all.__decayPending = {});
+    var job = pending[o.key];
+    if(!job){
+      if(o.day <= last) return [];
+      var present = {};
+      (o.present || []).forEach(function(n){ present[n] = true; });
+      job = {from:last, to:o.day, names:(o.names || []).filter(function(n){return !present[n];})};
+      pending[o.key] = job;
+      /* Freeze the interval and targets before any external mutation. */
+      if(!save(all)) return [];
+    }
+    var amt = -Math.min(3, job.to - job.from), applied = [], complete = true;
+    job.names.forEach(function(n){
+      var id = JSON.stringify(["decay",o.key,job.from,job.to,n]);
+      try {
+        var result = o.apply(n, amt, id);
+        if(!result || result.ok !== true){ complete = false; return; }
+        if(result.delta) applied.push({name:n, delta:result.delta});
+      } catch(e){ complete = false; }
     });
+    if(complete){
+      meta[o.key] = job.to;
+      delete pending[o.key];
+      save(all);
+    }
     return applied;
   }
 

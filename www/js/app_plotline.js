@@ -1717,7 +1717,7 @@ try{
               RP_BONDS.decayTick({ key: k, day: _day,
                 names: RP_PLOTRUN.charNames ? RP_PLOTRUN.charNames(_st2.runId) : [],
                 present: ((_wst.present || []).concat(_actors2)),
-                apply: function(_n, _d){ try{ RP_WIRING.applyFavorDelta(_st2.runId, _n, _d, {}); }catch(e){ console.warn('[fusheng]', e && e.message || e); } } });
+                apply: function(_n, _d, _id){ try{ return RP_WIRING.applyFavorDelta(_st2.runId, _n, _d, {operationId:_id}); }catch(e){ console.warn('[fusheng]', e && e.message || e); return {ok:false}; } } });
             }
           }
           }

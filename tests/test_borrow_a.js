@@ -301,7 +301,7 @@ t("字符串 profile 条目仍兼容", relSt.profile3[1].text === "喜欢吃甜�
   };
   try { failAnalysis = await RP_MEM.maybeAnalyze("p0-savefail", "甲", hist, {}, async ()=>fakeJSON, ""); }
   finally { localStorage.setItem = normalSet; }
-  t("P0-3: 重试仍失败只写两次", failAttempts === 2);
+  t("P0-3: 分析严格提交失败不瘦身覆盖旧数据", failAttempts === 1);
   t("P0-3: 最终失败对调用方可见", failAnalysis.analyzed === false && failAnalysis.saveFailed === true
     && RP_MEM.getMemStatus("p0-savefail", "甲").state === "fail");
   let directAttempts = 0, directResult;

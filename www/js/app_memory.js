@@ -14,6 +14,7 @@ let __albScrollPos = 0;
  * 长 await(retryMemAnalyze/小说生成)完成后只在令牌仍是发起时页面才重渲，
  * 不再把用户劫持回事件簿/工坊、不冲掉正在编辑的表单。 */
 let __memPage = "";
+let __albumGeneration = 0;
 window.openAlbum = (runId, name, back)=>{
 ALBUM = {runId:runId, name:name, back:(typeof back==="function"?back:null)};
 /* P10 修复(polish/memory-qwen): 上一册的事件分型筛选(ALBUM_KIND)曾泄漏到新角色,
@@ -24,6 +25,7 @@ if(window.__scrollKeepReset) window.__scrollKeepReset();
 renderAlbum();
 };
 function albumBack(){
+__albumGeneration++;
 __albShownKey = ""; __albScrollPos = 0; __memPage = "";
 if(ALBUM.back) ALBUM.back();
 else showChat();
@@ -124,6 +126,7 @@ window.albumReview = (ids,decision)=>{
   renderAlbum();
 };
 function renderAlbum(){
+__albumGeneration++;
 const runId = ALBUM.runId, nm = ALBUM.name;
 /* 滚动保持：本页内动作（置顶/永久/删除/筛选）都走全量重渲，旧版结尾无条件
    scrollTo(0,0)，点列表深处一条就被弹回页首（真机实报）。同簿重渲保留位置：
@@ -299,14 +302,24 @@ if(ms.pinned === ms.pinMax)
 rpToast(`置顶记忆已达 ${ms.pinMax} 条, 建议整理不重要的置顶。\n（只是提醒, 不会禁止继续置顶）`);
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
+function albumDeleteContext(){
+return {runId:ALBUM.runId, name:ALBUM.name, page:__memPage, generation:__albumGeneration,
+snapshot:JSON.stringify(RP_MEM.get(ALBUM.runId, ALBUM.name))};
+}
+function albumDeleteCurrent(c){
+return c.runId === ALBUM.runId && c.name === ALBUM.name && c.page === __memPage &&
+c.generation === __albumGeneration && c.snapshot === JSON.stringify(RP_MEM.get(c.runId,c.name));
+}
 window.memPin = (id)=>{
 const cur = RP_MEM.togglePin(ALBUM.runId, ALBUM.name, id);
 if(cur) pinNudge(ALBUM.runId, ALBUM.name);
 renderAlbum();
 };
 window.memDel = async (id)=>{
+const c = albumDeleteContext();
 if(!(await uiConfirm("删除记忆", "删除这条记忆？", "删除"))) return;
-RP_MEM.delItem(ALBUM.runId, ALBUM.name, id);
+if(!albumDeleteCurrent(c)) return;
+if(!RP_MEM.delItem(c.runId, c.name, id)){ rpToast("删除失败，未保存，请重试。"); return; }
 renderAlbum();
 };
 /* v36: 自动记忆条目编辑（P0 事件簿"查看/编辑/删除"补齐编辑入口） */
@@ -421,8 +434,10 @@ rpToast("Fact saved successfully · 事实已保存");
 renderAlbum();
 };
 window.factDel = async (fid)=>{
+const c = albumDeleteContext();
 if(!(await uiConfirm("删除事实", "确定删除这条事实吗？此操作不可撤销。", "删除"))) return;
-RP_MEM.delFact(ALBUM.runId, ALBUM.name, fid);
+if(!albumDeleteCurrent(c)) return;
+if(!RP_MEM.delFact(c.runId, c.name, fid)){ rpToast("删除失败，未保存，请重试。"); return; }
 renderAlbum();
 };
 /* 三库条目编辑/作废（2026-11-24）：画像稳定事实/事件/记录。编辑与作废都走
@@ -482,8 +497,10 @@ if(!r.ok){ rpToast(r.err === "empty" ? "内容不能为空。" : "保存失败�
 renderAlbum();
 };
 window.storeDel = async (store, id)=>{
+const c = albumDeleteContext();
 if(!(await uiConfirm(store === "record3" ? "作废记录" : "删除记录", store === "record3" ? "作废这条记录？作废后不会再被想起，历史版本仍可查。" : "删除这条？当前列表移除，历史版本仍可查。", store === "record3" ? "作废" : "删除"))) return;
-RP_MEM.voidStoreEntry(ALBUM.runId, ALBUM.name, store, id);
+if(!albumDeleteCurrent(c)) return;
+if(!RP_MEM.voidStoreEntry(c.runId, c.name, store, id)){ rpToast("删除失败，未保存，请重试。"); return; }
 renderAlbum();
 };
 /* ============ 记忆转小说 (对标猫箱记忆转小说: 记忆事件 → 小说体阅读) ============ */

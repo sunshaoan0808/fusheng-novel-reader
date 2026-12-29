@@ -27,6 +27,13 @@ var RP_WIRING = (function () {
       localStorage.setItem(key, JSON.stringify(val));
     } catch (e) { console.warn('[fusheng]', e && e.message || e); }
   }
+  function loadStrict(key) {
+    var raw = localStorage.getItem(key);
+    if(raw == null) return {};
+    var all = JSON.parse(raw);
+    if(!all || typeof all !== "object" || Array.isArray(all)) throw new Error("invalid snapshot");
+    return all;
+  }
   var lastStageFocus = null;
   function escHtml(s) {
     return String(s == null ? "" : s)
@@ -84,7 +91,9 @@ var RP_WIRING = (function () {
     if (!ledgers.has(key)) {
       var led = RP_ADJ.createLedger();
       var all = loadJSON(ADJ_STORAGE_KEY, {});
-      if (all && all[key]) { try { led.restore(all[key]); } catch (e) { console.warn('[fusheng]', e && e.message || e); } }
+      var favor = loadJSON(FAVOR_STORAGE_KEY, {});
+      var saved = favor[key] && favor[key].__ledger || all[key];
+      if (saved) { try { led.restore(saved); } catch (e) { console.warn('[fusheng]', e && e.message || e); } }
       ledgers.set(key, led);
     }
     return ledgers.get(key);
@@ -95,6 +104,7 @@ var RP_WIRING = (function () {
     var all = loadJSON(ADJ_STORAGE_KEY, {});
     all[key] = led.snapshot();
     saveJSON(ADJ_STORAGE_KEY, all);
+    if(favorEngines.has(key)) persistFavor(key);
   }
   function favorEngineFor(key) {
     if (!favorEngines.has(key)) {
@@ -108,9 +118,16 @@ var RP_WIRING = (function () {
     return favorEngines.get(key);
   }
   function persistFavor(key) {
-    var all = loadJSON(FAVOR_STORAGE_KEY, {});
-    all[key] = favorEngines.get(key).snapshot();
-    saveJSON(FAVOR_STORAGE_KEY, all);
+    try {
+      var all = loadStrict(FAVOR_STORAGE_KEY), old = all[key] || {};
+      var snap = favorEngines.get(key).snapshot();
+      if(old.__operations) snap.__operations = old.__operations;
+      if(ledgers.has(key)) snap.__ledger = ledgers.get(key).snapshot();
+      else if(old.__ledger) snap.__ledger = old.__ledger;
+      all[key] = snap;
+      localStorage.setItem(FAVOR_STORAGE_KEY, JSON.stringify(all));
+      return true;
+    } catch(e){ return false; }
   }
 
   var sceneMgr = createSceneManager ? createSceneManager() : null;
@@ -657,23 +674,36 @@ var RP_WIRING = (function () {
       if (!createFavorEngine || !name || !delta) return null;
       opts = opts || {};
       var key = (runId || "") + "|" + (name || "");
-      var engine = favorEngineFor(key);
-      var before = engine.favorOf(name);
+      var engine = favorEngineFor(key), all;
+      try { all = loadStrict(FAVOR_STORAGE_KEY); } catch(e){ return {ok:false, delta:0}; }
+      var saved = all[key] || {}, operations = saved.__operations || {};
+      if(opts.operationId && operations[opts.operationId]){
+        return {ok:true, duplicate:true, delta:0, total:engine.favorOf(name)};
+      }
+      var beforeSnapshot = engine.snapshot(), before = engine.favorOf(name);
+      var led = RP_ADJ ? ledgerFor(key) : null, ledgerBefore = led && led.snapshot();
       var applied = delta;
-      if (RP_ADJ) {
-        var led = ledgerFor(key);
+      if (led) {
         var pr = led.propose({ name: name, current: before, delta: delta,
           source: "event", milestone: !!opts.milestone });
         applied = pr.delta;
-        persistLedger(key);
       }
-      if (!applied) return { delta: 0, total: before };
       var patch = {};
       patch[name + "好感"] = (applied > 0 ? "+" : "") + applied;
-      var res = engine.applyStatus(patch, {});
-      if (res.changes && res.changes.length) persistFavor(key);
+      var res = applied ? engine.applyStatus(patch, {}) : {changes:[]};
       var ch = (res.changes || [])[0];
-      return ch ? {delta: ch.delta, total: ch.total} : {delta: 0, total: before};
+      var snap = engine.snapshot();
+      snap.__operations = operations;
+      if(opts.operationId) operations[opts.operationId] = true;
+      if(led) snap.__ledger = led.snapshot();
+      all[key] = snap;
+      try { localStorage.setItem(FAVOR_STORAGE_KEY, JSON.stringify(all)); }
+      catch(e){
+        engine.reset(); engine.restore(beforeSnapshot);
+        if(led) led.restore(ledgerBefore);
+        return {ok:false, delta:0, total:before};
+      }
+      return {ok:true, delta:ch ? ch.delta : 0, total:ch ? ch.total : before};
     },
     /* 手动设定好感绝对值（2026-12-02 #4 行囊页手改）：与 applyFavorDelta 同通道落盘 */
     setFavor: function (runId, name, value) {
@@ -684,8 +714,11 @@ var RP_WIRING = (function () {
       var engine = favorEngineFor(key);
       var patch = {};
       patch[name + "好感"] = String(Math.max(0, Math.min(100, v)));
+      var beforeSnapshot = engine.snapshot();
       var res = engine.applyStatus(patch, {});
-      if (res.changes && res.changes.length) persistFavor(key);
+      if (res.changes && res.changes.length && !persistFavor(key)) {
+        engine.reset(); engine.restore(beforeSnapshot); return null;
+      }
       return engine.favorOf(name);
     },
     /* 选项卡点选（app.js pickOption 调用）：把卡面选项登记进生命周期并结算点选 */
