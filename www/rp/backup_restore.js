@@ -502,7 +502,13 @@ function _selectPayload(unpacked, opts, notes){
 }
 
 /* ---------- 恢复前快照 ---------- */
-function snapshotName(ms){ return SNAPSHOT_PREFIX + stampOf(ms) + ".fusheng.zip"; }
+/* Counter separates restores even under a fixed clock; a per-load nonce also
+ * reduces collisions across WebView reloads and older bridges that overwrite. */
+var snapshotNonce = Math.random().toString(36).slice(2) || "0";
+var snapshotSeq = 0;
+function snapshotName(ms){
+  return SNAPSHOT_PREFIX + stampOf(ms) + "-" + snapshotNonce + "-" + (++snapshotSeq).toString(36) + ".fusheng.zip";
+}
 function _snapshot(ctx, sel, opts, st){
   var now = opts.now != null ? opts.now : _now();
   var name = opts.snapshotName || snapshotName(now);
@@ -535,10 +541,11 @@ function _snapshot(ctx, sel, opts, st){
       if(!ctx.bridge || typeof ctx.bridge.write !== "function")
         throw fail("没有原生备份桥，无法写恢复前快照（浏览器预览不支持）。", "no-bridge");
       return Promise.resolve(ctx.bridge.write(name, bytes)).then(function(w){
-        return Promise.resolve(ctx.bridge.read(name)).then(function(back){
-          if(!back || !back.length) throw fail("恢复前快照读回为空：" + name, "snapshot");
+        var actualName = (w && w.name) || name;
+        return Promise.resolve(ctx.bridge.read(actualName)).then(function(back){
+          if(!back || !back.length) throw fail("恢复前快照读回为空：" + actualName, "snapshot");
           return Promise.resolve(ctx.pkg.verifyBackup(back)).then(function(v){
-            return { name: (w && w.name) || name, bytes: back.length, verified: true,
+            return { name: actualName, bytes: back.length, verified: true,
               skipped: false, scoped: sel.scope !== "full", manifest: v.manifest };
           });
         });
