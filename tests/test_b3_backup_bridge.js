@@ -183,6 +183,27 @@ function makeEnv() {
   env.mode.writeErr = null;
   t("原生 io 错误码透传", werr.code === "io" && /磁盘已满/.test(werr.msg));
 
+  /* 原生桥分配实际名；请求名可能已指向某个旧 rollback。 */
+  const sameName = "pre-restore-shared.fusheng.zip";
+  const allocated = "pre-restore-shared-other.fusheng.zip";
+  const first = new Uint8Array([1, 2, 3]);
+  const second = new Uint8Array([9, 8]);
+  await B.write(sameName, first);
+  const originalWrite = env.A.ndBackupWrite;
+  env.A.ndBackupWrite = (name, b64) => originalWrite(env.files.has(name) ? allocated : name, b64);
+  const wrConflict = await B.write(sameName, second);
+  t("同名写入返回桥分配的实际名", wrConflict.name === allocated && wrConflict.size === second.length);
+  t("同名写入后旧快照字节不变，新快照可按实际名读取", sameBytes(await B.read(sameName), first)
+    && sameBytes(await B.read(allocated), second));
+  env.mode.writeErr = "磁盘已满";
+  const conflictError = await errInfo(() => B.write(sameName, new Uint8Array([4])));
+  env.mode.writeErr = null;
+  t("冲突写失败透传 io，且已有两份快照都还可读", conflictError.code === "io"
+    && sameBytes(await B.read(sameName), first) && sameBytes(await B.read(allocated), second));
+  env.A.ndBackupWrite = () => J({ ok: true, name: "../wrong.zip", size: 2 });
+  t("写入返回的实际名也必须可安全读回", (await errInfo(() => B.write(sameName, second))).code === "bad_name");
+  env.A.ndBackupWrite = originalWrite;
+
   /* ===== 4. base64 分块工具 ===== */
   const raw = new Uint8Array(0x2000 * 2 + 3);
   for (let i = 0; i < raw.length; i++) raw[i] = i & 0xff;

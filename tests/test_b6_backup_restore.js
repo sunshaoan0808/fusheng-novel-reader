@@ -109,6 +109,50 @@ const read = (st, k) => { const v = st.getItem(k); return v == null ? null : JSO
   t("A13 快照本身可恢复且是恢复前内容", rSnap.ok === true && snapSt.getItem("nd_theme_v1") === "light");
   t("A14 快照只含恢复前已有键（不带入源包聊天）", snapSt.getItem("nd_chat_run_a") === null && snapSt.getItem("nd_custom_chars") === null);
 
+  /* C：固定同一秒，VM 里模拟旧桥同名覆盖；三个旧 rollback 都必须保有自己的 before。 */
+  const vm = require("node:vm");
+  const isolated = { module: { exports: {} } };
+  vm.runInNewContext(fs.readFileSync(path.join(ROOT, WWW, "rp/backup_restore.js"), "utf8"), isolated,
+    { filename: "backup_restore.js" });
+  const vmRestore = isolated.module.exports.restore;
+  const repeatedDst = mkStorage({});
+  const repeatedBr = mkBridge();
+  const repeatedSrc = await packFrom({ nd_theme_v1: "source" }, {});
+  const repeated = [];
+  for (const before of ["before-A", "before-B", "before-C"]) {
+    repeatedDst.setItem("nd_theme_v1", before);
+    const result = await vmRestore(repeatedSrc, { storage: repeatedDst, bridge: repeatedBr, b1: B1, pkg: B2, now: NOW });
+    t("C 恢复成功且快照已读回校验 " + before, result.ok && result.snapshot.verified
+      && repeatedDst.getItem("nd_theme_v1") === "source");
+    repeated.push({ before, result });
+  }
+  t("C 同秒三次返回不同快照名，桥中也确有三份", new Set(repeated.map(x => x.result.snapshot.name)).size === 3
+    && repeatedBr._files.size === 3);
+  for (const { before, result } of repeated) {
+    const snap = await repeatedBr.read(result.snapshot.name);
+    t("C 快照可独立 verify " + before, !!snap && (await B2.verifyBackup(snap)).ok);
+    const rb = await result.rollback();
+    const actual = repeatedDst.getItem("nd_theme_v1");
+    t("C 旧 rollback 回到 " + before + "（实际 " + actual + "）", rb.ok && actual === before);
+  }
+
+  /* 桥分配新名时，读回不能误校验请求名下原有的有效 ZIP。 */
+  const renamedBr = mkBridge();
+  const requested = "pre-restore-conflict.fusheng.zip";
+  const actualName = "pre-restore-conflict-new.fusheng.zip";
+  const originalWrite = renamedBr.write;
+  await originalWrite(requested, repeatedSrc);
+  renamedBr.write = (_name, data) => originalWrite(actualName, data);
+  const reads = [];
+  const originalRead = renamedBr.read;
+  renamedBr.read = name => { reads.push(name); return originalRead(name); };
+  const renamedDst = mkStorage({ nd_theme_v1: "before-renamed" });
+  const renamedRestore = await vmRestore(repeatedSrc, { storage: renamedDst, bridge: renamedBr, b1: B1, pkg: B2,
+    now: NOW, snapshotName: requested });
+  t("C 读回校验只按桥返回的新名", renamedRestore.ok && renamedRestore.snapshot.name === actualName && J(reads) === J([actualName]));
+  t("C 改名快照的 rollback 指向正确的旧值", (await renamedRestore.rollback()).ok
+    && renamedDst.getItem("nd_theme_v1") === "before-renamed");
+
   /* R1：恢复前快照必须保护本机 Key 与角色 soul，即便来包未包含它们。 */
   const protectedCard = { id: "pc", name: "本机角色", extensions: { soul: { private: "本机私密" } }, persona: "本机人设" };
   const protectedCfg = { base: "https://local.example", key: "sk-LOCAL", model: "local" };

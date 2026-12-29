@@ -237,7 +237,7 @@ public class MainActivity extends Activity {
             if (name.length() >= 2 && name.charAt(1) == ':'
                     && ((name.charAt(0) >= 'A' && name.charAt(0) <= 'Z')
                         || (name.charAt(0) >= 'a' && name.charAt(0) <= 'z'))) return false;
-            String[] segs = name.split("[/\\]");
+            String[] segs = name.replace('\\', '/').split("/");
             for (String seg : segs) {
                 if (seg.equals("..")) return false;
             }
@@ -1054,24 +1054,48 @@ public class MainActivity extends Activity {
             if(f == null) return ndErrJson("bad_name", "文件名不合法");
             if(base64 == null) return ndErrJson("bad_arg", "缺少内容");
             if((long)base64.length() > ND_BACKUP_MAX * 4 / 3) return ndErrJson("too_large", "内容过大");
+            File tmp = null;
             try{
                 byte[] data = Base64.decode(base64, Base64.DEFAULT);
-                File tmp = ndResolveInDir(ndBackupDir(), f.getName() + ".tmp");
-                if(tmp == null) return ndErrJson("bad_name", "文件名不合法");
-                FileOutputStream os = new FileOutputStream(tmp);
-                os.write(data);
-                os.getFD().sync();
-                os.close();
-                if(f.exists() && !f.delete()){ tmp.delete(); return ndErrJson("io", "无法覆盖旧备份"); }
-                if(!tmp.renameTo(f)){ tmp.delete(); return ndErrJson("io", "改名失败"); }
-                org.json.JSONObject o = new org.json.JSONObject();
-                o.put("ok", true);
-                o.put("name", f.getName());
-                o.put("size", f.length());
-                return o.toString();
+                tmp = File.createTempFile("backup-", ".tmp", f.getParentFile());
+                try(FileOutputStream os = new FileOutputStream(tmp)){
+                    os.write(data);
+                    os.getFD().sync();
+                }
+                final String requested = f.getName();
+                for(int attempt = 0; attempt < 8; attempt++){
+                    org.json.JSONObject o = new org.json.JSONObject();
+                    o.put("ok", true);
+                    o.put("name", f.getName());
+                    o.put("size", data.length);
+                    String result = o.toString();
+                    try{
+                        // Publish the complete file atomically. Unlike renameTo,
+                        // link fails with EEXIST and cannot clobber a rollback point.
+                        android.system.Os.link(tmp.getPath(), f.getPath());
+                        return result;
+                    }catch(android.system.ErrnoException e){
+                        if(e.errno != android.system.OsConstants.EEXIST) throw e;
+                    }
+                    // Keep automatic backups in the exact namespace recognized by
+                    // B5 retention; a renamed auto file would never be pruned.
+                    if(requested.matches("fusheng-backup-\\d{8}-\\d{4}\\.fusheng\\.zip")) break;
+                    int dot = requested.endsWith(".fusheng.zip")
+                        ? requested.length() - ".fusheng.zip".length() : requested.lastIndexOf('.');
+                    String suffix = dot > 0 ? requested.substring(dot) : "";
+                    String token = "-" + java.util.UUID.randomUUID().toString();
+                    // A very long extension is treated as part of the stem.
+                    if(suffix.length() + token.length() >= 128){ dot = -1; suffix = ""; }
+                    int end = Math.min(dot > 0 ? dot : requested.length(), 128 - token.length() - suffix.length());
+                    f = ndBackupFile(requested.substring(0, end) + token + suffix);
+                    if(f == null) return ndErrJson("bad_name", "文件名不合法");
+                }
+                return ndErrJson("exists", "已有同名备份，未覆盖旧备份");
             }catch(Exception e){
                 android.util.Log.e("novelreader", "ndBackupWrite failed", e);
                 return ndErrJson("io", "io_error");
+            }finally{
+                if(tmp != null) tmp.delete();
             }
         }
         @JavascriptInterface

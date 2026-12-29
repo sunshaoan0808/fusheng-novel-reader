@@ -1,7 +1,7 @@
 /* 原生备份桥 JS 封装（B3b，2026-12-13）
  *
  * 真机 Android 壳（MainActivity.JsBridge）提供：
- *   ndBackupWrite(name, base64) -> JSON   {ok,name,size} | {error,message}
+ *   ndBackupWrite(name, base64) -> JSON   {ok,name,size}（冲突时 name 为未覆盖旧文件的实际新名）| {error,message}
  *   ndBackupRead(name)          -> base64 | ""（文件不存在）| {error}
  *   ndBackupList()              -> JSON   [{name,size,mtime}]
  *   ndBackupDelete(name)        -> JSON   {ok,name}
@@ -150,7 +150,9 @@ function write(name, data){
     var bytes = toBytes(data, "备份内容");
     var obj = parseBridge(a.ndBackupWrite(nm, bytesToB64(bytes)), "备份写入");
     if(!obj || obj.ok !== true) throw makeError("备份写入未确认成功", "bridge");
-    return { ok: true, name: typeof obj.name === "string" ? obj.name : nm,
+    // The native bridge can allocate a different name on collision. Return a
+    // name that read/delete will accept, not the original collision target.
+    return { ok: true, name: typeof obj.name === "string" ? checkName(obj.name) : nm,
       size: typeof obj.size === "number" ? obj.size : bytes.length };
   });
 }
