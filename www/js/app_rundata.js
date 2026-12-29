@@ -514,16 +514,9 @@ for(const m of h){ if(!m) continue; if(m.scene && m.scene.img) n++; if(m.cgImg) 
 for(const m of h){
 if(n <= 30) break;
 if(!m) continue;
-/* 摘图时若值为 blobstore ref，尽量同步删掉对应 blob（能取到 meta 才删），避免孤儿；
- * 删除失败/无 RP_IMGSTORE 不阻断摘图，消息字段仍按原逻辑删除。 */
-const dropImgRef = (v)=>{
-try{
-if(typeof RP_IMGSTORE !== "undefined" && RP_IMGSTORE && typeof RP_IMGSTORE.remove === "function"
-&& typeof RP_IMGSTORE.isRef === "function" && RP_IMGSTORE.isRef(v)) RP_IMGSTORE.remove(v);
-}catch(e){ console.warn('[fusheng]', e && e.message || e); }
-};
-if(m.scene && m.scene.img){ dropImgRef(m.scene.img); delete m.scene.img; n--; if(n <= 30) break; }
-if(m.cgImg){ dropImgRef(m.cgImg); delete m.cgImg; n--; }
+/* 去重后的引用也可能仍在图库、归档或别的消息里。这里只摘字段。 */
+if(m.scene && m.scene.img){ delete m.scene.img; n--; if(n <= 30) break; }
+if(m.cgImg){ delete m.cgImg; n--; }
 }
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 };
