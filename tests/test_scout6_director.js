@@ -59,7 +59,7 @@ const pctx={console,JSON,Math,Date,localStorage:store(),getWorldcard:()=>WC}; vm
 vm.runInContext(fs.readFileSync(WWW+"/rp/director.js","utf8"),pctx);
 vm.runInContext(fs.readFileSync(WWW+"/rp/plotbranch.js","utf8"),pctx);
 vm.runInContext(fs.readFileSync(WWW+"/rp/plotrun.js","utf8"),pctx);
-const P=pctx.RP_PLOTRUN;
+const P=pctx.RP_PLOTRUN, realDirector=pctx.RP_DIRECTOR;
 (async()=>{
   await (async()=>{
     const st=P.start("w","s1");
@@ -81,8 +81,12 @@ const P=pctx.RP_PLOTRUN;
     pctx.RP_DIRECTOR={judgeNode:async()=>({ok:false,status:"not_achieved",evidence:"",source:"assistant",reason:"未完成"})};
     r=await P.judgeAdvance(st,"n1",[{role:"user",content:"我只是问问。"}],{cfg:{base:"x",key:"k"}});
     assert.equal(r.status,"blocked"); assert.equal(r.diverged,undefined); assert.equal(st.divergenceRounds.n1,undefined);
-    pctx.RP_DIRECTOR={judgeNode:async()=>({ok:true,status:"branch",branchIntent:true,evidence:"我确认分岔。",source:"player",reason:"explicit_branch_intent"})};
-    r=await P.judgeAdvance(st,"n1",[{role:"user",content:"我确认分岔。"}],{cfg:{base:"x",key:"k"}});
+    vm.runInContext(fs.readFileSync(WWW+"/rp/narrative_ledger.js","utf8"),pctx);
+    pctx.RP_DIRECTOR=realDirector;
+    r=await P.judgeAdvance(st,"n1",[{role:"user",content:"改命"}],{cfg:{base:"x",key:"k"}});
+    assert.equal(st.severityState.byNode.n1.branch_confirmed,true);
+    if(r.ok) P.completeNode(st,st.currentNodeId,"改命");
+    assert.ok(!st.completedNodeIds.includes("n1"),"改命不能完成原正史节点");
     assert.equal(r.status,"branch"); assert.equal(r.ok,true); assert.equal(r.counted,false); assert.equal(st.branch.active,true); assert.ok(st.branch.invalidatedEventIds.indexOf("n1")>=0);
     console.log("ok - plotrun divergence ledger / aside / pullback / branch"); pass++;
   })();

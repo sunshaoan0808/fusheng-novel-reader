@@ -39,9 +39,16 @@ function verdict(over){ return Object.assign({ok:false,status:"deviated",diverge
   assert.equal(r.intervention,"none");
   assert.equal(st.narrativeLedger.events.at(-1).player_intent,"branch_confirmed");
   assert.equal(st.severityState.byNode.n1.branch_confirmed,true);
+  assert.equal(st.branch.active,true);
+  assert.ok(st.branch.invalidatedEventIds.includes('n1'));
   const branchEvents=st.narrativeLedger.events.length;
+  assert.equal((await P.judgeAdvance(st,'n1',history,{})).status,'redirected');
+  assert.equal(st.narrativeLedger.events.length,branchEvents);
+  // 旧存档可能只有确认记录、没有激活分支，此时后续偏离仍需审计但不再计分。
+  delete st.branch;
   c.RP_DIRECTOR={judgeNode:async()=>verdict()};
   r=await P.judgeAdvance(st,"n1",[{id:"u4",role:"user",content:"我没有去桥边。"}],{});
+  assert.equal(r.status,'branch_confirmed');
   assert.equal(r.intervention,"none");
   assert.equal(st.severityState.totals.n1,3,"confirmed branch does not re-count");
   assert.ok(st.narrativeLedger.events.length > branchEvents,"the player turn remains auditable");
