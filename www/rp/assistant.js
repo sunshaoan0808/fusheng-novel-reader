@@ -908,7 +908,9 @@ function wCompleteNode(args, ctx){
   var nodeId = args.nodeId || st.currentNodeId;
   if(!nodeId) return "当前幕还没有定位到具体节点。";
   var n = RP_PLOTRUN.nodeById(st.runId, nodeId);
-  RP_PLOTRUN.completeNode(st, nodeId);
+  var committed = RP_PLOTRUN.completeNode(st, nodeId);
+  if(!committed.ok) return "节点未提交，请刷新进度后重试。";
+  if(!committed.completed) return "原事件已失效，已跳转至可用剧情。";
   var p = RP_PLOTRUN.progress(RP_PLOTRUN.load(st.id) || st);
   return "节点「" + (n ? n.title : nodeId) + "」已标记完成，本幕进度 " + p.done + "/" + p.total + "。";
 }

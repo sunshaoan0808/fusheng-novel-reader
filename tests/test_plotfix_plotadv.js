@@ -34,16 +34,40 @@ const WC = {
     characters: [], coverage: {complete: false, gaps: []},
   }],
 };
-function mkCtx(){
+function mkCtx(fixture = false){
   const ctx = {console, JSON, Math, Date, localStorage: mkStore(),
     getWorldcard: id => (id === "wctest" ? WC : null)};
   vm.createContext(ctx);
   vm.runInContext(fs.readFileSync(WWW + "/rp/plotrun.js", "utf8"), ctx, {filename: "plotrun.js"});
-  return vm.runInContext("RP_PLOTRUN", ctx);
+  return fixture ? ctx : vm.runInContext("RP_PLOTRUN", ctx);
 }
 
 let pass = 0, fail = 0;
 const t = (n, c) => { c ? pass++ : (fail++, console.log("FAIL:", n)); };
+
+(async function storageFaults(){
+  const c = mkCtx(true), P = c.RP_PLOTRUN;
+  const st = P.start('wctest','stage-00'), key = 'nd_plotrun_'+st.id;
+  let events=0;
+  c.RP_RELATION_WIRE={node:()=>events++};
+  const store = c.localStorage, write=store.setItem, before=store.getItem(key);
+  store.setItem=(k,v)=>{if(k===key) throw Error('quota');write(k,v);};
+  const denied=P.completeNode(st,'e0','选择');
+  assert.strictEqual(st.currentNodeId,'e0');
+  assert.strictEqual(events,0);
+  assert.strictEqual(denied.ok,false);
+  assert.strictEqual(store.getItem(key),before);
+  const adv=await P.judgeAdvance(st,'e0',[],{});
+  assert.strictEqual(adv.ok,false);
+  assert.strictEqual(st.nodeJudgments,undefined);
+  store.setItem=write;
+  assert.strictEqual((await P.judgeAdvance(st,'e0',[],{})).ok,true);
+  assert.strictEqual(P.completeNode(st,'e0','选择').ok,true);
+  assert.strictEqual(P.completeNode(st,'e0','选择').ok,false);
+  assert.strictEqual(P.load(st.id).choices.length,1);
+  assert.strictEqual(events,1);
+  console.log('plotfix_plotadv: storage fault and retry pass');
+})().catch(e=>{console.error(e);process.exitCode=1;});
 
 /* ---------- 纯规则判定 ---------- */
 (function(){
@@ -106,4 +130,4 @@ const t = (n, c) => { c ? pass++ : (fail++, console.log("FAIL:", n)); };
 })();
 
 console.log(`plotfix_plotadv: ${pass} pass, ${fail} fail`);
-process.exit(fail ? 1 : 0);
+process.exitCode = fail ? 1 : 0;

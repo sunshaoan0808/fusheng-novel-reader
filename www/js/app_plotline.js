@@ -1591,7 +1591,7 @@ try{
     const _ts2 = RP_TRAVERSE.get(CHAT.travId);
     if(_ts2 && _ts2.plotrunId && typeof RP_PLOTRUN!=="undefined"){
       const _st2 = RP_PLOTRUN.load(_ts2.plotrunId);
-      let forkSaved=false;
+      let forkSaved=false, progressFailed=false;
       if(_st2 && _st2.currentNodeId && plotMode()==='guide' && __roundAlive()){
         /* 导演判幕：前台节点每轮由 LLM 判断，并要求本轮原文引文；
          * 证据守卫失败则停留，不 completeNode、不落好感/出场/结算。 */
@@ -1602,12 +1602,14 @@ try{
         const _adv = await RP_PLOTRUN.judgeAdvance(_st2, _st2.currentNodeId,
           (r && r.history) || h, {cfg:cfg, chatId:k, isCurrent:()=>__roundAlive() && plotMode()==='guide' &&
             CHAT && CHAT.travId === _ts2.id && RP_TRAVERSE.get(CHAT.travId)?.plotrunId === _st2.id});
+        progressFailed = _adv.reason === 'commit-failed' || _adv.reason === 'read-failed' || _adv.reason === 'missing' || _adv.reason === 'stale';
         if(_adv.ok && plotMode()==='guide' && __roundAlive()){
         const _wasFin = RP_PLOTRUN.isFinished(_st2);
         const _doneNodeId = _st2.currentNodeId;
-        const _fateRec = (_st2.fate && _st2.fate[_doneNodeId]) || null;
-        const _playerDriven = typeof RP_PLOTRUN.hasPlayerChoice === "function" && RP_PLOTRUN.hasPlayerChoice(_adv);
-        RP_PLOTRUN.completeNode(_st2, _st2.currentNodeId, text);
+        const _commit = RP_PLOTRUN.completeNode(_st2, _st2.currentNodeId, text, true);
+        progressFailed = !_commit.ok;
+        if(_commit.ok){
+        const _playerDriven = _commit.completed && typeof RP_PLOTRUN.hasPlayerChoice === "function" && RP_PLOTRUN.hasPlayerChoice(_adv);
         /* 关系奖励只在玩家参与推进时入账；后台自动织入与死锁强制推进只推进节点。 */
         if(_playerDriven) try{
           const _dn = RP_PLOTRUN.nodeById(_st2.runId, _doneNodeId);
@@ -1617,27 +1619,9 @@ try{
             try{ RP_WIRING.applyFavorDelta(_st2.runId, _nm, _amt, { milestone: _isFate }); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
           });
         }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-        /* 命运骰卡：本节点刚掷过骰就把结果卡落进历史（同节点只落一次） */
         try{
-          if(_fateRec && _fateRec.fresh && typeof RP_FATE !== "undefined"){
-            const _fh = getHist(k);
-            if(_fh && !_fh.some(m=>m && m.fate && m.fate.nodeId === _fateRec.nodeId)){
-              _fh.push({role:"assistant", fate:{nodeId:_fateRec.nodeId, title:_fateRec.title,
-                roll:_fateRec.roll, chance:_fateRec.chance, tier:_fateRec.tier, upgraded:!!_fateRec.upgraded},
-                ts:Date.now(), content: RP_FATE.cardText(_fateRec)});
-              saveHist(k, _fh);
-            }
-            _fateRec.fresh = false;
-            RP_PLOTRUN.save(_st2);
-          }
-        }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-        /* 二期关系演化：出场登记（久别重逢判定用）+ 羁绊记账（只认系统事件：
-           命运节点完成、或标题带羁绊语义的节点完成，记在场前两名演员之间） */
-        try{
+          if(_commit.completed){
           const _actors2 = RP_PLOTRUN.actorsOf(_st2.runId, _doneNodeId) || [];
-          const _seen2 = _st2.actorSeen || (_st2.actorSeen = {});
-          _actors2.forEach(function(_nm2){ _seen2[_nm2] = (_st2.completedNodeIds || []).length; });
-          RP_PLOTRUN.save(_st2);
           if(typeof RP_BONDS !== "undefined" && _actors2.length >= 2){
             const _dn2 = RP_PLOTRUN.nodeById(_st2.runId, _doneNodeId);
             const _kind2 = RP_BONDS.kindForTitle(_dn2 && _dn2.title)
@@ -1654,6 +1638,7 @@ try{
                 present: ((_wst.present || []).concat(_actors2)),
                 apply: function(_n, _d){ try{ RP_WIRING.applyFavorDelta(_st2.runId, _n, _d, {}); }catch(e){ console.warn('[fusheng]', e && e.message || e); } } });
             }
+          }
           }
         }catch(e){ console.warn('[fusheng]', e && e.message || e); }
         if(__plotFork && (_playerDriven || _st2.stageId!==__plotFork.trav.plotrun.stageId || RP_PLOTRUN.isFinished(_st2))) forkSaved=storePlotCheckpoint(__plotFork);
@@ -1674,8 +1659,22 @@ try{
           }catch(e){ console.warn('[fusheng]', e && e.message || e); }
         }
         }
+        }
       }
-      if(_st2 && __roundAlive() && _ts2.mode === 'plotline' && plotMode()!=='free'){
+      if(!progressFailed && _st2 && __roundAlive() && typeof RP_FATE !== 'undefined'){
+        const _fh = getHist(k).slice();
+        let added = false;
+        for(const _rec of Object.values(_st2.fate || {})){
+          if(!_rec.fresh || !(_st2.completedNodeIds || []).includes(_rec.nodeId) ||
+            _fh.some(m=>m?.fate?.nodeId === _rec.nodeId)) continue;
+          _fh.push({role:'assistant', fate:{nodeId:_rec.nodeId, title:_rec.title,
+            roll:_rec.roll, chance:_rec.chance, tier:_rec.tier, upgraded:!!_rec.upgraded},
+            ts:Date.now(), content:RP_FATE.cardText(_rec)});
+          added = true;
+        }
+        if(added) saveHist(k, _fh, true);
+      }
+      if(!progressFailed && _st2 && __roundAlive() && _ts2.mode === 'plotline' && plotMode()!=='free'){
         await offerPlotEnding(_st2.id,k,r.history || h,false,forkSaved?null:__plotFork);
       }
     }
