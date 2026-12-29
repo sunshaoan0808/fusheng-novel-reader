@@ -242,35 +242,119 @@ function sanitizeWp(wp){
   }
   return {kind:"auto"};
 }
-function listCustom(){
-  try{
-    var arr = JSON.parse(localStorage.getItem(CKEY) || "[]");
-    if(!Array.isArray(arr)) return [];
-    /* 读出时按同口径过滤：wp 里的非法 url 直接丢弃，不让它流向 CSS url() */
-    return arr.filter(function(c){ return c && c.id && c.name; }).map(function(c){
-      c.wp = sanitizeWp(c.wp);
-      return c;
-    });
-  }catch(e){ return []; }
+function readCustom(){
+  var raw = localStorage.getItem(CKEY);
+  var arr = raw === null ? [] : JSON.parse(raw);
+  if(!Array.isArray(arr)) throw new Error("Invalid custom theme list");
+  return arr;
 }
-function customById(id){
-  var arr = listCustom();
+function validCustom(c){ return c && typeof c.id === "string" && c.id && typeof c.name === "string" && c.name; }
+function readCustomForWrite(){
+  var arr = readCustom();
+  if(!arr.every(validCustom)) throw new Error("Invalid custom theme entry");
+  return arr;
+}
+function listCustom(){
+  try{ return readCustom().filter(validCustom).map(function(c){
+    c.wp = sanitizeWp(c.wp); /* 展示只使用安全壁纸规格 */
+    return c;
+  }); }catch(e){ return []; }
+}
+function customById(id, arr){
+  arr = arr || listCustom();
   for(var i = 0; i < arr.length; i++) if(arr[i].id === id) return arr[i];
   return null;
 }
-function saveCustom(name, snap){
-  var arr = listCustom();
-  var entry = {id:"ct" + Date.now().toString(36), name:String(name || "我的主题"),
-    base:(snap && snap.base) || "moye", wp:sanitizeWp((snap && snap.wp) || {kind:"auto"}),
-    font:(snap && snap.font) || "", ts:Date.now()};
+function themeFailure(reason, error){
+  if(error) console.warn('[fusheng]', error && error.message || error);
+  return {ok:false, reason:reason};
+}
+/* 修改操作返回 {ok,value} 或 {ok:false,reason}；不得用展示层的空列表兜底。 */
+function saveCustomResult(name, snap){
+  var arr;
+  try{
+    arr = readCustomForWrite();
+    if(!snap){
+      var d = def(localStorage.getItem(KEY), 0, arr);
+      var bgMode = !d.custom && localStorage.getItem(BGKEY) === "custom" ? "custom" : "theme";
+      snap = {base:d.custom ? d.base : d.id, wp:wallpaperFor(d, bgMode), font:fontDef(localStorage.getItem(FKEY)).id};
+    }
+  }catch(e){ return themeFailure("read", e); }
+  return insertCustom(arr, name, snap);
+}
+function insertCustom(arr, name, snap, legacyKey){
+  var now = Date.now(), id = "ct" + now.toString(36), suffix = 0;
+  while(customById(id, arr)) id = "ct" + now.toString(36) + "-" + (++suffix);
+  var entry = {id:id, name:String(name || "我的主题"), base:snap.base || "moye",
+    wp:sanitizeWp(snap.wp), font:snap.font || "", ts:now};
+  if(legacyKey) entry.legacyAppearance = legacyKey;
   arr.unshift(entry);
-  try{ localStorage.setItem(CKEY, JSON.stringify(arr.slice(0, 24))); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  return entry;
+  try{ localStorage.setItem(CKEY, JSON.stringify(arr.slice(0, 24))); }
+  catch(e){ return themeFailure("write", e); }
+  return {ok:true, value:entry};
+}
+/* 迁移快照的来源与列表同次提交；活动键或字体失败后可以找回同一条。 */
+function prepareLegacyWallpaper(name, wp, font, legacyKey){
+  var arr, d, entry;
+  try{
+    arr = readCustomForWrite();
+    d = def(localStorage.getItem(KEY), 0, arr);
+  }catch(e){ return themeFailure("read", e); }
+  function matches(spec){ return spec && spec.kind === "gradient" && spec.id === wp; }
+  entry = arr.find(function(c){ return c.legacyAppearance === legacyKey && matches(c.wp); });
+  if(!entry){
+    /* 用户已有相同壁纸时不新建条目，也不改写用户主题记录。 */
+    if(d.custom && matches(d.wp)) return {ok:true, value:{id:d.id, select:false, font:font}};
+    var result = insertCustom(arr, name, {
+      base:d.custom ? d.base : d.id, wp:{kind:"gradient", id:wp}, font:font || (d.custom ? d.font : "")
+    }, legacyKey);
+    if(!result.ok) return result;
+    entry = result.value;
+  }
+  return {ok:true, value:{id:entry.id, select:true, font:entry.font ? fontDef(entry.font).id : ""}};
+}
+function confirmLegacyAppearance(id, wp, font){
+  try{
+    if(id){
+      var entry = customById(id, readCustomForWrite());
+      if(!entry || !entry.wp || entry.wp.kind !== "gradient" || entry.wp.id !== wp || localStorage.getItem(KEY) !== id) return false;
+    }
+    return !font || localStorage.getItem(FKEY) === font;
+  }catch(e){ themeFailure("read", e); return false; }
+}
+function removeCustomResult(id){
+  var before, after, active;
+  try{
+    before = readCustomForWrite();
+    active = localStorage.getItem(KEY) === id;
+    after = before.filter(function(c){ return c.id !== id; });
+  }catch(e){ return themeFailure("read", e); }
+  if(after.length === before.length) return themeFailure("missing");
+  try{ localStorage.setItem(CKEY, JSON.stringify(after)); }
+  catch(e){ return themeFailure("write", e); }
+  if(active){
+    try{ localStorage.setItem(KEY, "moye"); }
+    catch(e){
+      try{ localStorage.setItem(CKEY, JSON.stringify(before)); }
+      catch(rollbackError){
+        renderTheme(def("moye")); /* 连回滚也拒写：与 get() 的回落值保持一致 */
+        var partial = themeFailure("partial", rollbackError);
+        partial.changed = true;
+        return partial;
+      }
+      return themeFailure("write", e);
+    }
+    renderTheme(def("moye"));
+  }
+  return {ok:true, value:after};
+}
+function saveCustom(name, snap){
+  var result = saveCustomResult(name, snap);
+  return result.ok ? result.value : null;
 }
 function removeCustom(id){
-  var arr = listCustom().filter(function(c){ return c.id !== id; });
-  try{ localStorage.setItem(CKEY, JSON.stringify(arr)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  return arr;
+  var result = removeCustomResult(id);
+  return result.ok ? result.value : null;
 }
 /* ============ 主题包六件套（样板期 2026-12-18，视觉以用户拍板预览图为准）============
  * 每套主题包 = 纹理+组件形态 CSS（懒加载，只载当前主题）+ 专属壁纸 + Logo 字效类 +
@@ -400,30 +484,32 @@ function get(){
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return "moye";
 }
-function def(id, _depth){
+function def(id, _depth, arr){
   for(var i = 0; i < THEMES.length; i++) if(THEMES[i].id === id) return THEMES[i];
-  if((_depth || 0) > 2) return THEMES[0]; /* P2 F-TH1 base 互指防无限递归 */
-  var c = customById(id);
+  if(!id || (_depth || 0) > 2) return THEMES[0]; /* P2 F-TH1 base 互指防无限递归 */
+  var c = customById(id, arr);
   if(c){
     /* base 只允许内置主题，自定义互指直接回落默认 */
     var b = THEMES.some(function(t){ return t.id === c.base; }) ? def(c.base, (_depth || 0) + 1) : THEMES[0];
     return {id:c.id, name:c.name, desc:"自定义主题", light:!!b.light, vars:b.vars,
-            wp:c.wp || {kind:"auto"}, font:c.font || "", custom:true, base:b.id};
+            wp:sanitizeWp(c.wp), font:c.font || "", custom:true, base:b.id};
   }
   return THEMES[0];
 }
 /* 当前实际生效的壁纸规格：自定义主题用自己的；内置主题看背景来源；
  * 主题包壁纸（kind:image）优先于主题默认渐变，用户自定义图（bgMode=custom）仍最优先 */
 function effectiveWp(){
-  var d = def(get());
+  return wallpaperFor(def(get()), getBgMode());
+}
+function wallpaperFor(d, bgMode){
   if(d.custom) return d.wp || {kind:"auto"};
-  if(getBgMode() === "custom") return {kind:"upload"};
+  if(bgMode === "custom") return {kind:"upload"};
   var p = THEME_PACKS[d.id];
   if(p && p.wall) return {kind:"image", url:p.wall, pack:true};
   return d.wp || {kind:"auto"};
 }
-function apply(id, keepBg){
-  var d = def(id); id = d.id;
+function renderTheme(d){
+  var id = d.id;
   var root = document.documentElement;
   root.setAttribute("data-theme", d.custom ? d.base : id);
   var __bd = d.custom ? def(d.base) : d;
@@ -446,11 +532,38 @@ function apply(id, keepBg){
       if(meta) meta.setAttribute("content", vars["--bg"]);
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  try{ localStorage.setItem(KEY, id); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  if(d.custom){ if(d.font){ try{ applyFont(d.font); }catch(e){ console.warn('[fusheng]', e && e.message || e); } } }
-  /* 2026-12-18 主题包：切主题不覆盖用户已选的「自定义壁纸」来源（bgMode=custom 保持），
-   * 只有用户在全局壁纸编辑器里显式点「跟随主题」才切回 theme。 */
-  return id;
+}
+function selectTheme(id){
+  var d, previous, f;
+  try{
+    d = THEMES.some(function(t){ return t.id === id; }) ? def(id) : def(id, 0, readCustomForWrite());
+    if(d.id !== id) return themeFailure("missing");
+    if(d.custom && d.font){ previous = localStorage.getItem(KEY); f = fontDef(d.font); }
+  }catch(e){ return themeFailure("read", e); }
+  try{ localStorage.setItem(KEY, d.id); }
+  catch(e){ return themeFailure("write", e); }
+  if(f){
+    try{ localStorage.setItem(FKEY, f.id); }
+    catch(e){
+      try{ if(previous === null) localStorage.removeItem(KEY); else localStorage.setItem(KEY, previous); }
+      catch(rollbackError){
+        renderTheme(d);
+        var partial = themeFailure("partial", rollbackError);
+        partial.changed = true;
+        return partial;
+      }
+      return themeFailure("write", e);
+    }
+  }
+  if(f) renderFont(f);
+  renderTheme(d);
+  /* 切主题不覆盖用户已选的「自定义壁纸」来源（bgMode=custom 保持）。 */
+  return {ok:true, value:d.id};
+}
+function apply(id){
+  var result = selectTheme(id);
+  if(!result.ok && result.reason === "missing") result = selectTheme("moye");
+  return result.ok ? result.value : null;
 }
 /* ============ 字体组（内置开源字体，@font-face 在 style.css） ============
  * 每组 = 标题衬线（--serif）+ 正文（--sans）的搭配；切换写 CSS 变量 + 持久化。
@@ -482,23 +595,34 @@ function getFont(){
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return "default";
 }
-function applyFont(id){
-  var f = fontDef(id);
+function renderFont(f){
   var root = document.documentElement;
   root.style.setProperty("--serif", f.serif);
   root.style.setProperty("--sans", f.sans);
-  try{ localStorage.setItem(FKEY, f.id); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  return f.id;
+}
+function selectFont(id){
+  var f = fontDef(id);
+  try{ localStorage.setItem(FKEY, f.id); }
+  catch(e){ return themeFailure("write", e); }
+  renderFont(f);
+  return {ok:true, value:f.id};
+}
+function applyFont(id){
+  var result = selectFont(id);
+  return result.ok ? result.value : null;
 }
 function init(){
-  /* 尽早执行，避免主题闪烁：脚本在 head 引入。keepBg=true：回放持久化状态，不重置背景来源 */
-  try{ apply(get(), true); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  try{ applyFont(getFont()); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  /* 首屏仅回放；一次读失败不能用默认值覆盖盘上的主题或字体。 */
+  try{ renderTheme(def(get())); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{ renderFont(fontDef(getFont())); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 return {THEMES: THEMES, get: get, def: def, apply: apply, init: init,
         WP_GRADIENTS: WP_GRADIENTS, wallpaperLabel: wallpaperLabel,
         getBgMode: getBgMode, setBgMode: setBgMode, effectiveWp: effectiveWp,
         listCustom: listCustom, saveCustom: saveCustom, removeCustom: removeCustom,
+        saveCustomResult: saveCustomResult, removeCustomResult: removeCustomResult,
+        selectTheme: selectTheme, selectFont: selectFont,
+        prepareLegacyWallpaper: prepareLegacyWallpaper, confirmLegacyAppearance: confirmLegacyAppearance,
         safeWpUrl: safeWpUrl, sanitizeWp: sanitizeWp,
         FONTSETS: FONTSETS, getFont: getFont, fontDef: fontDef, applyFont: applyFont,
         THEME_PACKS: THEME_PACKS, packOf: packOf, applyPack: applyPack};
