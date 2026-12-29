@@ -35,7 +35,7 @@ plotlineStart(runId, stages[0].id, "");
 function endingDialog(title){
   const d=document.createElement('dialog');
   d.className='stageend';
-  d.style.cssText='position:fixed;margin:auto;width:min(90vw,440px);max-height:80vh;overflow:auto;background:var(--bg,#fff);color:var(--fg,#333);padding:20px;border:0;border-radius:16px';
+  d.style.cssText='position:fixed;margin:auto;width:min(90vw,440px);max-height:80vh;overflow:auto;background:var(--bg,#12100d);color:var(--ink,#ece4d3);padding:20px;border:0;border-radius:16px';
   d.innerHTML=`<h3>${esc(title)}</h3><button class="btn ghost">关闭</button>`;
   d.lastElementChild.onclick=()=>d.close();
   d.onclose=()=>d.remove();

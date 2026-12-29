@@ -835,9 +835,8 @@ async function judgeAdvance(state, nodeId, history, opts){
   }
   /* 玩家明确改命/确认分岔：直接认账进入既有 branch 语义，不计偏离。 */
   if(verdictStatus === "branch" || verdict.branchIntent){
-    _k5SeverityState(state);
-    var branchRow = state.severityState.byNode[nodeId] || {};
-    if(!branchRow.branch_confirmed) _activateUserBranch(state, node);
+    // 台账确认的是玩家意图，不代表已执行分岔；已失效节点在入口处已 redirected。
+    _activateUserBranch(state, node);
     var branchResult = _res(ruleId, true, {reason:"branch_intent", status:"branch", counted:false,
       evidence:Object.assign({}, base, {source:"player", quote:quote, branchConfirmed:true})});
     branchResult.counted = false; branchResult.branchIntent = true; branchResult.intervention = "none";

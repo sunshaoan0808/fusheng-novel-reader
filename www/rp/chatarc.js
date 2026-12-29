@@ -156,7 +156,7 @@ function ensurePanelStyle(){
   st.id = STYLE_ID;
   /* 面板是覆盖层：不影响聊天布局/滚动，故不参与沉浸式显隐 */
   st.textContent = "#" + PANEL_ID + "{position:fixed;inset:0;z-index:9999;display:flex;flex-direction:column;"
-    + "background:var(--bg,#16171b);color:var(--fg,#e8e6e3);}"
+    + "background:var(--bg,#16171b);color:var(--ink,#e8e6e3);}"
     + "#" + PANEL_ID + " .arcwin-head{display:flex;align-items:center;gap:8px;padding:10px 12px;"
     + "padding-top:calc(10px + env(safe-area-inset-top));border-bottom:1px solid rgba(127,127,127,.28);}"
     + "#" + PANEL_ID + " .arcwin-title{flex:1;font-size:14px;font-weight:600;min-width:0;overflow:hidden;"

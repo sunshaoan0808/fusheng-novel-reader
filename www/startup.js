@@ -44271,9 +44271,8 @@ async function judgeAdvance(state, nodeId, history, opts){
   }
   /* 玩家明确改命/确认分岔：直接认账进入既有 branch 语义，不计偏离。 */
   if(verdictStatus === "branch" || verdict.branchIntent){
-    _k5SeverityState(state);
-    var branchRow = state.severityState.byNode[nodeId] || {};
-    if(!branchRow.branch_confirmed) _activateUserBranch(state, node);
+    // 台账确认的是玩家意图，不代表已执行分岔；已失效节点在入口处已 redirected。
+    _activateUserBranch(state, node);
     var branchResult = _res(ruleId, true, {reason:"branch_intent", status:"branch", counted:false,
       evidence:Object.assign({}, base, {source:"player", quote:quote, branchConfirmed:true})});
     branchResult.counted = false; branchResult.branchIntent = true; branchResult.intervention = "none";
@@ -52065,7 +52064,7 @@ function ensurePanelStyle(){
   st.id = STYLE_ID;
   /* 面板是覆盖层：不影响聊天布局/滚动，故不参与沉浸式显隐 */
   st.textContent = "#" + PANEL_ID + "{position:fixed;inset:0;z-index:9999;display:flex;flex-direction:column;"
-    + "background:var(--bg,#16171b);color:var(--fg,#e8e6e3);}"
+    + "background:var(--bg,#16171b);color:var(--ink,#e8e6e3);}"
     + "#" + PANEL_ID + " .arcwin-head{display:flex;align-items:center;gap:8px;padding:10px 12px;"
     + "padding-top:calc(10px + env(safe-area-inset-top));border-bottom:1px solid rgba(127,127,127,.28);}"
     + "#" + PANEL_ID + " .arcwin-title{flex:1;font-size:14px;font-weight:600;min-width:0;overflow:hidden;"
