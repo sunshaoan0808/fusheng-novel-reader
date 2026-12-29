@@ -17948,34 +17948,51 @@ async function sendGroupHost(runId, members, speaker, text, opts){
   var cfg = opts.cfg || {}, h = opts.history || [];
   var budgetHost = opts.budget || {};
   try{ if(!budgetHost.stPreset && typeof resolveStPreset === "function") budgetHost.stPreset = resolveStPreset(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  var hk = (typeof groupKey === "function") ? groupKey(runId, members) : (runId + "|" + members.join("_"));
+  var hk = (typeof groupKey === 'function') ? groupKey(runId, members) :
+    'nd_group_v2:' + encodeURIComponent(JSON.stringify([String(runId),members.map(String).sort()]));
   var eventId = String(opts.eventId || opts.inputMid || ("evt-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 8)));
   /* 2026-12-15 自动接话: autoContinue=true 时本轮没有用户消息 —— 仍过幂等门/主持状态机,
    * 但不往历史里塞 user 气泡 (text 只供 prompt)。 */
   var auto = !!opts.autoContinue;
   var input = auto ? null : newMsg("user", text);
-  var accepted = RP_GROUP_HOST.acceptInput(hk, runId, members, {eventId:eventId, mid:input ? input.mid : null, text:text, source:auto ? "auto" : (opts.source || "typed")});
+  function boundary(rows){
+    var last = rows[rows.length-1];
+    return JSON.stringify([rows.length,last && (last.mid || last.id)]);
+  }
+  var accepted = RP_GROUP_HOST.acceptInput(hk, runId, members, {eventId:eventId, mid:input ? input.mid : null,
+    pending:!auto, boundary:auto ? undefined : boundary(h), text:text, source:auto ? 'auto' : (opts.source || 'typed')});
   if(!accepted.ok) return {history:h, failed:true, code:accepted.code, inputAccepted:false};
   if(accepted.duplicate) return {history:h, failed:false, duplicate:true, inputAccepted:false};
   if(!auto){
-    h.push(tagUserMsg(input, opts));
-    var inputSaved = typeof saveHist === "function" ? saveHist(hk, h) : {durableSaved:true};
-    if(inputSaved && inputSaved.durableSaved === false){
-      RP_GROUP_HOST.rollbackInput(hk, eventId);
-      h.pop();
-      if(typeof saveHist === "function") saveHist(hk, h);
-      return {history:h, failed:true, code:"history-save-failed", inputAccepted:false};
+    if(accepted.pending){
+      var prior = accepted.pending, disk;
+      try{ disk = getHist(hk); }
+      catch(e){ return {history:h, failed:true, code:'history-read-failed', inputAccepted:false}; }
+      if(disk.some(function(m){return (m.mid || m.id) === prior.mid;})){
+        var repaired = RP_GROUP_HOST.confirmInput(hk,eventId);
+        return {history:disk, failed:repaired.ok === false, code:repaired.code, duplicate:true, inputAccepted:true};
+      }
+      if(!speaker || boundary(disk) !== prior.boundary || prior.text !== String(text).slice(0,4000))
+        return {history:h, failed:true, code:'pending-input-conflict', inputAccepted:false};
+      input.mid = prior.mid;
+      h.splice(0,h.length,...disk);
     }
+    h.push(tagUserMsg(input, opts));
+    var inputSaved = saveHist(hk, h, true);
+    if(!inputSaved || !inputSaved.durableSaved){
+      h.pop();
+      var rollback = RP_GROUP_HOST.rollbackInput(hk,eventId);
+      return {history:h, failed:true, code:'history-save-failed', inputAccepted:false,
+        rollbackFailed:rollback.ok === false, rollbackCode:rollback.code};
+    }
+    var confirmed = RP_GROUP_HOST.confirmInput(hk,eventId);
+    if(confirmed.ok === false) return {history:h, failed:true, code:confirmed.code, inputAccepted:true};
   }
   if(opts.onPush) opts.onPush();
   var started = RP_GROUP_HOST.begin(hk, runId, members, speaker, input ? input.mid : null);
   if(!started.ok){
-    if(!auto){
-      RP_GROUP_HOST.rollbackInput(hk, eventId);
-      h.pop();
-      if(typeof saveHist === "function") saveHist(hk, h);
-    }
-    return {history:h, failed:true, code:started.code, inputAccepted:false};
+    // 历史已持久化，不能因调度失败撤销其去重凭据。
+    return {history:h, failed:true, code:started.code, inputAccepted:!auto};
   }
   var op = started.op;
   /* 快捷指令 once：主持首版校验通过、即将生成草稿请求时消费当前 scope pending。 */
@@ -25802,12 +25819,11 @@ function clone(v){
   try{ return v == null ? v : JSON.parse(JSON.stringify(v)); }
   catch(e){ return null; }
 }
-function lsGet(k){
-  try{ return typeof localStorage === "undefined" ? null : localStorage.getItem(k); }
-  catch(e){ return null; }
-}
+var cancellations = new Map();
+function failure(code){ return {ok:false, code:code}; }
+function persisted(s){ return write(s) ? s : failure('host-state-save-failed'); }
 function lsSet(k, v){
-  try{ if(typeof localStorage !== "undefined") localStorage.setItem(k, v); return true; }
+  try{ localStorage.setItem(k, v); return true; }
   catch(e){ return false; }
 }
 function keyFor(historyKey){ return PREFIX + encodeURIComponent(String(historyKey || "")); }
@@ -25838,7 +25854,7 @@ function defaultState(historyKey, runId, members){
 function normalize(raw, historyKey, runId, members){
   var base = defaultState(historyKey, runId, members);
   if(!raw || typeof raw !== "object") return base;
-  var s = Object.assign(base, raw);
+  var s = Object.assign({}, base, raw);
   s.historyKey = String(historyKey || raw.historyKey || "");
   s.runId = String(runId || raw.runId || "");
   s.members = membersOf(members && members.length ? members : (raw.members || []).map(function(m){ return m.name || m; }));
@@ -25855,11 +25871,32 @@ function normalize(raw, historyKey, runId, members){
   return s;
 }
 function read(historyKey, runId, members){
-  var raw = null;
-  try{ raw = JSON.parse(lsGet(keyFor(historyKey)) || "null"); }catch(e){ raw = null; }
-  var s = normalize(raw, historyKey, runId, members);
-  if(!raw) write(s);
-  return s;
+  var identity = typeof groupKey === 'function' && groupKey.identity && groupKey.identity(historyKey);
+  if(identity){
+    if(runId != null && String(runId) !== identity[0] || members && groupKey(identity[0], members) !== historyKey)
+      return failure('host-identity-mismatch');
+    runId = identity[0]; members = members || identity[1];
+  }
+  var source = historyKey, value;
+  try{
+    value = localStorage.getItem(keyFor(source));
+    if(value === null && identity){
+      var old = groupKey.legacy(historyKey);
+      if(old){ source = old; value = localStorage.getItem(keyFor(old)); }
+    }
+  }catch(e){ return failure('host-state-read-failed'); }
+  if(value === null) return persisted(defaultState(historyKey, runId, members));
+  try{
+    var raw = JSON.parse(value);
+    if(!raw || !Array.isArray(raw.members) || !raw.guard || !raw.scheduler || !raw.turn)
+      return failure('host-state-invalid');
+    var names = raw.members.map(function(m){ return m.name || m; }).sort();
+    if(raw.historyKey !== source || runId != null && raw.runId !== String(runId) ||
+       members && JSON.stringify(names) !== JSON.stringify(members.map(String).sort()))
+      return failure('host-identity-mismatch');
+    var s = normalize(raw, historyKey, runId, members);
+    return source === historyKey ? s : persisted(s);
+  }catch(e){ return failure('host-state-invalid'); }
 }
 function write(s){
   s.updatedAt = now();
@@ -25896,39 +25933,53 @@ function freshOp(s, speaker, inputMid){
     revision:s.guard.revision || 0, epoch:s.scheduler.sessionEpoch, ts:now()});
   s.guard.events = s.guard.events.slice(-MAX_EVENTS);
   if(!write(s)) return null;
-  return {opId:id, epoch:s.scheduler.sessionEpoch, revision:s.guard.revision || 0};
+  return {opId:id, cancellation:cancellations.get(s.historyKey) || 0, epoch:s.scheduler.sessionEpoch, revision:s.guard.revision || 0};
 }
 function ensure(historyKey, runId, members){ return read(historyKey, runId, members); }
 function isAccepted(historyKey, eventId){
   var s = read(historyKey);
-  return !!eventId && (s.guard.acceptedInputIds || []).indexOf(String(eventId)) >= 0;
+  return s.ok !== false && !!eventId && (s.guard.acceptedInputIds || []).indexOf(String(eventId)) >= 0;
 }
 function acceptInput(historyKey, runId, members, input){
   input = input || {};
   var s = read(historyKey, runId, members);
+  if(s.ok === false) return s;
   var id = String(input.eventId || input.mid || "");
   if(!id) return {ok:false, code:"missing-event-id", state:s};
   if(s.guard.acceptedInputIds.indexOf(id) >= 0){
+    var prior = s.guard.events.find(function(e){return e.type === 'input' && e.id === id;});
+    if(input.pending && prior && prior.pending)
+      return {ok:true, pending:prior, state:s, eventId:id};
     return {ok:true, duplicate:true, state:s, eventId:id};
   }
   s.guard.acceptedInputIds.push(id);
   s.guard.acceptedInputIds = s.guard.acceptedInputIds.slice(-MAX_EVENTS);
   s.guard.revision = (s.guard.revision || 0) + 1;
   s.guard.events.push({id:id, type:"input", mid:input.mid || id, text:String(input.text || "").slice(0, 4000),
-    source:input.source || "typed", revision:s.guard.revision, ts:now()});
+    pending:!!input.pending, boundary:input.boundary, source:input.source || "typed", revision:s.guard.revision, ts:now()});
   s.guard.events = s.guard.events.slice(-MAX_EVENTS);
   if(!write(s)) return {ok:false, code:"host-state-save-failed", state:read(historyKey, runId, members)};
   return {ok:true, duplicate:false, state:s, eventId:id, revision:s.guard.revision};
 }
+function confirmInput(historyKey, eventId){
+  var s = read(historyKey);
+  if(s.ok === false) return s;
+  var event = s.guard.events.find(function(e){return e.type === 'input' && e.id === eventId;});
+  if(!event) return failure('host-input-missing');
+  event.pending = false; delete event.boundary;
+  return persisted(s);
+}
 function rollbackInput(historyKey, eventId){
   var s = read(historyKey);
+  if(s.ok === false) return s;
   s.guard.acceptedInputIds = (s.guard.acceptedInputIds || []).filter(function(id){ return id !== String(eventId || ""); });
   s.guard.events = (s.guard.events || []).filter(function(e){ return !(e && e.type === "input" && e.id === String(eventId || "")); });
   s.guard.revision = (s.guard.revision || 0) + 1;
-  write(s); return s;
+  return persisted(s);
 }
 function begin(historyKey, runId, members, speaker, inputMid){
   var s = read(historyKey, runId, members);
+  if(s.ok === false) return s;
   var actor = actorIdFor(s, speaker);
   if(!actor || !canSpeak(s, actor)) return {ok:false, code:"speaker-blocked", state:s};
   var op = freshOp(s, actor, inputMid);
@@ -25936,13 +25987,15 @@ function begin(historyKey, runId, members, speaker, inputMid){
   return {ok:true, state:s, op:op};
 }
 function isCurrent(historyKey, op){
+  if(!op || (op.cancellation || 0) !== (cancellations.get(historyKey) || 0)) return false;
   var s = read(historyKey);
-  return !!(op && s.scheduler.currentOpId === op.opId &&
+  return !!(s.ok !== false && s.scheduler.currentOpId === op.opId &&
     s.scheduler.sessionEpoch === op.epoch && (s.guard.revision || 0) === (op.revision || 0) &&
     s.scheduler.phase === "AI_TURN");
 }
 function commitOne(historyKey, op, draft, speaker){
   var s = read(historyKey);
+  if(s.ok === false) return s;
   var actor = actorIdFor(s, speaker || (draft && draft.speaker));
   if(!isCurrent(historyKey, op) || !actor || !canSpeak(s, actor))
     return {ok:false, code:"stale-or-blocked", state:s};
@@ -25958,23 +26011,28 @@ function commitOne(historyKey, op, draft, speaker){
   return {ok:true, state:s, revision:s.guard.revision};
 }
 function stop(historyKey, reason){
+  cancellations.set(historyKey, (cancellations.get(historyKey) || 0) + 1);
   var s = read(historyKey);
+  if(s.ok === false) return s;
   s.scheduler.sessionEpoch = (s.scheduler.sessionEpoch || 0) + 1;
   s.scheduler.currentOpId = null; s.scheduler.phase = "PAUSED"; s.scheduler.pendingTimer = false;
   s.scheduler.lastError = String(reason || "用户停止");
   s.guard.pausedReason = s.scheduler.lastError;
   s.turn.currentSpeaker = null; s.turn.awaiting = "host"; s.nextSpeaker = null;
-  write(s); return s;
+  return persisted(s);
 }
 function resume(historyKey){
   var s = read(historyKey);
+  if(s.ok === false) return s;
   s.scheduler.sessionEpoch = (s.scheduler.sessionEpoch || 0) + 1;
   s.scheduler.currentOpId = null; s.scheduler.phase = "READY"; s.scheduler.pendingTimer = false; s.scheduler.lastError = "";
   s.guard.pausedReason = ""; s.turn.awaiting = "host";
-  write(s); return s;
+  return persisted(s);
 }
 function setNext(historyKey, runId, members, speaker){
-  var s = read(historyKey, runId, members), actor = actorIdFor(s, speaker);
+  var s = read(historyKey, runId, members);
+  if(s.ok === false) return s;
+  var actor = actorIdFor(s, speaker);
   if(!actor || !canSpeak(s, actor)) return {ok:false, code:"speaker-blocked", state:s};
   s.nextSpeaker = actor; s.turn.queue = [actor]; s.turn.queueIndex = 0; s.turn.awaiting = "host";
   s.guard.revision = (s.guard.revision || 0) + 1;
@@ -25982,12 +26040,15 @@ function setNext(historyKey, runId, members, speaker){
   return {ok:true, state:s};
 }
 function clearNext(historyKey){
-  var s = read(historyKey); s.nextSpeaker = null; s.turn.queue = []; s.turn.queueIndex = 0;
+  var s = read(historyKey);
+  if(s.ok === false) return s;
+  s.nextSpeaker = null; s.turn.queue = []; s.turn.queueIndex = 0;
   s.guard.revision = (s.guard.revision || 0) + 1; write(s); return s;
 }
 function snapshot(historyKey, runId, members){ return clone(read(historyKey, runId, members)); }
 function reconcile(historyKey, history){
   var s = read(historyKey);
+  if(s.ok === false) return s;
   var ids = {};
   (Array.isArray(history) ? history : []).forEach(function(m){ if(m && (m.mid || m.id)) ids[String(m.mid || m.id)] = true; });
   s.guard.events = (s.guard.events || []).filter(function(e){
@@ -26011,9 +26072,12 @@ function reconcile(historyKey, history){
   return s;
 }
 function restore(historyKey, snap, history){
-  var s = snap && typeof snap === "object"
-    ? normalize(clone(snap), historyKey, snap.runId, (snap.members || []).map(function(m){return m.name || m;}))
-    : read(historyKey);
+  var current = read(historyKey);
+  if(current.ok === false) return current;
+  if(snap && (snap.historyKey !== historyKey || snap.runId !== current.runId || !Array.isArray(snap.members) ||
+    JSON.stringify(snap.members.map(m=>m.name).sort()) !== JSON.stringify(current.members.map(m=>m.name).sort())))
+    return failure('host-identity-mismatch');
+  var s = snap ? normalize(clone(snap), historyKey, snap.runId, snap.members.map(m=>m.name)) : current;
   /* 读档永远从当前历史重建提交边界，不能把存档后的未来 op/input/fact 带回来。 */
   s.scheduler.sessionEpoch = (s.scheduler.sessionEpoch || 0) + 1;
   s.scheduler.currentOpId = null; s.scheduler.phase = "READY"; s.scheduler.pendingTimer = false;
@@ -26023,12 +26087,14 @@ function restore(historyKey, snap, history){
   return reconcile(historyKey, history);
 }
 function hostEvent(historyKey, type, text){
-  var s = read(historyKey); s.guard.revision = (s.guard.revision || 0) + 1;
+  var s = read(historyKey);
+  if(s.ok === false) return s;
+  s.guard.revision = (s.guard.revision || 0) + 1;
   s.guard.events.push({id:"event-"+now().toString(36), type:type, text:String(text || "").slice(0, 500), revision:s.guard.revision, ts:now()});
   s.guard.events = s.guard.events.slice(-MAX_EVENTS); write(s); return s;
 }
 return {VERSION:VERSION, keyFor:keyFor, ensure:ensure, read:read, write:write,
-  isAccepted:isAccepted, acceptInput:acceptInput, rollbackInput:rollbackInput, begin:begin, isCurrent:isCurrent, commitOne:commitOne,
+  confirmInput:confirmInput, isAccepted:isAccepted, acceptInput:acceptInput, rollbackInput:rollbackInput, begin:begin, isCurrent:isCurrent, commitOne:commitOne,
   stop:stop, resume:resume, setNext:setNext, clearNext:clearNext, snapshot:snapshot, restore:restore,
   reconcile:reconcile, hostEvent:hostEvent, canSpeak:canSpeak};
 })();
@@ -39412,28 +39478,38 @@ var RP_PLOTPLAN = (function(){
 "use strict";
 var KEY = "nd_plotplan_v1";
 function all(){
-  try{ return JSON.parse(localStorage.getItem(KEY) || "{}") || {}; }catch(e){ return {}; }
+  var raw = localStorage.getItem(KEY);
+  if(raw === null) return {};
+  var o = JSON.parse(raw);
+  if(!o || typeof o !== 'object' || Array.isArray(o)) throw Error('剧情计划表异常');
+  return o;
 }
 function saveAll(o){
-  try{ localStorage.setItem(KEY, JSON.stringify(o)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{ localStorage.setItem(KEY, JSON.stringify(o)); return true; }catch(e){ return false; }
 }
 function get(id){
+  try{ return getStrict(id); }catch(e){ return null; }
+}
+function getStrict(id){
   if(!id) return null;
   var p = all()[id];
   return (p && p.text) ? p : null;
 }
 function set(id, text){
   if(!id) return false;
-  var o = all();
-  o[id] = {text: String(text || ""), ts: Date.now()};
-  saveAll(o);
-  return true;
+  try{
+    var o = all();
+    o[id] = {text: String(text || ""), ts: Date.now()};
+    return saveAll(o);
+  }catch(e){ return false; }
 }
 function clear(id){
-  if(!id) return;
-  var o = all();
-  delete o[id];
-  saveAll(o);
+  if(!id) return false;
+  try{
+    var o = all();
+    delete o[id];
+    return saveAll(o);
+  }catch(e){ return false; }
 }
 /* 每轮生成前注入 (不消耗, 持续生效) */
 function injectPrompt(id){
@@ -39442,7 +39518,7 @@ function injectPrompt(id){
   return "【剧情计划·用户与助手商定，必须遵循】\n" + p.text + "\n" +
     "（按这个走向推进接下来的剧情；不要提前泄露计划里没到的后续，用户临场的新指令优先于计划。）";
 }
-return {get: get, set: set, clear: clear, injectPrompt: injectPrompt, KEY: KEY};
+return {get: get, getStrict: getStrict, set: set, clear: clear, injectPrompt: injectPrompt, KEY: KEY};
 })();
 
 ;
@@ -47150,21 +47226,27 @@ function defaults(){
 }
 
 function getCfg(){
+  return readCfgForUpdate() || defaults();
+}
+
+/* 仅缺键可初始化；读失败时禁止把显示用默认值写回。 */
+function readCfgForUpdate(){
   var c = defaults();
   try{
-    var o = JSON.parse(localStorage.getItem(KEY) || "null");
-    if(o && typeof o === "object"){
-      if(typeof o.enabled === "boolean") c.enabled = o.enabled;
-      if(o.freq && FREQS[o.freq]) c.freq = o.freq;
-      if(Array.isArray(o.items) && o.items.length)
-        c.items = o.items.map(function(x){ return String(x); }).filter(function(x){ return x.trim(); });
-      if(typeof o.model === "string") c.model = o.model;
-      if(typeof o.studyRemind === "boolean") c.studyRemind = o.studyRemind;
-      if(typeof o.roundsSince === "number") c.roundsSince = Math.max(0, Math.floor(o.roundsSince));
-      if(typeof o.lastCheck === "number") c.lastCheck = o.lastCheck;
-      if(Array.isArray(o.log)) c.log = o.log.slice(-10);
-    }
-  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    var raw = localStorage.getItem(KEY);
+    if(raw === null) return c;
+    var o = JSON.parse(raw);
+    if(!o || typeof o !== "object" || Array.isArray(o)) return null;
+    if(typeof o.enabled === "boolean") c.enabled = o.enabled;
+    if(o.freq && FREQS[o.freq]) c.freq = o.freq;
+    if(Array.isArray(o.items) && o.items.length)
+      c.items = o.items.map(function(x){ return String(x); }).filter(function(x){ return x.trim(); });
+    if(typeof o.model === "string") c.model = o.model;
+    if(typeof o.studyRemind === "boolean") c.studyRemind = o.studyRemind;
+    if(typeof o.roundsSince === "number") c.roundsSince = Math.max(0, Math.floor(o.roundsSince));
+    if(typeof o.lastCheck === "number") c.lastCheck = o.lastCheck;
+    if(Array.isArray(o.log)) c.log = o.log.slice(-10);
+  }catch(e){ console.warn('[fusheng] heartbeat read failed'); return null; }
   if(!c.items.length) c.items = DEFAULT_ITEMS.slice();
   return c;
 }
@@ -47178,7 +47260,17 @@ function saveCfg(c){
       roundsSince: c.roundsSince || 0, lastCheck: c.lastCheck || 0,
       log: (c.log || []).slice(-10),
     }));
-  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    return true;
+  }catch(e){ console.warn('[fusheng] heartbeat save failed'); return false; }
+}
+
+function appendCheck(entry){
+  var c = readCfgForUpdate();
+  if(!c) return false;
+  c.log.push(entry);
+  c.lastCheck = entry.ts;
+  c.roundsSince = 0;
+  return saveCfg(c);
 }
 
 /* 频率档对应的检查间隔（轮） */
@@ -47413,13 +47505,9 @@ async function runCheck(opts){
   var items = cfg.items && cfg.items.length ? cfg.items : DEFAULT_ITEMS.slice();
   var dice = opts.dice ? rollDice(opts.rng) : null;
   if(dice && !dice.send){
-    var c0 = getCfg();
-    c0.log = (c0.log || []).concat([{ts: Date.now(), need: false, message: "",
-      items: items.slice(), die: dice.die, type: "", skipped: "dice"}]).slice(-10);
-    c0.lastCheck = Date.now();
-    c0.roundsSince = 0;
-    saveCfg(c0);
-    return {ok: true, need: false, message: "", send: false, die: dice.die, type: "", skipped: "dice"};
+    var stored = appendCheck({ts: Date.now(), need: false, message: "",
+      items: items.slice(), die: dice.die, type: "", skipped: "dice"});
+    return {ok: true, stored: stored, need: false, message: "", send: false, die: dice.die, type: "", skipped: "dice"};
   }
   /* v6：有同修状态才注入；无状态 / 开关关 / 同日已提醒过复习时不污染原 prompt。
    * 骰子掷到非「同修复习」时不读同修摘要，也不消耗当日复习守卫。 */
@@ -47466,13 +47554,9 @@ async function runCheck(opts){
   var entry = {ts: Date.now(), need: r.need, message: r.message, items: items.slice(),
     die: dice ? dice.die : 0, type: type || "", send: delivered,
     reminderId: studyInfo && studyInfo.reminderId ? studyInfo.reminderId : ""};
-  var c2 = getCfg();
-  c2.log = (c2.log || []).concat([entry]).slice(-10);
-  c2.lastCheck = Date.now();
-  c2.roundsSince = 0;
-  saveCfg(c2);
   return {
     ok: true,
+    stored: appendCheck(entry),
     need: r.need,
     message: r.message,
     send: delivered,
@@ -47504,6 +47588,7 @@ return {
   TYPE_NAMES: TYPE_NAMES,
   DEFAULT_ITEMS: DEFAULT_ITEMS,
   getCfg: getCfg,
+  readCfgForUpdate: readCfgForUpdate,
   saveCfg: saveCfg,
   intervalOf: intervalOf,
   rollDice: rollDice,
