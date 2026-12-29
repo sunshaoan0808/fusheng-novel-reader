@@ -361,9 +361,7 @@ function notify(text){
 }
 async function importParsed(result, meta){
   if(!result || !result.manifest) return null;
-  var index = await S.readIndex();
-  var opts = { env: { index: index } };
-  var r = await S.commitPack(result, opts);
+  var r = await S.commitPack(result);
   if(r.action === "already"){
     var alreadyActivated = await activateRecord(r.record || null, r.id);
     if(alreadyActivated){ notify("这个剧本包已经导入过，直接打开"); r.activated = true; }
@@ -373,12 +371,12 @@ async function importParsed(result, meta){
   if(r.action === "blocked" && r.canDowngrade){
     var okD = await msgBox("本机已有更高版本", esc(r.warning), "仍然降级安装");
     if(!okD){ notify("已取消导入"); return r; }
-    r = await S.commitPack(result, { env: { index: index }, allowDowngrade: true });
+    r = await S.commitPack(result, { allowDowngrade: true });
   }
   if(r.action === "copy-need-confirm"){
     var okC = await msgBox("需要另存为副本", esc(r.warning), "另存副本导入");
     if(!okC){ notify("已取消导入"); return r; }
-    r = await S.commitPack(result, { env: { index: index }, copyConfirmed: true });
+    r = await S.commitPack(result, { copyConfirmed: true });
   }
   if(r.action !== "add" && r.action !== "update" && r.action !== "copy"){
     notify(r.warning || "导入未完成");

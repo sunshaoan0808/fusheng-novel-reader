@@ -131,6 +131,21 @@ async function buildParsed(o){
   t("激活失败不提示已导入成功", !/已导入《/.test(activationToast), activationToast);
   await S.deletePack("ava.activation-fail");
 
+  const oldGet = be.get;
+  let missIndexOnce = true, indexReadError;
+  be.get = k => {
+    if(k === S.INDEX_KEY && missIndexOnce){ missIndexOnce = false; return Promise.reject(new Error("索引拒读")); }
+    return oldGet(k);
+  };
+  const beforeFailedImport = be.snapshot();
+  activationToast = "";
+  try{ await B.importParsed(await buildParsed({ id: "ava.index-fail" }), {}); }
+  catch(e){ indexReadError = e; }
+  finally{ be.get = oldGet; }
+  t("书架导入将首次索引失败交给预览层处理", indexReadError && indexReadError.code === "E_INDEX_READ");
+  t("首次索引拒读不修改书架或提示成功", !/已导入/.test(activationToast) &&
+    JSON.stringify(be.snapshot()) === JSON.stringify(beforeFailedImport));
+
   /* ============ 3. 损坏包：标损坏且可删除 ============ */
   await be.set(S.packKey("ghost.pack"), "not a pack");
   const ghost = { id: "ghost.pack", run_id: S.makeRunId("ghost.pack"), version: "1.0.0", pack_sha256: "x", title: "坏包", novel: "坏书", status: "ok" };

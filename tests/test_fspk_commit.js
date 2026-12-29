@@ -89,7 +89,13 @@ const rawEntries = data => [...data].sort(([a], [b]) => a.localeCompare(b));
   let be = S.memoryBackend();
   S.setBackend(be);
   const p1 = await buildParsed({});
+  const firstWrites = [];
+  const firstSet = be.set;
+  be.set = (k, v) => { firstWrites.push(k); return firstSet(k, v); };
   let r = await S.commitPack(p1, {});
+  be.set = firstSet;
+  eq("提交顺序 staging→final→index（实测写入）", firstWrites.filter(k => k !== S.STAGING_IDS_KEY),
+    [S.stagingKey(r.id), S.packKey(r.id), S.INDEX_KEY]);
   eq("新增 action=add", r.action, "add");
   eq("packRunId 由包 id 派生且带 fspk_ 前缀", r.runId.slice(0, 5), "fspk_");
   t("packRunId 含包 id 片段", r.runId.indexOf("ava_testbook") >= 0, r.runId);
@@ -296,6 +302,75 @@ const rawEntries = data => [...data].sort(([a], [b]) => a.localeCompare(b));
       JSON.stringify(rawEntries(h.data)) === JSON.stringify(before));
   }
 
+  /* ============ B. 严格索引与同一队列中的导入、删除、清扫 ============ */
+  for (const fault of ["read", "parse", "shape"]) {
+    const h = browserHarness();
+    await h.S.commitPack(alpha);
+    if (fault === "parse") h.data.set(S.INDEX_KEY, "");
+    if (fault === "shape") h.data.set(S.INDEX_KEY, '[null]');
+    const before = rawEntries(h.data);
+    let writes = 0, once = fault === "read";
+    h.hooks.get = k => { if (k === S.INDEX_KEY && once) { once = false; throw new Error("一次索引读失败"); } };
+    h.hooks.set = h.hooks.remove = () => { writes++; };
+    const failure = await rejectOf(h.S.commitPack(beta));
+    eq("索引故障正确分类: " + fault, failure && failure.code, fault === "read" ? "E_INDEX_READ" : "E_INDEX_PARSE");
+    if (fault !== "read") {
+      const del = await rejectOf(h.S.deletePack(alpha.manifest.id));
+      const clean = await rejectOf(h.S.cleanupStartup());
+      t("损坏索引同样阻止删除和清扫: " + fault, del && del.code === "E_INDEX_PARSE" && clean && clean.code === "E_INDEX_PARSE");
+    }
+    eq("索引读/解析失败零写入: " + fault, writes, 0);
+    t("索引故障后旧库逐键不变: " + fault, JSON.stringify(rawEntries(h.data)) === JSON.stringify(before));
+  }
+  {
+    const h = browserHarness();
+    const results = await Promise.all([h.S.commitPack(alpha), h.S.commitPack(beta)]);
+    eq("两个并发导入都新增", results.map(r => r.action), ["add", "add"]);
+    eq("两个并发导入均能从索引发现", (await h.S.readIndex()).map(r => r.id), ["audit.alpha", "audit.beta"]);
+    t("两个包仍可加载", !!(await h.S.loadPack(alpha.manifest.id)) && !!(await h.S.loadPack(beta.manifest.id)));
+  }
+  {
+    const gamma = await buildParsed({ id: "audit.gamma" });
+    const delta = await buildParsed({ id: "audit.delta" });
+    const mixed = S.memoryBackend();
+    S.setBackend(mixed);
+    const a = await S.commitPack(alpha);
+    const d = await S.commitPack(delta);
+    const aChat = "nd_chat_" + a.runId + "_甲", dChat = "nd_chat_" + d.runId + "_甲";
+    await mixed.set(aChat, "alpha chat");
+    await mixed.set(dChat, "delta chat");
+    const dRaw = await mixed.get(S.packKey(d.id));
+    let entered, resume;
+    const atFinal = new Promise(r => { entered = r; });
+    const gate = new Promise(r => { resume = r; });
+    const originalSet = mixed.set;
+    mixed.set = async (k, v) => {
+      await originalSet(k, v);
+      if (k === S.packKey(gamma.manifest.id)) { entered(); await gate; }
+    };
+    const failed = rejectOf(S.commitPack(gamma, { failAt: 5 }));
+    await atFinal;
+    const withWrites = new Set(), originalRemove = mixed.remove;
+    mixed.set = (k, v) => { withWrites.add(k); return originalSet(k, v); };
+    mixed.remove = k => { withWrites.add(k); return originalRemove(k); };
+    const ok = S.commitPack(beta);
+    const del = S.deletePack(a.id);
+    const clean = S.cleanupStartup();
+    await new Promise(r => setImmediate(r));
+    t("失败提交停在 final 时，其他导入、删除和清扫都不写", withWrites.size === 0);
+    resume();
+    const [failure, added, deleted, cleaned] = await Promise.all([failed, ok, del, clean]);
+    eq("受控写入故障被传播", failure && failure.code, "E_INJECT_5");
+    t("队列在失败后仍完成导入和删除", added.action === "add" && deleted.ok);
+    eq("交错后的索引仅有成功新增和未改动包", (await S.readIndex()).map(r => r.id), ["audit.beta", "audit.delta"]);
+    eq("清扫看到最新索引", cleaned.index.map(r => [r.id, r.status]), [["audit.beta", "ok"], ["audit.delta", "ok"]]);
+    t("失败包和删除包均无残留", (await mixed.get(S.packKey(gamma.manifest.id))) === null &&
+      (await mixed.get(S.stagingKey(gamma.manifest.id))) === null && (await mixed.get(S.packKey(a.id))) === null &&
+      (await mixed.get(aChat)) === null);
+    t("另一书包和聊天不仅字节不变且从未重写", (await mixed.get(S.packKey(d.id))) === dRaw &&
+      (await mixed.get(dChat)) === "delta chat" && !withWrites.has(S.packKey(d.id)) && !withWrites.has(dChat));
+  }
+
   /* ============ 12. 存档命名空间：导入书与内置书键不串 ============ */
   const packRun = S.makeRunId("ava.testbook");
   const builtinChatKey = "nd_chat_qinganlu_凌安";
@@ -311,7 +386,6 @@ const rawEntries = data => [...data].sort(([a], [b]) => a.localeCompare(b));
   t("索引键为 nd_packs_index", src.indexOf('"nd_packs_index"') >= 0);
   t("staging 前缀 packs/.staging/", src.indexOf('".staging/"') >= 0);
   t("bak 前缀 packs/.bak/", src.indexOf('".bak/"') >= 0);
-  t("提交顺序 staging→final→index（源码断言）", src.indexOf("set(stagingKey(id), blob)") < src.indexOf("set(packKey(id), blob)") && src.indexOf("set(packKey(id), blob)") < src.indexOf("writeIndex(next)"));
   t("已写明 ~ 不在白名单故用 -copy2", src.indexOf("-copy") >= 0 && src.indexOf("不在 id 白名单") >= 0);
 
   console.log(`\n${pass} passed / ${fail} failed`);

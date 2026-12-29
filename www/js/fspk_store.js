@@ -14,7 +14,7 @@
  * （报告 §4.5 的目录语义用键前缀表达，见上）。图片/JSON 一律 base64 进 blob。
  *
  * 事务：staging 写全 → （更新时）备份 old → 提交 final → 更新索引。
- * 任一步失败：按导入前快照恢复 packs/* 与 nd_packs_index（含 meta），逐字节一致。
+ * 任一步失败：只恢复本次实际尝试写入的键（含索引和暂存清单）。
  * 故障注入：opts.failAt = 4|5|6（4=staging 写后、5=final 提交后、6=索引写后）。
  */
 (function(){
@@ -247,8 +247,13 @@ function parseIndex(raw){
 function readIndexSync(){ return parseIndex(backend().getSync ? backend().getSync(INDEX_KEY) : null); }
 function readIndex(){ return backend().get(INDEX_KEY).then(parseIndex); }
 function writeIndex(arr){
-  var s = JSON.stringify(arr || []);
-  return backend().set(INDEX_KEY, s).then(function(){ return arr; });
+  return queueIndexWork(async function(){
+    var b = backend();
+    await recoverDelete(b);
+    await readMutationIndex(b);
+    await verifiedSet(b, INDEX_KEY, JSON.stringify(arr || []));
+    return arr;
+  });
 }
 function findRecord(index, id){ for(var i = 0; i < index.length; i++) if(index[i] && index[i].id === id) return index[i]; return null; }
 
@@ -471,16 +476,23 @@ function stagingIds(){
     catch(e){ return []; }
   });
 }
-function setStagingIds(arr){
-  return backend().set(STAGING_IDS_KEY, JSON.stringify(arr || []));
+function parseStagingIds(raw){
+  var ids;
+  try{ ids = raw === null ? [] : JSON.parse(raw); }catch(e){ /* invalid */ }
+  if(!Array.isArray(ids) || ids.some(function(id){ return typeof id !== "string"; }))
+    throw err("E_READ", "剧本包暂存清单无效");
+  return ids;
 }
-function markStaging(id, on){
-  return stagingIds().then(function(a){
-    var i = a.indexOf(id);
-    if(on && i < 0) a.push(id);
-    if(!on && i >= 0) a.splice(i, 1);
-    return setStagingIds(a);
-  });
+async function restoreEntries(b, entries){
+  var firstError;
+  for(var pair of entries){
+    try{
+      if((await strictGet(b, pair[0])) === pair[1]) continue;
+      if(pair[1] === null) await verifiedRemove(b, pair[0]);
+      else await verifiedSet(b, pair[0], pair[1]);
+    }catch(e){ if(!firstError) firstError = e; }
+  }
+  if(firstError) throw firstError;
 }
 
 /* ── 提交 ──
@@ -490,11 +502,14 @@ function markStaging(id, on){
  * }>
  * opts: {allowDowngrade, copyConfirmed, failAt(4|5|6), env:{index}, now}
  * 需要确认的动作（降级/副本）在确认前不写任何键。 */
-async function commitPack(parsed, opts){
+function commitPack(parsed, opts){ return queueIndexWork(function(){ return commitPackImpl(parsed, opts); }); }
+async function commitPackImpl(parsed, opts){
   opts = opts || {};
   if(!parsed || !isObj(parsed.manifest)) throw err("E_NO_MANIFEST", "缺少解析结果");
   if(!(parsed.files instanceof Map)) throw err("E_NO_FILES", "解析结果缺少 files");
-  var index = await readIndex();
+  var b = backend();
+  await recoverDelete(b);
+  var state = await readMutationIndex(b), index = state.index;
   var plan = resolveConflict(parsed, index, {
     allowDowngrade: opts.allowDowngrade,
     copyConfirmed: opts.copyConfirmed,
@@ -507,37 +522,41 @@ async function commitPack(parsed, opts){
   var runId = makeRunId(id);
   var record = recordOf(parsed, id, runId, opts);
   var blob = packBlob(parsed, id, runId);
-  var snap = await snapshotState([id]);
   var old = findRecord(index, id);
-  var metaTouched = false;
+  var finalKey = packKey(id), stageKey = stagingKey(id);
+  var oldRaw = await strictGet(b, finalKey);
+  var metaRaw = await strictGet(b, STAGING_IDS_KEY);
+  var ids = parseStagingIds(metaRaw).filter(function(x){ return x !== id; });
+  var before = new Map([[INDEX_KEY, state.raw], [STAGING_IDS_KEY, metaRaw],
+    [finalKey, oldRaw], [stageKey, await strictGet(b, stageKey)]]);
+  var backupKey = old && oldRaw !== null ? bakKey(id, old.version) : null;
+  if(backupKey) before.set(backupKey, await strictGet(b, backupKey));
+  var touched = new Set();
+  async function put(k, v){ touched.add(k); await verifiedSet(b, k, v); }
   try{
-    await markStaging(id, true); metaTouched = true;
-    await backend().set(stagingKey(id), blob);
+    await put(STAGING_IDS_KEY, JSON.stringify(ids.concat(id)));
+    await put(stageKey, blob);
     if(opts.failAt === 4) throw err("E_INJECT_4", "故障注入：staging 写入后失败");
 
     /* 更新/降级：先备份旧 blob（成功后保留，启动清理） */
-    if(old){
-      var oldRaw = await backend().get(packKey(id));
-      if(oldRaw != null) await backend().set(bakKey(id, old.version), oldRaw);
-    }
-    await backend().set(packKey(id), blob);
+    if(backupKey) await put(backupKey, oldRaw);
+    await put(finalKey, blob);
     if(opts.failAt === 5) throw err("E_INJECT_5", "故障注入：提交 final 后失败");
 
-    await backend().remove(stagingKey(id));
-    await markStaging(id, false); metaTouched = false;
+    await verifiedRemove(b, stageKey);
+    await put(STAGING_IDS_KEY, JSON.stringify(ids));
 
     var next = index.filter(function(r){ return !r || r.id !== id; });
     next.push(record);
     next.sort(function(a, b){ return String(a.id) < String(b.id) ? -1 : 1; });
-    await writeIndex(next);
+    await put(INDEX_KEY, JSON.stringify(next));
     if(opts.failAt === 6) throw err("E_INJECT_6", "故障注入：索引写入后失败");
     return { action: plan.action, id: id, runId: runId, record: record,
              existing: plan.existing || null, warning: plan.warning || null,
              downgrade: !!plan.downgrade };
   }catch(e){
     try{
-      await restoreState(snap);
-      if(metaTouched) await markStaging(id, false);
+      await restoreEntries(b, Array.from(touched, function(k){ return [k, before.get(k)]; }).reverse());
     }catch(e2){
       e.rollbackError = String(e2 && e2.message || e2);
     }
@@ -580,13 +599,17 @@ async function readMutationIndex(b){
   catch(e){ throw err("E_INDEX_READ", "剧本包索引读取失败", e); }
   return { raw: raw, index: parseMutationIndex(raw) };
 }
-var deleteTail = Promise.resolve();
-function queueDeleteWork(fn){
-  var result = deleteTail.then(fn);
-  deleteTail = result.catch(function(){});
+var indexTail = Promise.resolve();
+function queueIndexWork(fn){
+  var result = indexTail.then(function(){
+    // 多标签页共享同一 origin 时，支持 Web Locks 的浏览器也跨上下文串行。
+    var locks = typeof navigator !== "undefined" && navigator.locks;
+    return locks ? locks.request("fspk-index-mutation", fn) : fn();
+  });
+  indexTail = result.catch(function(){});
   return result;
 }
-function deletePack(id){ return queueDeleteWork(function(){ return deletePackImpl(id); }); }
+function deletePack(id){ return queueIndexWork(function(){ return deletePackImpl(id); }); }
 function matchesDeleteScope(k, id, runId){
   var group = "nd_group_v2:" + encodeURIComponent(JSON.stringify([runId]).slice(0, -1) + ",");
   var prefixes = savePrefixesFor(runId).concat([group, "nd_saves_" + group,
@@ -615,16 +638,7 @@ async function recoverDelete(b, forceRollback){
     }
     if(allAbsent){ await verifiedRemove(b, DELETE_LOG_KEY); return; }
   }
-  var firstError;
-  for(var i = 0; i < log.entries.length; i++){
-    var k = log.entries[i][0], v = log.entries[i][1];
-    try{
-      if((await strictGet(b, k)) === v) continue;
-      if(v === null) await verifiedRemove(b, k);
-      else await verifiedSet(b, k, v);
-    }catch(e){ if(!firstError) firstError = e; }
-  }
-  if(firstError) throw firstError;
+  await restoreEntries(b, log.entries);
   await verifiedRemove(b, DELETE_LOG_KEY);
 }
 async function deletePackImpl(id){
@@ -650,8 +664,7 @@ async function deletePackImpl(id){
     if(v !== null) entries.push([k, v]);
   }
   var stagingRaw = await strictGet(b, STAGING_IDS_KEY);
-  var ids = stagingRaw === null ? [] : JSON.parse(stagingRaw);
-  if(!Array.isArray(ids)) throw err("E_READ", "剧本包暂存清单无效");
+  var ids = parseStagingIds(stagingRaw);
   var hadStaging = ids.indexOf(id) !== -1;
   var dataCount = entries.length;
   if(hadStaging) entries.push([STAGING_IDS_KEY, stagingRaw]);
@@ -680,36 +693,35 @@ async function deletePackImpl(id){
  * 1) 残留 .staging 删除（staging id 清单 + 可枚举键双路；索引里已知 id 也清一次）
  * 2) 上次成功保留的 .bak 清掉（报告：下次启动再清理）
  * 3) 索引指向的包不存在 → 标 status:"corrupt"（可移除，不自动删用户记录） */
-function cleanupStartup(){ return queueDeleteWork(cleanupStartupImpl); }
+function cleanupStartup(){ return queueIndexWork(cleanupStartupImpl); }
 async function cleanupStartupImpl(){
   var b = backend();
   await recoverDelete(b);
+  var index = (await readMutationIndex(b)).index;
+  var ids = parseStagingIds(await strictGet(b, STAGING_IDS_KEY));
   var removedStaging = 0, removedBak = 0, marked = 0;
-  var ids = await stagingIds();
-  var index = await readIndex();
-  index.forEach(function(r){ if(r && r.id && ids.indexOf(r.id) < 0) ids.push(r.id); });
-  for(var i = 0; i < ids.length; i++){
-    var sk = stagingKey(ids[i]);
-    var v = await b.get(sk);
-    if(v != null){ await b.remove(sk); removedStaging++; }
+  var targets = new Set((await (b.keysStrict || b.keys).call(b)).filter(function(k){
+    return k.indexOf(PACK_ROOT + ".staging/") === 0 || k.indexOf(PACK_ROOT + ".bak/") === 0;
+  }));
+  ids.forEach(function(id){ targets.add(stagingKey(id)); });
+  index.forEach(function(r){ targets.add(stagingKey(r.id)); });
+  for(var key of targets){
+    if((await strictGet(b, key)) === null) continue;
+    await verifiedRemove(b, key);
+    if(key.indexOf(PACK_ROOT + ".bak/") === 0) removedBak++;
+    else removedStaging++;
   }
-  await setStagingIds([]);
-  var keys = await b.keys();
-  for(var k = 0; k < keys.length; k++){
-    var key = keys[k];
-    if(key.indexOf(PACK_ROOT + ".staging/") === 0){ await b.remove(key); removedStaging++; }
-    else if(key.indexOf(PACK_ROOT + ".bak/") === 0){ await b.remove(key); removedBak++; }
-  }
+  if(ids.length) await verifiedSet(b, STAGING_IDS_KEY, "[]");
   var changed = false;
   for(var n = 0; n < index.length; n++){
     var rec = index[n];
     if(!rec || !rec.id) continue;
-    var raw = await b.get(packKey(rec.id));
+    var raw = await strictGet(b, packKey(rec.id));
     var ok = !!parseBlob(raw);
     if(!ok && rec.status !== "corrupt"){ rec.status = "corrupt"; changed = true; marked++; }
     else if(ok && rec.status === "corrupt"){ rec.status = "ok"; changed = true; }
   }
-  if(changed) await writeIndex(index);
+  if(changed) await verifiedSet(b, INDEX_KEY, JSON.stringify(index));
   return { removedStaging: removedStaging, removedBak: removedBak, markedCorrupt: marked, index: index };
 }
 
