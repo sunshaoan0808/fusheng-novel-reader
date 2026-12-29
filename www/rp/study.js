@@ -135,6 +135,16 @@ function store(){
   }catch(e){ /* 隐私模式/被禁用 */ }
   return null;
 }
+/* 写前检查：有持久存储时只认盘面；null 表示确认缺键，异常不回退缓存。 */
+function readStoredKey(k){
+  var st = store();
+  if(!st) return { ok: true, storageMode: "memory", raw: k in memory ? memory[k] : null };
+  try{
+    return { ok: true, storageMode: "localStorage", raw: st.getItem(k) };
+  }catch(e){
+    return { ok: false, storageMode: "localStorage", durableSaved: false, error: "本机存储读取失败" };
+  }
+}
 function rawGetKey(k){
   /* 配额失败后 storage 里还是旧值；本次会话已写入内存的新值必须优先，
    * 否则刚答对的一步会“消失”。 */
@@ -888,7 +898,15 @@ function cardCurrentVersionOf(){ return studyExt.cardCurrentVersionOf.apply(this
 function deckCardsOf(){ return studyExt.deckCardsOf.apply(this, arguments); }
 function deckOverview(){ return studyExt.deckOverview.apply(this, arguments); }
 function addMistakeCard(){ return studyExt.addMistakeCard.apply(this, arguments); }
-function addManualCard(){ return studyExt.addManualCard.apply(this, arguments); }
+function addManualCard(){
+  var result = studyExt.addManualCard.apply(this, arguments);
+  /* 手写卡同步保存，review 的兼容返回值未透传 conflict。 */
+  if(result.card && !result.ok){
+    var write = lastWriteByLesson[result.card.deckId];
+    result.conflict = !!(write && write.conflict);
+  }
+  return result;
+}
 function cardHasDuplicate(){ return studyExt.cardHasDuplicate.apply(this, arguments); }
 function updateManualCard(){ return studyExt.updateManualCard.apply(this, arguments); }
 function removeCard(){ return studyExt.removeCard.apply(this, arguments); }
@@ -1030,6 +1048,7 @@ var studyInternal = {
   personaPrompt: personaPrompt,
   progress: progress,
   rawDelKey: rawDelKey,
+  readStoredKey: readStoredKey,
   rawGetKey: rawGetKey,
   rawSetKey: rawSetKey,
   readActiveId: readActiveId,
