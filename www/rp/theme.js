@@ -280,14 +280,47 @@ function saveCustomResult(name, snap){
       snap = {base:d.custom ? d.base : d.id, wp:wallpaperFor(d, bgMode), font:fontDef(localStorage.getItem(FKEY)).id};
     }
   }catch(e){ return themeFailure("read", e); }
+  return insertCustom(arr, name, snap);
+}
+function insertCustom(arr, name, snap, legacyKey){
   var now = Date.now(), id = "ct" + now.toString(36), suffix = 0;
   while(customById(id, arr)) id = "ct" + now.toString(36) + "-" + (++suffix);
   var entry = {id:id, name:String(name || "我的主题"), base:snap.base || "moye",
     wp:sanitizeWp(snap.wp), font:snap.font || "", ts:now};
+  if(legacyKey) entry.legacyAppearance = legacyKey;
   arr.unshift(entry);
   try{ localStorage.setItem(CKEY, JSON.stringify(arr.slice(0, 24))); }
   catch(e){ return themeFailure("write", e); }
   return {ok:true, value:entry};
+}
+/* 迁移快照的来源与列表同次提交；活动键或字体失败后可以找回同一条。 */
+function prepareLegacyWallpaper(name, wp, font, legacyKey){
+  var arr, d, entry;
+  try{
+    arr = readCustomForWrite();
+    d = def(localStorage.getItem(KEY), 0, arr);
+  }catch(e){ return themeFailure("read", e); }
+  function matches(spec){ return spec && spec.kind === "gradient" && spec.id === wp; }
+  entry = arr.find(function(c){ return c.legacyAppearance === legacyKey && matches(c.wp); });
+  if(!entry){
+    /* 用户已有相同壁纸时不新建条目，也不改写用户主题记录。 */
+    if(d.custom && matches(d.wp)) return {ok:true, value:{id:d.id, select:false, font:font}};
+    var result = insertCustom(arr, name, {
+      base:d.custom ? d.base : d.id, wp:{kind:"gradient", id:wp}, font:font || (d.custom ? d.font : "")
+    }, legacyKey);
+    if(!result.ok) return result;
+    entry = result.value;
+  }
+  return {ok:true, value:{id:entry.id, select:true, font:entry.font ? fontDef(entry.font).id : ""}};
+}
+function confirmLegacyAppearance(id, wp, font){
+  try{
+    if(id){
+      var entry = customById(id, readCustomForWrite());
+      if(!entry || !entry.wp || entry.wp.kind !== "gradient" || entry.wp.id !== wp || localStorage.getItem(KEY) !== id) return false;
+    }
+    return !font || localStorage.getItem(FKEY) === font;
+  }catch(e){ themeFailure("read", e); return false; }
 }
 function removeCustomResult(id){
   var before, after, active;
@@ -589,6 +622,7 @@ return {THEMES: THEMES, get: get, def: def, apply: apply, init: init,
         listCustom: listCustom, saveCustom: saveCustom, removeCustom: removeCustom,
         saveCustomResult: saveCustomResult, removeCustomResult: removeCustomResult,
         selectTheme: selectTheme, selectFont: selectFont,
+        prepareLegacyWallpaper: prepareLegacyWallpaper, confirmLegacyAppearance: confirmLegacyAppearance,
         safeWpUrl: safeWpUrl, sanitizeWp: sanitizeWp,
         FONTSETS: FONTSETS, getFont: getFont, fontDef: fontDef, applyFont: applyFont,
         THEME_PACKS: THEME_PACKS, packOf: packOf, applyPack: applyPack};

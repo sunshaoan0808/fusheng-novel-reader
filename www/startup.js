@@ -38277,46 +38277,40 @@ function novelStylePrompt(styleKey, material){
  * 落点：旧 4 色渐变与 RP_THEME.WP_GRADIENTS 同名同值（玄墨/黛青/赭金/紫檀本来就是
  * 从旧表抄进主题系统的），迁为一张自定义主题快照——基底=当前主题色板、
  * wp={kind:"gradient", id:旧值}、font=映射后的字体组——与设置页「把当前外观
- * 存为主题」走同一通道（saveCustom + apply），effectiveWp 对自定义主题恒返回
- * 快照壁纸，用户原本看到的渐变不变。字体 song→songti（思源宋体全文）、
- * kai→wenkai（霞鹜文楷全文），走 applyFont 通道落 nd_fontset_v1；system 不迁。
- * 时机：本文件在 index.html 中晚于 rp/theme.js 加载、早于任何 paintChatBg，
- * IIFE 返回后立即执行（文件末尾）即满足「首次绘制前」。RP_THEME 不在场
- * （老页/测试）时整体跳过且不打标记、不清键，等正常启动再迁。迁移后清
- * nd_appear_v1（该键只存过 wallpaper/font；小说风格是独立键 nd_novel_style，不动）。 */
+ * 存为主题」共用严格写入通道。字体 song→songti（思源宋体全文）、
+ * kai→wenkai（霞鹜文楷全文）；system 不迁。主题和字体确认后先落完成标记，
+ * 再清理旧键；清理失败时仅重试清理，不重放已确认的外观。
+ * 本文件在 rp/theme.js 之后、首次 paintChatBg 之前执行。小说风格键独立，不动。 */
 var APPEAR_MIG_KEY = "nd_appear_mig_v1";
 var APPEAR_FONT_MAP = {song: "songti", kai: "wenkai"};
 function migrateAppearToTheme(){
   try{
-    if(lsGet(APPEAR_MIG_KEY)) return;
-    if(typeof RP_THEME === "undefined" || !RP_THEME.saveCustom || !RP_THEME.apply || !RP_THEME.applyFont) return;
-    var raw = lsGet(APPEAR_KEY);
-    if(raw){
-      var o = {};
-      try{ o = JSON.parse(raw) || {}; }catch(e){ o = {}; }
-      var wp = validWallpaper(o.wallpaper), ft = validFont(o.font);
-      var fontTarget = APPEAR_FONT_MAP[ft] || null;
-      if(wp !== "none" && RP_THEME.WP_GRADIENTS && RP_THEME.WP_GRADIENTS[wp]){
-        var curDef = RP_THEME.def(RP_THEME.get());
-        var already = !!(curDef.custom && curDef.wp && curDef.wp.kind === "gradient" && curDef.wp.id === wp);
-        if(!already){
-          /* 当前已是自定义主题且没选旧字体时，快照字体沿用现主题的，别把人家的字体冲掉 */
-          var snapFont = fontTarget || (curDef.custom ? (curDef.font || "") : "");
-          var entry = RP_THEME.saveCustom("旧壁纸 · " + (RP_THEME.WP_GRADIENTS[wp].name || wp), {
-            base: curDef.custom ? curDef.base : curDef.id,
-            wp: {kind: "gradient", id: wp},
-            font: snapFont
-          });
-          RP_THEME.apply(entry.id); /* apply 内部会把快照字体一并 applyFont */
-        }else if(fontTarget){
-          RP_THEME.applyFont(fontTarget);
-        }
-      }else if(fontTarget){
-        RP_THEME.applyFont(fontTarget);
-      }
-      try{ localStorage.removeItem(APPEAR_KEY); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-    }
-    lsSet(APPEAR_MIG_KEY, "1");
+    if(typeof RP_THEME === "undefined" || !RP_THEME.prepareLegacyWallpaper) return;
+    var raw = localStorage.getItem(APPEAR_KEY);
+    if(raw === null) return; /* 不存在与读取抛错不是同一结果 */
+    var marker = localStorage.getItem(APPEAR_MIG_KEY);
+    var done = "v2:" + raw;
+    if(marker === done){ localStorage.removeItem(APPEAR_KEY); return; }
+    /* 旧版的 "1" 不保证成功。源仍在时重试；源已丢失则没有数据可恢复。 */
+    var o = JSON.parse(raw);
+    if(!o || typeof o !== "object" || Array.isArray(o) || !("wallpaper" in o || "font" in o) ||
+       ("wallpaper" in o && validWallpaper(o.wallpaper) !== o.wallpaper) ||
+       ("font" in o && validFont(o.font) !== o.font)) return;
+    var wp = o.wallpaper || "none", font = APPEAR_FONT_MAP[o.font] || "", id;
+    if(wp !== "none"){
+      var gradient = RP_THEME.WP_GRADIENTS[wp];
+      if(!gradient) return;
+      var prepared = RP_THEME.prepareLegacyWallpaper("旧壁纸 · " + (gradient.name || wp), wp, font,
+        wp + ":" + (o.font || "system"));
+      if(!prepared.ok) return;
+      id = prepared.value.id;
+      font = prepared.value.font;
+      if(prepared.value.select && !RP_THEME.selectTheme(id).ok) return;
+      if(!prepared.value.select && font && !RP_THEME.selectFont(font).ok) return;
+    }else if(font && !RP_THEME.selectFont(font).ok){ return; }
+    if(!RP_THEME.confirmLegacyAppearance(id, wp, font)) return;
+    localStorage.setItem(APPEAR_MIG_KEY, done);
+    if(localStorage.getItem(APPEAR_MIG_KEY) === done) localStorage.removeItem(APPEAR_KEY);
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 
