@@ -25,7 +25,7 @@ const B = require("../www/rp/bonds.js");
 /* 衰减：跨天才动、缺席才降、单次封顶 -3、同日不重复 */
 {
   const calls = [];
-  const apply = (n, d) => calls.push([n, d]);
+  const apply = (n, d) => { calls.push([n, d]); return {ok:true, delta:d}; };
   const base = { key: "chat1", names: ["甲", "乙", "丙"], present: ["甲"], apply };
   t("首日只登记不衰减", B.decayTick({ ...base, day: 10 }).length === 0 && calls.length === 0);
   const a1 = B.decayTick({ ...base, day: 12 });
