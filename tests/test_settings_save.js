@@ -139,6 +139,28 @@ t("saveRpCfgUI 保存后三段脏标记全部消失",
   B.rpBase.classList.contains("dirty") === false && B.rpWs.classList.contains("dirty") === false && B.rpDir.classList.contains("dirty") === false);
 t("saveRpCfgUI 保存后触发统一 toast「已保存」", toast.textContent === "已保存");
 
+/* Reject only RP writes; verify the real form remains retryable. */
+const rpKey = "nd_rp_cfg_v1";
+for (const quota of [false, true]) {
+  const setItem = ls.setItem;
+  setItem(rpKey, JSON.stringify({temperature: 1.1, topP: 0.9}));
+  els.r_temp.value = "0.7";
+  els.r_topp.value = "0.8";
+  els.r_temp.__fire("input");
+  toast.textContent = "";
+  ls.setItem = (k, v) => {
+    if (k === rpKey) throw Object.assign(new Error("denied"), {name: quota ? "QuotaExceededError" : "Error"});
+    setItem(k, v);
+  };
+  run("saveRpCfgUI()");
+  t("RP 拒写提示失败而非成功", toast.textContent === (quota ? "存储空间已满，RP 设置未保存" : "RP 设置保存失败"));
+  t("RP 拒写保留脏按钮与输入", B.rpBase.classList.contains("dirty") && els.r_temp.value === "0.7" && els.r_topp.value === "0.8");
+  t("RP 拒写不改盘上旧值", JSON.parse(ls.getItem(rpKey)).temperature === 1.1);
+  ls.setItem = setItem;
+  run("saveRpCfgUI()");
+  t("RP 重试写入原输入后才清脏报成功", !B.rpBase.classList.contains("dirty") && toast.textContent === "已保存" && JSON.parse(ls.getItem(rpKey)).temperature === 0.7);
+}
+
 /* ---------- 5. 心跳段：脏标记 → 保存 → 清脏 + toast ---------- */
 els["r_hb_on"].__fire("change");
 t("心跳段改动后保存按钮出现脏标记", B.hb.classList.contains("dirty") === true);

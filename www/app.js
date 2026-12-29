@@ -604,7 +604,7 @@ if(_oldCfg._migNpcCastOn !== undefined) _mig._migNpcCastOn = _oldCfg._migNpcCast
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 /* 新装无存量时启动迁移不落标记；保存已表达明确意图，补标记防下次启动翻回开。 */
 if(_mig._migNpcCastOn === undefined) _mig._migNpcCastOn = 1;
-saveRpCfg({maxContext:(((_stParams&&_stParams.maxContext!=null)?Math.max(2048,Math.floor(_stParams.maxContext)):Math.max(2048,parseInt($("#r_ctx").value)||32768))),
+if(!saveRpCfg({maxContext:(((_stParams&&_stParams.maxContext!=null)?Math.max(2048,Math.floor(_stParams.maxContext)):Math.max(2048,parseInt($("#r_ctx").value)||32768))),
 respTokens:(((_stParams&&_stParams.maxTokens!=null)?Math.max(128,Math.floor(_stParams.maxTokens)):Math.max(128,parseInt($("#r_resp").value)||512))),
 summaryModel:$("#r_summ").value.trim(),
 temperature:(_stParams&&_stParams.temperature!=null)?Math.max(0,Math.min(1.5,_stParams.temperature)):_tempInput,
@@ -639,7 +639,7 @@ directorStyle:$("#r_dir_style")?$("#r_dir_style").value:"slowburn",
 directorEvery:Math.max(2,parseInt($("#r_dir_every")?$("#r_dir_every").value:"5")||5),
 directorStale:Math.max(3,parseInt($("#r_dir_stale")?$("#r_dir_stale").value:"8")||8),
 directorModel:(($("#r_dir_model")?$("#r_dir_model").value:"")||"").trim(),
-_migResp2000:_mig._migResp2000, _migCtx32k:_mig._migCtx32k, _migOptCardsOn:_mig._migOptCardsOn, _migNpcCastOn:_mig._migNpcCastOn});
+_migResp2000:_mig._migResp2000, _migCtx32k:_mig._migCtx32k, _migOptCardsOn:_mig._migOptCardsOn, _migNpcCastOn:_mig._migNpcCastOn})) return;
 try{ /* v37: 预设采样参数回填到输入框, 所见即所得 */
 const _rc2 = getRpCfg();
 if(document.getElementById("r_temp")) document.getElementById("r_temp").value = _rc2.temperature;
