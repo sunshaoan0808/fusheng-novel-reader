@@ -45,6 +45,25 @@ test('empty skeleton does not qualify early; confirmed soft evidence is bounded'
   assert.equal(s.ending.status,'qualified'); assert.equal(E.chapterPrompt(s.ending),''); E.choose(s,'confirm');
   assert.match(E.fallback(s.ending,['伪造']),/已渡江/); assert.doesNotMatch(E.fallback(s.ending,['伪造']),/伪造/);
 });
+test('same-round retry after failure and reentry preserve the qualified candidate',async()=>{
+  const s=run('soft-retry');
+  const answer={confirmed:true,findings:[{conditionIndex:0,supported:true,contextValid:true,evidence:'已渡江'}]};
+  const o={anchors:[{id:'river',conditions:{soft:[{type:'text',text:'渡江'}]}}],roundKey:'m1',transcript:'已渡江',confirm:async()=>answer};
+  let calls=0;
+  await E.offer(s,{...o,judge:async()=>{calls++;throw Error('temporary');}});
+  assert.equal(s.ending,undefined);
+  const judge=async()=>{calls++;return answer;};
+  await E.offer(s,{...o,judge});
+  assert.equal(s.ending?.id,'river');
+  const before=JSON.stringify(s.ending);
+  await E.offer(s,{...o,judge});
+  await E.offer(s,{...o,manual:true,judge});
+  await E.offer(s,{...o,version:2,judge:async()=>{throw Error('temporary');}});
+  assert.equal(JSON.stringify(s.ending),before);
+  assert.equal(calls,2);
+  await E.offer(s,{...o,version:3,judge:async()=>({findings:[]})});
+  assert.equal(s.ending,undefined);
+});
 test('only one soft candidate, no implicit approval',async()=>{
   const s=run('g'); let calls=0;
   s.endingAnchors=['a','b'].map(id=>({id,direction:'canon',conditions:{hardAll:[{type:'node',id:'n'}],soft:[{type:'text',text:'渡江'}]}}));

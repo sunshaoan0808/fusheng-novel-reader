@@ -29,7 +29,8 @@ var RP_ENDING_FLOW = (function(){
   }
   async function offer(s,o){
     if(s.ending && s.ending.status==='settled') return;
-    delete s.ending;
+    const previous=s.ending;
+    if(previous && (o.manual || s.endingCommit)) return previous;
     const A=RP_ENDING_ANCHOR, defaults=A.defaultAnchors(), {ids,safe}=exclusions(s);
     const branch=!!(s.branch && (s.branch.active || s.branch.state==='branch' || ids.size || list(s.branch.brokenAnchors).length));
     const progress=list(s.completedNodeIds).filter(id=>!ids.has(id));
@@ -46,21 +47,32 @@ var RP_ENDING_FLOW = (function(){
     }
     if(o.manual || o.final || s.endingSkipped?.length) pool.push(defaults[3]);
     const state=Object.assign({},s,{completedNodeIds:progress,relations:o.relations});
+    // The candidate and its save timestamp are outputs, not new evidence.
+    delete state.ending;
+    delete state.updatedAt;
     const ranked=A.rankAnchors(pool,state).filter(a=>a.evaluation.hardPass && !ids.has(a.id) &&
       (o.final || a.fallback || a.evaluation.hard.total || a.conditions.soft.length) &&
       !(branch && a.direction==='canon') && (a.fallback || !list(s.endingSkipped).includes(a.id)));
     let findings=[];
     for(const a of ranked){
       if(a.conditions.soft.length){
-        if(o.manual || a!==ranked.find(x=>x.conditions.soft.length)) continue;
+        if(o.manual || a!==ranked.find(x=>x.conditions.soft.length)){
+          if(previous?.id===a.id) return previous;
+          continue;
+        }
         const result=await RP_ENDING_JUDGE.judgeNear([a],state,o.transcript,o);
-        if(result.status!=='qualified' || !result.findings.every(f=>safe(f.evidence))) continue;
+        if(result.status!=='qualified'){
+          if(!['evidence-rejected','confirmation-disagreed'].includes(result.reason)) return;
+          continue;
+        }
+        if(!result.findings.every(f=>safe(f.evidence))) continue;
         findings=result.findings;
       }
       s.ending={status:'qualified',id:a.id,title:safe(a.title)?a.title:'本线尾声',direction:a.direction,
         facts:facts(s,o.relations,findings),fallback:a.fallback};
       return s.ending;
     }
+    if(previous && pool.some(a=>a.id===previous.id)) delete s.ending;
   }
   function choose(s,action){
     const e=s.ending;
@@ -88,9 +100,10 @@ var RP_ENDING_FLOW = (function(){
   function discover(s,intent){
     const e=intent.entry, rows=album(), old=rows.find(x=>x.book===s.runId && x.id===e.id);
     const plays=list(old && old.plays);
-    if(plays.includes(s.id)) return;
-    const entry={...e,book:s.runId,playthrough:s.id,plays:plays.concat(s.id),count:plays.length+1};
-    localStorage.setItem(key,JSON.stringify([entry,...rows.filter(x=>x!==old)]));
+    const entry={...e,book:s.runId,playthrough:s.id,plays:plays.includes(s.id)?plays:plays.concat(s.id)};
+    entry.count=entry.plays.length;
+    if(!plays.includes(s.id)) localStorage.setItem(key,JSON.stringify([entry,...rows.filter(x=>x!==old)]));
+    return entry;
   }
   // Constrain generation to extractive montage: model cannot insert new facts.
   function chapterPrompt(e){

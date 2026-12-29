@@ -28,7 +28,7 @@ async function main(){
   assert.strictEqual(first.findings[0].evidence,"那句 promise");
   assert.strictEqual(calls,1);
   const duplicate=await J.judgeNear(anchors,state,text,opts);
-  assert.strictEqual(duplicate.reason,"duplicate-hash");
+  assert.strictEqual(duplicate.status,"qualified");
   assert.strictEqual(calls,1);
 
   calls=0;
@@ -65,8 +65,28 @@ async function main(){
   const roundFirst=await J.judgeNear([anchors[1]],state,text,{...roundOpts,hash:"round-h1"});
   const roundSecond=await J.judgeNear([anchors[1]],state,text,{...roundOpts,hash:"round-h2"});
   assert.strictEqual(roundFirst.status,"qualified");
-  assert.strictEqual(roundSecond.reason,"duplicate-round");
+  assert.strictEqual(roundSecond.status,"qualified");
   assert.strictEqual(roundCalls,1);
+  const different=[{...anchors[1],conditions:{...anchors[1].conditions,soft:[{type:'text',text:'different'}]}}];
+  await J.judgeNear(different,state,text,roundOpts);
+  await J.judgeNear(anchors,state,text+' 新证据',roundOpts);
+  await J.judgeNear(anchors,state,text,{...roundOpts,version:2});
+  assert.strictEqual(roundCalls,4);
+
+  for(const fault of ['judge','confirm','stale-judge','stale-confirm']){
+    let version=1, calls=0, confirms=0, broken=true;
+    const retry={version:1,getVersion:()=>version,roundKey:fault,
+      judge:async()=>{calls++; if(broken && fault==='judge') throw Error(); if(broken && fault==='stale-judge') version++; return proposal;},
+      confirm:async()=>{confirms++; if(broken && fault==='confirm') throw Error(); if(broken && fault==='stale-confirm') version++; return {confirmed:true,findings:proposal.findings};}};
+    assert.notStrictEqual((await J.judgeNear(anchors,state,text,retry)).status,'qualified');
+    version=1; broken=false;
+    assert.strictEqual((await J.judgeNear(anchors,state,text,retry)).status,'qualified',fault);
+    assert.strictEqual(calls,2); assert.ok(confirms>=1);
+  }
+  let concurrentCalls=0, concurrentConfirms=0;
+  const shared={roundKey:'shared',judge:async()=>{concurrentCalls++;return proposal;},confirm:async()=>{concurrentConfirms++;return {confirmed:true,findings:proposal.findings};}};
+  const both=await Promise.all([J.judgeNear(anchors,state,text,shared),J.judgeNear(anchors,state,text,shared)]);
+  assert.ok(both.every(x=>x.status==='qualified')); assert.strictEqual(concurrentCalls,1); assert.strictEqual(concurrentConfirms,1);
 
   const mutableState = {completedNodeIds:["n1"], flags:{ready:true}};
   let stateRelease;
@@ -76,6 +96,9 @@ async function main(){
   stateRelease(proposal);
   const stateRaced = await stateRace;
   assert.strictEqual(stateRaced.reason,"stale-state");
-  console.log("ending_judge: 10 pass");
+  const late={...shared,roundKey:'timeout',timeoutMs:5,judge:()=>new Promise(()=>{})};
+  assert.strictEqual((await J.judgeNear(anchors,state,text,late)).reason,'timeout');
+  assert.strictEqual((await J.judgeNear(anchors,state,text,{...late,judge:shared.judge})).status,'qualified');
+  console.log("ending_judge: 17 pass");
 }
 main().catch(e=>{console.error(e);process.exitCode=1;});

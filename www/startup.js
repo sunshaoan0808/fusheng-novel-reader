@@ -45132,8 +45132,8 @@ if(typeof module !== "undefined" && module.exports) module.exports = RP_ENDING_A
 /* K15：近锚点软条件裁定。纯函数边界由调用方提供 judge/confirm 与状态版本。 */
 var RP_ENDING_JUDGE = (function(){
   "use strict";
-  var cache = Object.create(null);
-  var roundCache = Object.create(null);
+  var inFlight = new Map(), completed = new Map();
+  var cacheLimit = 48;
   function arr(v){ return Array.isArray(v) ? v : []; }
   function hashText(text){
     var s = String(text == null ? "" : text), h = 2166136261;
@@ -45166,42 +45166,67 @@ var RP_ENDING_JUDGE = (function(){
     var A=typeof RP_ENDING_ANCHOR!=="undefined" ? RP_ENDING_ANCHOR : null;
     if(!A || typeof opts.judge!=="function") return result("unavailable", {hash:hash});
     var ranked=A.rankAnchors(arr(anchors),state);
-    var anchor=null, evaluation=null;
+    var anchor=null;
     for(var i=0;i<ranked.length;i++){
       var c=ranked[i].conditions || {}, ev=A.evaluateAnchor(ranked[i],state);
-      if(ev.hardPass && arr(c.soft).length){ anchor=ranked[i]; evaluation=ev; break; }
+      if(ev.hardPass && arr(c.soft).length){ anchor=ranked[i]; break; }
     }
     if(!anchor) return result("no-near-anchor", {hash:hash});
-    if(cache[hash]) return result("duplicate-hash", {hash:hash});
-    var roundKey=opts.roundKey == null ? "" : String(opts.roundKey);
-    if(roundKey && roundCache[roundKey]) return result("duplicate-round", {hash:hash,roundKey:roundKey});
-    cache[hash]=true;
-    if(roundKey) roundCache[roundKey]=true;
     var soft=arr(anchor.conditions.soft), version=opts.version;
-    var stateStamp;
-    try{ stateStamp=JSON.stringify(state); }catch(e){ stateStamp=null; }
+    var stateStamp=JSON.stringify(state), expired=false;
+    var key=JSON.stringify([opts.roundKey || opts.hash || '', opts.cacheVersion ?? version, stateStamp, anchor, transcript]);
     function stale(){
-      if(typeof opts.getVersion==="function" && opts.getVersion()!==version) return true;
-      if(stateStamp!==null){ try{ return JSON.stringify(state)!==stateStamp; }catch(e){ return true; } }
-      return false;
+      try{
+        return expired || (typeof opts.getVersion==="function" && opts.getVersion()!==version) || JSON.stringify(state)!==stateStamp;
+      }catch(e){ return true; }
     }
-    var proposal;
-    try{ proposal=await opts.judge({anchor:anchor,conditions:soft,transcript:transcript}); }
-    catch(e){ return result("judge-error", {hash:hash,anchorId:anchor.id}); }
-    if(stale()) return result("stale-state", {hash:hash,anchorId:anchor.id});
-    if(!validateFindings(proposal,soft,transcript)) return result("evidence-rejected", {hash:hash,anchorId:anchor.id});
-    if(typeof opts.confirm!=="function") return result("confirmation-unavailable", {hash:hash,anchorId:anchor.id});
-    var confirmation;
-    try{ confirmation=await opts.confirm({anchor:anchor,proposal:proposal,transcript:transcript}); }
-    catch(e){ return result("confirmation-error", {hash:hash,anchorId:anchor.id}); }
-    if(stale()) return result("stale-state", {hash:hash,anchorId:anchor.id});
-    if(!confirmation || confirmation.confirmed!==true || !sameFindings(proposal,confirmation,soft.length))
-      return result("confirmation-disagreed", {hash:hash,anchorId:anchor.id});
-    var finalEval=A.evaluateAnchor(anchor,state);
-    if(!finalEval.hardPass) return result("hard-condition-changed", {hash:hash,anchorId:anchor.id});
-    return {status:"qualified",reason:"confirmed",hash:hash,anchorId:anchor.id,findings:proposal.findings.slice(),evaluation:finalEval};
+    function candidate(reason){ return result(reason, {hash:hash,anchorId:anchor.id}); }
+    async function adjudicate(){
+      var proposal;
+      try{ proposal=await opts.judge({anchor:anchor,conditions:soft,transcript:transcript}); }
+      catch(e){ return candidate("judge-error"); }
+      if(stale()) return candidate("stale-state");
+      if(!proposal || !Array.isArray(proposal.findings)) return candidate("judge-invalid");
+      if(!validateFindings(proposal,soft,transcript)) return candidate("evidence-rejected");
+      if(typeof opts.confirm!=="function") return candidate("confirmation-unavailable");
+      var confirmation;
+      try{ confirmation=await opts.confirm({anchor:anchor,proposal:proposal,transcript:transcript}); }
+      catch(e){ return candidate("confirmation-error"); }
+      if(stale()) return candidate("stale-state");
+      if(!confirmation || typeof confirmation.confirmed!=="boolean") return candidate("confirmation-invalid");
+      if(!confirmation.confirmed || !sameFindings(proposal,confirmation,soft.length))
+        return candidate("confirmation-disagreed");
+      var finalEval=A.evaluateAnchor(anchor,state);
+      if(!finalEval.hardPass) return candidate("hard-condition-changed");
+      return {status:"qualified",reason:"confirmed",hash:hash,anchorId:anchor.id,findings:proposal.findings.slice(),evaluation:finalEval};
+    }
+    // Distinguish the work in flight from reusable, conclusive decisions.
+    var cached=completed.get(key);
+    if(cached) return stale() ? candidate("stale-state") : cached;
+    var pending=inFlight.get(key);
+    if(!pending){
+      if(inFlight.size>=cacheLimit) return candidate("busy");
+      var running=inFlight, results=completed, timer;
+      var work=adjudicate();
+      // Don't leave a key occupied indefinitely if a provider never settles.
+      if(typeof setTimeout==="function" && typeof clearTimeout==="function"){
+        work=Promise.race([work,new Promise(function(resolve){
+          timer=setTimeout(function(){ expired=true; resolve(candidate("timeout")); }, opts.timeoutMs || 45000);
+        })]);
+      }
+      pending=work.then(function(out){
+        if(!stale() && (out.status==="qualified" || out.reason==="evidence-rejected" || out.reason==="confirmation-disagreed")){
+          if(results.size>=cacheLimit) results.delete(results.keys().next().value);
+          results.set(key,out);
+        }
+        return out;
+      }).finally(function(){ if(timer!==undefined) clearTimeout(timer); running.delete(key); });
+      running.set(key,pending);
+    }
+    var outcome=await pending;
+    return outcome.reason!=="timeout" && stale() ? candidate("stale-state") : outcome;
   }
-  function clearCache(){ cache=Object.create(null); roundCache=Object.create(null); }
+  function clearCache(){ inFlight=new Map(); completed=new Map(); }
   return {hashText:hashText,judgeNear:judgeNear,clearCache:clearCache};
 })();
 if(typeof window!=="undefined") window.RP_ENDING_JUDGE=RP_ENDING_JUDGE;
@@ -45241,7 +45266,8 @@ var RP_ENDING_FLOW = (function(){
   }
   async function offer(s,o){
     if(s.ending && s.ending.status==='settled') return;
-    delete s.ending;
+    const previous=s.ending;
+    if(previous && (o.manual || s.endingCommit)) return previous;
     const A=RP_ENDING_ANCHOR, defaults=A.defaultAnchors(), {ids,safe}=exclusions(s);
     const branch=!!(s.branch && (s.branch.active || s.branch.state==='branch' || ids.size || list(s.branch.brokenAnchors).length));
     const progress=list(s.completedNodeIds).filter(id=>!ids.has(id));
@@ -45258,21 +45284,32 @@ var RP_ENDING_FLOW = (function(){
     }
     if(o.manual || o.final || s.endingSkipped?.length) pool.push(defaults[3]);
     const state=Object.assign({},s,{completedNodeIds:progress,relations:o.relations});
+    // The candidate and its save timestamp are outputs, not new evidence.
+    delete state.ending;
+    delete state.updatedAt;
     const ranked=A.rankAnchors(pool,state).filter(a=>a.evaluation.hardPass && !ids.has(a.id) &&
       (o.final || a.fallback || a.evaluation.hard.total || a.conditions.soft.length) &&
       !(branch && a.direction==='canon') && (a.fallback || !list(s.endingSkipped).includes(a.id)));
     let findings=[];
     for(const a of ranked){
       if(a.conditions.soft.length){
-        if(o.manual || a!==ranked.find(x=>x.conditions.soft.length)) continue;
+        if(o.manual || a!==ranked.find(x=>x.conditions.soft.length)){
+          if(previous?.id===a.id) return previous;
+          continue;
+        }
         const result=await RP_ENDING_JUDGE.judgeNear([a],state,o.transcript,o);
-        if(result.status!=='qualified' || !result.findings.every(f=>safe(f.evidence))) continue;
+        if(result.status!=='qualified'){
+          if(!['evidence-rejected','confirmation-disagreed'].includes(result.reason)) return;
+          continue;
+        }
+        if(!result.findings.every(f=>safe(f.evidence))) continue;
         findings=result.findings;
       }
       s.ending={status:'qualified',id:a.id,title:safe(a.title)?a.title:'本线尾声',direction:a.direction,
         facts:facts(s,o.relations,findings),fallback:a.fallback};
       return s.ending;
     }
+    if(previous && pool.some(a=>a.id===previous.id)) delete s.ending;
   }
   function choose(s,action){
     const e=s.ending;
@@ -45300,9 +45337,10 @@ var RP_ENDING_FLOW = (function(){
   function discover(s,intent){
     const e=intent.entry, rows=album(), old=rows.find(x=>x.book===s.runId && x.id===e.id);
     const plays=list(old && old.plays);
-    if(plays.includes(s.id)) return;
-    const entry={...e,book:s.runId,playthrough:s.id,plays:plays.concat(s.id),count:plays.length+1};
-    localStorage.setItem(key,JSON.stringify([entry,...rows.filter(x=>x!==old)]));
+    const entry={...e,book:s.runId,playthrough:s.id,plays:plays.includes(s.id)?plays:plays.concat(s.id)};
+    entry.count=entry.plays.length;
+    if(!plays.includes(s.id)) localStorage.setItem(key,JSON.stringify([entry,...rows.filter(x=>x!==old)]));
+    return entry;
   }
   // Constrain generation to extractive montage: model cannot insert new facts.
   function chapterPrompt(e){
