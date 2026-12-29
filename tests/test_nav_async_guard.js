@@ -42,8 +42,9 @@ t("reader: 上传保存/蒸馏迟到回调接导航闸", /putUpload\([^)]*\)\.th
   && /RP_ORIG\.ensure\(id\)\.then\(__navGuard\(/.test(reader)
   && /removeUpload\(id\)\.then\(\(\)=>\{ if\(typeof __navStale === "function" && __navStale\(__navTok\)\) return; showRuns\(\); \}\)/.test(reader));
 t("msgmenu: chatWith 蒸馏模块迟到不再强跳聊天", /ensureGroup\("distill"\)\.then\(__navGuard\(function\(\)\{ chatWith\(runId, name\); \}\)\)/.test(msgmenu));
-t("chatcore: 壁纸保存/恢复迟到回调接导航闸", /S\.save\(url\)\.then\(__navGuard\(/.test(chatcore)
-  && /clearWallpaperUI = async[\s\S]{0,240}__navStale\(__navTok\)/.test(chatcore));
+t("chatcore: 壁纸保存/恢复迟到回调接导航闸", /function captureWallEditor\(\)\{[\s\S]{0,400}const nav = __navToken\(\);[\s\S]{0,300}!__navStale\(nav\)/.test(chatcore)
+  && /target\.store\.save\(url, undefined, target\.k\)\.then\(ok=>\{\s*if\(!target\.active\(\)\) return;/.test(chatcore)
+  && /clearWallpaperUI = async \(\)=>\{\s*const target = captureWallEditor\(\);[\s\S]{0,160}if\(!target\.active\(\)\) return;/.test(chatcore));
 
 /* ---------- 2. 守卫行为：加载中切页 → 旧 replay 作废 ---------- */
 function mkCtx(seq) {

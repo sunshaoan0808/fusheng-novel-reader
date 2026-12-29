@@ -4,18 +4,33 @@ const { appSource } = require("./lib_appsrc.js");
 const src = appSource(WWW);
 
 function extract(src, name){
+  /* 参数可含默认调用（如 k = chatHistKey()），允许一层嵌套括号；
+   * 箭头函数可为表达式体（saveWallpaper 现经 commitWall 串行提交），
+   * 按括号平衡扫到语句结束的 ;，不只认块体。 */
+  const params = "\\((?:[^()]|\\([^()]*\\))*\\)";
   const patterns = [
-    "(?:let|const|var)\\s+" + name + "\\s*=\\s*(?:async\\s*)?\\([^)]*\\)\\s*=>",
-    "window\\." + name + "\\s*=\\s*(?:async\\s*)?\\([^)]*\\)\\s*=>",
+    "(?:let|const|var)\\s+" + name + "\\s*=\\s*(?:async\\s*)?" + params + "\\s*=>",
+    "window\\." + name + "\\s*=\\s*(?:async\\s*)?" + params + "\\s*=>",
+    "function\\s+" + name + "\\s*" + params + "\\s*\\{",
   ];
   for(const pattern of patterns){
     const m = src.match(new RegExp(pattern));
     if(!m) continue;
-    const start = src.indexOf("{", m.index);
-    let depth = 0;
-    for(let i = start; i < src.length; i++){
-      if(src[i] === "{") depth++;
-      else if(src[i] === "}" && --depth === 0) return src.slice(m.index, i + 1);
+    if(m[0].includes("=>")){
+      let depth = 0;
+      for(let i = m.index + m[0].length; i < src.length; i++){
+        const c = src[i];
+        if(c === "(" || c === "{" || c === "[") depth++;
+        else if(c === ")" || c === "}" || c === "]") depth--;
+        else if(c === ";" && depth === 0) return src.slice(m.index, i);
+      }
+    }else{
+      const start = src.indexOf("{", m.index);
+      let depth = 0;
+      for(let i = start; i < src.length; i++){
+        if(src[i] === "{") depth++;
+        else if(src[i] === "}" && --depth === 0) return src.slice(m.index, i + 1);
+      }
     }
   }
   throw new Error("not found: " + name);
@@ -57,7 +72,13 @@ const t = (name, condition) => condition ? pass++ : (fail++, console.log("FAIL:"
   ctx.chatHistKey = () => K;
   ctx.wallStoreKey = () => wallKey;
   ctx.WALL_MEM = {};
-  ctx.RP_STORE = { setItemAsync: async () => { throw new Error("quota"); } };
+  ctx.RP_STORE = { setItemAsync: async () => { throw new Error("quota"); },
+    removeItemAsync: async () => { throw new Error("quota"); },
+    getItemAsync: async () => { throw new Error("quota"); } };
+  ctx._wallWrites = new Map();
+  vm.runInContext(extract(src, "normWall"), ctx);
+  vm.runInContext(extract(src, "commitWall"), ctx);
+  vm.runInContext(extract(src, "wallWithOpts"), ctx);
   vm.runInContext(extract(src, "saveWallpaper"), ctx);
   E(`WALL_MEM[${JSON.stringify(K)}] = {url:"old-url",dim:3,blur:1}`);
   await E(`saveWallpaper("new-url", {dim:20, blur:4})`);
