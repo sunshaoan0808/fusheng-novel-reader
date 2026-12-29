@@ -48,8 +48,14 @@ function refreshAsstFollowPreview(){
   const followBox = document.getElementById("asstfollowbox");
   if(followBox){ followBox.replaceChildren(); followBox.insertAdjacentHTML("beforeend", asstFollowHTML()); }
 }
+function themeWriteNotice(action, result){
+const reason = {read:"读取主题设置失败", write:"存储拒绝写入", missing:"主题不存在", partial:"部分更改已保存，请检查当前主题"};
+rpToast(action + "：" + (reason[result.reason] || "无法完成，请重试"));
+}
 window.setThemeUI = (id)=>{
-try{ if(typeof RP_THEME !== "undefined") RP_THEME.apply(id); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+if(typeof RP_THEME === "undefined") return;
+const result = RP_THEME.selectTheme(id);
+if(!result.ok){ themeWriteNotice("切换主题失败", result); if(!result.changed) return; }
 __chatPerfInvalidate();
 /* 刷新口径统一（aibox P1）: 与文字阴影等局部刷新一致, 只重绘本卡区保住设置页滚动位置,
    不再整页 showSettings 重建; 容器不在（从别处调用）才回落整页。 */
@@ -141,11 +147,8 @@ const name = await uiPrompt("存为自定义主题", "给这套外观起个名�
 if(name === null) return;
 const nm = String(name || "").trim();
 if(!nm){ rpToast("名字不能为空"); return; }
-const curDef = RP_THEME.def(RP_THEME.get());
-const snap = { base: curDef.custom ? curDef.base : curDef.id,
-               wp: RP_THEME.effectiveWp(),
-               font: RP_THEME.getFont ? RP_THEME.getFont() : "" };
-RP_THEME.saveCustom(nm, snap);
+const result = RP_THEME.saveCustomResult(nm);
+if(!result.ok){ themeWriteNotice("保存主题失败", result); return; }
 showSettings();
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 };
@@ -178,9 +181,8 @@ window.delCustomThemeUI = async (id)=>{
 try{
 if(typeof RP_THEME === "undefined") return;
 if(typeof uiConfirm !== "undefined" && !(await uiConfirm("删除这个自定义主题？", ""))) return;
-const wasActive = RP_THEME.get() === id;
-RP_THEME.removeCustom(id);
-if(wasActive) RP_THEME.apply("moye");
+const result = RP_THEME.removeCustomResult(id);
+if(!result.ok){ themeWriteNotice("删除主题失败", result); if(!result.changed) return; }
 showSettings();
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 };
