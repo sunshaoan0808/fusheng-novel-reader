@@ -8,7 +8,7 @@ function fixture() {
   const hist = [{mid:'m', revisionId:'r1', role:'assistant', scene:{place:'桥'}}];
   const f = {hist, nodes, cold:JSON.stringify(hist), writes:[], stored:[], issued:[], notices:[], generated:[]};
   const ctx = vm.createContext({console, CHAT:{mode:'single', runId:'A', name:'甲'},
-    chatHistKey:()=>ctx.CHAT.runId, getHistSafe:k=>k==='A'?hist:[],
+    chatHistKey:()=>ctx.CHAT.runId, getHist:k=>k==='A'?hist:[], getHistSafe:k=>k==='A'?hist:[],
     saveHist(k,h){ f.writes.push(k); if(!f.reject) f.cold=JSON.stringify(h); return {ok:!f.reject}; },
     getCfg:()=>({}), getRpCfg:()=>({}), renderChat(){}, capChatImgs(){},
     rpToast:s=>f.notices.push(s), esc:String, escH:String,

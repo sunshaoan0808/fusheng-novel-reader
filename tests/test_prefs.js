@@ -94,19 +94,19 @@ const run = code => vm.runInContext(code, ctx);
   fire("初见黛玉");
   let map = null;
   try{ map = JSON.parse(store["nd_cg_art_v1"]); }catch(e){}
-  t("CG 图鉴：存量 [] 时新条目仍落盘", !!(map && !Array.isArray(map) && map["初见黛玉"] === "https://x/初见黛玉.png"), store["nd_cg_art_v1"]);
+  t('CG 图鉴：异常数组不覆盖',store.nd_cg_art_v1==='[]');
   // 存量 "null" 不抛错且能落盘
   store["nd_cg_art_v1"] = "null";
   fire("二见黛玉");
   map = null;
   try{ map = JSON.parse(store["nd_cg_art_v1"]); }catch(e){}
-  t("CG 图鉴：存量 null 时新条目仍落盘", !!(map && !Array.isArray(map) && map["二见黛玉"] === "https://x/二见黛玉.png"), store["nd_cg_art_v1"]);
+  t('CG 图鉴：异常 null 不覆盖',store.nd_cg_art_v1==='null');
   // 坏 JSON 也不丢
   store["nd_cg_art_v1"] = "{bad";
   fire("三见黛玉");
   map = null;
   try{ map = JSON.parse(store["nd_cg_art_v1"]); }catch(e){}
-  t("CG 图鉴：坏 JSON 时新条目仍落盘", !!(map && map["三见黛玉"]), store["nd_cg_art_v1"]);
+  t('CG 图鉴：坏 JSON 不覆盖',store.nd_cg_art_v1==='{bad');
 }
 
 /* ---------- 2. 渲染签名：等长内容变化必须重渲染 ---------- */

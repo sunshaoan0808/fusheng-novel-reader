@@ -17,7 +17,7 @@ for(const mode of ['same','switch','group']) test(mode,async()=>{
   if(mode==='switch') Object.assign(ctx.CHAT,{runId:'B',name:'乙'});
   if(mode==='group') ctx.CHAT.members.splice(0,1,'乙');
   release(); await new Promise(setImmediate);
-  assert.deepEqual(writes,['A','A']);
+  assert.deepEqual(writes,['A']); // 仅提交最终图片，不预写调用方历史
   assert.deepEqual([...f.args.scene.present],['甲']);
   assert.equal(f.args.appearance.甲,'A甲');
   assert.deepEqual([...f.args.exclusions.甲],['A']);

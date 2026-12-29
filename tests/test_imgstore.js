@@ -205,7 +205,13 @@ t('静态接入：index 加载顺序 + app 保存/展示点 + 转义', () => {
   assert.ok(ui.includes('RP_IMGSTORE.resolve'), 'app_ui 场景卡展示 resolve');
   assert.ok(gallery.includes('RP_IMGSTORE.resolve'), 'app_gallery 图鉴展示 resolve');
   assert.ok(core.includes('RP_IMGSTORE.migrateHistory'), '聊天历史读取入口迁移一次');
-  assert.ok(rundata.includes('RP_IMGSTORE.remove'), 'capChatImgs 摘图删 blob');
+  freshLS();
+  const shared = A.store(D1), h = [{cgImg:A.store(D1)}, ...Array.from({length:30},()=>({scene:{img:shared}}))];
+  const c = {window:{}, RP_IMGSTORE:A};
+  require('vm').runInNewContext(rundata.match(/window\.capChatImgs = [\s\S]*?\n}\n}\s*catch[^\n]*\n};/)[0],c);
+  c.window.capChatImgs(h);
+  assert.ok(!h[0].cgImg && h[1].scene.img);
+  assert.strictEqual(A.resolve(shared),D1);
 
   /* 图片展示输出必须经 escH，不新增裸插值 src="${...}" */
   assert.ok(ui.includes('src="${escH(safeImg)}"'));
