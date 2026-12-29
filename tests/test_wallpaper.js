@@ -157,6 +157,110 @@ t("白名单: theme.js safeWpUrl 同口径", run("RP_THEME.safeWpUrl('bg/../x')"
 t("白名单: 非法值进 sanitizeWp 回落 auto", (()=>{ const o = run("RP_THEME.sanitizeWp({kind:'image', url:'bg/../evil'})");
   return o && o.kind === "auto"; })());
 
+/* Release timer, decoder and persistence independently, with real navigation tokens. */
+const selectA = 'CHAT={mode:"single",runId:"wall",name:"A"}';
+const selectB = 'CHAT={mode:"single",runId:"wall",name:"B"}';
+const oldA = 'data:image/jpeg;base64,OLDa', oldB = 'data:image/jpeg;base64,OLDb';
+const uploaded = 'data:image/jpeg;base64,NEW';
+run(selectA);
+const keyA = run('wallStoreKey()');
+await ctx.saveWallpaper(oldA);
+run(selectB);
+const keyB = run('wallStoreKey()');
+await ctx.saveWallpaper(oldB);
+const globalKey = 'nd_wallpaper_global';
+await ctx.saveGlobalWallpaper(oldB);
+const originalWallEditor = ctx.wallpaperEditor;
+const events = [];
+ctx.wallpaperEditor = scope => { events.push('editor:' + (scope || 'chat')); return originalWallEditor(scope); };
+ctx.rpToast = msg => events.push(msg);
+run('paintChatBg = () => window.onWallPaint()');
+ctx.onWallPaint = () => events.push('paint');
+const enterA = () => { run(selectA); originalWallEditor('chat'); events.length = 0; };
+const leaveForB = () => { run(selectB + '; __navSeq++'); originalWallEditor('chat'); };
+const flush = () => new Promise(resolve => setImmediate(resolve));
+let timer, reader, image;
+ctx.setTimeout = (fn, ms) => { if (ms === 400) timer = fn; return 0; };
+ctx.FileReader = function(){ reader = this; this.readAsDataURL = () => {}; };
+ctx.Image = function(){ image = this; this.naturalWidth = this.naturalHeight = 100; };
+const createElement = document.createElement;
+document.createElement = tag => tag === 'canvas' ? {getContext: () => ({drawImage(){}}), toDataURL: () => uploaded} : createElement(tag);
+const startUpload = () => ctx.uploadWallpaperUI({files: [{type: 'image/png'}], value: 'selected'});
+const startSlider = () => {
+  document.getElementById('wall_dim').value = '44';
+  document.getElementById('wall_blur').value = '5';
+  ctx.wallOptUI();
+};
+const disk = key => JSON.parse(idbData[key] || 'null');
+enterA(); startSlider(); leaveForB(); timer(); await flush();
+t('滑杆延迟提交只写 A，B 的内存与盘值不变', disk(keyA).dim === 44 && disk(keyA).blur === 5 && disk(keyB).dim === 0 && run('getWallOpts().dim') === 0);
+enterA(); await ctx.saveWallpaper(oldA); startSlider(); originalWallEditor('global'); timer(); await flush();
+t('切到全局编辑器不串写全局键', disk(keyA).dim === 44 && disk(globalKey).dim === 0);
+enterA(); startUpload(); leaveForB(); reader.onload(); image.onload(); await flush();
+t('上传读图晚到只写 A，不覆盖 B', disk(keyA).url === uploaded && disk(keyB).url === oldB && run('getWallOpts().url') === oldB);
+t('上传离开后不提示不重绘', events.length === 0);
+enterA(); startUpload(); reader.onload(); image.onload(); await flush();
+t('不离开时上传照常提交并反馈', disk(keyA).url === uploaded && events.join(',') === '壁纸已更换,editor:chat');
+enterA();
+const setWall = RP_STORE.setItemAsync;
+let release;
+RP_STORE.setItemAsync = (k,v) => new Promise(resolve => { release = () => resolve(setWall(k,v)); });
+const themePending = ctx.setChatWallThemeUI('songyan');
+await flush(); leaveForB(); release(); await themePending;
+RP_STORE.setItemAsync = setWall;
+t('主题晚到只写 A，不重绘 B', disk(keyA).wpTheme === 'songyan' && disk(keyB).url === oldB && events.length === 0);
+
+/* Rejection must leave the last committed wallpaper, and must not announce success. */
+enterA(); await ctx.saveWallpaper(oldA);
+RP_STORE.setItemAsync = async () => { throw new Error('write denied'); };
+startUpload(); reader.onload(); image.onload(); await flush();
+t('上传拒写：旧图内存与盘值一致，只提示失败', disk(keyA).url === oldA && run('getWallOpts().url') === oldA && events.join(',') === '壁纸保存失败，请重试');
+RP_STORE.setItemAsync = setWall;
+events.length = 0;
+startUpload(); reader.onload(); image.onload(); await flush();
+t('上传拒写后重试成功', disk(keyA).url === uploaded && events.includes('壁纸已更换'));
+
+const removeWall = RP_STORE.removeItemAsync;
+RP_STORE.removeItemAsync = async () => { throw new Error('remove denied'); };
+events.length = 0;
+await ctx.clearWallpaperUI();
+t('清除拒绝：旧图内存与盘值一致，只提示失败', disk(keyA)?.url === uploaded && run('getWallOpts()?.url') === uploaded && events.join(',') === '壁纸清除失败，请重试');
+RP_STORE.removeItemAsync = removeWall;
+events.length = 0;
+await ctx.clearWallpaperUI();
+t('清除拒绝后重试成功', disk(keyA) === null && run('getWallOpts()') === null && events.includes('已恢复默认壁纸'));
+
+enterA(); await ctx.saveWallpaper(oldA);
+let rejectFirst, calls = 0;
+RP_STORE.setItemAsync = (k, v) => ++calls === 1 ? new Promise((_, reject) => { rejectFirst = reject; }) : setWall(k, v);
+const first = ctx.saveWallpaper(uploaded);
+await flush();
+const second = ctx.saveWallpaper(oldB);
+await flush();
+t('同键后写等待前写，未确认数据不入预览缓存', calls === 1 && run('getWallOpts().url') === oldA);
+rejectFirst(new Error('old write denied'));
+t('前写失败不回滚同键后写', await first === false && await second === true && disk(keyA).url === oldB && run('getWallOpts().url') === oldB);
+RP_STORE.setItemAsync = setWall;
+
+enterA();
+RP_STORE.setItemAsync = async () => { throw new Error('adjust denied'); };
+startSlider();
+t('滑杆修改时先预览', document.getElementById('wall_preview').style.filter === 'brightness(0.56) blur(5px)');
+timer(); await flush();
+t('滑杆拒写后恢复已提交滤镜及输入', document.getElementById('wall_preview').style.filter === '' && +document.getElementById('wall_dim').value === 0 && disk(keyA).dim === 0 && events.includes('壁纸调整未保存，请重试'));
+RP_STORE.setItemAsync = setWall;
+
+originalWallEditor('global'); events.length = 0;
+RP_STORE.setItemAsync = async () => { throw new Error('global write denied'); };
+startUpload(); reader.onload(); image.onload(); await flush();
+t('全局上传拒写也保留原图且只报失败', disk(globalKey).url === oldB && run('getGlobalWallOpts().url') === oldB && events.join(',') === '壁纸保存失败，请重试');
+RP_STORE.setItemAsync = setWall;
+RP_STORE.removeItemAsync = async () => {}; // 后端吞错且仍能读到旧图
+events.length = 0;
+await ctx.clearWallpaperUI();
+t('删除兑现但旧值仍可读取时不宣告成功', disk(globalKey).url === oldB && run('getGlobalWallOpts().url') === oldB && events.join(',') === '壁纸清除失败，请重试');
+RP_STORE.removeItemAsync = removeWall;
+
 console.log(`wallpaper: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);
 })().catch(e=>{ console.log("ERROR:", e.message); process.exit(1); });

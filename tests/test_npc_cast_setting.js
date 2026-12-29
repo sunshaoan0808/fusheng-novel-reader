@@ -32,8 +32,7 @@ t("开关带中文白话说明：开=导演可点名剧本群像配角出场",
 t("开关归入导演保存组", () => assert(/btn_save_rp_dir[^\]]*r_dir_npccast/.test(app)));
 t("保存 RP 设置时写入 npcCast，缺元素时默认开", () => assert(/npcCast:\$\("#r_dir_npccast"\)\?\$\("#r_dir_npccast"\)\.checked:true/.test(app)));
 t("设置页回填 npcCast 状态", () => assert(/getElementById\("r_dir_npccast"\)\.checked = rc\.npcCast/.test(app)));
-t("保存时带回迁移标记，关掉后不被再翻回开", () => assert(/_migNpcCastOn:_mig\._migNpcCastOn/.test(app)));
-t("首次保存即补迁移标记（新装用户关掉后不被翻回）", () => assert(/if\(_mig\._migNpcCastOn === undefined\) _mig\._migNpcCastOn = 1/.test(app)));
+t("显式提交配角设置时保留现有标记，首次提交补标记", () => assert(/_migNpcCastOn:_oldCfg\._migNpcCastOn \|\| 1/.test(app)));
 
 /* ---- 配置默认开 + 持久化 ---- */
 const store = mkStore();

@@ -49,7 +49,7 @@ const getRpCfg = ()=> Object.assign({maxContext:32768, respTokens:2000, summaryM
   director:true, directorTier:"sentinel", directorStyle:"slowburn", directorEvery:5, directorStale:8, directorModel:"", npcCast:true,
   /* 变量更新块兼容：默认不发送（出站剥离）+ 折叠展示（聊天 UI details） */
   varBlockHide:true, varBlockFold:true}, (function(){ try{ return JSON.parse(localStorage.getItem(RPCFG_KEY)||"{}") || {}; }catch(e){ return {}; } })());
-const saveRpCfg = (c)=>{ try{ localStorage.setItem(RPCFG_KEY, JSON.stringify(c)); }catch(e){ try{ rpToastOnce(isQuotaErr(e) ? "存储空间已满，RP 设置未保存" : "RP 设置保存失败"); }catch(_){ console.warn('[fusheng]', _ && _.message || _); } } };
+const saveRpCfg = (c)=>{ try{ localStorage.setItem(RPCFG_KEY, JSON.stringify(c)); return true; }catch(e){ try{ rpToastOnce(isQuotaErr(e) ? "存储空间已满，RP 设置未保存" : "RP 设置保存失败"); }catch(_){ console.warn('[fusheng]', _ && _.message || _); } return false; } };
 /* 2026-11-23 一次性迁移: respTokens 旧默认 512 → 2000。
  * getRpCfg 是「默认值 ← 存量配置」合并, 存量用户在设置里存过整份配置,
  * 旧默认 512 会一直盖掉新默认, 字数修复对他们静默失效。
@@ -448,7 +448,7 @@ document.body.dataset.dimstate = s;
 window.DimState = DimState;
 /* 用户上传壁纸：按聊天存（单聊/群聊/穿越各一套），IDB 落盘 + 内存镜像保证同步读取不闪。
    dataURL 在上传时已压缩到最长边 1080px JPEG，不会撑爆存储 */
-const wallStoreKey = ()=> "nd_wallpaper_" + chatHistKey();
+const wallStoreKey = (k = chatHistKey())=> "nd_wallpaper_" + k;
 let WALL_MEM = {}; /* k -> {url, dim(0-70), blur(0-12)} */
 /* P2 F-W1/F-W2 壁纸 URL 白名单（唯一入口）。允许三种形态：
  *   ① 上传图 dataURL：canvas 产出，只认 image/(jpeg|png|webp);base64,<b64>
@@ -576,10 +576,10 @@ async function warmWallpaper(){
 const k = chatHistKey();
 if(k in WALL_MEM) return getWallOpts();
 let v = "";
-try{ if(typeof RP_STORE!=="undefined") v = await RP_STORE.getItemAsync(wallStoreKey()) || ""; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+try{ if(typeof RP_STORE!=="undefined") v = await RP_STORE.getItemAsync(wallStoreKey(k)) || ""; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 try{ v = JSON.parse(v); }catch(e){ console.warn('[fusheng]', e && e.message || e);  /* 老版本存的是纯 dataURL 字符串 */ }
-WALL_MEM[k] = v || null;
-return getWallOpts();
+if(!(k in WALL_MEM)) WALL_MEM[k] = v || null; /* 预热期间有提交则以提交为准 */
+return normWall(WALL_MEM[k]);
 }
 /* 选背景（2026-10-25 壁纸跟随主题）：单聊上传 > 背景来源层 > 角色卡/穿越自带 bg > 内置默认图。
    背景来源层由 RP_THEME.effectiveWp() 决定：自定义主题的壁纸 / 自定义模式的全局上传图 /
@@ -704,6 +704,7 @@ if(layer) layer.style.backgroundImage = wallCssUrl(url);
 window.wallpaperEditor = (storeId)=>{
 _wallStore = (storeId === "global") ? "global" : "chat";
 const S = _wallStores[_wallStore];
+/* 每次挂载的返回动作都是独立身份，离开子页或重开编辑器也会使旧回调过期。 */
 __backAction = ()=>S.back();
 document.body.classList.remove("chatmode","immersive"); /* P2-1: 切页同时清 immersive, 不留残 */
 titleEl.innerHTML = S.title; subEl.textContent = S.sub;
@@ -772,46 +773,74 @@ ${cur ? `<button class="btn ghost" onclick="clearWallpaperUI()">恢复默认</bu
 <div style="height:40px"></div>`;
 window.scrollTo(0,0);
 };
-window.saveWallpaper = async (url, opts)=>{
-const k = chatHistKey();
-const prev = WALL_MEM[k];
-if(!url){ /* 无图调用（滑杆回写）落在主题壁纸条目上时，只合并参数不换形态 */
-const cur = normWall(WALL_MEM[k]);
-if(cur && cur.wpTheme){ cur.dim = Math.min(70, +(opts && opts.dim) || 0); cur.blur = Math.min(12, +(opts && opts.blur) || 0);
-WALL_MEM[k] = cur;
-try{ if(typeof RP_STORE!=="undefined") await RP_STORE.setItemAsync(wallStoreKey(), JSON.stringify(cur)); }catch(e){ WALL_MEM[k] = prev; console.warn('[fusheng]', e && e.message || e); }
-return;
+/* 串行提交同一存储键；只有持久层确认成功才更新应用缓存。 */
+const _wallWrites = new Map();
+function commitWall(key, makeValue, publish){
+const pending = (_wallWrites.get(key) || Promise.resolve()).then(async ()=>{
+  if(typeof RP_STORE === "undefined") throw new Error("Wallpaper storage unavailable");
+  const value = makeValue();
+  if(value === null){
+    await RP_STORE.removeItemAsync(key);
+    /* 部分存储后端会吞掉删除错误；拒绝把仍能读到旧值的删除当成功。 */
+    if(await RP_STORE.getItemAsync(key) != null) throw new Error("Wallpaper still present after removal");
+  }else{
+    await RP_STORE.setItemAsync(key, JSON.stringify(value));
+  }
+  publish(value);
+  return true;
+}).catch(e=>{ console.warn('[fusheng]', e && e.message || e); return false; });
+_wallWrites.set(key, pending);
+return pending.then(ok=>{ if(_wallWrites.get(key) === pending) _wallWrites.delete(key); return ok; });
 }
-}
-const o = Object.assign({url:url, dim:0, blur:0}, opts || {});
+function wallWithOpts(wall, opts){
+const o = Object.assign({dim:0, blur:0}, wall, opts);
 o.dim = Math.min(70, +o.dim || 0); o.blur = Math.min(12, +o.blur || 0);
-WALL_MEM[k] = o;
-try{ if(typeof RP_STORE!=="undefined") await RP_STORE.setItemAsync(wallStoreKey(), JSON.stringify(o)); }
-catch(e){ WALL_MEM[k] = prev; console.warn('[fusheng]', e && e.message || e); }
-};
+return o;
+}
+window.saveWallpaper = (url, opts, k = chatHistKey())=>commitWall(wallStoreKey(k), ()=>{
+const cur = !url && normWall(WALL_MEM[k]);
+return wallWithOpts(cur && cur.wpTheme ? {wpTheme:cur.wpTheme} : {url}, opts);
+}, o=>{ WALL_MEM[k] = o; });
 /* 单聊选用某套主题的壁纸（不上传图也能换背景） */
-window.saveWallpaperTheme = async (themeId)=>{
-const k = chatHistKey();
-const prev = WALL_MEM[k];
-const o = {wpTheme:String(themeId), dim:0, blur:0};
-WALL_MEM[k] = o;
-try{ if(typeof RP_STORE!=="undefined") await RP_STORE.setItemAsync(wallStoreKey(), JSON.stringify(o)); }
-catch(e){ WALL_MEM[k] = prev; console.warn('[fusheng]', e && e.message || e); }
-};
+window.saveWallpaperTheme = (themeId, k = chatHistKey())=>commitWall(wallStoreKey(k),
+  ()=>({wpTheme:String(themeId), dim:0, blur:0}), o=>{ WALL_MEM[k] = o; });
+/* 事件锁定存储范围和会话键；导航与挂载身份只守卫界面。 */
+function captureWallEditor(){
+const scope = _wallStore, back = __backAction;
+const k = scope === "chat" ? chatHistKey() : null;
+const nav = __navToken();
+const file = document.getElementById("wall_file");
+return {scope, k, store:_wallStores[scope], active:()=>
+  !__navStale(nav) && back === __backAction && file === document.getElementById("wall_file") &&
+  scope === _wallStore && (scope !== "chat" || k === chatHistKey())};
+}
 /* 滑杆实时预览 + 防抖落盘 */
-let _wallOptT = 0;
+const _wallOptTimers = new Map();
 window.wallOptUI = ()=>{
-const dim = +document.getElementById("wall_dim").value || 0;
-const blur = +document.getElementById("wall_blur").value || 0;
-document.getElementById("wall_dim_v").textContent = dim + "%";
-document.getElementById("wall_blur_v").textContent = blur + "px";
-const pv = document.getElementById("wall_preview");
-if(pv) pv.style.filter = wallFilterCSS({dim:dim, blur:blur});
-clearTimeout(_wallOptT);
-_wallOptT = setTimeout(()=>{
-const S = _wallStores[_wallStore] || _wallStores.chat;
-const cur = S.get() || {url:""};
-S.save(cur.url, {dim:dim, blur:blur});
+const target = captureWallEditor();
+const dimEl = document.getElementById("wall_dim"), blurEl = document.getElementById("wall_blur");
+const dim = +dimEl.value || 0, blur = +blurEl.value || 0;
+const preview = opts=>{
+  dimEl.value = opts.dim; blurEl.value = opts.blur;
+  document.getElementById("wall_dim_v").textContent = opts.dim + "%";
+  document.getElementById("wall_blur_v").textContent = opts.blur + "px";
+  const pv = document.getElementById("wall_preview");
+  if(pv) pv.style.filter = wallFilterCSS(opts);
+};
+preview({dim, blur});
+const key = target.scope === "chat" ? wallStoreKey(target.k) : GLOBAL_WALL_KEY;
+clearTimeout(_wallOptTimers.get(key)?.timer);
+const edit = {};
+_wallOptTimers.set(key, edit);
+edit.timer = setTimeout(async ()=>{
+  if(_wallOptTimers.get(key) !== edit) return;
+  const ok = await target.store.adjust({dim, blur}, target.k);
+  if(_wallOptTimers.get(key) !== edit) return;
+  _wallOptTimers.delete(key);
+  if(!ok && target.active()){
+    preview(target.store.get(target.k) || {dim:0, blur:0});
+    rpToast("壁纸调整未保存，请重试");
+  }
 }, 400);
 };
 window.uploadWallpaperUI = (input)=>{
@@ -819,6 +848,7 @@ const f = input.files && input.files[0];
 input.value = "";
 if(!f) return;
 if(!/^image\//.test(f.type || "")){ rpToast("请选择图片文件"); return; }
+const target = captureWallEditor();
 const rd = new FileReader();
 rd.onload = ()=>{
 const img = new Image();
@@ -832,70 +862,77 @@ w = Math.max(1, Math.round(w * s)); h = Math.max(1, Math.round(h * s));
 const cv = document.createElement("canvas"); cv.width = w; cv.height = h;
 cv.getContext("2d").drawImage(img, 0, 0, w, h);
 const url = cv.toDataURL("image/jpeg", 0.85);
-const S = _wallStores[_wallStore] || _wallStores.chat;
-S.save(url).then(__navGuard(()=>{ rpToast("壁纸已更换"); wallpaperEditor(_wallStore); }));
-}catch(e){ rpToast("图片处理失败：" + (e && e.message || e)); }
+target.store.save(url, undefined, target.k).then(ok=>{
+if(!target.active()) return;
+if(!ok){ rpToast("壁纸保存失败，请重试"); return; }
+rpToast("壁纸已更换"); wallpaperEditor(target.scope);
+});
+}catch(e){ if(target.active()) rpToast("图片处理失败：" + (e && e.message || e)); }
 };
-img.onerror = ()=>rpToast("图片读取失败，换一张试试");
+img.onerror = ()=>{ if(target.active()) rpToast("图片读取失败，换一张试试"); };
 img.src = rd.result;
 };
-rd.onerror = ()=>rpToast("文件读取失败");
+rd.onerror = ()=>{ if(target.active()) rpToast("文件读取失败"); };
 rd.readAsDataURL(f);
 };
 window.clearWallpaperUI = async ()=>{
-const S = _wallStores[_wallStore] || _wallStores.chat;
-const __navTok = (typeof __navToken === "function") ? __navToken() : 0;
-await S.clear();
-if(typeof __navStale === "function" && __navStale(__navTok)) return;
-rpToast("已恢复默认壁纸"); wallpaperEditor(_wallStore);
+const target = captureWallEditor();
+const ok = await target.store.clear(target.k);
+if(!target.active()) return;
+if(!ok){ rpToast("壁纸清除失败，请重试"); return; }
+rpToast("已恢复默认壁纸"); wallpaperEditor(target.scope);
 };
 /* ============ 全局壁纸：所有聊天的默认背景；单聊单独设置的优先 ============ */
 const GLOBAL_WALL_KEY = "nd_wallpaper_global";
-let GLOBAL_WALL = null, _gwLoaded = false;
+let GLOBAL_WALL = null, _gwLoaded = false, _gwWarm = null;
 function getGlobalWallOpts(){ return normWall(GLOBAL_WALL); }
 async function warmGlobalWall(){
 if(_gwLoaded) return getGlobalWallOpts();
-_gwLoaded = true;
-let v = "";
-try{ if(typeof RP_STORE!=="undefined") v = await RP_STORE.getItemAsync(GLOBAL_WALL_KEY) || ""; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-try{ v = JSON.parse(v); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-GLOBAL_WALL = v || null;
+if(!_gwWarm) _gwWarm = (async ()=>{
+  try{
+    const raw = typeof RP_STORE !== "undefined" ? await RP_STORE.getItemAsync(GLOBAL_WALL_KEY) : null;
+    if(!_gwLoaded){ GLOBAL_WALL = raw == null ? null : JSON.parse(raw); _gwLoaded = true; }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+})();
+try{ await _gwWarm; }finally{ _gwWarm = null; }
 return getGlobalWallOpts();
 }
-window.saveGlobalWallpaper = async (url, opts)=>{
-const prev = GLOBAL_WALL;
-const o = Object.assign({url:url, dim:0, blur:0}, opts || {});
-o.dim = Math.min(70, +o.dim || 0); o.blur = Math.min(12, +o.blur || 0);
-GLOBAL_WALL = o;
-try{ if(typeof RP_STORE!=="undefined") await RP_STORE.setItemAsync(GLOBAL_WALL_KEY, JSON.stringify(o)); }
-catch(e){ GLOBAL_WALL = prev; console.warn('[fusheng]', e && e.message || e); return; }
-/* 保存全局图 = 选用自定义壁纸（唯一写入路径在此翻来源，编辑器不再单独处理） */
+window.saveGlobalWallpaper = (url, opts)=>commitWall(GLOBAL_WALL_KEY, ()=>wallWithOpts({url}, opts), o=>{
+GLOBAL_WALL = o; _gwLoaded = true;
+/* 上传全局图时选用自定义壁纸。调整已有图不会改来源。 */
 try{ if(typeof RP_THEME!=="undefined") RP_THEME.setBgMode("custom"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-};
-window.clearGlobalWallpaper = async ()=>{
-const prev = GLOBAL_WALL;
-GLOBAL_WALL = null;
-try{ if(typeof RP_STORE!=="undefined") await RP_STORE.removeItemAsync(GLOBAL_WALL_KEY); }
-catch(e){ GLOBAL_WALL = prev; console.warn('[fusheng]', e && e.message || e); }
-};
+});
+window.clearGlobalWallpaper = ()=>commitWall(GLOBAL_WALL_KEY, ()=>null, ()=>{ GLOBAL_WALL = null; _gwLoaded = true; });
+function adjustWall(key, get, publish, opts){
+return commitWall(key, ()=>{
+  const current = get();
+  if(!current) throw new Error("No wallpaper to adjust");
+  return wallWithOpts(current, opts);
+}, publish);
+}
 /* 壁纸编辑器：单聊 / 全局共用一套 UI，store 决定读写与返回 */
 const _wallStores = {
 chat:{ title:"聊天壁纸", sub:"只换这个聊天的背景，存在本机",
   hint:"可以直接选用任意一套主题的壁纸，也可以自己上传图片（压缩到最长边 1080px 后存到本机），只影响当前聊天。单聊、群聊、穿越各用各的壁纸。图太亮看不清字时，调高暗度或加一点模糊。",
-  get:()=>getWallOpts(), save:(u,o)=>saveWallpaper(u,o),
-  clear:async ()=>{ const k = chatHistKey(); WALL_MEM[k] = null;
-    try{ if(typeof RP_STORE!=="undefined") await RP_STORE.removeItemAsync(wallStoreKey()); }catch(e){ console.warn('[fusheng]', e && e.message || e); } },
+  get:(k = chatHistKey())=>normWall(WALL_MEM[k]), save:(u,o,k)=>saveWallpaper(u,o,k),
+  adjust:(opts,k)=>adjustWall(wallStoreKey(k), ()=>normWall(WALL_MEM[k]), o=>{ WALL_MEM[k] = o; }, opts),
+  clear:k=>commitWall(wallStoreKey(k), ()=>null, ()=>{ WALL_MEM[k] = null; }),
   back:()=>showChat() },
 global:{ title:"全局壁纸", sub:"你上传的自定义壁纸，选用后才是所有聊天的默认背景",
   hint:"图片会压缩到最长边 1080px 后存到本机。聊天背景默认跟随主题；上传并选用这张自定义壁纸后，它才压过主题（某个聊天单独设过壁纸的，仍用自己的那张）。",
   get:()=>getGlobalWallOpts(), save:(u,o)=>saveGlobalWallpaper(u,o),
+  adjust:opts=>adjustWall(GLOBAL_WALL_KEY, getGlobalWallOpts, o=>{ GLOBAL_WALL = o; }, opts),
   clear:()=>clearGlobalWallpaper(), back:()=>setNav("settings") }
 };
 let _wallStore = "chat";
 window.globalWallpaperEditor = ()=>wallpaperEditor("global");
 /* 单聊选用主题壁纸 */
 window.setChatWallThemeUI = async (tid)=>{
-await saveWallpaperTheme(tid);
+const target = captureWallEditor();
+if(target.scope !== "chat") return;
+const ok = await saveWallpaperTheme(tid, target.k);
+if(!target.active()) return;
+if(!ok){ rpToast("壁纸保存失败，请重试"); return; }
 try{ paintChatBg(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 wallpaperEditor("chat");
 };
