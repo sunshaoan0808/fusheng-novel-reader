@@ -427,7 +427,7 @@ ${portraitNoAppHint(runId, name)}
 <div class="vimg" id="v_img"><div class="empty">点「生成」开始画</div></div>
 <div class="btnrow">
 <button class="btn" id="v_gen">${icon("palette")} 生成</button>
-<button class="btn ghost" id="v_save" style="display:none">保存</button>
+<button class="btn ghost" id="v_save" style="display:none">下载</button>
 </div></div>`;
 document.body.appendChild(ov);
 try{
@@ -444,24 +444,31 @@ try{
     });
   }
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+let portraitSeq = 0;
 /** @type {HTMLButtonElement} */ (ov.querySelector("#v_gen")).onclick = async ()=>{
+const seq = ++portraitSeq;
+const current = ()=>seq === portraitSeq && ov.isConnected;
+const sv = /** @type {HTMLButtonElement} */ (ov.querySelector("#v_save"));
+sv.onclick = null;
+sv.style.display = 'none';
 const box = /** @type {HTMLDivElement} */ (ov.querySelector("#v_img"));
 box.innerHTML = `<div class="empty">画画中…（约十几秒）</div>`;
 try{
 const url = await RP_NET.generateImage(cfg, /** @type {HTMLInputElement} */ (ov.querySelector("#v_prompt")).value, cfg.imgModel);
+if(!current()) return;
 /* v37 安全: 生图返回的 url 来自远端网关(不可信), 未转义直插 src 可被 " 截断属性注入。
  * 只放行 data:image/ 与 https:, 其余拒绝渲染。 */
 const safeUrl = (typeof url === "string" && /^(data:image\/|https:\/\/)/i.test(url)) ? url : "";
 if(!safeUrl){ box.innerHTML = `<div class="empty">失败：图片地址不合法</div>`; return; }
 box.innerHTML = `<img src="${escH(safeUrl)}">`;
-const sv = /** @type {HTMLButtonElement} */ (ov.querySelector("#v_save"));
 sv.style.display = "";
 sv.onclick = ()=>{
+if(!current()) return;
 const a = document.createElement("a");
 a.href = url; a.download = name + "-立绘.png";
 document.body.appendChild(a); a.click(); a.remove();
 };
-}catch(e){ box.innerHTML = `<div class="empty">失败：${esc(e.message)}</div>`; }
+}catch(e){ if(current()) box.innerHTML = `<div class="empty">失败：${esc(e.message)}</div>`; }
 };
 };
 
