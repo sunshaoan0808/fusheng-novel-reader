@@ -617,17 +617,19 @@ n.textContent = t;
  * 图鉴留底 nd_cg_art_v1（cgId -> 图引用，上限 30 条 FIFO）。 */
 try{ window.addEventListener("rp-cgimg", (ev)=>{
 try{
-const d = (ev && ev.detail) || {};
-if(!d.img || !d.runId) return;
+const d = JSON.parse(JSON.stringify((ev && ev.detail) || {}));
+if(!d.img || !d.runId || !d.mid) return;
 const key = `nd_chat_${d.runId}_${d.name||""}`;
-const h = getHistSafe(key);
-const m = h.find(x=>x && String(x.mid||x.id||"") === String(d.mid||""));
-if(!m) return;
-const currentRevision = (typeof RP_SCENEIMG !== "undefined" && RP_SCENEIMG.revisionIdOf)
+const target = h=>h.find(x=>x && String(x.mid||x.id||"") === String(d.mid));
+const revision = m=>(typeof RP_SCENEIMG !== "undefined" && RP_SCENEIMG.revisionIdOf)
   ? RP_SCENEIMG.revisionIdOf(m) : String(m.revisionId || "");
-if(d.boundRevisionId && currentRevision && String(d.boundRevisionId) !== currentRevision) return;
+const original = target(getHist(key));
+if(!original) return;
+const currentRevision = revision(original);
+if(d.boundRevisionId && String(d.boundRevisionId) !== currentRevision) return;
 const put = (stored)=>{
-if(d.boundRevisionId && currentRevision && String(d.boundRevisionId) !== currentRevision) return;
+const h = getHist(key), m = target(h);
+if(!m || revision(m) !== currentRevision) return;
 let storedRef = stored;
 try{
 if(typeof RP_IMGSTORE !== "undefined" && RP_IMGSTORE && typeof RP_IMGSTORE.store === "function")
@@ -682,7 +684,7 @@ try{
 if(key === chatHistKey()){ __chatRenderSig = null; renderChat(); }
 };
 if(typeof d.img === "string" && d.img.indexOf("data:image/") === 0 && typeof window.shrinkImgForStore === "function")
-window.shrinkImgForStore(d.img).then(put).catch(()=>put(d.img));
+window.shrinkImgForStore(d.img).then(put,()=>put(d.img)).catch(e=>console.warn('[cg]',e.message));
 else put(d.img);
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
