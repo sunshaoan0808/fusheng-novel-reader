@@ -59,7 +59,7 @@ r = truncateForRetry(h, 1); // 重生 a1
 ok("首条重生截断正确", r.kept.length === 1 && r.resend === "u1" && r.after === 4);
 
 /* 5. U2 行为回归：真实 regenMsgAt 函数 + 可控发送桩，验证失败回滚而非只看源码。 */
-const regenFnSrc = fnBody;
+const regenFnSrc = appSrc.slice(appSrc.indexOf('async function replaceSingle'),fnStart)+fnBody;
 async function runRegen(mode){
 const initial = [
 {role:"user", content:"u1"}, {role:"assistant", content:"a1"},
@@ -75,10 +75,11 @@ saveHist:(k,h)=>{ state.raw=JSON.stringify(h); },
 renderChat:()=>{ state.renders++; },
 rpToast:m=>{ state.toasts.push(String(m)); },
 confirm:m=>{ state.confirms.push(String(m)); return true; }, uiConfirm: async (t2, b)=>{ state.confirms.push(String(t2) + " " + String(b || "")); return true; },
-sendChatText:async(text)=>{
+chatRevision:()=>()=>true,
+sendChatText:async(text,stage)=>{
 if(mode === "throw") throw new Error("mock request failure");
 if(mode === "success"){
-const h=JSON.parse(state.raw); h.push({role:"user",content:text}, {role:"assistant",content:"new-a"});
+const h=stage.prefix; if(!stage.reuseUser) h.push({role:'user',content:text}); h.push({role:'assistant',content:'new-a'});
 state.raw=JSON.stringify(h); return true;
 }
 return false;
@@ -92,11 +93,11 @@ return {state, history:JSON.parse(state.raw)};
 for(const mode of ["false", "throw"]){
 const r=await runRegen(mode);
 ok("重生" + mode + "失败恢复快照", r.history.length===4 && r.history.map(m=>m.content).join("|")==="u1|a1|u2|a2");
-ok("重生" + mode + "失败重渲染并提示恢复", r.state.renders>=2 && r.state.toasts.some(m=>m.indexOf("已恢复重生前")>=0));
+ok("重生" + mode + "失败重渲染并提示恢复", r.state.renders>=1 && r.state.toasts.some(m=>m.indexOf("已恢复重生前")>=0));
 ok("重生确认写明后续条数", r.state.confirms.some(m=>m.indexOf("2 条消息")>=0));
 }
 const success=await runRegen("success");
-ok("重生成功保留新历史", success.history.length===3 && success.history.map(m=>m.content).join("|")==="u1|u1|new-a");
+ok("重生成功保留新历史", success.history.length===2 && success.history.map(m=>m.content).join("|")==="u1|new-a");
 ok("重生成功无回滚提示", success.state.toasts.length===0);
 console.log(`\n${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);

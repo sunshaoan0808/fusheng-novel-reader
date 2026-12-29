@@ -16654,6 +16654,18 @@ async function selfcheckSeparatePrepare(card, h, text, opts, runId, name){
 
 /* 发送一轮。opts: {cfg, history, onPush, onToken, onSystem, budget, signal,
  *                 temperature, oocOn, cardName} */
+function retryDelay(signal){
+  return new Promise(function(resolve){
+    if(signal && signal.aborted) return resolve();
+    function done(){
+      clearTimeout(timer);
+      if(signal && signal.removeEventListener) signal.removeEventListener('abort',done);
+      resolve();
+    }
+    var timer=setTimeout(done,1200);
+    if(signal && signal.addEventListener) signal.addEventListener('abort',done,{once:true});
+  });
+}
 async function send(runId, name, text, opts){
   opts = opts || {};
   /* Tier1 接线：用户文本与待选选项对账（点选记 picked、自由发言记 dismissed） */
@@ -16687,8 +16699,8 @@ async function send(runId, name, text, opts){
   /* S-6 按卡温度: 卡片温度覆盖全局 */
   opts.temperature = cardTempOf(card, opts.temperature);
 
-  h.push(tagUserMsg(newMsg("user", text), opts));
-  if(opts.onPush) opts.onPush();
+  if(!opts.reuseUser) h.push(tagUserMsg(newMsg("user", text), opts));
+  if(opts.onPush && await opts.onPush() === false) return {history:h, failed:true, uncommitted:true};
   if(opts.onUserMsg) opts.onUserMsg();
 
   // 三层记忆（心境/短期30条/长远印象），周期分析，失败不打断
@@ -16903,7 +16915,8 @@ async function send(runId, name, text, opts){
   function isEmptyReply(r){ return !r || !String(r).trim() || String(r).trim() === "(空回复)"; }
   var lastErr = null;
   for(var attempt = 0; attempt < 2; attempt++){
-    if(attempt === 1) await new Promise(function(res){ setTimeout(res, 1200); });
+    if(attempt === 1) await retryDelay(opts.signal);
+    if(opts.signal && opts.signal.aborted) break;
     gotToken = false;
     try {
       reply = await acquire();
@@ -18247,7 +18260,8 @@ async function sendTraverse(travId, text, opts){
   function isEmptyReply(r){ return !r || !String(r).trim() || String(r).trim() === "(空回复)"; }
   var lastErr = null;
   for(var attempt = 0; attempt < 2; attempt++){
-    if(attempt === 1) await new Promise(function(res){ setTimeout(res, 1200); });
+    if(attempt === 1) await retryDelay(opts.signal);
+    if(opts.signal && opts.signal.aborted) break;
     gotToken = false;
     try {
       reply = await acquire();
@@ -37737,7 +37751,8 @@ function getSync(key){
 function getSyncStrict(key){
   var k = String(key);
   if(k in MEM) return MEM[k];
-  if(fileOK() && hasFileMark(k)){
+  if(localStorage.getItem(FILE_PREFIX + k) === '1'){
+    if(!fileOK()) throw new Error('store: file unavailable');
     var v = null, err = null;
     try{ v = NDFILE.getItemSync(k); }
     catch(e){
@@ -37746,12 +37761,11 @@ function getSyncStrict(key){
     }
     if(err) throw err; /* 标记保留，调用方按失败处理 */
     if(v != null){ memSet(k, v); return v; }
-    _lsDel(FILE_PREFIX + k);
+    throw new Error('store: marked file missing: ' + k);
   }
-  var lv = _lsGet(k);
-  if(lv == null && hasFileMark(k)){
-    /* 标记还在但两处都读不到：视为读失败而非空数据 */
-    throw new Error("store: file marked but unreadable: " + k);
+  var lv = localStorage.getItem(k);
+  if(lv == null && (localStorage.getItem(IDX_PREFIX+k)==='1' || localStorage.getItem(COPY_PREFIX+k)==='1')){
+    throw new Error('HIST_NOT_WARMED');
   }
   return lv;
 }
@@ -37770,13 +37784,19 @@ function evictFile(key){
  * 验证不过（IDB 没存住、或 idbSetItem 走了 LS 回退）绝不删——LS 副本是数据底线。
  * 删除前再比对一次 LS 现值：期间若有更新的写入（值已变），跳过删除，交给新值自己的
  * syncBig 处理，避免删掉新副本。spare=true 时只落盘不删副本（最近聊天索引键）。 */
-function evictHistToIdb(k, v, spare){
+function evictHistToIdb(k, v, spare, primaryPrior){
+  var priorMem=MEM[k], primary=arguments.length===4;
   if(!SUPPORTED()) return Promise.resolve(false);
   return idbSetItem(k, v).then(function(){
     return getIdbOnly(k).then(function(back){
       if(back !== v) return false;
       /* 标记未持久化前绝不删 LS 副本（已有 IDX 标记也算已有可达登记） */
       if(!_markOnce(COPY_PREFIX, k) && !hasIdbMark(k)) return false;
+      if(MEM[k]!==priorMem && MEM[k]!==v) return false;
+      if(primary){
+        if(localStorage.getItem(k)!==primaryPrior) return false;
+        if(primaryPrior!=null) localStorage.removeItem(k);
+      }
       memSet(k, v);
       if(!spare && _lsGet(k) === v) _lsDel(k);
       return true;
@@ -37788,11 +37808,17 @@ function evictHistToIdb(k, v, spare){
  * 同步读取走 MEM 内存镜像不受影响。
  * 历史类键例外：不等 64KB 阈值（几十条小聊天同样能堆满 5MB），每次写入都走
  * evictHistToIdb 真搬家；无 IDB 时 LS 就是主存，不动。 */
-function syncBig(key, value){
+function syncBig(key, value, primary){
   var k = String(key), v = (value == null)? "": String(value);
   if(!isBigKey(k)) return;
   var hist = isHistKey(k);
   var mv = isMoveKey(k);
+  if(primary && hist){
+    /* LS 拒写：旧副本不能在重启时遮住已验证的新 IDB 值。 */
+    var prior=localStorage.getItem(k);
+    if(hasFileMark(k)) return Promise.resolve(false);
+    return evictHistToIdb(k,v,true,prior).catch(function(){return false;});
+  }
   if(!hist && !mv && v.length <= BIG_MIN_BYTES) return;
   function fallbackIdb(){
     if(!SUPPORTED()) return;

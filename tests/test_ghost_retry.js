@@ -80,6 +80,19 @@ function sendOpts(history){
     t("mapHistory 保留正经回复", m.some(x => x.content === "正经回复"));
     t("mapHistory 滤掉空回复占位", !m.some(x => x.content === "(空回复)"));
   }
+  {
+    let count=0, timer, enter;
+    const waiting=new Promise(resolve=>enter=resolve), ctrl=new AbortController();
+    const reply=()=>{count++;return {ok:false,status:429};};
+    const sb=makeSandbox([reply,reply]);
+    sb.setTimeout=(fn,ms)=>{if(ms!==1200)return setTimeout(fn,ms);timer=fn;enter();return -1;};
+    const p=sb.RP.send('qinganlu','凌安','你好',{...sendOpts([]),signal:ctrl.signal});
+    await waiting; ctrl.abort();
+    const immediate=await Promise.race([p,new Promise(resolve=>setImmediate(()=>resolve(null)))]);
+    t('停止立即打断退避',immediate?.aborted);
+    timer(); await p;
+    t('停止不再次 fetch',count===1);
+  }
   /* (2) 429 后重试成功 */
   {
     const sb = makeSandbox([

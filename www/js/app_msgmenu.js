@@ -140,16 +140,18 @@ const k = chatHistKey();
 let h = null;
 try{ h = getHist(k); }catch(e){ rpToast("聊天记录读取失败"); return; }
 const m = h[idx]; if(!m) return;
-achvUnlock("edit_1");
 if(m.role !== "user"){
-revertMessageFavor(m);
-try{ if(typeof RP_SCENEIMG !== "undefined" && RP_SCENEIMG.reviseMessage) RP_SCENEIMG.reviseMessage(m, "message-edited"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-// AI 消息: 只改文本, 不触发重生成; 保留 swipe 变体数组/评分
-m.content = nv;
-m.candidates = Array.isArray(m.candidates) ? m.candidates : [nv];
-m.ci = Math.max(0, Math.min(m.candidates.length - 1, Number(m.ci) || 0));
-m.candidates[m.ci] = nv;
-saveHist(k, h);
+const original=m;
+const edited=h[idx]=JSON.parse(JSON.stringify(m));
+if(edited.wire) edited.wire.favorChanges=[];
+try{ if(typeof RP_SCENEIMG !== "undefined" && RP_SCENEIMG.reviseMessage) RP_SCENEIMG.reviseMessage(edited, "message-edited"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+edited.content = nv;
+edited.candidates = Array.isArray(edited.candidates) ? edited.candidates : [nv];
+edited.ci = Math.max(0, Math.min(edited.candidates.length - 1, Number(edited.ci) || 0));
+edited.candidates[edited.ci] = nv;
+if(!saveHist(k,h,true).durableSaved) return;
+revertMessageFavor(original);
+achvUnlock('edit_1');
 try{ if(typeof syncVarReplayForChat === "function") syncVarReplayForChat(k); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 renderChat();
 return;
@@ -157,8 +159,15 @@ return;
 // 用户消息: 截掉其后所有消息, 弹出本条, 用现有发送管线重生成
 const cfg0 = getCfg();
 if(!cfg0.key || !cfg0.base || !cfg0.model){ llmNeedCfg("chat"); return; }
+const current=chatRevision(k,h);
 const after = h.length - 1 - idx;
 if(!(await uiConfirm("保存并重生成？", `将删除其后的 ${after} 条消息。`, "保存并重生成"))) return;
+if(!current() || STREAMING || REWRITING || document.getElementById('live')){ rpToast('消息已变化，请重试'); return; }
+if(CHAT.mode==='single'){
+  const ok=await replaceSingle(nv,h.slice(0,idx),current,m,'编辑');
+  if(ok) achvUnlock('edit_1');
+  return;
+}
 /* U2: 快照只留在本轮内存中，不建立任何存档键；失败时恢复截断前的完整历史。 */
 const snapshot = h.slice();
 const rollback = ()=>{

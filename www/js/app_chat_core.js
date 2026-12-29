@@ -264,9 +264,16 @@ const saveHist = (k,h,requireSync=false)=>{
         String(m.content == null ? "" : m.content).slice(0, 80));
     };
     let prev = null;
-    try{ if(typeof RP_STORE !== "undefined" && RP_STORE && typeof RP_STORE.getSync === "function") prev = RP_STORE.getSync(archiveKey); }
-    catch(e){ prev = null; }
-    if(prev == null){ try{ prev = localStorage.getItem(archiveKey); }catch(e){ prev = null; } }
+    try{
+      const store = typeof RP_STORE !== 'undefined' && RP_STORE;
+      if(store && store.getSyncStrict) prev = store.getSyncStrict(archiveKey);
+      else {
+        if(store && store.getSync) prev = store.getSync(archiveKey);
+        if(prev == null) prev = localStorage.getItem(archiveKey);
+        if(prev == null && store && (store.hasIdbMark?.(archiveKey) || store.hasFileKey?.(archiveKey))) archivedOk = false;
+      }
+    }catch(e){ archivedOk = false; }
+    if(!archivedOk) rpToastOnce('归档读取失败，已保留原历史未截断');
     let prevArr = [];
     if(prev != null){
       try{
@@ -327,6 +334,7 @@ const saveHist = (k,h,requireSync=false)=>{
   }
   const s = JSON.stringify(keptArr);
   /* P0-3/P0-5: localStorage 写入成功才更新解析缓存/内存镜像，失败不得显示假成功。 */
+  let pending = null;
   let durableSaved = false, saveErr = null, syncHandled = false;
   try{
     if(typeof RP_STORE !== "undefined" && RP_STORE &&
@@ -348,7 +356,7 @@ const saveHist = (k,h,requireSync=false)=>{
   if(durableSaved){
     try{
       if(typeof getHist === "function"){
-        getHist.__cache = {raw: s, data: keptArr};
+        getHist.__cache = {raw: s, data: JSON.parse(s)};
       }
     }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   }
@@ -374,13 +382,13 @@ const saveHist = (k,h,requireSync=false)=>{
     } else if(!requireSync && typeof RP_STORE !== "undefined" && RP_STORE && !durableSaved &&
               typeof RP_STORE.SUPPORTED === "function" && RP_STORE.SUPPORTED() &&
               typeof RP_STORE.syncBig === "function"){
-      RP_STORE.syncBig(k, s);
+      pending = RP_STORE.syncBig(k, s, true);
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   /* B5: 聊天有写入 = 数据变脏（自动备份的 dirty 闸门用；无 B5 模块时什么都别做） */
   if(durableSaved) try{ if(typeof RP_BACKUP_AUTO !== "undefined" && RP_BACKUP_AUTO && RP_BACKUP_AUTO.markDirty) RP_BACKUP_AUTO.markDirty("chat"); }catch(e){ }
   return {kept: keptArr.length, dropped: dropped, max: MAX_KEEP, ok: durableSaved,
-    durableSaved: durableSaved, error: saveErr ? String(saveErr && saveErr.message || saveErr) : "",
+    pending, durableSaved: durableSaved, error: saveErr ? String(saveErr && saveErr.message || saveErr) : "",
     archived: archived, archivedOk: archivedOk, archiveKey: archiveKey};
 };
 let CHAT = {mode:"single", runId:null, name:null, members:[], forcedSpeaker:null};

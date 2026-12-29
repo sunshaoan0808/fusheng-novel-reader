@@ -75,12 +75,32 @@ mk("assistant", "晴空万里"),
 ]);
 // 配好 key, 桩掉 sendChatText (只记录调用)
 store["nd_api_cfg_v1"] = JSON.stringify({key: "k", base: "https://x", model: "m"});
-vm.runInContext(`sendChatText = async function(tx){ window.__sent = tx;
-const k = chatHistKey(); const h = getHist(k);
+vm.runInContext(`sendChatText = async function(tx,replacement){ window.__sent = tx;
+const k = chatHistKey(); const h = replacement.prefix;
 h.push({role:"user", content: tx, ts: Date.now()});
 h.push({role:"assistant", content: "AI重生成回复", ts: Date.now()});
-saveHist(k, h); renderChat(); };`, ctx);
+saveHist(k, h); renderChat(); return true; };`, ctx);
 
+const run=code=>vm.runInContext(code,ctx);
+run('getHist(chatHistKey())');
+const confirm0=ctx.uiConfirm, initial=store[HKEY], B='nd_chat_r1_B';
+els.editbox=mkEl(); els.editbox.value='edited';
+for(const op of ['editMsgSave(0)','delMsgAsk(0)']) for(const change of ['switch','return','replace']){
+  store[B]=initial;
+  let expected=initial;
+  ctx.uiConfirm=async()=>{
+    if(change==='switch') run('CHAT.name="B"');
+    if(change==='return') run('__navSeq+=2');
+    if(change==='replace') expected=store[HKEY]=initial.replace('你好','替换');
+    return true;
+  };
+  await run(op);
+  t(op+change, !ctx.__sent && store[B]===initial && store[HKEY]===expected);
+  run('CHAT.name="林黛玉"'); store[HKEY]=initial; ctx.__sent=null;
+}
+ctx.uiConfirm=confirm0;
+run('STREAMING=true; delMsg(0); STREAMING=false');
+t('在飞拒删',store[HKEY]===initial); store[HKEY]=initial;
 // ---- AI 消息编辑: 只改文本, 不重生成, 保留 swipe 变体 ----
 els["editbox"] = mkEl(); els["editbox"].value = "改后的AI回复";
 await vm.runInContext("editMsgSave(1)", ctx);
@@ -149,6 +169,7 @@ t("真实ghost请求进入发送管线", ctx.__rpSendCalled === 1);
 t("真实ghost结果触发编辑回滚", h.length === 4 && h.map(m=>m.content).join("|") === "old-u|old-a|later-u|later-a");
 t("真实ghost恢复提示", ctx.__toastLog.some(m => m.indexOf("已恢复编辑前") >= 0));
 
+await require('./test_singlechat_commit')({run,t,ctx,store,HKEY,els,localStorage,mkEl});
 // ---- U3: 配置/历史前置失败不能清掉输入框 ----
 for(const missing of ["key", "base", "model"]){
 const cfg = {key:"k", base:"https://x", model:"m"}; cfg[missing] = "";
