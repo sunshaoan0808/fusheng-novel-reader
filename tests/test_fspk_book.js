@@ -158,6 +158,18 @@ async function buildParsed(o){
   t("删除存储失败不抛未处理异常", !deleteFailureThrew && deleteFailureResult === false, deleteFailureResult);
   t("删除存储失败给出提示", /失败/.test(deleteFailureToast), deleteFailureToast);
 
+  /* 走真实 deletePack：底层拒删不得清运行时或报成功。 */
+  const refusedChat = "nd_chat_" + runId + "_甲";
+  await be.set(refusedChat, "[]");
+  const oldRemove = be.remove;
+  be.remove = k => k === refusedChat ? Promise.resolve(false) : oldRemove(k);
+  deleteFailureToast = "";
+  const refused = await B.confirmDelete("ava.mybook");
+  be.remove = oldRemove;
+  t("底层未删聊天时 UI 不报成功", refused === false && /失败/.test(deleteFailureToast) && !/已删除/.test(deleteFailureToast));
+  t("底层未删聊天时运行时条目保留", idx.some(x => x.run_id === runId) && !!D.runs[runId]);
+  if(refused) await B.loadAll();
+
   /* ============ 4. 删包：索引 + blob + 存档命名空间 + 运行时 ============ */
   await be.set("nd_chat_" + runId + "_甲", "[]");
   await be.set("nd_saves_nd_chat_" + runId + "_甲", "[]");

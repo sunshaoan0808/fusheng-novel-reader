@@ -26,6 +26,7 @@ if(!M) throw new Error("fspk_store.js 需先加载 fspk_manifest.js");
 
 var INDEX_KEY = "nd_packs_index";
 var STAGING_IDS_KEY = "nd_packs_staging_ids";
+var DELETE_LOG_KEY = "nd_packs_delete_log";
 var PACK_ROOT = "packs/";
 var FINAL_SUFFIX = "/pack";
 var STORE_FORMAT = "fspk-store-v1";
@@ -90,8 +91,99 @@ function fileLayerKeys(){
   }catch(e){ /* 无桥 */ }
   return [];
 }
+/* RP_STORE 的通用读/删会吞掉 IDB/文件错误，且删标记早于删实体。
+ * 事务路径直接等同一 nd_store/kv 的事务提交；不从缓存判断数据是否存在。 */
+function hasIdb(){ return typeof indexedDB !== "undefined" && !!indexedDB; }
+function idbRequest(mode, operation){
+  return new Promise(function(resolve, reject){
+    var open = indexedDB.open("nd_store", 1);
+    open.onupgradeneeded = function(){ open.result.createObjectStore("kv", {keyPath: "k"}); };
+    open.onerror = function(){ reject(open.error); };
+    open.onblocked = function(){ reject(err("E_PERSIST", "无法打开剧本包存储")); };
+    open.onsuccess = function(){
+      var db = open.result, tx, req;
+      try{ tx = db.transaction("kv", mode); req = operation(tx.objectStore("kv")); }
+      catch(e){ db.close(); reject(e); return; }
+      tx.oncomplete = function(){ db.close(); resolve(req.result); };
+      tx.onabort = function(){ db.close(); reject(req.error || tx.error || err("E_PERSIST", "存储事务已中止")); };
+    };
+  });
+}
+function nativeFiles(){
+  return typeof NDFILE !== "undefined" && NDFILE && NDFILE.SUPPORTED() ? NDFILE : null;
+}
+function smallKey(k){ return k === INDEX_KEY || k === STAGING_IDS_KEY; }
+async function strictBrowserGet(k){
+  if(k === DELETE_LOG_KEY && hasIdb()){
+    var log = await idbRequest("readonly", function(s){ return s.get(k); });
+    return log ? log.v : null;
+  }
+  var ls = localStorage.getItem(k);
+  if(smallKey(k) || k === DELETE_LOG_KEY) return ls;
+  var files = nativeFiles();
+  var fileMarked = localStorage.getItem("nd_fileidx_" + k) === "1";
+  if(fileMarked && !files) throw err("E_READ", "文件层不可用：" + k);
+  var file = files ? await files.getItem(k) : null;
+  var idbMarked = localStorage.getItem("nd_idbidx_" + k) === "1" || localStorage.getItem("nd_idbcopied_" + k) === "1";
+  if(idbMarked && !hasIdb()) throw err("E_READ", "IDB 不可用：" + k);
+  var rec = hasIdb() ? await idbRequest("readonly", function(s){ return s.get(k); }) : null;
+  if(fileMarked && file != null) return file;
+  if(localStorage.getItem("nd_idbcopied_" + k) === "1" && ls != null) return ls;
+  if(idbMarked && rec) return rec.v;
+  return ls != null ? ls : (file != null ? file : (rec ? rec.v : null));
+}
+async function strictBrowserRemove(k){
+  if(k === DELETE_LOG_KEY && hasIdb()){
+    await idbRequest("readwrite", function(s){ return s.delete(k); });
+    return;
+  }
+  if(!smallKey(k) && k !== DELETE_LOG_KEY){
+    var files = nativeFiles();
+    if(files && (await files.getItem(k)) != null && (await files.removeItem(k)) === false)
+      throw err("E_PERSIST", "文件层拒绝删除：" + k);
+    if(hasIdb()) await idbRequest("readwrite", function(s){ return s.delete(k); });
+    var store = rpStore();
+    // 实体层已严格删除；用公共接口同步失效其私有内存镜像。
+    if(store && store.removeItemAsync && (await store.removeItemAsync(k)) === false)
+      throw err("E_PERSIST", "存储拒绝删除：" + k);
+    ["nd_fileidx_", "nd_idbidx_", "nd_idbcopied_"].forEach(function(p){
+      localStorage.removeItem(p + k);
+      if(localStorage.getItem(p + k) != null) throw err("E_PERSIST", "存储标记未删除：" + k);
+    });
+  }
+  localStorage.removeItem(k);
+}
+async function strictBrowserKeys(){
+  var out = new Set();
+  // 原生文件名经过清洗及哈希不可逆，逻辑键由 localStorage 的迁移标记登记。
+  var markers = /^(nd_fileidx_|nd_idbidx_|nd_idbcopied_)/;
+  var length = localStorage.length;
+  for(var i = 0; i < length; i++){
+    var k = localStorage.key(i);
+    if(typeof k !== "string") throw err("E_READ", "存储键枚举不完整");
+    out.add(k.replace(markers, ""));
+  }
+  if(hasIdb()) (await idbRequest("readonly", function(s){ return s.getAllKeys(); })).forEach(function(k){ out.add(String(k)); });
+  return Array.from(out);
+}
 function browserBackend(){
   return {
+    getStrict: strictBrowserGet,
+    removeStrict: strictBrowserRemove,
+    keysStrict: strictBrowserKeys,
+    setStrict: async function(k, v){
+      if(k === DELETE_LOG_KEY && hasIdb()){
+        await idbRequest("readwrite", function(s){ return s.put({k: k, v: v}); });
+      }else if(smallKey(k) || k === DELETE_LOG_KEY){
+        if(!lsSet(k, v)) throw err("E_PERSIST", "存储空间不足或写入失败");
+      }else{
+        var s = rpStore();
+        if(s && s.setItemAsync){
+          if((await s.setItemAsync(k, v)) === false) throw err("E_PERSIST", "存储拒绝写入：" + k);
+          if(s.cacheSet) s.cacheSet(k, v);
+        }else if(!lsSet(k, v)) throw err("E_PERSIST", "存储空间不足或写入失败");
+      }
+    },
     get: function(k){
       k = String(k);
       if(k === INDEX_KEY || k === STAGING_IDS_KEY) return Promise.resolve(lsGet(k));
@@ -465,39 +557,122 @@ var savePrefixesFor = function(runId){
     "nd_wallpaper_nd_chat_" + runId + "_"
   ];
 };
-async function deletePack(id, opts){
-  opts = opts || {};
-  var index = await readIndex();
+function strictGet(b, k){ return (b.getStrict || b.get).call(b, k); }
+async function verifiedSet(b, k, v){
+  if((await (b.setStrict || b.set).call(b, k, v)) === false || (await strictGet(b, k)) !== v)
+    throw err("E_PERSIST", "存储写入未生效：" + k);
+}
+async function verifiedRemove(b, k){
+  if((await (b.removeStrict || b.remove).call(b, k)) === false || (await strictGet(b, k)) !== null)
+    throw err("E_PERSIST", "存储删除未生效：" + k);
+}
+function parseMutationIndex(raw){
+  if(raw === null) return [];
+  var arr;
+  try{ arr = JSON.parse(raw); }catch(e){ throw err("E_INDEX_PARSE", "剧本包索引解析失败"); }
+  if(!Array.isArray(arr) || arr.some(function(r){ return !isObj(r) || typeof r.id !== "string" || !r.id; }))
+    throw err("E_INDEX_PARSE", "剧本包索引格式错误");
+  return arr;
+}
+async function readMutationIndex(b){
+  var raw;
+  try{ raw = await strictGet(b, INDEX_KEY); }
+  catch(e){ throw err("E_INDEX_READ", "剧本包索引读取失败", e); }
+  return { raw: raw, index: parseMutationIndex(raw) };
+}
+var deleteTail = Promise.resolve();
+function queueDeleteWork(fn){
+  var result = deleteTail.then(fn);
+  deleteTail = result.catch(function(){});
+  return result;
+}
+function deletePack(id){ return queueDeleteWork(function(){ return deletePackImpl(id); }); }
+function matchesDeleteScope(k, id, runId){
+  var group = "nd_group_v2:" + encodeURIComponent(JSON.stringify([runId]).slice(0, -1) + ",");
+  var prefixes = savePrefixesFor(runId).concat([group, "nd_saves_" + group,
+    "nd_chatarc_" + group, "nd_chatarc_nd_group_" + runId + "_", "nd_chatarc_nd_chat_" + runId + "_"]);
+  return k === packKey(id) || k === stagingKey(id) || k.indexOf(PACK_ROOT + ".bak/" + id + "@") === 0 ||
+    prefixes.some(function(p){ return k.indexOf(p) === 0; });
+}
+async function recoverDelete(b, forceRollback){
+  var raw = await strictGet(b, DELETE_LOG_KEY);
+  if(raw === null) return;
+  var log = JSON.parse(raw);
+  if(!log || !M.isValidId(log.id) || log.runId !== makeRunId(log.id) || !Array.isArray(log.entries) ||
+     !log.entries.every(function(pair){
+       return Array.isArray(pair) && typeof pair[0] === "string" && (pair[1] === null || typeof pair[1] === "string") &&
+         (pair[0] === INDEX_KEY || pair[0] === STAGING_IDS_KEY || matchesDeleteScope(pair[0], log.id, log.runId));
+     })) throw err("E_DELETE_LOG", "删包恢复记录无效");
+  // 索引是最后的业务写入。在它已提交的情况下，重启只需清理日志；
+  // 最后一本书删掉后即使惰性模块尚未启动，也没有待恢复的数据。
+  var indexEntry = log.entries.find(function(pair){ return pair[0] === INDEX_KEY; });
+  if(!indexEntry) throw err("E_DELETE_LOG", "删包恢复记录缺少索引");
+  var nextRaw = JSON.stringify(parseMutationIndex(indexEntry[1]).filter(function(r){ return r.id !== log.id; }));
+  if(!forceRollback && (await strictGet(b, INDEX_KEY)) === nextRaw){
+    var allAbsent = true;
+    for(var pair of log.entries){
+      if(pair[0] !== INDEX_KEY && pair[0] !== STAGING_IDS_KEY && (await strictGet(b, pair[0])) !== null){ allAbsent = false; break; }
+    }
+    if(allAbsent){ await verifiedRemove(b, DELETE_LOG_KEY); return; }
+  }
+  var firstError;
+  for(var i = 0; i < log.entries.length; i++){
+    var k = log.entries[i][0], v = log.entries[i][1];
+    try{
+      if((await strictGet(b, k)) === v) continue;
+      if(v === null) await verifiedRemove(b, k);
+      else await verifiedSet(b, k, v);
+    }catch(e){ if(!firstError) firstError = e; }
+  }
+  if(firstError) throw firstError;
+  await verifiedRemove(b, DELETE_LOG_KEY);
+}
+async function deletePackImpl(id){
+  var b = backend();
+  await recoverDelete(b);
+  var state = await readMutationIndex(b), index = state.index;
   var rec = findRecord(index, id);
   if(!rec) return { ok: false, reason: "not_found" };
-  var b = backend();
-  var keys = await b.keys();
-  var prefixes = savePrefixesFor(rec.run_id);
-  for(var i = 0; i < keys.length; i++){
-    var k = keys[i];
-    for(var j = 0; j < prefixes.length; j++){
-      if(k.indexOf(prefixes[j]) === 0){ await b.remove(k); break; }
-    }
-    if(k.indexOf(PACK_ROOT + ".bak/" + id + "@") === 0) await b.remove(k);
-  }
-  /* 包 blob 可能落在 IDB（不可枚举）：无论 keys() 有没有，都显式删一次 */
-  await b.remove(packKey(id));
-  await b.remove(stagingKey(id));
-  /* 该包的角色会话键也显式删：nd_saves_/nd_mem2_ 等会被 RP_STORE 真搬家到 IDB，
-   * keys() 枚举不到，只靠前缀清扫会漏（e2e 实测：删包后存档还在）。 */
+  if(!M.isValidId(id) || rec.run_id !== makeRunId(id)) throw err("E_INDEX_PARSE", "剧本包删除范围无效");
+  var keys = await (b.keysStrict || b.keys).call(b);
+  var targets = new Set(keys.filter(function(k){ return matchesDeleteScope(k, id, rec.run_id); }));
+  targets.add(packKey(id));
+  targets.add(stagingKey(id));
   var names = Array.isArray(rec.characters) ? rec.characters : [];
-  for(var n = 0; n < names.length; n++){
-    var nm = String(names[n]);
-    var chatK = "nd_chat_" + rec.run_id + "_" + nm;
-    await b.remove(chatK);
-    await b.remove("nd_saves_" + chatK);
-    await b.remove("nd_mem2_" + rec.run_id + "_" + nm);
-    await b.remove("nd_scene_" + chatK);
-    await b.remove("nd_wallpaper_" + chatK);
+  names.forEach(function(nm){
+    var chat = "nd_chat_" + rec.run_id + "_" + nm;
+    [chat, "nd_saves_" + chat, "nd_mem2_" + rec.run_id + "_" + nm, "nd_scene_" + chat,
+     "nd_wallpaper_" + chat, "nd_chatarc_" + chat].forEach(function(k){ targets.add(k); });
+  });
+  var entries = [];
+  for(var k of targets){
+    var v = await strictGet(b, k);
+    if(v !== null) entries.push([k, v]);
   }
-  await markStaging(id, false);
-  var next = index.filter(function(r){ return !r || r.id !== id; });
-  await writeIndex(next);
+  var stagingRaw = await strictGet(b, STAGING_IDS_KEY);
+  var ids = stagingRaw === null ? [] : JSON.parse(stagingRaw);
+  if(!Array.isArray(ids)) throw err("E_READ", "剧本包暂存清单无效");
+  var hadStaging = ids.indexOf(id) !== -1;
+  var dataCount = entries.length;
+  if(hadStaging) entries.push([STAGING_IDS_KEY, stagingRaw]);
+  entries.push([INDEX_KEY, state.raw]);
+  var log = JSON.stringify({id: id, runId: rec.run_id, entries: entries});
+  try{
+    // 删除日志先落盘；索引提交前必须核验所有目标数据均已删除。
+    await verifiedSet(b, DELETE_LOG_KEY, log);
+    for(var i = 0; i < dataCount; i++) await verifiedRemove(b, entries[i][0]);
+    if(hadStaging) await verifiedSet(b, STAGING_IDS_KEY, JSON.stringify(ids.filter(function(x){ return x !== id; })));
+    for(var target of targets){
+      if((await strictGet(b, target)) !== null) throw err("E_PERSIST", "剧本包数据仍存在：" + target);
+    }
+    var next = index.filter(function(r){ return r.id !== id; });
+    await verifiedSet(b, INDEX_KEY, JSON.stringify(next));
+    await verifiedRemove(b, DELETE_LOG_KEY);
+  }catch(e){
+    try{ await recoverDelete(b, true); }
+    catch(e2){ e.rollbackError = String(e2 && e2.message || e2); }
+    throw e;
+  }
   return { ok: true, record: rec };
 }
 
@@ -505,8 +680,10 @@ async function deletePack(id, opts){
  * 1) 残留 .staging 删除（staging id 清单 + 可枚举键双路；索引里已知 id 也清一次）
  * 2) 上次成功保留的 .bak 清掉（报告：下次启动再清理）
  * 3) 索引指向的包不存在 → 标 status:"corrupt"（可移除，不自动删用户记录） */
-async function cleanupStartup(){
+function cleanupStartup(){ return queueDeleteWork(cleanupStartupImpl); }
+async function cleanupStartupImpl(){
   var b = backend();
+  await recoverDelete(b);
   var removedStaging = 0, removedBak = 0, marked = 0;
   var ids = await stagingIds();
   var index = await readIndex();

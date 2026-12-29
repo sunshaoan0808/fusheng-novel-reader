@@ -325,8 +325,9 @@ async function confirmDelete(packId){
   var res;
   try{ res = await S.deletePack(packId); }
   catch(e){
-    if(typeof toast === "function") toast("删除失败：存储写入失败");
-    else if(typeof rpToast === "function") rpToast("删除失败：存储写入失败");
+    var message = e && e.rollbackError ? "删除失败：数据恢复未完成，请重试或重启应用" : "删除失败：无法完成存储操作";
+    if(typeof toast === "function") toast(message);
+    else if(typeof rpToast === "function") rpToast(message);
     return false;
   }
   if(!res || !res.ok){ if(typeof toast === "function") toast("删除失败：没有找到这个剧本包"); return false; }
