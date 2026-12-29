@@ -264,9 +264,16 @@ const saveHist = (k,h,requireSync=false)=>{
         String(m.content == null ? "" : m.content).slice(0, 80));
     };
     let prev = null;
-    try{ if(typeof RP_STORE !== "undefined" && RP_STORE && typeof RP_STORE.getSync === "function") prev = RP_STORE.getSync(archiveKey); }
-    catch(e){ prev = null; }
-    if(prev == null){ try{ prev = localStorage.getItem(archiveKey); }catch(e){ prev = null; } }
+    try{
+      const store = typeof RP_STORE !== 'undefined' && RP_STORE;
+      if(store && store.getSyncStrict) prev = store.getSyncStrict(archiveKey);
+      else {
+        if(store && store.getSync) prev = store.getSync(archiveKey);
+        if(prev == null) prev = localStorage.getItem(archiveKey);
+        if(prev == null && store && (store.hasIdbMark?.(archiveKey) || store.hasFileKey?.(archiveKey))) archivedOk = false;
+      }
+    }catch(e){ archivedOk = false; }
+    if(!archivedOk) rpToastOnce('归档读取失败，已保留原历史未截断');
     let prevArr = [];
     if(prev != null){
       try{

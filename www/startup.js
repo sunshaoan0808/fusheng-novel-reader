@@ -37737,7 +37737,8 @@ function getSync(key){
 function getSyncStrict(key){
   var k = String(key);
   if(k in MEM) return MEM[k];
-  if(fileOK() && hasFileMark(k)){
+  if(localStorage.getItem(FILE_PREFIX + k) === '1'){
+    if(!fileOK()) throw new Error('store: file unavailable');
     var v = null, err = null;
     try{ v = NDFILE.getItemSync(k); }
     catch(e){
@@ -37746,12 +37747,11 @@ function getSyncStrict(key){
     }
     if(err) throw err; /* 标记保留，调用方按失败处理 */
     if(v != null){ memSet(k, v); return v; }
-    _lsDel(FILE_PREFIX + k);
+    throw new Error('store: marked file missing: ' + k);
   }
-  var lv = _lsGet(k);
-  if(lv == null && hasFileMark(k)){
-    /* 标记还在但两处都读不到：视为读失败而非空数据 */
-    throw new Error("store: file marked but unreadable: " + k);
+  var lv = localStorage.getItem(k);
+  if(lv == null && (localStorage.getItem(IDX_PREFIX+k)==='1' || localStorage.getItem(COPY_PREFIX+k)==='1')){
+    throw new Error('HIST_NOT_WARMED');
   }
   return lv;
 }

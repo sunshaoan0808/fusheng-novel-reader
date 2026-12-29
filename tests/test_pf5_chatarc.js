@@ -158,5 +158,21 @@ const mkMsgs = (n, withMid)=>{
   T("80 条不写归档键", !(ARC in env.store));
 }
 
+for(const reason of ['LS','file','idb']){
+  const {ctx,store,arcWrites,E}=mkEnv();
+  const raw='[{"mid":"old"}]';
+  store[ARC]=raw;
+  ctx.__in=mkMsgs(81,true);
+  const read=ctx.localStorage.getItem;
+  ctx.RP_STORE.getSync=()=>null;
+  if(reason==='LS') ctx.localStorage.getItem=k=>{if(k===ARC) throw Error('denied'); return read(k);};
+  else ctx.RP_STORE.getSyncStrict=()=>{throw Error(reason);};
+  E(`saveHist(${JSON.stringify(K)}, __in)`);
+  T(reason+' 不覆盖也不截断',store[ARC]===raw && !arcWrites.length && JSON.parse(store[K]).length===81);
+  ctx.localStorage.getItem=read;
+  ctx.RP_STORE.getSyncStrict=read;
+  E(`saveHist(${JSON.stringify(K)}, __in)`);
+  T(reason+' 恢复后追加',JSON.parse(store[ARC]).length===2 && arcWrites.length===1);
+}
 console.log(`pf5_chatarc: pass=${pass} fail=${fail}`);
 process.exit(fail ? 1 : 0);
