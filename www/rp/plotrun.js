@@ -15,8 +15,25 @@ var RP_PLOTRUN = (function(){
 /* ---------- 存储（全部 try/catch，参考 director.js） ---------- */
 function keyOf(id){ return "nd_plotrun_" + id; }
 function lsGet(k){ try{ var v = localStorage.getItem(k); return v ? JSON.parse(v) : null; }catch(e){ return null; } }
-function lsSet(k, v){ try{ localStorage.setItem(k, JSON.stringify(v)); }
-catch(e){ typeof RP_WARN!=="undefined"&&RP_WARN.saveFail("剧情线进度保存失败", e); } }
+var revisions = new WeakMap();
+function readRun(id){
+  try{
+    var raw = localStorage.getItem(keyOf(id));
+    if(raw === null) return {reason:"missing"};
+    var state = JSON.parse(raw);
+    if(!state || state.v !== 1 || state.id !== id) return {reason:"read-failed"};
+    revisions.set(state, raw);
+    return {raw:raw, state:state};
+  }catch(e){ return {reason:"read-failed"}; }
+}
+function checkRevision(state, expected, isCurrent){
+  if(isCurrent && !isCurrent()) return "stale";
+  var read = readRun(state.id);
+  return read.reason || (read.raw !== expected ? "stale" : "");
+}
+function lsSet(k, v){ try{ var raw = JSON.stringify(v); localStorage.setItem(k, raw);
+  if(v && k === keyOf(v.id)) revisions.set(v, raw); return true; }
+catch(e){ typeof RP_WARN!=="undefined"&&RP_WARN.saveFail("剧情线进度保存失败", e); return false; } }
 function lsDel(k){ try{ localStorage.removeItem(k); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
 
 /* ---------- 工具 ---------- */
@@ -145,8 +162,8 @@ function start(runId, stageId){
   return st;
 }
 function load(id){
-  var st = lsGet(keyOf(id));
-  if(!(st && st.v === 1)) return null;
+  var st = readRun(id).state;
+  if(!st) return null;
   st = _ensureBranchInMemory(st);
   _k5SeverityState(st);
   /* 旧版单节点/旧 nodeId 的存档升级迁移：currentNodeId 空但新幕还有未完成节点时
@@ -160,8 +177,8 @@ function load(id){
 /* 把 trav.directorMode（canon/rewrite，缺省 rewrite）同步到 plotrun.branch.mode，
  * 已分岔时不伪装回原著；旧 plotrun 缺 branch 时补默认并落盘。返回同步后的 state。 */
 function syncBranch(id, mode){
-  var st = lsGet(keyOf(id));
-  if(!(st && st.v === 1)) return null;
+  var st = readRun(id).state;
+  if(!st) return null;
   try{
     var pb = _pbApi();
     if(pb && typeof pb.ensureState === "function" && typeof pb.setMode === "function"){
@@ -769,6 +786,14 @@ async function judgeAdvance(state, nodeId, history, opts){
       evidence:{nodeId:nodeId, runId:state.runId, nodeFound:false}});
   var base = {nodeId:node.id, title:node.title || "", stageId:node.stageId || state.stageId || "",
     execution:node.execution || ""};
+  var expected = revisions.get(state);
+  function rejected(reason){
+    var res = _res(ruleId, false, {reason:reason, status:"blocked", retry:"current_node"});
+    _noteAdvance(state, nodeId, res);
+    return res;
+  }
+  var invalid = checkRevision(state, expected, opts.isCurrent);
+  if(invalid || state.currentNodeId !== nodeId) return rejected(invalid || "stale");
   var candidateCheck = _candidateGate(state, node);
   if(candidateCheck && !candidateCheck.ok){
     var blockedCandidate = _res(ruleId, false, {reason:"candidate_blocked", status:"candidate_blocked", counted:true,
@@ -798,19 +823,15 @@ async function judgeAdvance(state, nodeId, history, opts){
     _judgmentRecord(state, nodeId, bg, null); _noteAdvance(state, nodeId, bg); return bg;
   }
   /* 选项点击也必须经过导演：选项文字只是本轮证据，不能单独触发推进。 */
-  var beforeId = state.id, beforeNode = state.currentNodeId;
+  var before = JSON.stringify(state);
   var verdict;
   if(typeof RP_DIRECTOR === "undefined" || !RP_DIRECTOR || typeof RP_DIRECTOR.judgeNode !== "function")
     verdict = {ok:false, reason:"director_unavailable", evidence:"", error:true};
   else verdict = await RP_DIRECTOR.judgeNode(node, history, {cfg:opts.cfg || {}, chatId:opts.chatId || state.runId,
     commitments:(state.worldTick && state.worldTick.commitments) || (state.directorContext && state.directorContext.commitments) || []});
+  invalid = checkRevision(state, expected, opts.isCurrent);
+  if(invalid || JSON.stringify(state) !== before) return rejected(invalid || "stale");
   _appendNarrativeVerdict(state, node, verdict, history);
-  var persisted = beforeId ? load(beforeId) : null;
-  if(state.currentNodeId !== beforeNode || (persisted && persisted.currentNodeId !== beforeNode)){
-    var stale = _res(ruleId, false, {reason:"stale", status:"blocked", retry:"current_node",
-      evidence:Object.assign({}, base, {guard:"state_changed_after_judge"})});
-    _judgmentRecord(state, nodeId, stale, verdict); _noteAdvance(state, nodeId, stale); return stale;
-  }
   var quote = verdict && String(verdict.evidence || "").trim();
   var verdictStatus = verdict && verdict.status || (verdict && verdict.achieved ? "achieved" : "not_achieved");
   var reason = "director";

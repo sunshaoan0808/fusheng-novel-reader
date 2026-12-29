@@ -61,5 +61,25 @@ function context(){
   assert.strictEqual(st.narrativeLedger.events[0].conflict_type,"commitment");
   assert.strictEqual(st.narrativeLedger.events[0].needs_confirmation,true);
   assert.strictEqual(P.load(st.id).narrativeLedger.events.length,1,"ledger persists in plotrun snapshot");
-  console.log("k4_director: 21 passed, 0 failed");
+  for (const fault of ['advance','branch','delete','read','session']) {
+    const old=P.start('w','s1'), key='nd_plotrun_'+old.id;
+    let release, alive=true;
+    p.RP_DIRECTOR.judgeNode=()=>new Promise(resolve=>{release=resolve;});
+    const waiting=P.judgeAdvance(old,'n1',history,{isCurrent:()=>alive});
+    const newer=P.load(old.id);
+    if(fault==='advance') P.completeNode(newer,'n1','newer');
+    if(fault==='branch'){ newer.choices.push('newer'); P.save(newer); }
+    if(fault==='delete') p.localStorage.removeItem(key);
+    if(fault==='session') alive=false;
+    const get=p.localStorage.getItem;
+    const expected=get(key);
+    if(fault==='read') p.localStorage.getItem=k=>{if(k===key) throw Error('read');return get(k);};
+    release({ok:false,status:'pending_confirmation',needsConfirmation:true,evidence:'我没有去桥边。'});
+    const result=await waiting;
+    p.localStorage.getItem=get;
+    assert.strictEqual(get(key),expected,`${fault}: late judge must not write any snapshot`);
+    assert.strictEqual(result.reason,{read:'read-failed',delete:'missing'}[fault] || 'stale');
+    assert.strictEqual(old.nodeJudgments,undefined);
+  }
+  console.log("k4_director: 26 passed, 0 failed");
 })().catch(e=>{console.error(e.stack||e);process.exit(1);});

@@ -1600,7 +1600,8 @@ try{
           window.__plotPick = null;
         }catch(e){ console.warn('[fusheng]', e && e.message || e); }
         const _adv = await RP_PLOTRUN.judgeAdvance(_st2, _st2.currentNodeId,
-          (r && r.history) || h, {cfg:cfg, chatId:k});
+          (r && r.history) || h, {cfg:cfg, chatId:k, isCurrent:()=>__roundAlive() && plotMode()==='guide' &&
+            CHAT && CHAT.travId === _ts2.id && RP_TRAVERSE.get(CHAT.travId)?.plotrunId === _st2.id});
         if(_adv.ok && plotMode()==='guide' && __roundAlive()){
         const _wasFin = RP_PLOTRUN.isFinished(_st2);
         const _doneNodeId = _st2.currentNodeId;
