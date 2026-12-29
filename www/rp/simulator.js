@@ -224,7 +224,7 @@ function open(book,cards){
   const {actor,title,definitions,scope,historyKey,scenes}=config;
   const fields=cards.find(c=>c.name===actor).fields;
   const dialog=document.createElement('dialog');
-  dialog.style.cssText='width:min(90vw,440px);max-height:80dvh;overflow:auto;white-space:pre-line;border:0;border-radius:16px;background:var(--paper,#fff);color:var(--ink,#333)';
+  dialog.style.cssText='width:min(90vw,440px);max-height:80dvh;overflow:auto;white-space:pre-line;border:0;border-radius:16px;background:var(--bg2,#171411);color:var(--ink,#ece4d3)';
   document.body.append(dialog);
   dialog.onclose=()=>dialog.remove();
   function add(tag,text,fn){
