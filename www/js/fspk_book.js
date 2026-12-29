@@ -325,8 +325,9 @@ async function confirmDelete(packId){
   var res;
   try{ res = await S.deletePack(packId); }
   catch(e){
-    if(typeof toast === "function") toast("删除失败：存储写入失败");
-    else if(typeof rpToast === "function") rpToast("删除失败：存储写入失败");
+    var message = e && e.rollbackError ? "删除失败：数据恢复未完成，请重试或重启应用" : "删除失败：无法完成存储操作";
+    if(typeof toast === "function") toast(message);
+    else if(typeof rpToast === "function") rpToast(message);
     return false;
   }
   if(!res || !res.ok){ if(typeof toast === "function") toast("删除失败：没有找到这个剧本包"); return false; }
@@ -360,9 +361,7 @@ function notify(text){
 }
 async function importParsed(result, meta){
   if(!result || !result.manifest) return null;
-  var index = await S.readIndex();
-  var opts = { env: { index: index } };
-  var r = await S.commitPack(result, opts);
+  var r = await S.commitPack(result);
   if(r.action === "already"){
     var alreadyActivated = await activateRecord(r.record || null, r.id);
     if(alreadyActivated){ notify("这个剧本包已经导入过，直接打开"); r.activated = true; }
@@ -372,12 +371,12 @@ async function importParsed(result, meta){
   if(r.action === "blocked" && r.canDowngrade){
     var okD = await msgBox("本机已有更高版本", esc(r.warning), "仍然降级安装");
     if(!okD){ notify("已取消导入"); return r; }
-    r = await S.commitPack(result, { env: { index: index }, allowDowngrade: true });
+    r = await S.commitPack(result, { allowDowngrade: true });
   }
   if(r.action === "copy-need-confirm"){
     var okC = await msgBox("需要另存为副本", esc(r.warning), "另存副本导入");
     if(!okC){ notify("已取消导入"); return r; }
-    r = await S.commitPack(result, { env: { index: index }, copyConfirmed: true });
+    r = await S.commitPack(result, { copyConfirmed: true });
   }
   if(r.action !== "add" && r.action !== "update" && r.action !== "copy"){
     notify(r.warning || "导入未完成");

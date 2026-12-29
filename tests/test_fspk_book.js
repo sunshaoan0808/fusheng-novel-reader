@@ -131,6 +131,21 @@ async function buildParsed(o){
   t("激活失败不提示已导入成功", !/已导入《/.test(activationToast), activationToast);
   await S.deletePack("ava.activation-fail");
 
+  const oldGet = be.get;
+  let missIndexOnce = true, indexReadError;
+  be.get = k => {
+    if(k === S.INDEX_KEY && missIndexOnce){ missIndexOnce = false; return Promise.reject(new Error("索引拒读")); }
+    return oldGet(k);
+  };
+  const beforeFailedImport = be.snapshot();
+  activationToast = "";
+  try{ await B.importParsed(await buildParsed({ id: "ava.index-fail" }), {}); }
+  catch(e){ indexReadError = e; }
+  finally{ be.get = oldGet; }
+  t("书架导入将首次索引失败交给预览层处理", indexReadError && indexReadError.code === "E_INDEX_READ");
+  t("首次索引拒读不修改书架或提示成功", !/已导入/.test(activationToast) &&
+    JSON.stringify(be.snapshot()) === JSON.stringify(beforeFailedImport));
+
   /* ============ 3. 损坏包：标损坏且可删除 ============ */
   await be.set(S.packKey("ghost.pack"), "not a pack");
   const ghost = { id: "ghost.pack", run_id: S.makeRunId("ghost.pack"), version: "1.0.0", pack_sha256: "x", title: "坏包", novel: "坏书", status: "ok" };
@@ -157,6 +172,18 @@ async function buildParsed(o){
   S.deletePack = oldDeletePack;
   t("删除存储失败不抛未处理异常", !deleteFailureThrew && deleteFailureResult === false, deleteFailureResult);
   t("删除存储失败给出提示", /失败/.test(deleteFailureToast), deleteFailureToast);
+
+  /* 走真实 deletePack：底层拒删不得清运行时或报成功。 */
+  const refusedChat = "nd_chat_" + runId + "_甲";
+  await be.set(refusedChat, "[]");
+  const oldRemove = be.remove;
+  be.remove = k => k === refusedChat ? Promise.resolve(false) : oldRemove(k);
+  deleteFailureToast = "";
+  const refused = await B.confirmDelete("ava.mybook");
+  be.remove = oldRemove;
+  t("底层未删聊天时 UI 不报成功", refused === false && /失败/.test(deleteFailureToast) && !/已删除/.test(deleteFailureToast));
+  t("底层未删聊天时运行时条目保留", idx.some(x => x.run_id === runId) && !!D.runs[runId]);
+  if(refused) await B.loadAll();
 
   /* ============ 4. 删包：索引 + blob + 存档命名空间 + 运行时 ============ */
   await be.set("nd_chat_" + runId + "_甲", "[]");
