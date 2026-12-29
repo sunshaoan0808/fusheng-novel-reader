@@ -891,8 +891,9 @@ function saveIronLaw(runId, name, cardId, text){
 var raw = String(text || "");
 var truncated = raw.length > IRONLAW_MAX;
 var t = truncated ? raw.slice(0, IRONLAW_MAX) : raw;
-try { localStorage.setItem(ironKey(runId, name, cardId), t); } catch(e){ console.warn('[fusheng]', e && e.message || e); }
-return {saved: t, truncated: truncated, len: t.length};
+try { localStorage.setItem(ironKey(runId, name, cardId), t); }
+catch(e){ return {ok:false, saved:null, truncated:false, len:0}; }
+return {ok:true, saved: t, truncated: truncated, len: t.length};
 }
 
 /* 借鉴清单 Tier2 #11: 本聊摘要手写框 (Janitor "Enter a summary for your chat. This will be
@@ -907,8 +908,9 @@ function saveChatSummary(runId, name, text){
 var raw = String(text || "");
 var truncated = raw.length > CHATSUM_MAX;
 var t = truncated ? raw.slice(0, CHATSUM_MAX) : raw;
-try { localStorage.setItem(sumKey(runId, name), t); } catch(e){ console.warn('[fusheng]', e && e.message || e); }
-return {saved: t, truncated: truncated, len: t.length};
+try { localStorage.setItem(sumKey(runId, name), t); }
+catch(e){ return {ok:false, saved:null, truncated:false, len:0}; }
+return {ok:true, saved: t, truncated: truncated, len: t.length};
 }
 
 /* 借鉴清单 Tier2 #10: 永久记忆 (Talkie permanent memory)。event3 条目 perm 标记:

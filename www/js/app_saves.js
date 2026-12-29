@@ -670,6 +670,7 @@ window.saveChatSumUI = ()=>{
 const ta = document.getElementById("chatsum_box");
 if(!ta) return;
 const r = RP_MEM.saveChatSummary(DETAIL.runId, DETAIL.name, ta.value);
+if(!r.ok){ rpToast("本聊摘要未保存，请重试；输入已保留。"); return; }
 chatsumCount();
 rpToast(r.truncated ? "已保存（超 1000 字部分已截断）" : "本聊摘要已保存，每次对话会最先注入");
 };
@@ -686,6 +687,7 @@ const ta = document.getElementById("ironlaw_box");
 const v = ta ? ta.value : "";
 const card = RP.findCard(DETAIL.runId, DETAIL.name) || {};
 const r = RP_MEM.saveIronLaw(DETAIL.runId, DETAIL.name, card.id || null, v);
+if(!r.ok){ rpToast("铁律记忆未保存，请重试；输入已保留。"); return; }
 ironlawCount();
 rpToast(r.truncated ? "已保存（超 2000 字部分已截断）" : "铁律记忆已保存，对话时会永远最先注入");
 };
