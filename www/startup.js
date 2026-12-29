@@ -43714,6 +43714,7 @@ function save(st, guard){
   }
   return true;
 }
+function saveCurrent(st){ return save(st, {expected:revisions.get(st)}); }
 function publishDraft(state, draft){
   Object.assign(state, draft);
   revisions.set(state, revisions.get(draft));
@@ -44238,6 +44239,7 @@ async function judgeAdvance(state, nodeId, history, opts){
   }
   var invalid = checkRevision(state, expected, opts.isCurrent);
   if(invalid || state.currentNodeId !== nodeId) return rejected(invalid || "stale");
+  if(state.endingCommit) return rejected("ending-pending");
   state = JSON.parse(before);
   function commit(result, verdict){
     _judgmentRecord(state, nodeId, result, verdict);
@@ -44391,6 +44393,7 @@ function completeNode(state, nodeId, choice, strict){
   var original = state, expected = revisions.get(state);
   var current = readRun(state.id);
   if(current.reason) return {ok:false, reason:current.reason};
+  if(current.state.endingCommit) return {ok:false, reason:"ending-pending"};
   if(current.raw !== expected){
     // Legacy callers can hold the snapshot across a synchronous world-clock sync.
     if(strict || !expected || progressionRevision(JSON.parse(expected)) !== progressionRevision(current.state))
@@ -44767,12 +44770,12 @@ function finishedFor(runId, stageId){
   return best;
 }
 /* 全书结局汇总：每一幕都有已走完的存档才算完本，否则 null */
-function bookEnding(runId){
+function bookEnding(runId, playthrough){
   var stages = stagesOf(runId);
   if(!stages.length) return null;
   var totalNodes = 0, doneNodes = 0, choices = [], stageTitles = [];
   /* 连续章节模型：一个 state 从第一幕滚到终幕，isFinished 即整本走完 */
-  var all = allStates(), best = null;
+  var all = playthrough ? [playthrough] : allStates(), best = null;
   for(var j = 0; j < all.length; j++){
     var sc = all[j];
     if(sc && sc.runId === runId && !_nextGlobalNode(sc)){
@@ -44809,14 +44812,17 @@ function bookEnding(runId){
 /* NG+ 记录：走完一本书就留一世记忆，重开同书时注入 */
 function ngPlusKey(runId){ return "nd_ngplus_" + runId; }
 function ngPlusFor(runId){ var v = lsGet(ngPlusKey(runId)); return (v && v.cycle) ? v : null; }
-function recordNgPlus(runId, ending, novelTitle){
+function recordNgPlus(runId, ending, novelTitle, commitId){
   if(!ending) return null;
-  var prev = ngPlusFor(runId);
+  var prev;
+  try{ prev = JSON.parse(localStorage.getItem(ngPlusKey(runId)) || 'null'); }
+  catch(e){ return null; }
+  var commits = (prev && prev.commits) || [];
+  if(commitId && commits.indexOf(commitId) >= 0) return prev;
   var rec = { cycle: (prev ? prev.cycle : 0) + 1, ts: Date.now(),
     summary: "走完《" + (novelTitle || runId) + "》全 " + ending.totalStages + " 幕、" + ending.doneNodes + " 个剧情节点",
-    choices: ending.choices || [] };
-  lsSet(ngPlusKey(runId), rec);
-  return rec;
+    choices: ending.choices || [], commits: commitId ? commits.concat(commitId) : commits };
+  return lsSet(ngPlusKey(runId), rec) ? rec : null;
 }
 function ngPlusBlock(runId){
   var rec = ngPlusFor(runId);
@@ -44882,7 +44888,7 @@ var api = {
   stageOpening:stageOpening, stageBrief:stageBrief,
   absenceOf: absenceOf, absenceNames: absenceNames, stageActorsOf: stageActorsOf,
   settlementFor:settlementFor, transitionFor:transitionFor,
-  bookEnding:bookEnding, ngPlusFor:ngPlusFor, recordNgPlus:recordNgPlus, ngPlusBlock:ngPlusBlock,
+  bookEnding:bookEnding, saveCurrent:saveCurrent, ngPlusFor:ngPlusFor, recordNgPlus:recordNgPlus, ngPlusBlock:ngPlusBlock,
   rebuildSeverity:_k5RebuildSeverity,
   _cut:cut
 };
@@ -45279,14 +45285,24 @@ var RP_ENDING_FLOW = (function(){
       delete s.ending;
       return true;
     }
-    if(action!=='confirm' || !RP_ENDING_ANCHOR.transition(e,{type:'confirm',confirmed:true}).settled) return false;
-    const rows=album(), old=rows.find(x=>x.book===s.runId && x.id===e.id);
-    const plays=list(old && old.plays);
-    if(!plays.includes(s.id)) plays.push(s.id);
-    const entry={...e,status:'settled',book:s.runId,playthrough:s.id,time:Date.now(),plays,count:plays.length};
-    localStorage.setItem(key,JSON.stringify([entry,...rows.filter(x=>x!==old)]));
-    s.ending={...e,status:'settled',time:entry.time};
+    const intent=prepare(s);
+    if(action!=='confirm' || !intent) return false;
+    discover(s,intent);
+    s.ending=intent.entry;
     return true;
+  }
+  function prepare(s,summary=null,novel=''){
+    const e=s.ending;
+    if(!e || !RP_ENDING_ANCHOR.transition(e,{type:'confirm',confirmed:true}).settled) return null;
+    const id=JSON.stringify([s.id,e.id]);
+    return {id, summary, novel, entry:{...e,status:'settled',time:Date.now(),commitId:id}};
+  }
+  function discover(s,intent){
+    const e=intent.entry, rows=album(), old=rows.find(x=>x.book===s.runId && x.id===e.id);
+    const plays=list(old && old.plays);
+    if(plays.includes(s.id)) return;
+    const entry={...e,book:s.runId,playthrough:s.id,plays:plays.concat(s.id),count:plays.length+1};
+    localStorage.setItem(key,JSON.stringify([entry,...rows.filter(x=>x!==old)]));
   }
   // Constrain generation to extractive montage: model cannot insert new facts.
   function chapterPrompt(e){
@@ -45299,7 +45315,7 @@ var RP_ENDING_FLOW = (function(){
     const valid=Array.isArray(order) && order.length===lines.length && new Set(order).size===lines.length && order.every(i=>Number.isInteger(i)&&i>=0&&i<lines.length);
     return ['终章 · '+e.title,...(valid?order.map(i=>lines[i]):lines),'这一程，到这里收笔。'].join('\n\n');
   }
-  return {offer,choose,album,chapterPrompt,fallback};
+  return {offer,choose,prepare,discover,album,chapterPrompt,fallback};
 })();
 if(typeof module!=='undefined' && module.exports) module.exports=RP_ENDING_FLOW;
 

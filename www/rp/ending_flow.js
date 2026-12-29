@@ -73,14 +73,24 @@ var RP_ENDING_FLOW = (function(){
       delete s.ending;
       return true;
     }
-    if(action!=='confirm' || !RP_ENDING_ANCHOR.transition(e,{type:'confirm',confirmed:true}).settled) return false;
-    const rows=album(), old=rows.find(x=>x.book===s.runId && x.id===e.id);
-    const plays=list(old && old.plays);
-    if(!plays.includes(s.id)) plays.push(s.id);
-    const entry={...e,status:'settled',book:s.runId,playthrough:s.id,time:Date.now(),plays,count:plays.length};
-    localStorage.setItem(key,JSON.stringify([entry,...rows.filter(x=>x!==old)]));
-    s.ending={...e,status:'settled',time:entry.time};
+    const intent=prepare(s);
+    if(action!=='confirm' || !intent) return false;
+    discover(s,intent);
+    s.ending=intent.entry;
     return true;
+  }
+  function prepare(s,summary=null,novel=''){
+    const e=s.ending;
+    if(!e || !RP_ENDING_ANCHOR.transition(e,{type:'confirm',confirmed:true}).settled) return null;
+    const id=JSON.stringify([s.id,e.id]);
+    return {id, summary, novel, entry:{...e,status:'settled',time:Date.now(),commitId:id}};
+  }
+  function discover(s,intent){
+    const e=intent.entry, rows=album(), old=rows.find(x=>x.book===s.runId && x.id===e.id);
+    const plays=list(old && old.plays);
+    if(plays.includes(s.id)) return;
+    const entry={...e,book:s.runId,playthrough:s.id,plays:plays.concat(s.id),count:plays.length+1};
+    localStorage.setItem(key,JSON.stringify([entry,...rows.filter(x=>x!==old)]));
   }
   // Constrain generation to extractive montage: model cannot insert new facts.
   function chapterPrompt(e){
@@ -93,6 +103,6 @@ var RP_ENDING_FLOW = (function(){
     const valid=Array.isArray(order) && order.length===lines.length && new Set(order).size===lines.length && order.every(i=>Number.isInteger(i)&&i>=0&&i<lines.length);
     return ['终章 · '+e.title,...(valid?order.map(i=>lines[i]):lines),'这一程，到这里收笔。'].join('\n\n');
   }
-  return {offer,choose,album,chapterPrompt,fallback};
+  return {offer,choose,prepare,discover,album,chapterPrompt,fallback};
 })();
 if(typeof module!=='undefined' && module.exports) module.exports=RP_ENDING_FLOW;
