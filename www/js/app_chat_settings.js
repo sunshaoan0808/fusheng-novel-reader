@@ -1960,7 +1960,9 @@ box.innerHTML = (rows ? `<div class="kv" style="margin:8px 0 4px">最近心跳�
 }
 window.saveHbUI = ()=>{
 if(typeof RP_HB==="undefined"){ rpToast("心跳模块未加载"); return; }
-const c = RP_HB.getCfg();
+const failed = ()=> (typeof settingsToast === "function" ? settingsToast : rpToast)("心跳设置保存失败，请重试");
+const c = RP_HB.readCfgForUpdate();
+if(!c) return failed();
 const onEl = document.getElementById("r_hb_on");
 if(onEl) c.enabled = !!onEl.checked;
 c.freq = ((document.getElementById("r_hb_freq")||{}).value)||"mid";
@@ -1968,7 +1970,7 @@ if(!RP_HB.FREQS[c.freq]) c.freq = "mid";
 c.model = (((document.getElementById("r_hb_model")||{}).value)||"").trim();
 const items = (((document.getElementById("r_hb_items")||{}).value)||"").split(/\n/).map(s=>s.trim()).filter(Boolean);
 if(items.length) c.items = items;
-RP_HB.saveCfg(c);
+if(!RP_HB.saveCfg(c)) return failed();
 renderHbLog();
 /* UI-⑦: 保存成功统一清脏标记 + 轻提示（不再用 alert 打断） */
 if(typeof settingsClearDirty === "function") settingsClearDirty("btn_save_hb");

@@ -47,21 +47,27 @@ function defaults(){
 }
 
 function getCfg(){
+  return readCfgForUpdate() || defaults();
+}
+
+/* 仅缺键可初始化；读失败时禁止把显示用默认值写回。 */
+function readCfgForUpdate(){
   var c = defaults();
   try{
-    var o = JSON.parse(localStorage.getItem(KEY) || "null");
-    if(o && typeof o === "object"){
-      if(typeof o.enabled === "boolean") c.enabled = o.enabled;
-      if(o.freq && FREQS[o.freq]) c.freq = o.freq;
-      if(Array.isArray(o.items) && o.items.length)
-        c.items = o.items.map(function(x){ return String(x); }).filter(function(x){ return x.trim(); });
-      if(typeof o.model === "string") c.model = o.model;
-      if(typeof o.studyRemind === "boolean") c.studyRemind = o.studyRemind;
-      if(typeof o.roundsSince === "number") c.roundsSince = Math.max(0, Math.floor(o.roundsSince));
-      if(typeof o.lastCheck === "number") c.lastCheck = o.lastCheck;
-      if(Array.isArray(o.log)) c.log = o.log.slice(-10);
-    }
-  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    var raw = localStorage.getItem(KEY);
+    if(raw === null) return c;
+    var o = JSON.parse(raw);
+    if(!o || typeof o !== "object" || Array.isArray(o)) return null;
+    if(typeof o.enabled === "boolean") c.enabled = o.enabled;
+    if(o.freq && FREQS[o.freq]) c.freq = o.freq;
+    if(Array.isArray(o.items) && o.items.length)
+      c.items = o.items.map(function(x){ return String(x); }).filter(function(x){ return x.trim(); });
+    if(typeof o.model === "string") c.model = o.model;
+    if(typeof o.studyRemind === "boolean") c.studyRemind = o.studyRemind;
+    if(typeof o.roundsSince === "number") c.roundsSince = Math.max(0, Math.floor(o.roundsSince));
+    if(typeof o.lastCheck === "number") c.lastCheck = o.lastCheck;
+    if(Array.isArray(o.log)) c.log = o.log.slice(-10);
+  }catch(e){ console.warn('[fusheng] heartbeat read failed'); return null; }
   if(!c.items.length) c.items = DEFAULT_ITEMS.slice();
   return c;
 }
@@ -75,7 +81,17 @@ function saveCfg(c){
       roundsSince: c.roundsSince || 0, lastCheck: c.lastCheck || 0,
       log: (c.log || []).slice(-10),
     }));
-  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    return true;
+  }catch(e){ console.warn('[fusheng] heartbeat save failed'); return false; }
+}
+
+function appendCheck(entry){
+  var c = readCfgForUpdate();
+  if(!c) return false;
+  c.log.push(entry);
+  c.lastCheck = entry.ts;
+  c.roundsSince = 0;
+  return saveCfg(c);
 }
 
 /* 频率档对应的检查间隔（轮） */
@@ -310,13 +326,9 @@ async function runCheck(opts){
   var items = cfg.items && cfg.items.length ? cfg.items : DEFAULT_ITEMS.slice();
   var dice = opts.dice ? rollDice(opts.rng) : null;
   if(dice && !dice.send){
-    var c0 = getCfg();
-    c0.log = (c0.log || []).concat([{ts: Date.now(), need: false, message: "",
-      items: items.slice(), die: dice.die, type: "", skipped: "dice"}]).slice(-10);
-    c0.lastCheck = Date.now();
-    c0.roundsSince = 0;
-    saveCfg(c0);
-    return {ok: true, need: false, message: "", send: false, die: dice.die, type: "", skipped: "dice"};
+    var stored = appendCheck({ts: Date.now(), need: false, message: "",
+      items: items.slice(), die: dice.die, type: "", skipped: "dice"});
+    return {ok: true, stored: stored, need: false, message: "", send: false, die: dice.die, type: "", skipped: "dice"};
   }
   /* v6：有同修状态才注入；无状态 / 开关关 / 同日已提醒过复习时不污染原 prompt。
    * 骰子掷到非「同修复习」时不读同修摘要，也不消耗当日复习守卫。 */
@@ -363,13 +375,9 @@ async function runCheck(opts){
   var entry = {ts: Date.now(), need: r.need, message: r.message, items: items.slice(),
     die: dice ? dice.die : 0, type: type || "", send: delivered,
     reminderId: studyInfo && studyInfo.reminderId ? studyInfo.reminderId : ""};
-  var c2 = getCfg();
-  c2.log = (c2.log || []).concat([entry]).slice(-10);
-  c2.lastCheck = Date.now();
-  c2.roundsSince = 0;
-  saveCfg(c2);
   return {
     ok: true,
+    stored: appendCheck(entry),
     need: r.need,
     message: r.message,
     send: delivered,
@@ -401,6 +409,7 @@ return {
   TYPE_NAMES: TYPE_NAMES,
   DEFAULT_ITEMS: DEFAULT_ITEMS,
   getCfg: getCfg,
+  readCfgForUpdate: readCfgForUpdate,
   saveCfg: saveCfg,
   intervalOf: intervalOf,
   rollDice: rollDice,

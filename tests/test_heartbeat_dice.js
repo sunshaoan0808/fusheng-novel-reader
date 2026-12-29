@@ -28,10 +28,8 @@ function load() {
 }
 
 let pass = 0, fail = 0;
-const t = (name, fn) => {
-  try { fn(); pass++; }
-  catch (e) { fail++; console.log("FAIL:", name, "—", e.message); }
-};
+const cases = [];
+const t = (name, fn) => cases.push({name, fn});
 const face = n => (n - 0.5) / 10; /* 稳定命中第 n 面 */
 
 t("rollDice：d10 面位对应沉默/四类消息", () => {
@@ -101,12 +99,13 @@ t("掷中约定：typed prompt 带约定素材，返回类型/骰面/投递标�
 });
 
 t("掷中同修：沿用 studyInjection 文本与回传 study 入口", async () => {
-  const { HB } = load();
+  const { HB, ctx } = load();
+  ctx.ND_STUDY = {reminderCandidate:()=>({ok:true, task:{kind:'review'},
+    slice:{reviewsDue:2}, text:'【到期复习】还有 2 张复习闪卡到期了。'})};
   let prompt = "";
   const r = await HB.runCheck({
     charName: "林黛玉", hist: [], now: 1,
     dice: true, rng: () => face(10),
-    studyText: "【到期复习】还有 2 张复习闪卡到期了。",
     complete: async (cfg, ms) => { prompt = ms[0].content; return '{"need":true,"message":"那两张卡，今晚要不要一起过？"}'; }
   });
   assert.equal(r.type, "study");
@@ -120,7 +119,7 @@ t("非同修类型不读取/不消耗同修摘要", async () => {
   let prompt = "";
   const r = await HB.runCheck({
     charName: "林黛玉", hist: [], now: 1,
-    dice: true, rng: () => face(8),
+    dice: true, rng: () => face(6),
     material: { promises: ["桥头见"] },
     studyText: "【到期复习】还有 2 张复习闪卡到期了。",
     complete: async (cfg, ms) => { prompt = ms[0].content; return '{"need":true,"message":"桥头见。"}'; }
@@ -142,7 +141,7 @@ t("场景线：typed prompt 带当前场景，消息接在原会话上", async (
   assert.equal(r.type, "greeting");
   assert(prompt.indexOf("【当前场景】") >= 0);
   assert(prompt.indexOf("潇湘馆") >= 0);
-  assert(prompt.indexOf("接着当时的场景") >= 0 || prompt.indexOf("场景线") >= 0);
+  assert(prompt.includes("接着这个场景说"));
 });
 
 t("旧调用（不传 dice）保持原行为，不掷骰", async () => {
@@ -166,5 +165,54 @@ t("接线：App 侧只在前台用骰子，且投递回原会话", () => {
   assert(/proactive:\s*true/.test(hb) && /hbType/.test(hb), "渲染层可识别主动消息与类型");
 });
 
-console.log(`heartbeat_dice: ${pass} pass, ${fail} fail`);
-process.exit(fail ? 1 : 0);
+for (const dice of [true, false]) {
+  t(`${dice ? '沉默' : '模型结果'}：第二次读取失败不覆盖配置`, async () => {
+    const { HB, store } = load();
+    HB.saveCfg({...HB.getCfg(), enabled:true, model:'M', roundsSince:8});
+    const read = store.getItem, before = read('nd_hb_cfg');
+    let reads = 0;
+    store.getItem = k => {
+      if (k === 'nd_hb_cfg' && ++reads === 2) throw Error('read');
+      return read(k);
+    };
+    const r = await HB.runCheck({dice, rng:()=>0, study:false,
+      complete:async ()=>' {"need":true,"message":"你好"}'});
+    assert.strictEqual(read('nd_hb_cfg'), before, '原始字节变化');
+    assert.strictEqual(HB.getCfg().enabled, true);
+    assert.strictEqual(HB.getCfg().model, 'M');
+    assert.strictEqual(r.stored, false);
+    assert.strictEqual(r.send, !dice);
+  });
+}
+t('空键初始化，正常沉默每轮只追加一次', async () => {
+  const { HB, store } = load();
+  assert.strictEqual(store.getItem('nd_hb_cfg'), null);
+  const opts = {dice:true, rng:()=>0};
+  await HB.runCheck(opts);
+  assert.equal(HB.getCfg().log.length, 1);
+  HB.saveCfg({...HB.getCfg(), enabled:true, model:'M', roundsSince:8});
+  const r = await HB.runCheck(opts);
+  const c = HB.getCfg();
+  assert.deepStrictEqual([c.enabled,c.model,c.roundsSince,c.log.length], [true,'M',0,2]);
+  assert.strictEqual(r.stored, true);
+});
+t('模型等待期间关闭心跳并更换模型', async () => {
+  const { HB } = load();
+  HB.saveCfg({...HB.getCfg(), enabled:true, model:'M'});
+  let finish;
+  const pending = HB.runCheck({study:false, complete:()=>new Promise(resolve=>{ finish=resolve; })});
+  HB.saveCfg({...HB.getCfg(), enabled:false, model:'N'});
+  finish('{"need":true,"message":"你好"}');
+  await pending;
+  const c = HB.getCfg();
+  assert.deepStrictEqual([c.enabled,c.model,c.log.length], [false,'N',1]);
+});
+
+(async () => {
+  for (const {name, fn} of cases) {
+    try { await fn(); pass++; }
+    catch (e) { fail++; console.log('FAIL:', name, '—', e.message); }
+  }
+  console.log(`heartbeat_dice: ${pass} pass, ${fail} fail`);
+  process.exitCode = fail ? 1 : 0;
+})();
