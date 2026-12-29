@@ -922,7 +922,7 @@ function tGetPlotPlan(args, ctx){
   if(typeof RP_PLOTPLAN === "undefined") return "剧情计划模块不可用。";
   var k = planKeyOf(ctx);
   if(!k) return "当前不在聊天里，没有钉住的计划（计划是按聊天钉的）。";
-  var p = RP_PLOTPLAN.get(k);
+  var p = RP_PLOTPLAN.getStrict(k);
   return p ? "当前聊天钉着一份剧情计划（" + new Date(p.ts).toLocaleString() + "）：\n" + p.text
     : "当前聊天还没有剧情计划。讨论好走向后用 set_plot_plan 钉上，后续剧情就会照着走。";
 }
@@ -932,15 +932,15 @@ function wSetPlotPlan(args, ctx){
   if(!k) return "当前不在聊天里，计划没地方钉。先打开要演的那个聊天再商量。";
   var t = String(args.text || "").trim();
   if(!t) return "计划是空的：把商量好的走向写成几条要点再钉。";
-  RP_PLOTPLAN.set(k, t);
+  if(!RP_PLOTPLAN.set(k, t)) return "执行失败：剧情计划未保存";
   return "剧情计划已钉在这个聊天上。从下一条回复起，每轮生成都会带着它走，直到你让我改或清掉。";
 }
 function wClearPlotPlan(args, ctx){
   if(typeof RP_PLOTPLAN === "undefined") return "剧情计划模块不可用。";
   var k = planKeyOf(ctx);
   if(!k) return "当前不在聊天里。";
-  if(!RP_PLOTPLAN.get(k)) return "这个聊天本来就没有钉着的计划。";
-  RP_PLOTPLAN.clear(k);
+  if(!RP_PLOTPLAN.getStrict(k)) return "这个聊天本来就没有钉着的计划。";
+  if(!RP_PLOTPLAN.clear(k)) return "执行失败：剧情计划未清除";
   return "剧情计划已清除，后续剧情不再受它约束。";
 }
 
@@ -1364,7 +1364,10 @@ function restoreSnap(snap){
   }else if(snap.kind === "asstmem"){
     if(snap.key) memSaveKey(snap.key, snap.prev); else memSave(snap.prev);
   }else if(snap.kind === "plotplan"){
-    if(snap.prev == null) RP_PLOTPLAN.clear(snap.id); else RP_PLOTPLAN.set(snap.id, snap.prev);
+    var saved = snap.prev == null ? RP_PLOTPLAN.clear(snap.id) : RP_PLOTPLAN.set(snap.id, snap.prev);
+    if(!saved) throw Error('计划恢复写入失败');
+    var restored = RP_PLOTPLAN.getStrict(snap.id);
+    if((restored ? restored.text : null) !== snap.prev) throw Error('计划恢复复核失败');
   }else if(snap.kind === "inject"){
     if(typeof asstUndoInject === "function") asstUndoInject(snap.text);
   }
@@ -1391,16 +1394,15 @@ PREVIEWS.set_plot_plan = function(a, ctx){
   return [{k: "剧情计划", from: old, to: S(String(a.text || ""), 80)}];
 };
 VERIFIES.set_plot_plan = function(a, ctx){
-  var p1 = RP_PLOTPLAN.get(planKeyOf(ctx));
+  var p1 = RP_PLOTPLAN.getStrict(planKeyOf(ctx));
   return (p1 && p1.text === String(a.text || "").trim()) ? "已回读确认计划在位" : "⚠ 计划未钉上";
 };
 VERIFIES.clear_plot_plan = function(a, ctx){
-  return RP_PLOTPLAN.get(planKeyOf(ctx)) ? "⚠ 计划还在" : "已回读确认清除";
+  return RP_PLOTPLAN.getStrict(planKeyOf(ctx)) ? "⚠ 计划还在" : "已回读确认清除";
 };
 SNAPS.set_plot_plan = function(a, ctx){
   var k = planKeyOf(ctx); if(!k) return null;
-  var p2 = null;
-  try{ p2 = RP_PLOTPLAN.get(k); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  var p2 = RP_PLOTPLAN.getStrict(k);
   return {kind: "plotplan", id: k, prev: p2 ? p2.text : null};
 };
 SNAPS.clear_plot_plan = SNAPS.set_plot_plan;
@@ -1411,9 +1413,10 @@ VERIFIES.import_custom_stages = function(a, ctx){
 };
 function undoLast(){
   var list = undoLoad();
-  var e = list.pop();
+  var e = list[list.length - 1];
   if(!e) return null;
   try{ restoreSnap(e.snap); }catch(err){ return null; }
+  list.pop();
   undoSave(list);
   return e.label;
 }
@@ -2167,16 +2170,22 @@ function bindToolCtx(ctx, hooks){
   return out;
 }
 
+var TOOL_STOPPED = {};
 async function runToolChecked(name, tool, args, tctx){
+  if(tctx.isStopped()) throw TOOL_STOPPED;
   var r = rid(tctx, args);
   var index = data().index;
   if(r && typeof RP_LAZY !== "undefined" && RP_LAZY && Array.isArray(index) &&
      index.some(function(entry){ return entry && entry.run_id === r; })){
-    if(!runOf(r) && typeof RP_LAZY.ensureRun === "function") await RP_LAZY.ensureRun(r);
+    if(!runOf(r) && typeof RP_LAZY.ensureRun === "function"){
+      await RP_LAZY.ensureRun(r);
+      if(tctx.isStopped()) throw TOOL_STOPPED;
+    }
     var run = runOf(r);
     if(name === "search_foreshadow" && run && run.foreshadowing === undefined &&
        typeof RP_LAZY.ensureRunFs === "function") await RP_LAZY.ensureRunFs(r, "foreshadowing");
   }
+  if(tctx.isStopped()) throw TOOL_STOPPED;
   return tool.run(args, tctx);
 }
 
@@ -2197,7 +2206,10 @@ async function runLoop(cfg, callChat, ctx, hooks, userText){
         pushResult(preNames[pi], pout, true);
         if(hooks && hooks.onTool) hooks.onTool(preNames[pi], preNames[pi]);
         preDone++;
-      }catch(e){ console.warn('[fusheng]', e && e.message || e);  /* 预取失败静默，模型可自行补查 */ }
+      }catch(e){
+        if(e === TOOL_STOPPED) return {text: STOPPED_TEXT, stopped: 1};
+        console.warn('[fusheng]', e && e.message || e);  /* 预取失败静默，模型可自行补查 */
+      }
     }
     if(preDone) convo.push({role: "user", content: "[系统预取] 以上是系统按用户问题预先查好的数据，直接使用，不要重复查询这些工具；缺什么再补查。"});
   }
@@ -2368,6 +2380,7 @@ async function runLoop(cfg, callChat, ctx, hooks, userText){
           _emit("tool_result", { name: call.name, ok: true, out: S(readCache[rkey], 300) }, ctx);
         }
         catch(e){
+          if(e === TOOL_STOPPED) return {text: STOPPED_TEXT, stopped: 1};
           out = "工具出错：" + (e && e.message || e);
           _note("assistant.tool-error", "error", { tool: call.name, error: String(e && e.message || e) });
           _emit("tool_result", { name: call.name, ok: false, error: S(String(e && e.message || e), 200) }, ctx);
@@ -2456,12 +2469,18 @@ async function execPending(cfg, callChat, ctx, hooks, opts){
   pendingAction = null;
   var tool = TOOLS[p.name], out, undoSid = currentSessionId();
   var snap = null;
-  try{ snap = (SNAPS[p.name] || tool.snap) ? (SNAPS[p.name] || tool.snap)(p.args || {}, ctx || {}) : null; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  var snapshot = SNAPS[p.name] || tool.snap;
   /* 命令层里的写命令（chat_send/regen/open_chat/load_save 等）是异步的：
    * execPending 本身 async，这里必须 await，否则拿到的是 Promise 对象。 */
   var tctx = bindToolCtx(ctx, hooks);
-  try{ out = await runToolChecked(p.name, tool, p.args || {}, tctx); out = toolOutText(out); }
-  catch(e){ out = "执行失败：" + (e && e.message || e); }
+  try{
+    if(snapshot) snap = snapshot(p.args || {}, ctx || {});
+    out = toolOutText(await runToolChecked(p.name, tool, p.args || {}, tctx));
+  }
+  catch(e){
+    if(e === TOOL_STOPPED) return {text: STOPPED_TEXT, stopped: 1};
+    out = "执行失败：" + (e && e.message || e);
+  }
   var execFailed = /^\s*(?:【失败】|执行失败|[^\n。]{0,80}失败[：:]|这一幕是原著幕，不能删)/.test(String(out));
   var undoLabel = null;
   if(!execFailed && (VERIFIES[p.name] || tool.verify)){

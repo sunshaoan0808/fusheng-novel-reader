@@ -7,28 +7,38 @@ var RP_PLOTPLAN = (function(){
 "use strict";
 var KEY = "nd_plotplan_v1";
 function all(){
-  try{ return JSON.parse(localStorage.getItem(KEY) || "{}") || {}; }catch(e){ return {}; }
+  var raw = localStorage.getItem(KEY);
+  if(raw === null) return {};
+  var o = JSON.parse(raw);
+  if(!o || typeof o !== 'object' || Array.isArray(o)) throw Error('剧情计划表异常');
+  return o;
 }
 function saveAll(o){
-  try{ localStorage.setItem(KEY, JSON.stringify(o)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{ localStorage.setItem(KEY, JSON.stringify(o)); return true; }catch(e){ return false; }
 }
 function get(id){
+  try{ return getStrict(id); }catch(e){ return null; }
+}
+function getStrict(id){
   if(!id) return null;
   var p = all()[id];
   return (p && p.text) ? p : null;
 }
 function set(id, text){
   if(!id) return false;
-  var o = all();
-  o[id] = {text: String(text || ""), ts: Date.now()};
-  saveAll(o);
-  return true;
+  try{
+    var o = all();
+    o[id] = {text: String(text || ""), ts: Date.now()};
+    return saveAll(o);
+  }catch(e){ return false; }
 }
 function clear(id){
-  if(!id) return;
-  var o = all();
-  delete o[id];
-  saveAll(o);
+  if(!id) return false;
+  try{
+    var o = all();
+    delete o[id];
+    return saveAll(o);
+  }catch(e){ return false; }
 }
 /* 每轮生成前注入 (不消耗, 持续生效) */
 function injectPrompt(id){
@@ -37,5 +47,5 @@ function injectPrompt(id){
   return "【剧情计划·用户与助手商定，必须遵循】\n" + p.text + "\n" +
     "（按这个走向推进接下来的剧情；不要提前泄露计划里没到的后续，用户临场的新指令优先于计划。）";
 }
-return {get: get, set: set, clear: clear, injectPrompt: injectPrompt, KEY: KEY};
+return {get: get, getStrict: getStrict, set: set, clear: clear, injectPrompt: injectPrompt, KEY: KEY};
 })();
