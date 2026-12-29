@@ -2079,6 +2079,18 @@ async function selfcheckSeparatePrepare(card, h, text, opts, runId, name){
 
 /* 发送一轮。opts: {cfg, history, onPush, onToken, onSystem, budget, signal,
  *                 temperature, oocOn, cardName} */
+function retryDelay(signal){
+  return new Promise(function(resolve){
+    if(signal && signal.aborted) return resolve();
+    function done(){
+      clearTimeout(timer);
+      if(signal && signal.removeEventListener) signal.removeEventListener('abort',done);
+      resolve();
+    }
+    var timer=setTimeout(done,1200);
+    if(signal && signal.addEventListener) signal.addEventListener('abort',done,{once:true});
+  });
+}
 async function send(runId, name, text, opts){
   opts = opts || {};
   /* Tier1 接线：用户文本与待选选项对账（点选记 picked、自由发言记 dismissed） */
@@ -2328,7 +2340,8 @@ async function send(runId, name, text, opts){
   function isEmptyReply(r){ return !r || !String(r).trim() || String(r).trim() === "(空回复)"; }
   var lastErr = null;
   for(var attempt = 0; attempt < 2; attempt++){
-    if(attempt === 1) await new Promise(function(res){ setTimeout(res, 1200); });
+    if(attempt === 1) await retryDelay(opts.signal);
+    if(opts.signal && opts.signal.aborted) break;
     gotToken = false;
     try {
       reply = await acquire();
@@ -3672,7 +3685,8 @@ async function sendTraverse(travId, text, opts){
   function isEmptyReply(r){ return !r || !String(r).trim() || String(r).trim() === "(空回复)"; }
   var lastErr = null;
   for(var attempt = 0; attempt < 2; attempt++){
-    if(attempt === 1) await new Promise(function(res){ setTimeout(res, 1200); });
+    if(attempt === 1) await retryDelay(opts.signal);
+    if(opts.signal && opts.signal.aborted) break;
     gotToken = false;
     try {
       reply = await acquire();
