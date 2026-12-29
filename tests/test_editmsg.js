@@ -169,6 +169,7 @@ t("真实ghost请求进入发送管线", ctx.__rpSendCalled === 1);
 t("真实ghost结果触发编辑回滚", h.length === 4 && h.map(m=>m.content).join("|") === "old-u|old-a|later-u|later-a");
 t("真实ghost恢复提示", ctx.__toastLog.some(m => m.indexOf("已恢复编辑前") >= 0));
 
+await require('./test_singlechat_commit')({run,t,ctx,store,HKEY,els,localStorage,mkEl});
 // ---- U3: 配置/历史前置失败不能清掉输入框 ----
 for(const missing of ["key", "base", "model"]){
 const cfg = {key:"k", base:"https://x", model:"m"}; cfg[missing] = "";

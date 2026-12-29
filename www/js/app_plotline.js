@@ -1123,7 +1123,7 @@ const k = chatHistKey();
 try{ getHist(k); }catch(e){ rpToast("聊天记录读取失败，发送已取消"); return; }
 inp.value = "";
 window.__chatSendMeta = {eventId: "input-" + (typeof nextMsgId === "function" ? nextMsgId() : (Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 8)))};
-sendChatText(text);
+return sendChatText(text);
 };
 const AUTO_GROUP_TEXT = "（你们继续聊，我听着）";
 /* v13：群聊里接课后复盘追问。只认同修复盘线程（reviewThreadForGroup 非空）；
@@ -1319,6 +1319,25 @@ const k = chatHistKey();
 let h = null;
 try{ h = getHist(k); }catch(e){ rpToast("聊天记录读取失败，发送已取消"); return false; }
 /* P1-9: 在把新消息并入历史前, 按上一条 AI 消息落状态快照; 回溯时恢复到该节点。 */
+const single=CHAT.mode==='single';
+if(single) h=JSON.parse(JSON.stringify(h));
+let pushFailed=false;
+const commitSingle=async rows=>{
+  if(!__roundAlive()) return false;
+  try{
+    const saved=saveHist(k,rows);
+    if(saved.durableSaved || await saved.pending===true) return __roundAlive();
+  }catch(e){ console.warn('[chat]',e); }
+  if(__roundAlive()){
+    const input=document.getElementById('chat_in');
+    const last=rows[rows.length-1];
+    const recover=last?.role==='assistant'?last.content:text;
+    if(input && !input.value) input.value=recover;
+    else if(recover) window.prompt('未保存，请复制留存',recover);
+    rpToast('消息未保存，请检查存储空间');
+  }
+  return false;
+};
 try{ if(CHAT.mode === "single" && typeof captureStateSnapshot === "function") captureStateSnapshot(h); }
 catch(e){ console.warn('[fusheng]', e && e.message || e); }
 setStreaming(true);
@@ -1439,7 +1458,11 @@ budget: {maxContext: rcfg.maxContext, response: rcfg.respTokens, preset: rcfg.pr
 signal: __sig, onToken: streamToken,
 onSpeaker: (sp)=>{ if(__roundAlive()){ STREAM_SPEAKER = sp; showPenWait(); /* v42-10: 群聊下一位提笔 */ } },
 onSpeakerDone: ()=>{ if(!__roundAlive()) return; saveHist(k, h); const live = document.getElementById("live"); renderChat(false, {realtime:true, streamedMid:live && h.length ? h[h.length-1].mid : null}); },
-onPush: ()=>{ if(__roundAlive()) saveHist(k, h); },
+onPush: async ()=>{
+  if(!single){ if(__roundAlive()) saveHist(k,h); return; }
+  pushFailed=!(await commitSingle(h));
+  return !pushFailed;
+},
 onSystem: (preview, stats)=>{ LAST_SYSTEM = preview + "\n\n【预算】" + JSON.stringify(stats); LAST_STATS = stats; recordLastPrompt(stats); },
 /* PPA 二遍对齐: 档位/模型经由 opts.ppa 透传; onAligning 在气泡上提示"对齐中…" */
 ppa: {mode: rcfg.ppaMode||"key", model: (rcfg.ppaModel||"").trim(), summaryModel: rcfg.summaryModel||""},
@@ -1569,7 +1592,10 @@ const r = isGroupHost
 /* P0-13: 发送等待期间被读档/回溯/清空/导入/切会话作废的旧轮，丢弃迟到结果，不碰新历史 */
 if(!__roundAlive()) return false;
 /* 主持单人提交已在 RP.sendGroupHost 内按 op/revision 写盘；旧回调不能再用自己的快照覆盖当前历史。 */
-if(!isGroupHost) saveHist(k, r.history);
+if(single){
+  if(pushFailed || r.uncommitted || r.stale || r.aborted || __sig.aborted) return false;
+  if(!await commitSingle(r.history)) return false;
+}else if(!isGroupHost) saveHist(k, r.history);
 /* 主持取消/失败在提交边界结束，不能继续触发配图、心跳、成就、统计或其它轮后动作。 */
 if(isGroupHost && r.rollbackFailed) rpToast('消息未保存，主持记录回滚失败，请重试');
 if(isGroupHost && (r.aborted || r.stale || r.failed)) return false;
@@ -1578,7 +1604,7 @@ if(isGroupHost && (r.aborted || r.stale || r.failed)) return false;
 try{ if(typeof window.autoSceneImgsAfterSend === "function") window.autoSceneImgsAfterSend(k, r.history, __preLen); }
 catch(e){ console.warn('[fusheng]', e && e.message || e); }
 /* 主持单人提交已在 RP.sendGroupHost 内按 op/revision 写盘；旧回调不能再用自己的快照覆盖当前历史。 */
-if(!isGroupHost) saveHist(k, r.history);
+if(!single && !isGroupHost) saveHist(k, r.history);
 /* v13：群聊活跃时登记到书包索引（历史搬去 IDB 后仍能按书找到它）。 */
 if(isGroup){
   try{ if(typeof ND_STUDY !== "undefined" && typeof ND_STUDY.registerGroupChat === "function") ND_STUDY.registerGroupChat(CHAT.runId, CHAT.members); }

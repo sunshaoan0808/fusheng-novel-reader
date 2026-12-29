@@ -140,16 +140,18 @@ const k = chatHistKey();
 let h = null;
 try{ h = getHist(k); }catch(e){ rpToast("聊天记录读取失败"); return; }
 const m = h[idx]; if(!m) return;
-achvUnlock("edit_1");
 if(m.role !== "user"){
-revertMessageFavor(m);
-try{ if(typeof RP_SCENEIMG !== "undefined" && RP_SCENEIMG.reviseMessage) RP_SCENEIMG.reviseMessage(m, "message-edited"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-// AI 消息: 只改文本, 不触发重生成; 保留 swipe 变体数组/评分
-m.content = nv;
-m.candidates = Array.isArray(m.candidates) ? m.candidates : [nv];
-m.ci = Math.max(0, Math.min(m.candidates.length - 1, Number(m.ci) || 0));
-m.candidates[m.ci] = nv;
-saveHist(k, h);
+const original=m;
+const edited=h[idx]=JSON.parse(JSON.stringify(m));
+if(edited.wire) edited.wire.favorChanges=[];
+try{ if(typeof RP_SCENEIMG !== "undefined" && RP_SCENEIMG.reviseMessage) RP_SCENEIMG.reviseMessage(edited, "message-edited"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+edited.content = nv;
+edited.candidates = Array.isArray(edited.candidates) ? edited.candidates : [nv];
+edited.ci = Math.max(0, Math.min(edited.candidates.length - 1, Number(edited.ci) || 0));
+edited.candidates[edited.ci] = nv;
+if(!saveHist(k,h,true).durableSaved) return;
+revertMessageFavor(original);
+achvUnlock('edit_1');
 try{ if(typeof syncVarReplayForChat === "function") syncVarReplayForChat(k); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 renderChat();
 return;

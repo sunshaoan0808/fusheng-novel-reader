@@ -2113,7 +2113,7 @@ async function send(runId, name, text, opts){
   opts.temperature = cardTempOf(card, opts.temperature);
 
   h.push(tagUserMsg(newMsg("user", text), opts));
-  if(opts.onPush) opts.onPush();
+  if(opts.onPush && await opts.onPush() === false) return {history:h, failed:true, uncommitted:true};
   if(opts.onUserMsg) opts.onUserMsg();
 
   // 三层记忆（心境/短期30条/长远印象），周期分析，失败不打断
