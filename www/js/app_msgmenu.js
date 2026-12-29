@@ -157,8 +157,10 @@ return;
 // 用户消息: 截掉其后所有消息, 弹出本条, 用现有发送管线重生成
 const cfg0 = getCfg();
 if(!cfg0.key || !cfg0.base || !cfg0.model){ llmNeedCfg("chat"); return; }
+const current=chatRevision(k,h);
 const after = h.length - 1 - idx;
 if(!(await uiConfirm("保存并重生成？", `将删除其后的 ${after} 条消息。`, "保存并重生成"))) return;
+if(!current() || STREAMING || REWRITING || document.getElementById('live')){ rpToast('消息已变化，请重试'); return; }
 /* U2: 快照只留在本轮内存中，不建立任何存档键；失败时恢复截断前的完整历史。 */
 const snapshot = h.slice();
 const rollback = ()=>{

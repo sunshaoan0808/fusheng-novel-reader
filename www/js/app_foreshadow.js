@@ -472,7 +472,18 @@ if(!m || !m.wire || typeof RP_WIRING === "undefined") return;
 });
 m.wire.favorChanges = [];
 }
-window.delMsg = (idx)=>{
+/* 延迟操作必须命中同一次导航、同一版历史（包含 mid 和候选）。 */
+function chatRevision(k,h){
+  const nav=__navToken(), epoch=__histEpoch, raw=JSON.stringify(h);
+  return ()=>{
+    try{ return nav===__navToken() && epoch===__histEpoch && k===chatHistKey() && raw===JSON.stringify(getHist(k)); }
+    catch(e){ return false; }
+  };
+}
+window.delMsg = (idx,current)=>{
+if(STREAMING || REWRITING || document.getElementById('live') || (current && !current())){
+  rpToast('正在生成或消息已变化，请稍后重试'); return false;
+}
 const k = chatHistKey();
 let h = null;
 try{ h = getHist(k); }catch(e){ rpToast("聊天记录读取失败"); return; }
@@ -482,11 +493,13 @@ const i2 = typeof idx === "string" ? Number(idx) : idx;
 if(!Number.isInteger(i2) || i2 < 0 || i2 >= h.length || !h[i2]){
   rpToast("消息已变化，请重新打开菜单"); return;
 }
-revertMessageFavor(h[i2]);
+const removed=h[i2];
 h.splice(i2, 1);
-saveHist(k, h);
+if(!saveHist(k,h,true).durableSaved) return false;
+revertMessageFavor(removed);
 try{ if(typeof syncVarReplayForChat === "function") syncVarReplayForChat(k); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 renderChat();
+return true;
 };
 /* Tier2 #13: 消息已进记忆时, 删除前询问"删消息和记忆 / 只删消息" (对标 Janitor 删除对话框)。
  * 未进记忆 → 走旧 confirm 直删。 */
@@ -498,12 +511,13 @@ const m = h[idx];
  * return——无提示且消息菜单挂着不关。修后: 提示+收菜单(与 F3 copyMsg 同口径)。 */
 if(!m){ rpToast("消息已变化，请重新打开菜单"); msgSheet(false); return; }
 msgSheet(false);
+const current=chatRevision(k,h), {runId,name}=CHAT;
 let inMem = false;
 if(CHAT.mode === "single"){
 try{ inMem = RP_MEM.msgInMemory(CHAT.runId, CHAT.name, m, h).inMemory; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 if(!inMem){
-if(await uiConfirm("删除消息", "删除这条消息？", "删除")) window.delMsg(idx);
+if(await uiConfirm("删除消息", "删除这条消息？", "删除")) window.delMsg(idx,current);
 return;
 }
 const ov = document.createElement("div");
@@ -518,9 +532,8 @@ const done = ()=>ov.remove();
 ov.querySelector("#delask_cancel").onclick = done;
 ov.onclick = (e)=>{ if(e.target === ov) done(); };
 ov.querySelector("#delask_both").onclick = ()=>{
-window.delMsg(idx);
-try{ RP_MEM.clear(CHAT.runId, CHAT.name); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+if(window.delMsg(idx,current)) try{ RP_MEM.clear(runId,name); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 done();
 };
-ov.querySelector("#delask_msg").onclick = ()=>{ window.delMsg(idx); done(); };
+ov.querySelector("#delask_msg").onclick = ()=>{ window.delMsg(idx,current); done(); };
 };

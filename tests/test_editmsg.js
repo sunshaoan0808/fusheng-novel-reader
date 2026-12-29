@@ -81,6 +81,26 @@ h.push({role:"user", content: tx, ts: Date.now()});
 h.push({role:"assistant", content: "AI重生成回复", ts: Date.now()});
 saveHist(k, h); renderChat(); };`, ctx);
 
+const run=code=>vm.runInContext(code,ctx);
+run('getHist(chatHistKey())');
+const confirm0=ctx.uiConfirm, initial=store[HKEY], B='nd_chat_r1_B';
+els.editbox=mkEl(); els.editbox.value='edited';
+for(const op of ['editMsgSave(0)','delMsgAsk(0)']) for(const change of ['switch','return','replace']){
+  store[B]=initial;
+  let expected=initial;
+  ctx.uiConfirm=async()=>{
+    if(change==='switch') run('CHAT.name="B"');
+    if(change==='return') run('__navSeq+=2');
+    if(change==='replace') expected=store[HKEY]=initial.replace('你好','替换');
+    return true;
+  };
+  await run(op);
+  t(op+change, !ctx.__sent && store[B]===initial && store[HKEY]===expected);
+  run('CHAT.name="林黛玉"'); store[HKEY]=initial; ctx.__sent=null;
+}
+ctx.uiConfirm=confirm0;
+run('STREAMING=true; delMsg(0); STREAMING=false');
+t('在飞拒删',store[HKEY]===initial); store[HKEY]=initial;
 // ---- AI 消息编辑: 只改文本, 不重生成, 保留 swipe 变体 ----
 els["editbox"] = mkEl(); els["editbox"].value = "改后的AI回复";
 await vm.runInContext("editMsgSave(1)", ctx);
