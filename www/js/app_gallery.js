@@ -28,14 +28,13 @@ function galleryData(){
     }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     return src;
   };
-  let artMeta = {};
-  try{
-    const rawMeta = localStorage.getItem("nd_cg_art_meta_v1");
-    const parsedMeta = JSON.parse(rawMeta || "{}");
-    if(parsedMeta && typeof parsedMeta === "object" && !Array.isArray(parsedMeta)) artMeta = parsedMeta;
-  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  const cgs = unlocked.map(id => ({ id: String(id), title: String(id),
-    img: resolveArt((typeof art[id] === "string") ? art[id] : ""), meta: artMeta[String(id)] || null }));
+  const cgs = unlocked.map(id => {
+    const entry = art[id];
+    const paired = entry && entry.v === 2 && typeof entry.ref === 'string';
+    return { id:String(id), title:String(id),
+      img:resolveArt(paired ? entry.ref : typeof entry === 'string' ? entry : ''),
+      meta:paired ? entry.meta : null };
+  });
   let diary = [];
   try{ const es = JSON.parse(localStorage.getItem("rp_wire_diary_v1") || "{}").entries;
     if(Array.isArray(es)) diary = es; }catch(e){ console.warn('[fusheng]', e && e.message || e); }

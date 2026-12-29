@@ -37557,8 +37557,19 @@ function idbGet(k){
   }
   return Promise.resolve(_lsGet(k));
 }
-function getItemAsync(key){
+function getItemAsync(key, opts){
   var k = String(key);
+  /* 读改写：标记层不可用时不能回退到可能过期的副本。 */
+  if(opts && opts.strict) return Promise.resolve().then(function(){
+    if(localStorage.getItem(FILE_PREFIX+k)==='1') return NDFILE.getItem(k);
+    if(localStorage.getItem(IDX_PREFIX+k)==='1' || localStorage.getItem(COPY_PREFIX+k)==='1')
+      return _tx('readonly',function(s){return s.get(k);}).then(function(rec){return rec && rec.v;});
+    return {ls:true,value:localStorage.getItem(k)};
+  }).then(function(result){
+    if(result && result.ls) return result.value;
+    if(typeof result !== 'string') throw Error('missing marked record');
+    return result;
+  });
   /* 快路径：无文件/IDB 标记且 LS 无值 = 键从未落盘，直接返回 null，
    * 免掉一次 IndexedDB 打开+事务（手机档 x6 实测每次 ~80-120ms；进聊天前
    * 两次壁纸预热均走这里）。有 LS 值时也无需问 IDB：copy 模式下 LS 恒为最新。 */

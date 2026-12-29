@@ -646,35 +646,26 @@ try{ if(typeof markFreshImg === "function"){ markFreshImg(stored); markFreshImg(
 if(typeof window.capChatImgs === "function") window.capChatImgs(h);
 saveHist(key, h);
 if(d.cgId){
-/* 另存绑定元数据，图鉴可以解释图片来自哪条回复/取景窗口。 */
-try{
-  const metaKey = "nd_cg_art_meta_v1";
-  const rawMeta = localStorage.getItem(metaKey);
-  const meta = (rawMeta && JSON.parse(rawMeta)) || {};
-  meta[d.cgId] = {boundRevisionId: String(d.boundRevisionId || currentRevision || ""), status: "valid",
-    viewContext: d.viewContext || {}};
-  const metaKeys = Object.keys(meta);
-  while(metaKeys.length > 30) delete meta[metaKeys.shift()];
-  localStorage.setItem(metaKey, JSON.stringify(meta));
-}catch(e){ console.warn('[fusheng]', e && e.message || e); }
+const galleryBinding = m.cgBinding;
 /* 图鉴留底走 RP_STORE（大键落 IDB/文件层，避免多聊图片副本挤爆 LS 配额）；
  * 无 RP_STORE 的纯单测/降级环境才回落 localStorage。 */
 const __CG_ART_KEY = "nd_cg_art_v1";
 const __mergeCgArt = (raw) => {
-  let map = {};
-  try{ const parsed = JSON.parse(raw || "{}"); if(parsed && typeof parsed === "object" && !Array.isArray(parsed)) map = parsed; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  map[d.cgId] = storedRef;
+  const map = raw === null ? {} : JSON.parse(raw);
+  if(!map || typeof map !== 'object' || Array.isArray(map)) throw Error('invalid gallery');
+  delete map[d.cgId];
+  Object.defineProperty(map,d.cgId,{enumerable:true,configurable:true,value:{v:2,ref:storedRef,meta:galleryBinding}});
   const keys = Object.keys(map); while(keys.length > 30) delete map[keys.shift()];
   return JSON.stringify(map);
 };
 try{
   if(typeof RP_STORE !== "undefined" && RP_STORE && typeof RP_STORE.getItemAsync === "function" && typeof RP_STORE.setItemAsync === "function"){
     const prevChain = window.__cgArtWriteChain || Promise.resolve();
-    window.__cgArtWriteChain = prevChain.catch(()=>{}).then(function(){ return RP_STORE.getItemAsync(__CG_ART_KEY).then(function(raw){
+    window.__cgArtWriteChain = prevChain.catch(()=>{}).then(function(){ return RP_STORE.getItemAsync(__CG_ART_KEY, {strict:true}).then(function(raw){
       const next = __mergeCgArt(raw); return RP_STORE.setItemAsync(__CG_ART_KEY, next).then(function(){ try{ window.__galleryArtRaw = next; }catch(e){} });
     }); }).catch(function(e){ console.warn('[fusheng]', e && e.message || e); });
   } else {
-    let raw = null; try{ raw = localStorage.getItem(__CG_ART_KEY); }catch(e){}
+    const raw = localStorage.getItem(__CG_ART_KEY);
     const next = __mergeCgArt(raw); localStorage.setItem(__CG_ART_KEY, next);
     try{ window.__galleryArtRaw = next; }catch(e){}
   }
