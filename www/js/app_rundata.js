@@ -920,7 +920,7 @@ function __saveAutoSceneHistory(k, history, scene){
  * 流程：频率闸门（RP_SCENEIMG.shouldAutoScene）→ 卡上挂内存占位 __autoPending 并重绘
  *       → 后台 RP_SCENEIMG.autoSceneImage（内部静默重试）→ 成功压图挂 m.scene.img 落盘重绘；
  *       失败静默移除占位，不弹错。 */
-window.__sceneAutoPending = window.__sceneAutoPending || new Set();
+window.__sceneAutoPending = new Map();
 window.__sceneAutoSeq = window.__sceneAutoSeq || {};
 window.__sceneAutoAbort = window.__sceneAutoAbort || {};
 function __setSceneAutoPending(card, on){
@@ -942,11 +942,17 @@ return String((m && (m.mid || m.id)) || "");
 async function __runSceneAutoImg(k, mid, card, msg, opts){
 opts = opts || {};
 const pending = window.__sceneAutoPending;
-if(mid) pending.add(mid);
+const owner = {mid, card};
+const old = pending.get(k);
+if(old) __setSceneAutoPending(old.card,false);
+pending.set(k,owner);
+const active = ()=>pending.get(k) === owner && !(ac && ac.signal.aborted) &&
+  (opts._autoToken == null || window.__sceneAutoSeq[k] === opts._autoToken);
 __setSceneAutoPending(card, true);
 /* 同聊新一次自动配图触发时 abort 仍在飞的旧生图请求（不只靠回来丢弃结果），
  * 避免旧请求继续占网关/继续计费；不同聊互不影响可并行。 */
 const aborts = window.__sceneAutoAbort;
+const activeToken = ()=>opts._autoToken == null || window.__sceneAutoSeq[k] === opts._autoToken;
 const prevAc = aborts[k];
 if(prevAc){ try{ prevAc.abort(); }catch(e){} }
 const ac = (typeof AbortController === "function") ? new AbortController() : null;
@@ -965,6 +971,7 @@ try{
 if(runId && typeof RP_LAZY !== "undefined" && typeof RP_LAZY.ensureRun === "function"
 && typeof runReady === "function" && !runReady(runId)) await RP_LAZY.ensureRun(runId);
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+if(!active()) return;
 const appearance = __sceneAppearance(runId, names, source);
 const seedKey = (runId || "") + "|" + names.slice().sort().join("|");
 const cfg = (typeof getCfg === "function") ? getCfg() : {};
@@ -987,23 +994,24 @@ retries: (opts.retries != null) ? opts.retries : 2,
 retryDelay: (opts.retryDelay != null) ? opts.retryDelay : undefined
 });
 /* 同聊新一次自动配图会顶掉旧的在飞请求：旧请求回来时不再挂图，避免覆盖/叠占位 */
-if(opts._autoToken != null && window.__sceneAutoSeq[k] !== opts._autoToken) return;
+if(!active()) return;
 let stored = "";
 if(url){
 if(typeof window.shrinkImgForStore === "function") stored = await window.shrinkImgForStore(url);
 else stored = url;
 }
-const h2 = getHistSafe(k);
+if(!active() || !stored) return;
+const h2 = getHist(k);
 let target = null;
 if(mid) target = h2.find(x => x && __sceneAutoMidOf(x) === mid);
 if(target && stored && typeof stored === "string" && /^(data:image\/|https:\/\/)/i.test(stored)){
+const currentRevision = (typeof RP_SCENEIMG.revisionIdOf === "function") ? RP_SCENEIMG.revisionIdOf(target) : "";
+if(boundRevisionId !== currentRevision || (target.scene && target.scene.img)) return;
 let storedRef = stored;
 try{
 if(typeof RP_IMGSTORE !== "undefined" && RP_IMGSTORE && typeof RP_IMGSTORE.store === "function")
 storedRef = RP_IMGSTORE.store(stored, {kind: "image", name: (target.scene && target.scene.place) ? String(target.scene.place) : "scene"});
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-const currentRevision = (typeof RP_SCENEIMG.revisionIdOf === "function") ? RP_SCENEIMG.revisionIdOf(target) : "";
-if(boundRevisionId && currentRevision && boundRevisionId !== currentRevision) return;
 if(!target.scene || typeof target.scene !== "object") target.scene = card;
 target.scene.img = storedRef;
 if(typeof RP_SCENEIMG.bindingFor === "function") target.scene.imageBinding = RP_SCENEIMG.bindingFor(target, viewContext, "scene");
@@ -1016,8 +1024,10 @@ __saveAutoSceneHistory(k, h2, target.scene);
 }catch(e){ /* 失败静默：不弹错、不阻塞 */ }
 finally{
 if(ac && aborts[k] === ac){ try{ delete aborts[k]; }catch(e){} }
-if(mid) pending.delete(mid);
+if(pending.get(k) !== owner) return;
+pending.delete(k);
 __setSceneAutoPending(card, false);
+if(!activeToken()) return;
 try{
 const h3 = getHistSafe(k);
 const t3 = mid ? h3.find(x => x && __sceneAutoMidOf(x) === mid) : null;
@@ -1055,7 +1065,7 @@ const __autoOn = (typeof RP_SCENEIMG.sceneAutoOn === "function") ? RP_SCENEIMG.s
 if(!scene && __autoOn) scene = __sceneFallbackFor(history, i, opts);
 if(scene && (scene.img || scene.autoTried)) continue;
 const mid = __sceneAutoMidOf(m);
-if(mid && window.__sceneAutoPending.has(mid)) continue;
+if(mid && window.__sceneAutoPending.get(k)?.mid === mid) continue;
 if(!RP_SCENEIMG.shouldAutoScene(k, scene, opts)) continue;
 if(!scene) continue;
 /* 同聊只保留最新一批自动配图在飞：新触发时摘掉旧占位并让旧请求回来不再落图 */
@@ -1064,8 +1074,7 @@ __runToken = (window.__sceneAutoSeq[k] = (window.__sceneAutoSeq[k] || 0) + 1);
 for(const om of history){
 if(om && om.scene && om.scene.__autoPending){
 __setSceneAutoPending(om.scene, false);
-const omid = __sceneAutoMidOf(om);
-if(omid) window.__sceneAutoPending.delete(omid);
+
 }
 }
 }
