@@ -1557,8 +1557,18 @@ window.travDelSession = async (id)=>{
   const t = RP_TRAVERSE.get(id);
   if(!t) return;
   if(!(await uiConfirm("删除穿越", "删除这次穿越？对话记录与剧情进度将一并清除，无法恢复。", "删除"))) return;
-  const pid = t.plotrunId || null;
-  RP_TRAVERSE.del(id);
+  const warnCleanup = (msg, e)=>{
+    if(typeof RP_WARN !== "undefined") RP_WARN.saveFail(msg, e);
+    else if(typeof window.rpToast === "function") window.rpToast(msg);
+  };
+  let deleted;
+  try{ deleted = RP_TRAVERSE.del(id); }
+  catch(e){
+    warnCleanup("穿越删除未完成，已保留对话与剧情进度", e);
+    showTraverse();
+    return;
+  }
+  const pid = deleted.plotrunId;
   try{ localStorage.removeItem("nd_travws_" + id); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   try{ localStorage.removeItem("nd_travchat_" + id); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   try{
@@ -1568,8 +1578,9 @@ window.travDelSession = async (id)=>{
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   if(pid && typeof RP_PLOTRUN !== "undefined"){
-    const shared = RP_TRAVERSE.recent().some(x=>x && x.plotrunId === pid);
-    if(!shared) RP_PLOTRUN.reset(pid);
+    try{
+      if(!RP_TRAVERSE.hasOtherPlotrunReference(pid, id)) RP_PLOTRUN.reset(pid);
+    }catch(e){ warnCleanup("剧情清理未完成，无法确认共享进度", e); }
   }
   showTraverse();
 };
@@ -1682,7 +1693,11 @@ function plotlineStart(runId, stageId, plotrunId){
     for(const t of rec){ if(t && t.plotrunId === st.id && t.mode === "plotline"){ sess = t; break; } }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   if(sess && (sess.identityId || (sess.mode === "soul" && sess.charName))){ CHAT = {mode:"traverse", travId:sess.id}; setNav("chat"); return; }
-  if(!sess && !plotrunId && window.__plotlineCarrySession && (sess = window.__plotlineCarrySession(runId, stageId, st.id))){ CHAT = {mode:"traverse", travId:sess.id}; setNav("chat"); return; }
+  if(!sess && !plotrunId && window.__plotlineCarrySession){
+    sess = window.__plotlineCarrySession(runId, stageId, st.id);
+    if(sess === false) return; // 找到了可承接身份，但创建失败；不要降级为另一次创建。
+    if(sess){ CHAT = {mode:"traverse", travId:sess.id}; setNav("chat"); return; }
+  }
   const idx = (window.__DATA__ && window.__DATA__.index) || [];
   const r = idx.find(x=>x.run_id===runId) || {};
   let anchorTitle = "走原著线";
@@ -1692,6 +1707,7 @@ function plotlineStart(runId, stageId, plotrunId){
   if(typeof plotlineIdentityPick === "function" && typeof RP_TRAVERSE2 !== "undefined" && RP_TRAVERSE2.plotlineIdentityHTML){ plotlineIdentityPick(ctx); return; }
   if(!sess) sess = RP_TRAVERSE.newSession({mode:"plotline", worldKind:"book", worldId:runId,
     worldName:r.novel||runId, charName:"", anchorTitle, plotrunId:st.id});
+  if(!sess) return;
   CHAT = {mode:"traverse", travId:sess.id};
   setNav("chat");
 }
@@ -1751,6 +1767,7 @@ function plotlineStartCard(cardId, anchorIdx){
   }
   if(!sess) sess = RP_TRAVERSE.newSession({mode:"plotline", worldKind:"card", worldId:cardId,
     worldName:"《"+((card&&card.name)||cardId)+"》的世界", charName:"", anchorTitle:a});
+  if(!sess) return;
   CHAT = {mode:"traverse", travId:sess.id};
   setNav("chat");
 }
@@ -1867,18 +1884,12 @@ window.goldenStart = ()=>{
     const idx = (window.__DATA__ && window.__DATA__.index) || [];
     const r = idx.find(x=>x.run_id===g.runId) || {};
     const charName = g.charIdx >= 0 ? g.chars[g.charIdx] : "";
+    const op = (g.ops||[])[g.openingIdx||0];
+    /* 角色卡开场只作为提示随会话一次落盘，不把它种入魂穿历史。 */
     const sess = RP_TRAVERSE.newSession({mode:"soul", worldKind:"book", worldId:g.runId,
-      worldName:r.novel||g.runId, charName:charName, anchorTitle:"一键魂穿", plotrunId: st?st.id:null});
-    try{
-      const op = (g.ops||[])[g.openingIdx||0];
-      /* 魂穿不把“模型扮演角色卡”的开场白种成历史：它会把玩家已经进门的动作
-         伪造成既成事实，触发连续性重写代写主角。魂穿开场由 traverse.js 的
-         确定性主权开场接管，角色卡动作不进入会话。 */
-      if(op && op.text) {
-        sess.openingHint = op.text;
-        RP_TRAVERSE.save(sess);
-      }
-    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+      worldName:r.novel||g.runId, charName:charName, anchorTitle:"一键魂穿", plotrunId: st?st.id:null,
+      openingHint:op && op.text});
+    if(!sess) return;
     CHAT = {mode:"traverse", travId:sess.id};
     setNav("chat");
   }));
@@ -2284,7 +2295,7 @@ window.soulStart = async (runId, name)=>{
     charName:name, anchorTitle, oocRemind,
     entryChapter, entryPlace, entryEvent,
   });
-  travBegin(sess);
+  if(sess) travBegin(sess);
 };
 /* ---- 肉身穿越：选世界 -> 捏身份 -> 开局 ---- */
 function bodyPickWorld(){
@@ -2428,7 +2439,7 @@ window.bodyStart = (kind, id)=>{
     worldName: RP_TRAVERSE.worldDisplayName(kind, id),
     identityId: idt.id, anchorTitle: idt.situation||"初入此界", oocRemind:true,
   });
-  travBegin(sess);
+  if(sess) travBegin(sess);
 };
 /* ---- 进入穿越聊天 ---- */
 function travBegin(sess){
@@ -2455,6 +2466,10 @@ async function showTraverseChat(cfg){
   document.body.classList.add("chatmode");
   const trav = RP_TRAVERSE.get(CHAT.travId);
   if(!trav){ setNav("traverse"); return; }
+  const k = chatHistKey(), request = {};
+  showTraverseChat.openRequest = request;
+  const ownsOpening = ()=> !__navGone() && CHAT.mode === "traverse" && CHAT.travId === trav.id &&
+    chatHistKey() === k && showTraverseChat.openRequest === request;
   const _comps0 = (typeof RP_TRAVERSE2!=="undefined")? RP_TRAVERSE2.getCompanions(trav.id):[];
   const modeName = _comps0.length? "组团穿越" : RP_TRAVERSE.modeLabel(trav);
   const _plotHud = ((trav.plotrunId && typeof RP_PLOTRUN!=="undefined") ? RP_PLOTRUN.hudHTML(RP_PLOTRUN.load(trav.plotrunId)) : "")
@@ -2462,6 +2477,7 @@ async function showTraverseChat(cfg){
   const title = travPlayerName();
   await warmFonts(); /* 先把字体等回来再画历史，避免整页换字重排闪烁 */ if(__navGone()) return;
   await warmWallpaper(); await warmGlobalWall(); await warmChatMedia(); /* 先读用户壁纸与本聊天图片，避免连环 pop-in */ if(__navGone()){ try{ if(NAV !== "chat") document.body.classList.remove("chatmode"); }catch(e){ console.warn('[fusheng]', e && e.message || e); } return; }
+  if(!ownsOpening()) return;
   view.innerHTML = `
   ${chatBgHTML()}
   <div class="chathead" id="chathead">
@@ -2494,39 +2510,39 @@ async function showTraverseChat(cfg){
   if(typeof plotlineBranchMountDrawer === "function") plotlineBranchMountDrawer(trav);
   mountChatModelEntry();
   attachHeadHide(); renderChat(true); renderWsBar(); paintChatBg(); /* 先定栏位显隐再渲染，免进场滚动被钳走（同单聊） */
-  const k = chatHistKey();
   /* P0-2/P1-4: 读失败≠空历史；先等冷启动预热，超时后才显示错误并早退。 */
   const __thRead = await readChatHistWithWarmup(k), __th0 = __thRead.ok ? __thRead.history : null;
+  if(!ownsOpening()) return;
   if(!__thRead.ok){ const _tlog = document.getElementById("chatlog");
     if(_tlog) _tlog.innerHTML = `<div class="msg"><div class="msgcol"><div class="bubble">${chatHistReadErrorText(__thRead.error)}</div></div></div>`; return;
   }
   if(!__th0.length){
     /* 等待占位（aibox P1）: 开场白生成慢时不再面对空白聊天——临时气泡, 不入历史, renderChat 时自然清掉 */
     try{ const _log2 = document.getElementById("chatlog"); if(_log2) _log2.insertAdjacentHTML("beforeend", `<div class="msg" id="travOpenWait"><div class="msgcol"><div class="bubble dim">正在生成开场…</div></div></div>`); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-    const rmTravWait = ()=>{ const w = document.getElementById("travOpenWait"); if(w) w.remove(); };
+    const wait = document.getElementById("travOpenWait");
+    const rmTravWait = ()=>{ if(wait && wait === document.getElementById("travOpenWait")) wait.remove(); };
+    let opening, offline = false;
     try{
-      const opening = await RP_TRAVERSE.genOpening(trav, cfg, window.travOpeningCall, {
+      opening = await RP_TRAVERSE.genOpening(trav, cfg, window.travOpeningCall, {
         budget: {maxContext: getRpCfg().maxContext, response: getRpCfg().respTokens,
           preset: getRpCfg().preset, stPreset: resolveStPreset()}
       });
-      rmTravWait();
-      const parsed = RP_TRAVERSE.parseWsBlock(opening);
-      if(parsed.patch) RP_TRAVERSE.saveState(trav.id,
-        RP_TRAVERSE.mergeState(RP_TRAVERSE.getState(trav.id), parsed.patch));
-      let __th2 = null;
-      try{ __th2 = getHist(k); }catch(e){ return; } /* 读失败：放弃写入 */
-      if(__th2.length) return; /* 用户已发消息：不开场白覆盖 */
-      const _divMsg = (typeof plotlineDivMsg === "function") ? plotlineDivMsg(trav) : null;
-      const _openMsg = {mid:(typeof nextMsgId==="function"?nextMsgId():"m"+Date.now().toString(36)), role:"assistant", content: parsed.clean || opening, ts:Date.now()};
-      saveHist(k, _divMsg ? [_divMsg, _openMsg] : [_openMsg]);
+    }catch(e){ offline = true; }
+    if(!ownsOpening()) return;
+    rmTravWait();
+    try{
+      const current = getHist(k);
+      if(!Array.isArray(current) || current.length) return;
+      if(offline) opening = RP_TRAVERSE.offlineOpening(trav);
+      const parsed = offline ? {clean:opening} : RP_TRAVERSE.parseWsBlock(opening);
+      const state = parsed.patch && RP_TRAVERSE.mergeState(RP_TRAVERSE.getStateStrict(trav.id), parsed.patch);
+      const div = (typeof plotlineDivMsg === "function") ? plotlineDivMsg(trav) : null;
+      const msg = {mid:(typeof nextMsgId==="function"?nextMsgId():"m"+Date.now().toString(36)), role:"assistant", content: parsed.clean || opening, ts:Date.now()};
+      if(!saveHist(k, div ? [div, msg] : [msg], true)?.durableSaved) return;
+      if(state) RP_TRAVERSE.saveState(trav.id, state);
     }catch(e){
-      rmTravWait();
-      let __th3 = null;
-      try{ __th3 = getHist(k); }catch(e2){ return; }
-      if(__th3.length) return;
-      const _divMsg2 = (typeof plotlineDivMsg === "function") ? plotlineDivMsg(trav) : null;
-      const _openMsg2 = {mid:(typeof nextMsgId==="function"?nextMsgId():"m"+Date.now().toString(36)), role:"assistant", content: RP_TRAVERSE.offlineOpening(trav), ts:Date.now()};
-      saveHist(k, _divMsg2 ? [_divMsg2, _openMsg2] : [_openMsg2]);
+      if(typeof rpToast === "function") rpToast("开场未保存，请重新进入会话重试");
+      return;
     }
     try{ if(typeof window.autoSceneImgsAfterSend==="function"){ const _oh=getHistSafe(k); window.autoSceneImgsAfterSend(k, _oh, _oh.length-1, {opening:true, force:true}); } }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     renderChat(); renderWsBar();
@@ -2969,6 +2985,7 @@ window.partyStart = (kind, id, main)=>{
     sess = RP_TRAVERSE.newSession({mode:"body", worldKind:kind, worldId:id,
       worldName:wname, identityId:idt.id, anchorTitle:main.wish || "初入此界", oocRemind:true});
   }
+  if(!sess) return;
   sel.forEach(ix=>{
     const c = (window._partyCands||[])[ix]; if(!c) return;
     RP_TRAVERSE2.addCompanion(sess.id, {name:c.name, runId:c.runId, talk:50});

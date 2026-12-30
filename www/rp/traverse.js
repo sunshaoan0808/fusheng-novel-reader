@@ -58,11 +58,27 @@ plotrunId: o.plotrunId || null, // 走原著线 / 黄金路径：剧情运行时
 oocRemind: o.oocRemind!== false,
 createdAt: Date.now(), updatedAt: Date.now(),
 };
-save(s);
-var ids = recentIds();
-ids.unshift(s.id);
-try { localStorage.setItem(LIST_KEY, JSON.stringify(ids.slice(0, 20)));} catch(e){ console.warn('[fusheng]', e && e.message || e); }
-return s;
+var key = SES_PRE + s.id;
+var bodyWritten = false;
+try{
+  var ids = readRecentIds();
+  if(ids.indexOf(s.id) >= 0 || localStorage.getItem(key) !== null) throw new Error("穿越会话 ID 冲突");
+  localStorage.setItem(key, JSON.stringify(s));
+  bodyWritten = true;
+  ids.unshift(s.id);
+  localStorage.setItem(LIST_KEY, JSON.stringify(ids.slice(0, 20)));
+  return s;
+}catch(e){
+  if(bodyWritten){
+    try{ localStorage.removeItem(key); }
+    catch(cleanupErr){ console.warn('[fusheng] 穿越会话回滚失败', cleanupErr); }
+  }
+  var msg = "穿越会话创建失败，请重试";
+  if(typeof RP_WARN !== "undefined") RP_WARN.saveFail(msg, e);
+  else if(typeof window !== "undefined" && typeof window.rpToast === "function") window.rpToast(msg);
+  else console.warn('[fusheng]', msg, e);
+  return null;
+}
 }
 function get(id){
 try { return JSON.parse(localStorage.getItem(SES_PRE + id)) || null;} catch(e){ return null;}
@@ -73,13 +89,40 @@ try { localStorage.setItem(SES_PRE + s.id, JSON.stringify(s));}
 catch(e){ typeof RP_WARN!=="undefined"&&RP_WARN.saveFail("穿越会话保存失败", e); }
 }
 function del(id){
-try { localStorage.removeItem(SES_PRE + id);} catch(e){ console.warn('[fusheng]', e && e.message || e); }
-try {
-localStorage.setItem(LIST_KEY, JSON.stringify(recentIds().filter(function(x){ return x!== id;})));
-} catch(e){ console.warn('[fusheng]', e && e.message || e); }
+var s = readSession(id);
+var ids = readRecentIds();
+localStorage.removeItem(SES_PRE + id);
+if(ids.indexOf(id) >= 0) localStorage.setItem(LIST_KEY, JSON.stringify(ids.filter(function(x){ return x !== id; })));
+return s;
+}
+function readSession(id){
+var s = JSON.parse(localStorage.getItem(SES_PRE + id));
+if(!s || s.id !== id || (s.plotrunId != null && typeof s.plotrunId !== "string")) throw new Error("无法核验穿越会话");
+return s;
+}
+function readRecentIds(){
+var raw = localStorage.getItem(LIST_KEY);
+if(raw === null) return [];
+var ids = JSON.parse(raw);
+if(!Array.isArray(ids) || ids.some(function(id){ return typeof id !== "string" || !id || id === "list"; })) throw new Error("穿越会话索引无效");
+return ids;
+}
+/* recent 只是展示窗口；旧会话和未入索引的会话也可以共享剧情。 */
+function hasOtherPlotrunReference(pid, excludedId){
+var ids = new Set(readRecentIds());
+var count = localStorage.length;
+if(!Number.isInteger(count) || count < 0) throw new Error("无法枚举穿越会话");
+for(var i = 0; i < count; i++){
+  var key = localStorage.key(i);
+  if(typeof key !== "string") throw new Error("无法枚举穿越会话");
+  if(key !== LIST_KEY && key.indexOf(SES_PRE) === 0) ids.add(key.slice(SES_PRE.length));
+}
+var shared = false;
+ids.forEach(function(id){ if(id !== excludedId && readSession(id).plotrunId === pid) shared = true; });
+return shared;
 }
 function recentIds(){
-try { return JSON.parse(localStorage.getItem(LIST_KEY)) || [];} catch(e){ return [];}
+try { return readRecentIds(); } catch(e){ return []; }
 }
 function recent(){
 return recentIds().map(get).filter(Boolean);
@@ -240,10 +283,15 @@ return {key: kind + ":" + id, name: name, bg: bg, loreEntries: loreEntries, gree
 function defaultState(){
 return {date: "", loc: "", favor: {}, items: [], progress: "", flags: {}};
 }
+function getStateStrict(travId){
+var raw = localStorage.getItem(WS_PRE + travId);
+if(raw === null) return defaultState();
+var st = JSON.parse(raw);
+if(!st || typeof st !== "object" || Array.isArray(st)) throw new Error("穿越世界状态无效");
+return st;
+}
 function getState(travId){
-try {
-return JSON.parse(localStorage.getItem(WS_PRE + travId)) || defaultState();
-} catch(e){ return defaultState();}
+try { return getStateStrict(travId); } catch(e){ return defaultState(); }
 }
 function saveState(travId, st){
 try { localStorage.setItem(WS_PRE + travId, JSON.stringify(st));}
@@ -4815,9 +4863,10 @@ try{
 return {
 MODES: MODES, VALID_MODES: VALID_MODES, playerNameOf: playerNameOf, modeLabel: modeLabel,
 newSession: newSession, get: get, save: save, del: del, recent: recent, recentIds: recentIds,
+hasOtherPlotrunReference: hasOtherPlotrunReference,
 saveIdentity: saveIdentity, getIdentity: getIdentity, genIdentity: genIdentity,
 worldDisplayName: worldDisplayName, buildWorldBible: buildWorldBible,
-defaultState: defaultState, getState: getState, saveState: saveState,
+defaultState: defaultState, getState: getState, getStateStrict: getStateStrict, saveState: saveState,
 parseWsBlock: parseWsBlock, mergeState: mergeState, adjudicateFavor: adjudicateFavor, stateLine: stateLine,
 anchorsFor: anchorsFor,
 identityBlock: identityBlock, castBriefs: castBriefs, postInstructions: postInstructions,

@@ -240,15 +240,20 @@ function open(book,cards){
     add('h3',title);
     dialog.scrollTop=0;
   }
-  function history(){
-    try{ const items=JSON.parse(localStorage.getItem(historyKey)); return Array.isArray(items)?items:[]; }
-    catch(_){return [];}
+  function readHistory(){
+    const raw=localStorage.getItem(historyKey);
+    if(raw===null) return [];
+    const items=JSON.parse(raw);
+    if(!Array.isArray(items)) throw Error('对照历史无效');
+    return items;
   }
   function start(){
     page(title+' · 选择实验角色');
     add('button',actor,choose);
-    const last=history()[0];
-    if(last) add('button','上次对照',()=>result(last));
+    try{
+      const last=readHistory()[0];
+      if(last) add('button','上次对照',()=>result(last));
+    }catch(_){ /* 首页仍可继续快推；保存时重新读取，不用空列表覆盖。 */ }
   }
   function choose(){
     page(actor+' · 只改一项');
@@ -282,8 +287,16 @@ function open(book,cards){
         progress:(stage,i,total)=>{status.textContent=`${stage} · 检查点 ${i+1}/${total}`;}});
       if(!dialog.open) return;
       result(t);
-      try{ localStorage.setItem(historyKey,JSON.stringify([t,...history().slice(0,2)])); }
-      catch(_){ add('p','本机空间不足，未保存此次对照'); }
+      const save=()=>localStorage.setItem(historyKey,JSON.stringify([t,...readHistory().slice(0,2)]));
+      try{ save(); }
+      catch(_){
+        add('p','无法保存对照历史，未保存此次对照；结果仍可查看。');
+        add('button','重试保存',()=>{
+          try{ save(); }
+          catch(_){ return; }
+          result(t);
+        });
+      }
     }catch(e){status.textContent=e.message;add('button','返回',choose);}
   }
   function result(t){
