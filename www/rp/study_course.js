@@ -351,7 +351,11 @@ function writeCourses(list, opts){
   var mode = storageStatus().mode;
   if(bytes > COURSE_STORE_MAX)
     return { ok: false, durableSaved: false, storageMode: mode, revision: revisionOf(json), error: "课程库超出存储上限（约 1 MB），请缩短教材或删除旧课程。" };
-  var prevRaw = rawGetKey(COURSES_KEY);
+  var prevRaw;
+  try{
+    prevRaw = rawGetKey(COURSES_KEY);
+    if(prevRaw != null && !Array.isArray(JSON.parse(prevRaw))) throw Error("courses shape");
+  }catch(e){ return { ok: false, durableSaved: false, error: "课程库损坏或读取失败，请先导出恢复，未写入。" }; }
   var cur = revisionOf(prevRaw || "");
   /* 跨标签：读后写前发现盘上 revision 已变，拒绝旧快照覆盖。 */
   if(!opts.force && coursesBaseline != null && !dirty[COURSES_KEY] && prevRaw != null && cur !== coursesBaseline){

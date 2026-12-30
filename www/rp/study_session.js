@@ -1375,6 +1375,12 @@ function readPlan(){
   }catch(e){ return normalizePlan(null); }
 }
 function writePlan(p){
+  var disk = readStoredKey(PLAN_KEY);
+  if(!disk.ok) return disk;
+  if(disk.raw != null){
+    try{ var old = JSON.parse(disk.raw); if(!old || typeof old !== "object" || Array.isArray(old)) throw Error("plan shape"); }
+    catch(e){ backupCorrupt(PLAN_KEY, disk.raw, "plan-json"); return { ok: false, durableSaved: false, error: "学习计划损坏，未写入，请先导出恢复。" }; }
+  }
   var w = writeKey(PLAN_KEY, JSON.stringify(normalizePlan(p)));
   return w;
 }
@@ -1503,7 +1509,7 @@ function clearPlan(now){
   p.acceptedAt = now;
   p.revision = "";
   var w = writePlan(p);
-  return { ok: w.ok, plan: clone(p), durableSaved: w.durableSaved };
+  return { ok: w.ok, plan: clone(p), durableSaved: w.durableSaved, error: w.error || null };
 }
 function applyPlanToSlice(slice, now, opts){
   opts = opts || {};
