@@ -1744,8 +1744,12 @@ if(!(typeof c.hours === "number" && isFinite(c.hours) && c.hours >= 1)) c.hours 
 if(typeof c.template !== "string") c.template = base.template;
 return c;
 };
+const readNotifyCfgStrict = ()=>{
+const raw = localStorage.getItem(NOTIFY_KEY);
+return {raw, cfg: parseNotifyCfg(raw)};
+};
 const getNotifyCfg = ()=>{
-try{ return parseNotifyCfg(localStorage.getItem(NOTIFY_KEY)); }
+try{ return readNotifyCfgStrict().cfg; }
 catch(e){ return parseNotifyCfg(null); }
 };
 /* P2-14: 写入失败不能让"保存设置"流程抛异常跑到一半（配额满很常见） */
@@ -1829,9 +1833,8 @@ window.maybeRecallNotify = ()=>{
 try{
 const raw = localStorage.getItem(NOTIFY_KEY);
 const cfg = parseNotifyCfg(raw);
-if(!cfg.on) return false;
+if(!cfg || !cfg.on) return false;
 const bridge = (typeof window!=="undefined") ? window.Android : null;
-if(!bridge || typeof bridge.notifyLocal!=="function") return false; /* 浏览器预览不真发 */
 const last = lastChatInfo();
 if(!last) return false;
 const now = Date.now(), gap = Math.max(1, cfg.hours||6) * 3600 * 1000;
@@ -1855,7 +1858,8 @@ return true;
 /* 原生 onResume 回调入口 */
 window.__onAppResumed = ()=>{ maybeRecallNotify(); };
 window.saveNotifyUI = ()=>{
-const c = getNotifyCfg();
+const c = (()=>{ try{ return readNotifyCfgStrict().cfg; }catch(e){ try{ rpToastOnce("通知设置读取失败，请重试"); }catch(err){} return null; }})();
+if(!c) return;
 const onEl = document.getElementById("r_notify_on");
 if(onEl) c.on = !!onEl.checked;
 const hh = parseInt(((document.getElementById("r_notify_hours")||{}).value||""), 10);
