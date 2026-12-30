@@ -34,6 +34,7 @@ var personaPrompt = I.personaPrompt;
 var progress = I.progress;
 var rawDelKey = I.rawDelKey;
 var rawGetKey = I.rawGetKey;
+var backupCorrupt = I.backupCorrupt;
 var rawSetKey = I.rawSetKey;
 var readSession = I.readSession;
 var resolvePurposeCfg = I.resolvePurposeCfg;
