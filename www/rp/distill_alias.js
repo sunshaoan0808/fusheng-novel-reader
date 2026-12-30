@@ -142,7 +142,7 @@ async function judgeAmbiguous(cands, chunks, onProgress, opts){
   var results = {};
   var keys = Object.keys(cands);
   for(var i = 0; i < keys.length; i++){
-    if(opts.shouldAbort && opts.shouldAbort()) throw new Error("__aborted__");
+    if((opts.shouldAbort && opts.shouldAbort()) || (opts.abortSignal && opts.abortSignal.aborted)) throw new Error("__aborted__");
     var alias = keys[i];
     var cand = cands[alias];
     if(onProgress) onProgress(i + 1, keys.length, "裁决别名 " + alias);
@@ -151,6 +151,7 @@ async function judgeAmbiguous(cands, chunks, onProgress, opts){
         {role: "system", content: "你是别名裁决器。判断别名指代哪个人物，返回 JSON: {\"canonical\": \"正名\", \"conf\": 0-10}"},
         {role: "user", content: JSON.stringify({alias: alias, candidates: cand.targets, evidence: cand.evidence})}
       ], Object.assign({maxTokens: 600}, opts.abortSignal ? {signal: opts.abortSignal} : {}));
+      if((opts.shouldAbort && opts.shouldAbort()) || (opts.abortSignal && opts.abortSignal.aborted)) throw new Error("__aborted__");
       var m = r.content.match(/\{[^}]+\}/);
       if(m){
         var d = DISTILL_LLM.parseJsonLoose ? DISTILL_LLM.parseJsonLoose(m[0]) : JSON.parse(m[0]);
@@ -158,7 +159,7 @@ async function judgeAmbiguous(cands, chunks, onProgress, opts){
       }
     }catch(e){
       /* 用户中止 / 模型配置错误不是单条裁决失败，必须冒泡让 onStartDistill 收束 */
-      if((e && e.fatalConfig) || (opts.shouldAbort && opts.shouldAbort()) || (e && e.name === "AbortError") || /已中止/.test(String(e && e.message || ""))) throw e;
+      if((e && e.fatalConfig) || (opts.shouldAbort && opts.shouldAbort()) || (opts.abortSignal && opts.abortSignal.aborted) || /__aborted__/.test(String(e && e.message || "")) || (e && e.name === "AbortError") || /已中止/.test(String(e && e.message || ""))) throw e;
       console.warn('[fusheng]', e && e.message || e);
     }
   }

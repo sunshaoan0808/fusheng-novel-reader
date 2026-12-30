@@ -2421,8 +2421,10 @@ function importST(d){
       probability: prob,
       minMessages: e.minMessages,
       selectiveLogic: firstVal(e.selectiveLogic, ext.selectiveLogic),
-      groupWeight: firstVal(e.groupWeight, ext.group_weight),
-      prioritizeInclusion: e.prioritizeInclusion,
+      groupWeight: firstVal(e.groupWeight, ext.groupWeight, ext.group_weight),
+      /* 内部字段 > 经典字段 > 扩展；null/空串为缺失，显式 false 不可吞。 */
+      prioritizeInclusion: [e.prioritizeInclusion, e.groupOverride, ext.prioritizeInclusion, ext.groupOverride]
+        .filter(function(v){ return v != null && v !== ""; })[0],
       keyMatchPriority: e.keyMatchPriority,
       placement: pos ? pos.placement : e.placement,
       placementPosition: pos ? pos.placementPosition : e.placementPosition,
@@ -26265,6 +26267,10 @@ function buildTavernCard(c, opts){
         enabled: e.enabled !== false && e.disable !== true,
         constant: !!e.constant, case_sensitive: !!e.case_sensitive,
         insertion_order: entries.length,
+        group: Array.isArray(e.inclusionGroup) ? e.inclusionGroup.join(",") : (e.inclusionGroup || ""),
+        groupWeight: e.groupWeight == null ? 100 : +e.groupWeight,
+        prioritizeInclusion: !!e.prioritizeInclusion,
+        groupOverride: !!e.prioritizeInclusion,
         extensions: {
           probability: prob, useProbability: prob < 100,
           match_whole_words: !!e.matchWholeWords, selectiveLogic: e.selectiveLogic
@@ -28873,13 +28879,28 @@ function list(){
     return [];
   }
 }
+function readForWrite(){
+  /* 不重试为空、不用展示 list 的容错结果；文件/IDB 尚未可读同样阻止修改。 */
+  var s = localStorage.getItem(STORE);
+  if(s == null && typeof RP_STORE !== "undefined"){
+    if(typeof RP_STORE.getSyncStrict !== "function") throw new Error("角色卡库尚未就绪，请稍后重试");
+    s = RP_STORE.getSyncStrict(STORE);
+  }
+  if(s == null) return [];
+  var value = JSON.parse(s);
+  if(!Array.isArray(value)) throw new Error("角色卡库格式错误，已停止修改");
+  return value;
+}
 function save(list){
   var s = JSON.stringify(list);
-  var ok = true;
-  try { localStorage.setItem(STORE, s); } catch(e){ ok = false; typeof RP_WARN!=="undefined"&&RP_WARN.saveFail("角色卡库保存失败", e); }
-  /* P2: 大体积角色卡 IDB 双写（复制模式）；LS 失败时靠 syncBig 兜底，故仍尝试 */
+  try { localStorage.setItem(STORE, s); } catch(e){
+    typeof RP_WARN!=="undefined"&&RP_WARN.saveFail("角色卡库保存失败", e);
+    /* syncBig 的异步投递不等于确认提交；拒写时保留旧库与旧镜像。 */
+    throw new Error("角色卡库保存失败，请释放存储空间后重试");
+  }
+  /* 主存提交后仍保留大卡搬迁能力；搬迁自身负责落盘验证。 */
   try{ if(typeof RP_STORE!=="undefined"){ RP_STORE.cacheSet(STORE, s); RP_STORE.syncBig(STORE, s); } }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  return ok;
+  return true;
 }
 function find(name){
   var l = list();
@@ -28999,17 +29020,17 @@ function ensureCompat(card){
   return card;
 }
 function add(card){
-  var l = list();
+  var l = readForWrite();
   l.unshift(card);
   save(l);
   return card;
 }
 function del(id){
-  save(list().filter(function(c){ return c.id !== id; }));
+  save(readForWrite().filter(function(c){ return c.id !== id; }));
 }
 /* P1-2: 原位更新(保留顺序), 供卡片编辑页使用 */
 function update(card){
-  save(list().map(function(c){ return c.id === card.id ? card : c; }));
+  save(readForWrite().map(function(c){ return c.id === card.id ? card : c; }));
   return card;
 }
 
