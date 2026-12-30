@@ -1382,7 +1382,7 @@ function studySettleHTML(s){
     + `<div class="study-journal-n-b">${esc(next)}</div>`
     + `<div class="study-settle-acts">`
     + `<button class="btn" type="button" onclick="openStudy('journalDetail',{courseId:'${jq(cid)}'},'classroom')">查看原答与依据 ›</button>`
-    + `<button class="btn ghost" type="button" onclick="studyRouteAgree()">约明天再试一题</button>`
+    + `<button class="btn ghost" type="button" onclick="studyRouteAgree()" disabled title="明日约题尚未启用">约明天再试一题</button>`
     + `<button class="btn ghost" type="button" onclick="openStudy('journal')">稍后再定</button>`
     + `</div></div>`
     + `<details class="study-journal-all"><summary>本次产出与掌握</summary>`
@@ -1656,8 +1656,8 @@ function studyReviewCardHTML(c, ui){
         + `<button type="button" class="btn" onclick="studyLeaveReview()">收手</button></div>`;
     } else {
       h += `<div class="study-review-acts" role="group" aria-label="复习自评，调整下次间隔">`
-        + `<button type="button" class="btn study-grade ok" onclick="studyReviewGrade('remember')"><b>记得</b><span>间隔翻倍</span></button>`
-        + `<button type="button" class="btn ghost study-grade" onclick="studyReviewGrade('fuzzy')"><b>模糊</b><span>再多一天</span></button>`
+        + `<button type="button" class="btn study-grade ok" onclick="studyReviewGrade('remember')"><b>记得</b><span>进下一级（阶梯）</span></button>`
+        + `<button type="button" class="btn ghost study-grade" onclick="studyReviewGrade('fuzzy')"><b>模糊</b><span>保持原间隔</span></button>`
         + `<button type="button" class="btn danger study-grade" onclick="studyReviewGrade('forgot')"><b>忘了</b><span>重置 1 天</span></button></div>`;
     }
   }
@@ -2549,13 +2549,14 @@ window.studyTeachbackSubmit = async ()=>{
       { attemptId: __studyUI.teachAttempt, focus: __studyUI.teachFocus || "" });
   }catch(e){ r = null; }
   __studyUI.teachBusy = false;
-  if(!r || r.error){
+  if(!r || r.ok === false || r.error){
     __studyUI.teachError = (r && r.error) || "复述检查失败，请稍后重试。";
     renderStudy();
     return;
   }
   __studyUI.teachResult = r;
-  __studyUI.teachAttempt = "";
+  if(r.durableSaved === false) __studyUI.teachError = "仅本次会话保留，尚未写入本机存储，刷新后可能丢失。";
+  else __studyUI.teachAttempt = "";
   __studyUI.teachDraft = text;
   renderStudy();
 };
@@ -2573,7 +2574,7 @@ function renderStudy(){
   const __chatTop = __chatEl ? __chatEl.scrollTop : 0;
   const __chatBottom = __chatEl ? (__chatEl.scrollHeight - __chatEl.scrollTop - __chatEl.clientHeight < 48) : false;
   const L = ND_STUDY.currentLesson();
-  const ready = !!(L && L.kps && L.kps.length);
+  const ready = !!(!__studyUI.importing && L && L.kps && L.kps.length);
   const s = ready ? ND_STUDY.resume() : null;
   /* 本地口味：同修课题（课程 6 小时内重复渲染由引擎去重）。只写本机偏好。 */
   if(ready){ try{ if(typeof prefRecordStudy === "function") prefRecordStudy(L); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
@@ -2595,7 +2596,7 @@ function renderStudy(){
   const compact = ready && !__studyUI.importing;
   let html = "";
   if(__studyUI.importing){
-    html += studyBackBtn("取消导入");
+    html += `<button type="button" class="btn ghost" onclick="studyCancelImport()">取消导入</button>`;
   } else if(!ready){
     html += studyBackBtn("课程");
   } else if(compact){
@@ -3216,6 +3217,7 @@ window.studyImportStart = ()=>{
   __studyUI.importMsg = "";
   __studyUI.importMsgBad = false;
   __studyUI.importBusy = false;
+  window.__backAction = ()=>{ window.studyCancelImport(); return true; };
   renderStudy();
 };
 window.studyImportCancel = ()=>{
@@ -3223,7 +3225,7 @@ window.studyImportCancel = ()=>{
   studyImportResetEpub();
   __studyUI.importing = false;
   __studyUI.importMsg = "";
-  renderStudy();
+  window.studyCancelImport();
 };
 window.studyImportPickChapter = (v)=>{
   const book = __studyUI.importBook;
