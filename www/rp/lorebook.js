@@ -833,8 +833,10 @@ function importST(d){
       probability: prob,
       minMessages: e.minMessages,
       selectiveLogic: firstVal(e.selectiveLogic, ext.selectiveLogic),
-      groupWeight: firstVal(e.groupWeight, ext.group_weight),
-      prioritizeInclusion: e.prioritizeInclusion,
+      groupWeight: firstVal(e.groupWeight, ext.groupWeight, ext.group_weight),
+      /* 内部字段 > 经典字段 > 扩展；null/空串为缺失，显式 false 不可吞。 */
+      prioritizeInclusion: [e.prioritizeInclusion, e.groupOverride, ext.prioritizeInclusion, ext.groupOverride]
+        .filter(function(v){ return v != null && v !== ""; })[0],
       keyMatchPriority: e.keyMatchPriority,
       placement: pos ? pos.placement : e.placement,
       placementPosition: pos ? pos.placementPosition : e.placementPosition,

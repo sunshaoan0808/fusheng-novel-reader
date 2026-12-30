@@ -87,5 +87,20 @@ const asrc = __appSource(WWW);
 t("导出 ST 世界书 button", asrc.indexOf("exportStLore(") >= 0);
 t("window.exportStLore", asrc.indexOf("window.exportStLore") >= 0);
 
+run('Math.random = ()=>0.93');
+const group=[{id:'1',content:'a',key:['cat'],inclusionGroup:['G'],groupWeight:7,prioritizeInclusion:true},
+  {id:'2',content:'b',key:['cat'],inclusionGroup:['G'],groupWeight:7,prioritizeInclusion:true}];
+const L=ctx.RP_LOREBOOK;
+const gback=L.importST(L.exportST(group));
+t('优先组往返开关及权重',gback.every(e=>e.prioritizeInclusion===true && e.groupWeight===7));
+t('优先组固定随机赢家不变',L.match(group,'cat',5)[0].content==='a' && L.match(gback,'cat',5)[0].content==='a');
+for(const [label,entry,want] of [
+  ['内部false覆盖经典true',{prioritizeInclusion:false,groupOverride:true},false],
+  ['内部null回退经典true',{prioritizeInclusion:null,groupOverride:true},true],
+  ['经典false覆盖扩展true',{groupOverride:false,extensions:{groupOverride:true}},false],
+  ['扩展经典true',{extensions:{groupOverride:true}},true],
+  ['扩展内部true',{extensions:{prioritizeInclusion:true}},true]
+]) t(label,L.importST({entries:[Object.assign({content:'x',group:'G'},entry)]})[0].prioritizeInclusion===want);
+
 console.log(`\nstlorebook_export: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);
