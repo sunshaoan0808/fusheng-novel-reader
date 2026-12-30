@@ -294,7 +294,7 @@ function save(s, expectedRevision, opts){
   var w;
   if(!disk.ok){
     w = disk;
-  }else if(retry ? draftBases[key] !== disk.raw : (!opts.force && expected && storedRev !== expected)){
+  }else if(!opts.force && (retry ? draftBases[key] !== disk.raw : (expected && storedRev !== expected))){
     w = {
       ok: false, durableSaved: false, storageMode: disk.storageMode,
       revision: storedRev, conflict: true,
