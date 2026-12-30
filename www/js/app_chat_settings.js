@@ -1891,8 +1891,9 @@ function hbDeliver(target, r){
     var __sameChat = (typeof chatHistKey === "function" && chatHistKey() === target.key);
     if(__sameChat && ((typeof STREAMING !== "undefined" && STREAMING)
       || (typeof document !== "undefined" && document.getElementById && document.getElementById("live")))) return false;
-    var h = getHistSafe(target.key);
-    if(!Array.isArray(h)) h = [];
+    /* 投递会整段写回，不能把读取失败当成空会话。 */
+    var h = getHist(target.key);
+    if(!Array.isArray(h)) return false;
     var text = String(r.message).slice(0, 300);
     var rid = String(r.reminderId || "");
     /* 已存但上次 ack 失败的场景：消息里有 hbReminderId，补 ack 后直接返回，不重发。 */
