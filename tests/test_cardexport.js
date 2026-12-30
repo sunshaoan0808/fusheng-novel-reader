@@ -183,5 +183,26 @@ const bm2 = X.buildTavernCard(cm, {includeSoulMemory: true});
 t("F-E2 opt-in keeps memory", !!bm2.data.extensions.soul.memory && !!bm2.data.extensions.soul.trajectory);
 t("F-E2 opt-in still strips llm", !bm2.data.extensions.llm);
 
+// 使用真实解析器及匹配器验证互斥语义，而不只数条目。
+vm.runInContext(fs.readFileSync(WWW+'/rp/lorebook.js','utf8'),ctx);
+vm.runInContext(fs.readFileSync(WWW+'/rp/cardimport.js','utf8'),ctx);
+const L=ctx.RP_LOREBOOK, I=ctx.RP_CARDIMPORT;
+const grouped=I.normalizeTavern({name:'groups',character_book:{entries:[
+  {content:'a',keys:['cat'],groupWeight:7,prioritizeInclusion:true,extensions:{group:'G'}},
+  {content:'b',keys:['cat'],groupWeight:3,prioritizeInclusion:true,extensions:{group:'G'}}
+]}});
+for(const mode of ['same','different','ungrouped']){
+  const input=JSON.parse(JSON.stringify(grouped));
+  if(mode==='different') input.worldbook[1].inclusionGroup=['H'];
+  if(mode==='ungrouped') input.worldbook.push({content:'free',key:['cat'],inclusionGroup:[]});
+  const before=L.match(input.worldbook,'cat',5);
+  const after=I.normalizeTavern(X.buildTavernCard(input).data);
+  const hits=L.match(after.worldbook,'cat',5);
+  const expected=mode==='same'?1:2;
+  t('卡世界书 '+mode+' 往返前真实命中',before.length===expected);
+  t('卡世界书 '+mode+' 往返后真实命中',hits.length===expected);
+  t('卡世界书 '+mode+' 权重和选择方式',after.worldbook[0].groupWeight===7 && after.worldbook[0].prioritizeInclusion===true);
+}
+
 console.log(`\ncardexport: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);
