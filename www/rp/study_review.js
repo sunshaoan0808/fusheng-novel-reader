@@ -401,6 +401,7 @@ function sampleVerify(lessonId, opts){
     });
   });
   var w = save(s);
+  if(!w.ok) return w;
   return {
     ok: true, deckId: L.id, sampled: sample.length, okCount: sample.length - bad, bad: bad,
     items: items, at: now, durableSaved: w.durableSaved,
@@ -1173,7 +1174,8 @@ function gradeReview(lessonId, reviewId, grade, now, opts){
   if(card.kpId && !ks){ ks = { state: "new", hints: 0, attempts: 0, explained: false, verified: false }; s.kps[card.kpId] = ks; }
   /* 自评只改排期：不升级掌握，也不把客观证据抹掉。 */
   s.lastReviewAt = now;
-  var gsave = dup ? { durableSaved: durableSavedForKey(progressKey(lessonId)) } : save(s);
+  var gsave = dup ? { ok: true, durableSaved: durableSavedForKey(progressKey(lessonId)) } : save(s);
+  if(!gsave.ok) return gsave;
   var out = {
     ok: true,
     lessonId: lessonId,
@@ -1357,6 +1359,7 @@ function answerReviewCardInner(lessonId, reviewId, text, now, opts){
       { attemptId: attemptId, graduate: { evidence: ev, mastery: masteryNow } });
     cur.lastReviewAt = now;
     var w = save(cur);
+    if(!w.ok) return w;
     return {
       ok: true, verdict: verdict, correct: verdict === "correct",
       graduated: liveCard.status === "graduated",
@@ -1610,6 +1613,7 @@ function submitTeachback(lessonId, text, now, opts){
   pushMessage(s, { role: "aid", aidType: "teachback", text: "费曼复述：" + answer.slice(0, 120),
     kpId: t.kp.id, stepId: t.step.id, phase: "teachback", at: now, evidenceId: ev.id });
   var pre = save(s);
+  if(!pre.ok) return Promise.resolve(pre);
   var cfg = null;
   try{ cfg = resolvePurposeCfg("studyTeach"); }catch(e){ cfg = null; }
   if(!cfg || !cfg.model){
@@ -1618,6 +1622,7 @@ function submitTeachback(lessonId, text, now, opts){
     ev.judgements.push(judgementOf("unjudged", "none", false, false,
       teachbackFeedback("unjudged", ev.missingCriteria, true), "", now, attemptId, "no-model"));
     var w = save(s);
+    if(!w.ok) return Promise.resolve(w);
     return Promise.resolve({
       ok: true, verdict: "unjudged", pendingJudge: true, judgeSource: "none",
       missing: ev.missingCriteria.slice(), feedback: teachbackFeedback("unjudged", ev.missingCriteria, true),
@@ -1649,6 +1654,7 @@ function submitTeachback(lessonId, text, now, opts){
     live.judgements.push(judgementOf(verdict, live.judgeSource, true, !parsed,
       parsed ? parsed.feedback : "", "", now, attemptId, parsed ? "" : "parse"));
     var w2 = save(cur);
+    if(!w2.ok) return w2;
     return {
       ok: true, verdict: verdict, pendingJudge: verdict === "unjudged", judgeSource: live.judgeSource,
       missing: missing, feedback: parsed ? (parsed.feedback || teachbackFeedback(verdict, missing, false))
@@ -1935,16 +1941,18 @@ function submitWrongRetry(lessonId, retryId, text, now, opts){
     if(live.answers.length > 10) live.answers = live.answers.slice(-10);
     var entryNow = null;
     var w = save(cur);
+    if(!w.ok) return w;
     try{ entryNow = wrongEntryById(retry.entryId, now); }catch(e){ entryNow = null; }
     if(entryNow && entryNow.resolved && !live.resolved){
       live.resolved = true;
       w = save(cur);
+      if(!w.ok) return w;
     }
     var outFb;
     if(verdict === "correct") outFb = "✔ 这次换例接住了。" + (entryNow && entryNow.resolved ? "这条错题已归档：两次不同日独立答对。" : "还要再隔一天换例验一次，才算归档。");
     else if(verdict === "partial") outFb = "◐ 方向对，还差关键的缺口；看看上次错因再试。";
-    else if(verdict === "wrong") outFb = "✘ 这次还没接住。原答已保存，换个例子再练。";
-    else outFb = "判分暂时不可用，原答已保存为待验证；这次不判错、不归档。";
+    else if(verdict === "wrong") outFb = "✘ 这次还没接住。请换个例子再练。";
+    else outFb = "判分暂时不可用，原答待验证；这次不判错、不归档。";
     return { ok: verdict === "correct", verdict: verdict, pendingJudge: verdict === "unjudged",
       judgeSource: judgeSource, feedback: fb || outFb, entry: entryNow,
       resolved: !!(entryNow && entryNow.resolved), evidenceId: ev.id,
