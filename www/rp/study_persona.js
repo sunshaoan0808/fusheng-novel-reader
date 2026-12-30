@@ -382,7 +382,6 @@ function crewMembers(s){
 /* 编组写进当前课进度（s.crew），续课/重学保留；没有任何可用角色时清空为「只有主讲」。 */
 function setCrew(input, now){
   var s = load();
-  if(!s) s = resume(now);
   if(!s) return { ok: false, error: "这门课还没有开始，先开课再编组。" };
   input = input || {};
   var crew = {}, rejected = [];
@@ -395,9 +394,9 @@ function setCrew(input, now){
   });
   var has = Object.keys(crew).length > 0;
   s.crew = has ? crew : null;
-  save(s);
+  var w = save(s);
   return {
-    ok: true,
+    ok: w.ok, durableSaved: w.durableSaved, conflict: !!w.conflict, error: w.error || null,
     crew: crewOf(s),
     stored: has,
     rejected: rejected,

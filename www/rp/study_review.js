@@ -772,7 +772,7 @@ function dueReviews(now, s){
   now = now || Date.now();
   s = s || load();
   if(!s) return [];
-  return s.reviews.filter(function(r){ return r.status === "pending" && r.due <= now; });
+  return s.reviews.filter(function(r){ return r.status === "pending" && !r.suspended && r.due <= now; });
 }
 
 function reviewCount(now, s){ return dueReviews(now, s).length; }
@@ -781,7 +781,7 @@ function nextReview(now, s){
   now = now || Date.now();
   s = s || load();
   if(!s) return null;
-  var pend = s.reviews.filter(function(r){ return r.status === "pending"; })
+  var pend = s.reviews.filter(function(r){ return r.status === "pending" && !r.suspended; })
     .sort(function(a, b){ return a.due - b.due; });
   return pend.length ? clone(pend[0]) : null;
 }

@@ -341,7 +341,8 @@ function start(now, lessonId, opts){
   s.previousRunId = prev ? String(prev.lessonRunId || "") : "";
   var first = runKpsOf(s)[0] || L.kps[0];
   if(first && s.kps[first.id]) s.kps[first.id].state = "asking";
-  save(s, null, { force: true });
+  var initialWrite = save(s, null, { force: true });
+  s.ok = initialWrite.ok; s.durableSaved = initialWrite.durableSaved; s.error = initialWrite.error || null;
   return s;
 }
 function startLesson(id, now, opts){
@@ -398,7 +399,7 @@ function pause(now, lessonId){
   };
   var w = save(s);
   return {
-    ok: true, durableSaved: w.durableSaved, storageMode: w.storageMode,
+    ok: w.ok, conflict: !!w.conflict, error: w.error || null, durableSaved: w.durableSaved, storageMode: w.storageMode,
     runStatus: "paused", pausePoint: clone(s.pausePoint),
     activeDurationMs: s.activeDurationMs, state: s
   };
@@ -412,7 +413,7 @@ function unpause(now, lessonId){
   if(!runDone(s)) s.runStatus = "active";
   s.activeSince = now;
   var w = save(s);
-  return { ok: true, durableSaved: w.durableSaved, runStatus: s.runStatus, state: s };
+  return { ok: w.ok, conflict: !!w.conflict, error: w.error || null, durableSaved: w.durableSaved, runStatus: s.runStatus, state: s };
 }
 function setRunScope(lessonId, ids, now){
   now = now == null ? Date.now() : now;
@@ -433,7 +434,7 @@ function setRunScope(lessonId, ids, now){
   touchActive(s, now);
   var w = save(s);
   var p = progress(s);
-  return { ok: true, selectedKpIds: (s.selectedKpIds || []).slice(), scopeKps: runKpsOf(s).length,
+  return { ok: w.ok, conflict: !!w.conflict, error: w.error || null, selectedKpIds: (s.selectedKpIds || []).slice(), scopeKps: runKpsOf(s).length,
     done: p.done, total: p.total, durableSaved: w.durableSaved, state: s };
 }
 function messagesOf(lessonId){
@@ -497,9 +498,10 @@ function reset(){
   var s = L.kps && L.kps.length ? newSession(Date.now(), L.id) : null;
   if(s && crew) s.crew = crew;
   if(s && prev) s.previousRunId = String(prev.lessonRunId || "");
-  if(s) save(s, null, { force: true });
+  var resetWrite = s ? save(s, null, { force: true }) : { ok: true };
+  if(s){ s.ok = resetWrite.ok; s.durableSaved = resetWrite.durableSaved; s.error = resetWrite.error || null; }
   setLastMaintenance({
-    action: "reset", ok: !!(archived && archived.ok && del && del.ok),
+    action: "reset", ok: !!(resetWrite.ok && archived && archived.ok && del && del.ok),
     archived: !!(archived && archived.ok), archiveKey: archived && archived.archiveKey || "",
     deleted: !!(del && del.ok), error: (del && del.error) || (archived && archived.error) || null, at: Date.now()
   });
@@ -636,7 +638,7 @@ function lessons(now){ return (lessonList() || []).map(function(L){ return lesso
 function kpStateOf(s, kpId, now){
   if(!s) return "new";
   now = now || Date.now();
-  var due = s.reviews.some(function(r){ return r.kpId === kpId && r.status === "pending" && r.due <= now; });
+  var due = s.reviews.some(function(r){ return r.kpId === kpId && r.status === "pending" && !r.suspended && r.due <= now; });
   if(due) return "review";
   var k = s.kps[kpId];
   return (k && k.state) || "new";
@@ -1209,7 +1211,7 @@ function masteryStateOf(s, L, kpId, now){
   });
   if(mastered) return "mastered";
   if(classroom.length) return "classroom";
-  var due = (s.reviews || []).some(function(r){ return r && r.kpId === kpId && r.status === "pending" && r.due <= (now || Date.now()); });
+  var due = (s.reviews || []).some(function(r){ return r && r.kpId === kpId && r.status === "pending" && !r.suspended && r.due <= (now || Date.now()); });
   if(due) return "review";
   if(x.state === "derived") return (x.explained || (parseInt(x.hints, 10) || 0) > 0) ? "taught" : "historical";
   return x.state || "new";
