@@ -1049,6 +1049,18 @@ function list(){
     return [];
   }
 }
+function readForWrite(){
+  /* 不重试为空、不用展示 list 的容错结果；文件/IDB 尚未可读同样阻止修改。 */
+  var s = localStorage.getItem(STORE);
+  if(s == null && typeof RP_STORE !== "undefined"){
+    if(typeof RP_STORE.getSyncStrict !== "function") throw new Error("角色卡库尚未就绪，请稍后重试");
+    s = RP_STORE.getSyncStrict(STORE);
+  }
+  if(s == null) return [];
+  var value = JSON.parse(s);
+  if(!Array.isArray(value)) throw new Error("角色卡库格式错误，已停止修改");
+  return value;
+}
 function save(list){
   var s = JSON.stringify(list);
   var ok = true;
@@ -1175,17 +1187,17 @@ function ensureCompat(card){
   return card;
 }
 function add(card){
-  var l = list();
+  var l = readForWrite();
   l.unshift(card);
   save(l);
   return card;
 }
 function del(id){
-  save(list().filter(function(c){ return c.id !== id; }));
+  save(readForWrite().filter(function(c){ return c.id !== id; }));
 }
 /* P1-2: 原位更新(保留顺序), 供卡片编辑页使用 */
 function update(card){
-  save(list().map(function(c){ return c.id === card.id ? card : c; }));
+  save(readForWrite().map(function(c){ return c.id === card.id ? card : c; }));
   return card;
 }
 

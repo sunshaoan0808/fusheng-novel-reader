@@ -69,5 +69,32 @@ X.del(n.id);
 t("del后空", X.list().length === 0);
 t("findById无", X.findById("nope") === null);
 
+// 修改必须区分未知库与真正空库；展示空态不能成为写入基线。
+const key = 'nd_imported_cards';
+const originalGet = ls.getItem;
+function throws(fn){ try{ fn(); return false; }catch(e){ return true; } }
+for(const mode of ['read', 'retry', 'root', 'json']){
+  const raw = mode === 'root' ? '{}' : mode === 'json' ? '{' : '[{"id":1,"name":"A"}]';
+  ls.setItem(key, raw);
+  let reads = 0, mirrors = 0;
+  ctx.RP_STORE = {cacheSet(){ mirrors++; }, syncBig(){}, getSyncStrict(){ throw Error('mirror read'); }};
+  ls.getItem = k => {
+    if(k === key && (mode === 'read' || (mode === 'retry' && ++reads === 1))) throw Error('read');
+    return originalGet(k);
+  };
+  t(mode+' add拒绝未知库', throws(()=>X.add({id:2,name:'B'})));
+  reads = 0;
+  t(mode+' del拒绝未知库', throws(()=>X.del(1)));
+  reads = 0;
+  t(mode+' update拒绝未知库', throws(()=>X.update({id:1,name:'B'})));
+  t(mode+' 原串保留', originalGet(key) === raw);
+  t(mode+' 无镜像写入', mirrors === 0);
+  ls.getItem = originalGet;
+}
+ls.removeItem(key);
+delete ctx.RP_STORE;
+t('确认无键允许首次导入', X.add({id:3,name:'first'}).id === 3 && X.list().length === 1);
+ls.removeItem(key);
+
 console.log(`cardimport: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);
