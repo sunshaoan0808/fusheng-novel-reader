@@ -1557,8 +1557,18 @@ window.travDelSession = async (id)=>{
   const t = RP_TRAVERSE.get(id);
   if(!t) return;
   if(!(await uiConfirm("删除穿越", "删除这次穿越？对话记录与剧情进度将一并清除，无法恢复。", "删除"))) return;
-  const pid = t.plotrunId || null;
-  RP_TRAVERSE.del(id);
+  const warnCleanup = (msg, e)=>{
+    if(typeof RP_WARN !== "undefined") RP_WARN.saveFail(msg, e);
+    else if(typeof window.rpToast === "function") window.rpToast(msg);
+  };
+  let deleted;
+  try{ deleted = RP_TRAVERSE.del(id); }
+  catch(e){
+    warnCleanup("穿越删除未完成，已保留对话与剧情进度", e);
+    showTraverse();
+    return;
+  }
+  const pid = deleted.plotrunId;
   try{ localStorage.removeItem("nd_travws_" + id); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   try{ localStorage.removeItem("nd_travchat_" + id); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   try{
@@ -1568,8 +1578,9 @@ window.travDelSession = async (id)=>{
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   if(pid && typeof RP_PLOTRUN !== "undefined"){
-    const shared = RP_TRAVERSE.recent().some(x=>x && x.plotrunId === pid);
-    if(!shared) RP_PLOTRUN.reset(pid);
+    try{
+      if(!RP_TRAVERSE.hasOtherPlotrunReference(pid, id)) RP_PLOTRUN.reset(pid);
+    }catch(e){ warnCleanup("剧情清理未完成，无法确认共享进度", e); }
   }
   showTraverse();
 };
