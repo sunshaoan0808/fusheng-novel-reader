@@ -27,7 +27,8 @@ function load(opts) {
     localStorage: store };
   if (opts.withHbDeliver) {
     ctx.hist = opts.hist || [];
-    ctx.getHistSafe = () => ctx.hist.slice();
+    ctx.getHist = () => ctx.hist.slice();
+    ctx.getHistSafe = ctx.getHist;
     ctx.saveHist = opts.saveHist || ((k, h) => { ctx.hist = h; return { ok: true, durableSaved: true }; });
     ctx.chatHistKey = () => "orig";
     ctx.renderChat = () => {};

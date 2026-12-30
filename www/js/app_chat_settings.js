@@ -1731,17 +1731,26 @@ window.scrollTo(0,0);
  * __onAppResumed，或冷启动）且距上次聊天超过 X 小时，发一条本地通知。
  * 真发动作走原生 JsBridge.notifyLocal；浏览器预览时无桥接，不真发。 */
 const NOTIFY_KEY = "nd_notify_cfg";
-const getNotifyCfg = ()=>{
+const parseNotifyCfg = (raw)=>{
 const base = {on:false, hours:6, template:"{{npc_name}}：你回来了，{{username}}！", lastFired:0};
-let raw = null;
-try{ raw = JSON.parse(localStorage.getItem(NOTIFY_KEY)||"null"); }catch(e){ raw = null; }
-if(!raw || typeof raw !== "object" || Array.isArray(raw)) return base;
-const c = Object.assign(base, raw);
+if(raw === null) return base;
+const parsed = JSON.parse(raw);
+if(!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("Invalid notification settings");
+if(Object.prototype.hasOwnProperty.call(parsed, "lastFired") &&
+   (!Number.isFinite(parsed.lastFired) || parsed.lastFired < 0)) throw new Error("Invalid notification cooldown");
+const c = Object.assign({}, base, parsed);
 if(typeof c.on !== "boolean") c.on = !!c.on;
 if(!(typeof c.hours === "number" && isFinite(c.hours) && c.hours >= 1)) c.hours = 6;
 if(typeof c.template !== "string") c.template = base.template;
-if(!(typeof c.lastFired === "number" && isFinite(c.lastFired))) c.lastFired = 0;
 return c;
+};
+const readNotifyCfgStrict = ()=>{
+const raw = localStorage.getItem(NOTIFY_KEY);
+return {raw, cfg: parseNotifyCfg(raw)};
+};
+const getNotifyCfg = ()=>{
+try{ return readNotifyCfgStrict().cfg; }
+catch(e){ return parseNotifyCfg(null); }
 };
 /* P2-14: 写入失败不能让"保存设置"流程抛异常跑到一半（配额满很常见） */
 const saveNotifyCfg = (c)=>{ try{ localStorage.setItem(NOTIFY_KEY, JSON.stringify(c)); return true; }
@@ -1822,25 +1831,40 @@ return (p && p.name) || "";
 }
 window.maybeRecallNotify = ()=>{
 try{
-const cfg = getNotifyCfg();
-if(!cfg.on) return false;
+const raw = localStorage.getItem(NOTIFY_KEY);
+const cfg = parseNotifyCfg(raw);
+if(!cfg || !cfg.on) return false;
 const bridge = (typeof window!=="undefined") ? window.Android : null;
-if(!bridge || typeof bridge.notifyLocal!=="function") return false; /* 浏览器预览不真发 */
 const last = lastChatInfo();
 if(!last) return false;
 const now = Date.now(), gap = Math.max(1, cfg.hours||6) * 3600 * 1000;
 if(now - last.ts < gap) return false;
 if(now - (cfg.lastFired||0) < gap) return false; /* 同一窗口只发一次 */
 const text = renderNotifyText(cfg.template, last.name, usernameOf());
-bridge.notifyLocal(String(last.name||"TA"), text);
-cfg.lastFired = now; saveNotifyCfg(cfg);
+/* 冷却落盘后才调用桥，避免桥同步重入时再次发送。 */
+cfg.lastFired = now;
+const reserved = JSON.stringify(cfg);
+if(!saveNotifyCfg(cfg)) return false;
+try{ bridge.notifyLocal(String(last.name||"TA"), text); }
+catch(e){
+  /* 只撤销本次占位；若桥调用期间配置有更新（或回读失败），不写旧值。 */
+  try{ if(localStorage.getItem(NOTIFY_KEY) === reserved) localStorage.setItem(NOTIFY_KEY, raw); }
+  catch(err){ console.warn('[fusheng]', err && err.message || err); }
+  return false;
+}
 return true;
 }catch(e){ return false; }
 };
 /* 原生 onResume 回调入口 */
 window.__onAppResumed = ()=>{ maybeRecallNotify(); };
 window.saveNotifyUI = ()=>{
-const c = getNotifyCfg();
+const c = (()=>{
+  let raw;
+  try{ raw = localStorage.getItem(NOTIFY_KEY); }
+  catch(e){ try{ rpToastOnce("通知设置读取失败，请重试"); }catch(err){} return null; }
+  try{ return parseNotifyCfg(raw); }catch(e){ return parseNotifyCfg(null); }
+})();
+if(!c) return;
 const onEl = document.getElementById("r_notify_on");
 if(onEl) c.on = !!onEl.checked;
 const hh = parseInt(((document.getElementById("r_notify_hours")||{}).value||""), 10);
@@ -1891,8 +1915,9 @@ function hbDeliver(target, r){
     var __sameChat = (typeof chatHistKey === "function" && chatHistKey() === target.key);
     if(__sameChat && ((typeof STREAMING !== "undefined" && STREAMING)
       || (typeof document !== "undefined" && document.getElementById && document.getElementById("live")))) return false;
-    var h = getHistSafe(target.key);
-    if(!Array.isArray(h)) h = [];
+    /* 投递会整段写回，不能把读取失败当成空会话。 */
+    var h = getHist(target.key);
+    if(!Array.isArray(h)) return false;
     var text = String(r.message).slice(0, 300);
     var rid = String(r.reminderId || "");
     /* 已存但上次 ack 失败的场景：消息里有 hbReminderId，补 ack 后直接返回，不重发。 */

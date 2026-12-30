@@ -321,7 +321,7 @@ test("心跳投递 hbDeliver 与流式互斥：当前会话流式中拒绝写入
   let streaming = true;
   const ctx = {
     console, JSON, Math, Date, Promise, setTimeout: ()=>0, clearTimeout(){},
-    localStorage: store, getHistSafe: k => clone(hist[k] || []),
+    localStorage: store, getHist: k => clone(hist[k] || []),
     saveHist: (k, h) => { hist[k] = clone(h); },
     chatHistKey: () => currentKey,
     renderChat: ()=>{}, rpToast: ()=>{},

@@ -190,6 +190,58 @@ const li = vm.runInContext("lastChatInfo()", ctx);
 t("24 lastChatInfo取最新聊天", li && li.name==="林黛玉" && li.key===HKEY);
 // Java 代码审查级验证
 const javaSrc = fs.readFileSync("android/src/com/ling/novelreader/MainActivity.java","utf8");
+{
+  const key = "nd_notify_cfg", group = "nd_group_r1_林黛玉_贾宝玉", gap = 6 * 3600e3;
+  const previous = [store[key], store[HKEY], store[group], store.nd_lastchat_idx];
+  delete store[group];
+  delete store.nd_lastchat_idx;
+  const earlier = JSON.stringify({on:true, hours:6, lastFired:0});
+  const recall = () => vm.runInContext("maybeRecallNotify()", ctx);
+  const setItem = localStorage.setItem, android = ctx.Android;
+  const calls = [];
+  const wasDate = ctx.Date;
+  let now = NOW;
+  ctx.Date = class extends Date { static now(){ return now; } };
+  store[HKEY] = JSON.stringify([mk("user", "旧聊天", {ts: NOW - gap * 2})]);
+  store[key] = earlier;
+  ctx.Android = {notifyLocal(){ calls.push("bridge"); }};
+  localStorage.setItem = (k, v) => {
+    if(k === key) throw new Error("cooldown write denied");
+    return setItem(k, v);
+  };
+  const rejected = [recall(), recall()];
+  t("24 拒写冷却不调用桥、不报成功", rejected.every(r => r === false) && calls.length === 0 && store[key] === earlier);
+  localStorage.setItem = setItem;
+  calls.length = 0;
+  let nested;
+  ctx.Android.notifyLocal = () => { calls.push("bridge"); if(calls.length === 1) nested = recall(); };
+  t("24 恢复写入时先占窗口，桥同步重入不重复", recall() === true && nested === false && calls.length === 1);
+  t("24 恢复后窗口内不会再次发", recall() === false && calls.length === 1);
+  now += gap;
+  t("24 冷却到期可再次触发", recall() === true && calls.length === 2);
+
+  store[key] = earlier;
+  ctx.Android.notifyLocal = () => { throw new Error("bridge failed"); };
+  const failed = recall();
+  const afterThrow = JSON.parse(store[key]);
+  ctx.Android.notifyLocal = () => { calls.push("bridge"); };
+  t("24 桥异常撤销占位且允许重试", failed === false && afterThrow.lastFired === 0 && recall() === true);
+
+  store[key] = earlier;
+  let updated;
+  ctx.Android.notifyLocal = () => {
+    const c = JSON.parse(store[key]);
+    c.template = "桥重入期间的新设置";
+    updated = JSON.stringify(c);
+    store[key] = updated;
+    throw new Error("bridge failed after config update");
+  };
+  t("24 桥异常不覆盖重入期间更新的配置", recall() === false && store[key] === updated && JSON.parse(store[key]).lastFired === now);
+  ctx.Android = android;
+  if(wasDate === undefined) delete ctx.Date; else ctx.Date = wasDate;
+  [store[key], store[HKEY], store[group], store.nd_lastchat_idx] = previous;
+}
+
 t("24 Java有notifyLocal桥", javaSrc.indexOf("public void notifyLocal")>=0);
 t("24 Java建recall通知渠道", javaSrc.indexOf('"recall"')>=0 && javaSrc.indexOf("NotificationChannel")>=0);
 t("24 Java onResume调__onAppResumed", javaSrc.indexOf("__onAppResumed")>=0);

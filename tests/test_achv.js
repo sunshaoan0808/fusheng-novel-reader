@@ -3,9 +3,19 @@ const WWW = fs.existsSync("assets/www") ? "assets/www" : "www";
 const { APP_FILES: __APP_FILES, appSource: __appSource } = require("./lib_appsrc.js"); /* v41: app.js 拆分后按加载顺序取全部分段 */
 // P1-6: 轻量本地成就
 const store = {};
+let denyRead = false, denyWrite = false, writes = 0;
 const localStorage = {
-getItem: k => (k in store ? store[k] : null),
-setItem: (k, v) => { store[k] = String(v); },
+getItem: k => {
+  if(k === "nd_achv" && denyRead){ denyRead = false; throw new Error("read denied"); }
+  return k in store ? store[k] : null;
+},
+setItem: (k, v) => {
+  if(k === "nd_achv"){
+    writes++;
+    if(denyWrite) throw new Error("write denied");
+  }
+  store[k] = String(v);
+},
 removeItem: k => { delete store[k]; },
 };
 let pass = 0, fail = 0;
@@ -101,6 +111,41 @@ t("成就页有标题", els["title"].textContent === "成就");
 t("成就页有计数", els["sub"].textContent.indexOf("1/"+defsLen) >= 0);
 t("成就页列出全部", (html.match(/class="card/g) || []).length === defsLen);
 t("未解锁标未解锁", html.indexOf("未解锁") >= 0);
+
+const toasts = [];
+ctx.achvToast = id => toasts.push(id);
+const original = '{"first_chat":1}';
+for(const [name, raw, readError] of [
+  ["读异常", original, true], ["坏 JSON", "{", false], ["数组", "[]", false],
+  ["null", "null", false], ["非对象", "4", false], ["坏时间戳", '{"first_chat":"1"}', false]
+]){
+  store.nd_achv = raw;
+  denyRead = readError;
+  const before = writes;
+  toasts.length = 0;
+  E2("achvUnlock('pin_1')");
+  t(name + "不写回且不弹解锁提示", writes === before && store.nd_achv === raw && toasts.length === 0);
+}
+store.nd_achv = original;
+toasts.length = 0;
+E2("achvUnlock('pin_1')");
+const recovered = JSON.parse(store.nd_achv);
+t("恢复后保留旧时间戳并新增解锁", recovered.first_chat === 1 && recovered.pin_1 > 0 && toasts.join() === "pin_1");
+
+store.nd_achv = original;
+toasts.length = 0;
+denyWrite = true;
+const rejected = E2("[RP_ACHV.unlock('pin_1'), RP_ACHV.unlock('pin_1')]");
+E2("achvUnlock('pin_1'); achvUnlock('pin_1')");
+t("拒写两次均返回 false", rejected.every(result => result === false));
+t("拒写不弹提示且原串不变", toasts.length === 0 && store.nd_achv === original);
+denyWrite = false;
+toasts.length = 0;
+E2("achvUnlock('pin_1'); achvUnlock('pin_1')");
+const reloaded = {localStorage, console};
+vm.createContext(reloaded);
+vm.runInContext(fs.readFileSync(WWW + "/rp/achieve.js", "utf8"), reloaded);
+t("恢复后只提示一次，重启仍已解锁", toasts.join() === "pin_1" && vm.runInContext("RP_ACHV.has('pin_1')", reloaded));
 
 console.log(`achv: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);
