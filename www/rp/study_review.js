@@ -1407,6 +1407,7 @@ function answerManualCard(L, s, card, answer, attemptId, now, opts){
     cur.evidence.push(ev);
     if(verdict !== "unjudged") applyReviewSchedule(live, verdict, now, { attemptId: attemptId });
     var w = save(cur);
+    if(!w.ok) return w;
     return {
       ok: true, verdict: verdict, correct: verdict === "correct", pendingJudge: verdict === "unjudged",
       feedback: reviewCardFeedback(verdict, fb), card: clone(live), evidenceId: ev.id,
