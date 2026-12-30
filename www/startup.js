@@ -36384,7 +36384,10 @@ function loadStrict(){
 function load(){
   try{ return loadStrict(); }catch(e){ return {}; }
 }
-function save(m){ try{ localStorage.setItem(STORE, JSON.stringify(m)); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
+function save(m){
+  try{ localStorage.setItem(STORE, JSON.stringify(m)); return true; }
+  catch(e){ console.warn('[fusheng]', e && e.message || e); return false; }
+}
 function defOf(id){
   for(var i = 0; i < DEFS.length; i++) if(DEFS[i].id === id) return DEFS[i];
   return null;
@@ -36396,8 +36399,7 @@ function unlock(id){
   catch(e){ console.warn('[fusheng]', e && e.message || e); return false; }
   if(m[id]) return false;
   m[id] = Date.now();
-  save(m);
-  return true;
+  return save(m);
 }
 function has(id){ return !!load()[id]; }
 function list(){
