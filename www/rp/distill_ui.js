@@ -2280,7 +2280,7 @@ async function onStartDistill(){
   }
   run.saveCkpt = function(force){ saveCkpt(force); };
   function abortGuard(){
-    if(run.aborted) throw new Error("__aborted__");
+    if(run.aborted || RUNS[run.pkgId] !== run) throw new Error("__aborted__");
   }
 
   try{
@@ -2292,9 +2292,11 @@ async function onStartDistill(){
       var ar = DISTILL_ALIAS.booknlpCluster(run.chunks, chars, {}, []);
       aliasMap = Object.assign({}, ar.direct);
       if(Object.keys(ar.cands).length){
-        var judged = await DISTILL_ALIAS.judgeAmbiguous(ar.cands, run.chunks, function(d, t, m){ prog(m, 10 + d / t * 10); }, {shouldAbort: function(){ return !!run.aborted; }, abortSignal: run.ac ? {signal: run.ac.signal} : undefined});
+        var judged = await DISTILL_ALIAS.judgeAmbiguous(ar.cands, run.chunks, function(d, t, m){ prog(m, 10 + d / t * 10); }, {shouldAbort: function(){ return !!run.aborted || RUNS[run.pkgId] !== run; }, abortSignal: (run.ac || {}).signal});
+        abortGuard();
         Object.assign(aliasMap, judged);
       }
+      abortGuard();
       checkpoint.aliasMap = aliasMap;
       saveCkpt(true);
     }

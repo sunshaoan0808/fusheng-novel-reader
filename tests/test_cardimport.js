@@ -69,5 +69,62 @@ X.del(n.id);
 t("del后空", X.list().length === 0);
 t("findById无", X.findById("nope") === null);
 
+// 修改必须区分未知库与真正空库；展示空态不能成为写入基线。
+const key = 'nd_imported_cards';
+const originalGet = ls.getItem;
+function throws(fn){ try{ fn(); return false; }catch(e){ return true; } }
+for(const mode of ['read', 'retry', 'root', 'json']){
+  const raw = mode === 'root' ? '{}' : mode === 'json' ? '{' : '[{"id":1,"name":"A"}]';
+  ls.setItem(key, raw);
+  let reads = 0, mirrors = 0;
+  ctx.RP_STORE = {cacheSet(){ mirrors++; }, syncBig(){}, getSyncStrict(){ throw Error('mirror read'); }};
+  ls.getItem = k => {
+    if(k === key && (mode === 'read' || (mode === 'retry' && ++reads === 1))) throw Error('read');
+    return originalGet(k);
+  };
+  t(mode+' add拒绝未知库', throws(()=>X.add({id:2,name:'B'})));
+  reads = 0;
+  t(mode+' del拒绝未知库', throws(()=>X.del(1)));
+  reads = 0;
+  t(mode+' update拒绝未知库', throws(()=>X.update({id:1,name:'B'})));
+  t(mode+' 原串保留', originalGet(key) === raw);
+  t(mode+' 无镜像写入', mirrors === 0);
+  ls.getItem = originalGet;
+}
+ls.removeItem(key);
+delete ctx.RP_STORE;
+t('确认无键允许首次导入', X.add({id:3,name:'first'}).id === 3 && X.list().length === 1);
+ls.removeItem(key);
+
+// A -> 拒写 B -> 恢复 C：未确认持久化的 B 不得假成功或污染镜像。
+for(const backupFails of [false, true]){
+  ls.setItem(key, '[{"id":1,"name":"A"}]');
+  const set = ls.setItem;
+  let mirrors = 0;
+  ctx.RP_STORE = {cacheSet(){ mirrors++; if(backupFails) throw Error('backup'); }, syncBig(){}};
+  ls.setItem = (k,v)=>{ if(k === key) throw Error('quota'); set(k,v); };
+  t('拒写 add显式失败 '+backupFails, throws(()=>X.add({id:2,name:'B'})));
+  t('拒写 update显式失败 '+backupFails, throws(()=>X.update({id:1,name:'B'})));
+  t('拒写 del显式失败 '+backupFails, throws(()=>X.del(1)));
+  t('拒写不提交镜像 '+backupFails, mirrors === 0);
+  ls.setItem = set;
+  X.add({id:3,name:'C'});
+  t('恢复后只含已确认的C和A '+backupFails, X.list().map(c=>c.name).join(',') === 'C,A');
+}
+delete ctx.RP_STORE;
+
+// 真实批量入口：拒写不能计数/解锁或清除可重试输入。
+const appSource = fs.readFileSync(WWW+'/app.js','utf8');
+const batchSource = appSource.slice(appSource.indexOf('window.travVisionImport ='), appSource.indexOf('/* ---- 魂穿：选目标'));
+for(const reject of [true,false]){
+  let unlocked=0, toast='';
+  const ui = {window:{_visionChars:[{name:'B'}],_visionDataUrl:'image'},
+    document:{getElementById(){return {checked:true};}},
+    RP_CARDIMPORT:{fromVisionChar:c=>c,add(){if(reject)throw Error('quota');},missingGapfillKeys:()=>[]},
+    achvUnlock(){unlocked++;},rpToast(s){toast=s;},showTraverse(){}};
+  vm.createContext(ui); vm.runInContext(batchSource,ui); ui.window.travVisionImport();
+  t('批量入口成功计数 '+reject, reject ? unlocked===0 && /失败/.test(toast) && !!ui.window._visionChars : unlocked===1 && /已导入 1/.test(toast));
+}
+
 console.log(`cardimport: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);

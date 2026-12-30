@@ -123,6 +123,10 @@ function buildTavernCard(c, opts){
         enabled: e.enabled !== false && e.disable !== true,
         constant: !!e.constant, case_sensitive: !!e.case_sensitive,
         insertion_order: entries.length,
+        group: Array.isArray(e.inclusionGroup) ? e.inclusionGroup.join(",") : (e.inclusionGroup || ""),
+        groupWeight: e.groupWeight == null ? 100 : +e.groupWeight,
+        prioritizeInclusion: !!e.prioritizeInclusion,
+        groupOverride: !!e.prioritizeInclusion,
         extensions: {
           probability: prob, useProbability: prob < 100,
           match_whole_words: !!e.matchWholeWords, selectiveLogic: e.selectiveLogic

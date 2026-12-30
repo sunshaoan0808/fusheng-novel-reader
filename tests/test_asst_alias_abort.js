@@ -52,6 +52,39 @@ function boot(chat) {
   const out = await A.judgeAmbiguous(cands, [], null, {});
   t("正常裁决结果不变", out["黛玉"] === "林黛玉", out);
 
+  // 末项请求晚成功/拒绝：使用可控 Promise，无网络和定时竞态。
+  for(const rejected of [false,true]){
+    let release, reject, current='A';
+    A=boot(()=>new Promise((yes,no)=>{release=yes;reject=no;}));
+    const pending=A.judgeAmbiguous(cands,[],null,{shouldAbort:()=>current!=='A'});
+    current='B';
+    if(rejected) reject(Error('transport')); else release({content:'{"canonical":"林黛玉","conf":9}'});
+    const status=await pending.then(()=> 'fulfilled',()=> 'aborted');
+    t('末项取消后不返回映射 '+rejected,status==='aborted');
+  }
+  // 调用侧真实阶段片段：即便依赖忽略取消，旧任务也不能合并/落盘/标 done。
+  const uiSource=fs.readFileSync(WWW+'/rp/distill_ui.js','utf8');
+  const guardStart=uiSource.indexOf('  function abortGuard(){',uiSource.indexOf('run.saveCkpt ='));
+  const guardEnd=uiSource.indexOf('\n\n  try{',guardStart);
+  const aliasStart=uiSource.indexOf('    // 别名',guardEnd);
+  const aliasEnd=uiSource.indexOf('    // 画像',aliasStart);
+  for(const mode of ['replaced','aborted','normal']){
+    let release,saved=0,done=0;
+    const run={pkgId:'P',aborted:false}, checkpoint={};
+    const sb={run,RUNS:{P:run},checkpoint,chars:[],waitIfPaused:async()=>{},prog(){},
+      setStage(id,state){if(state==='done')done++;},saveCkpt(){saved++;},
+      DISTILL_ALIAS:{booknlpCluster:()=>({direct:{},cands:{alias:{}}}),judgeAmbiguous:()=>new Promise(r=>{release=r;})}};
+    vm.createContext(sb);
+    vm.runInContext(uiSource.slice(guardStart,guardEnd),sb);
+    const pending=vm.runInContext('(async()=>{'+uiSource.slice(aliasStart,aliasEnd)+'})()',sb);
+    await new Promise(resolve=>setImmediate(resolve));
+    if(mode==='replaced') sb.RUNS.P={};
+    if(mode==='aborted') run.aborted=true;
+    release({alias:'canonical'});
+    const ok=await pending.then(()=>true,()=>false);
+    t('调用侧提交守卫 '+mode,mode==='normal' ? ok && saved===1 && done===1 && checkpoint.aliasMap.alias==='canonical' : !ok && saved===0 && done===0 && !checkpoint.aliasMap);
+  }
+
   console.log(`asst_alias_abort: ${pass} pass, ${fail} fail`);
   process.exit(fail ? 1 : 0);
 })().catch(e => { console.log("ERROR:", e && e.stack || e); process.exit(1); });
