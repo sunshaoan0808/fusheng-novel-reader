@@ -7004,6 +7004,7 @@ function plotlineIdentityStart(){
     if(!sessS) sessS = RP_TRAVERSE.newSession({mode:"soul", worldKind:c.worldKind, worldId:c.worldId,
       worldName:c.worldName||"", charName:soulChar, anchorTitle:c.anchorTitle||"走原著线",
       plotrunId:c.plotrunId||null, directorMode:dirS});
+    if(!sessS) return;
     if(typeof travBegin === "function") travBegin(sessS);
     else { CHAT = {mode:"traverse", travId:sessS.id}; setNav("chat"); }
     return;
@@ -7020,6 +7021,7 @@ function plotlineIdentityStart(){
   else sess = RP_TRAVERSE.newSession({mode:"plotline", worldKind:c.worldKind, worldId:c.worldId,
     worldName:c.worldName||"", charName:"", anchorTitle:c.anchorTitle||"走原著线",
     plotrunId:c.plotrunId||null, identityId:idt.id, directorMode:dir});
+  if(!sess) return;
   if(typeof travBegin === "function") travBegin(sess);
   else { CHAT = {mode:"traverse", travId:sess.id}; setNav("chat"); }
 }

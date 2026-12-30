@@ -58,11 +58,27 @@ plotrunId: o.plotrunId || null, // 走原著线 / 黄金路径：剧情运行时
 oocRemind: o.oocRemind!== false,
 createdAt: Date.now(), updatedAt: Date.now(),
 };
-save(s);
-var ids = recentIds();
-ids.unshift(s.id);
-try { localStorage.setItem(LIST_KEY, JSON.stringify(ids.slice(0, 20)));} catch(e){ console.warn('[fusheng]', e && e.message || e); }
-return s;
+var key = SES_PRE + s.id;
+var bodyWritten = false;
+try{
+  var ids = readRecentIds();
+  if(ids.indexOf(s.id) >= 0 || localStorage.getItem(key) !== null) throw new Error("穿越会话 ID 冲突");
+  localStorage.setItem(key, JSON.stringify(s));
+  bodyWritten = true;
+  ids.unshift(s.id);
+  localStorage.setItem(LIST_KEY, JSON.stringify(ids.slice(0, 20)));
+  return s;
+}catch(e){
+  if(bodyWritten){
+    try{ localStorage.removeItem(key); }
+    catch(cleanupErr){ console.warn('[fusheng] 穿越会话回滚失败', cleanupErr); }
+  }
+  var msg = "穿越会话创建失败，请重试";
+  if(typeof RP_WARN !== "undefined") RP_WARN.saveFail(msg, e);
+  else if(typeof window !== "undefined" && typeof window.rpToast === "function") window.rpToast(msg);
+  else console.warn('[fusheng]', msg, e);
+  return null;
+}
 }
 function get(id){
 try { return JSON.parse(localStorage.getItem(SES_PRE + id)) || null;} catch(e){ return null;}

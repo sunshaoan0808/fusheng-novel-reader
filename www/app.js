@@ -1693,7 +1693,11 @@ function plotlineStart(runId, stageId, plotrunId){
     for(const t of rec){ if(t && t.plotrunId === st.id && t.mode === "plotline"){ sess = t; break; } }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   if(sess && (sess.identityId || (sess.mode === "soul" && sess.charName))){ CHAT = {mode:"traverse", travId:sess.id}; setNav("chat"); return; }
-  if(!sess && !plotrunId && window.__plotlineCarrySession && (sess = window.__plotlineCarrySession(runId, stageId, st.id))){ CHAT = {mode:"traverse", travId:sess.id}; setNav("chat"); return; }
+  if(!sess && !plotrunId && window.__plotlineCarrySession){
+    sess = window.__plotlineCarrySession(runId, stageId, st.id);
+    if(sess === false) return; // 找到了可承接身份，但创建失败；不要降级为另一次创建。
+    if(sess){ CHAT = {mode:"traverse", travId:sess.id}; setNav("chat"); return; }
+  }
   const idx = (window.__DATA__ && window.__DATA__.index) || [];
   const r = idx.find(x=>x.run_id===runId) || {};
   let anchorTitle = "走原著线";
@@ -1703,6 +1707,7 @@ function plotlineStart(runId, stageId, plotrunId){
   if(typeof plotlineIdentityPick === "function" && typeof RP_TRAVERSE2 !== "undefined" && RP_TRAVERSE2.plotlineIdentityHTML){ plotlineIdentityPick(ctx); return; }
   if(!sess) sess = RP_TRAVERSE.newSession({mode:"plotline", worldKind:"book", worldId:runId,
     worldName:r.novel||runId, charName:"", anchorTitle, plotrunId:st.id});
+  if(!sess) return;
   CHAT = {mode:"traverse", travId:sess.id};
   setNav("chat");
 }
@@ -1762,6 +1767,7 @@ function plotlineStartCard(cardId, anchorIdx){
   }
   if(!sess) sess = RP_TRAVERSE.newSession({mode:"plotline", worldKind:"card", worldId:cardId,
     worldName:"《"+((card&&card.name)||cardId)+"》的世界", charName:"", anchorTitle:a});
+  if(!sess) return;
   CHAT = {mode:"traverse", travId:sess.id};
   setNav("chat");
 }
@@ -1878,18 +1884,12 @@ window.goldenStart = ()=>{
     const idx = (window.__DATA__ && window.__DATA__.index) || [];
     const r = idx.find(x=>x.run_id===g.runId) || {};
     const charName = g.charIdx >= 0 ? g.chars[g.charIdx] : "";
+    const op = (g.ops||[])[g.openingIdx||0];
+    /* 角色卡开场只作为提示随会话一次落盘，不把它种入魂穿历史。 */
     const sess = RP_TRAVERSE.newSession({mode:"soul", worldKind:"book", worldId:g.runId,
-      worldName:r.novel||g.runId, charName:charName, anchorTitle:"一键魂穿", plotrunId: st?st.id:null});
-    try{
-      const op = (g.ops||[])[g.openingIdx||0];
-      /* 魂穿不把“模型扮演角色卡”的开场白种成历史：它会把玩家已经进门的动作
-         伪造成既成事实，触发连续性重写代写主角。魂穿开场由 traverse.js 的
-         确定性主权开场接管，角色卡动作不进入会话。 */
-      if(op && op.text) {
-        sess.openingHint = op.text;
-        RP_TRAVERSE.save(sess);
-      }
-    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+      worldName:r.novel||g.runId, charName:charName, anchorTitle:"一键魂穿", plotrunId: st?st.id:null,
+      openingHint:op && op.text});
+    if(!sess) return;
     CHAT = {mode:"traverse", travId:sess.id};
     setNav("chat");
   }));
@@ -2295,7 +2295,7 @@ window.soulStart = async (runId, name)=>{
     charName:name, anchorTitle, oocRemind,
     entryChapter, entryPlace, entryEvent,
   });
-  travBegin(sess);
+  if(sess) travBegin(sess);
 };
 /* ---- 肉身穿越：选世界 -> 捏身份 -> 开局 ---- */
 function bodyPickWorld(){
@@ -2439,7 +2439,7 @@ window.bodyStart = (kind, id)=>{
     worldName: RP_TRAVERSE.worldDisplayName(kind, id),
     identityId: idt.id, anchorTitle: idt.situation||"初入此界", oocRemind:true,
   });
-  travBegin(sess);
+  if(sess) travBegin(sess);
 };
 /* ---- 进入穿越聊天 ---- */
 function travBegin(sess){
@@ -2980,6 +2980,7 @@ window.partyStart = (kind, id, main)=>{
     sess = RP_TRAVERSE.newSession({mode:"body", worldKind:kind, worldId:id,
       worldName:wname, identityId:idt.id, anchorTitle:main.wish || "初入此界", oocRemind:true});
   }
+  if(!sess) return;
   sel.forEach(ix=>{
     const c = (window._partyCands||[])[ix]; if(!c) return;
     RP_TRAVERSE2.addCompanion(sess.id, {name:c.name, runId:c.runId, talk:50});

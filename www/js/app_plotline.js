@@ -1971,8 +1971,8 @@ window.__plotlineCarrySession = function(runId, stageId, plotrunId){
         let title = "走原著线";
         try{ const s0 = RP_PLOTRUN.listStages(runId).find(x=>x.id===stageId); if(s0 && s0.title) title = s0.title; }catch(e){}
         const base = {worldKind:"book", worldId:runId, worldName:t.worldName || runId, anchorTitle:title, plotrunId:plotrunId, directorMode:t.directorMode || "rewrite"};
-        if(t.mode === "soul") return RP_TRAVERSE.newSession(Object.assign(base, {mode:"soul", charName:t.charName || ""}));
-        return RP_TRAVERSE.newSession(Object.assign(base, {mode:"plotline", charName:"", identityId:t.identityId || ""}));
+        const opts = t.mode === "soul" ? {mode:"soul", charName:t.charName || ""} : {mode:"plotline", charName:"", identityId:t.identityId || ""};
+        return RP_TRAVERSE.newSession(Object.assign(base, opts)) || false; // null 表示没有可承接身份。
       }
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }

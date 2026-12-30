@@ -24,6 +24,47 @@ const T = vm.runInContext("RP_TRAVERSE", ctx);
 let pass = 0, fail = 0;
 const t = (n, c)=>{ c? pass++: (fail++, console.log("FAIL:", n));};
 
+// --- 创建提交：旧索引不可读或拒写时，不得继续开聊或留下孤立会话 ---
+const assert = require('node:assert/strict');
+const {test} = require('node:test');
+for(const fault of ['index read', 'bad JSON', 'not an array', 'bad member', 'body write', 'index write', 'normal']){
+  test(`create traverse: ${fault}`, async ()=>{
+    const key = 'nd_trav_list';
+    const oldIds = Array.from({length:20}, (_,i)=>'old'+i);
+    const oldRaw = ({'bad JSON':'[', 'not an array':'null', 'bad member':'[42]'})[fault] || JSON.stringify(oldIds, null, 1);
+    const data = new Map([[key,oldRaw], ...oldIds.map(id=>['nd_trav_'+id, JSON.stringify({id})])]);
+    const before = [...data];
+    const notices = [], jumps = [];
+    let readFault = fault === 'index read';
+    const localStorage = {
+      getItem(k){ if(k === key && readFault){ readFault = false; throw Error('read'); } return data.get(k) ?? null; },
+      setItem(k,v){ if((k === key && fault === 'index write') || (k !== key && fault === 'body write')) throw Error('write'); data.set(k,v); },
+      removeItem(k){ data.delete(k); }
+    };
+    const window = {};
+    const c = vm.createContext({window, localStorage, console:{warn(){}}, RP_WARN:{saveFail: m=>notices.push(m)},
+      document:{querySelectorAll:()=>[{checked:true,value:'custom'}]},
+      $: sel=>sel === '#anchorCustom' ? {value:'开场'} : {checked:true}, CHAT:{},
+      travBegin:s=>{ jumps.push('chat'); c.CHAT = {travId:s.id}; }});
+    vm.runInContext(fs.readFileSync(WWW+'/rp/traverse.js','utf8'), c);
+    const app = fs.readFileSync(WWW+'/app.js','utf8');
+    vm.runInContext(app.slice(app.indexOf('window.soulStart ='), app.indexOf('/* ---- 肉身穿越')), c);
+    await window.soulStart('r1','林黛玉');
+    if(fault === 'normal'){
+      assert.deepEqual(jumps,['chat']);
+      const id = c.CHAT.travId;
+      assert.equal(JSON.parse(data.get('nd_trav_'+id)).id, id);
+      assert.deepEqual(JSON.parse(data.get(key)), [id, ...oldIds.slice(0,19)]);
+      assert.equal(data.has('nd_trav_old19'), true);
+      assert.equal(notices.length, 0);
+    }else{
+      assert.deepEqual([...data], before);
+      assert.deepEqual(jumps, []);
+      assert.equal(notices.length, 1);
+    }
+  });
+}
+
 // --- 会话 ---
 const s1 = T.newSession({mode:"soul", worldKind:"book", worldId:"r1",
 worldName:"《红楼梦》", charName:"林黛玉", anchorTitle:"黛玉进贾府", oocRemind:true});
@@ -152,5 +193,5 @@ t("魂穿开场确定性且不写系统元信息", !soulOpeningCalled && op.inde
   t("空 mode 兜底 soul", T.newSession({worldKind:"book", worldId:"r1"}).mode === "soul");
 }
 console.log(`traverse: ${pass} pass, ${fail} fail`);
-process.exit(fail? 1: 0);
+if(fail) process.exitCode = 1;
 })();
