@@ -2466,6 +2466,10 @@ async function showTraverseChat(cfg){
   document.body.classList.add("chatmode");
   const trav = RP_TRAVERSE.get(CHAT.travId);
   if(!trav){ setNav("traverse"); return; }
+  const k = chatHistKey(), request = {};
+  showTraverseChat.openRequest = request;
+  const ownsOpening = ()=> !__navGone() && CHAT.mode === "traverse" && CHAT.travId === trav.id &&
+    chatHistKey() === k && showTraverseChat.openRequest === request;
   const _comps0 = (typeof RP_TRAVERSE2!=="undefined")? RP_TRAVERSE2.getCompanions(trav.id):[];
   const modeName = _comps0.length? "组团穿越" : RP_TRAVERSE.modeLabel(trav);
   const _plotHud = ((trav.plotrunId && typeof RP_PLOTRUN!=="undefined") ? RP_PLOTRUN.hudHTML(RP_PLOTRUN.load(trav.plotrunId)) : "")
@@ -2473,6 +2477,7 @@ async function showTraverseChat(cfg){
   const title = travPlayerName();
   await warmFonts(); /* 先把字体等回来再画历史，避免整页换字重排闪烁 */ if(__navGone()) return;
   await warmWallpaper(); await warmGlobalWall(); await warmChatMedia(); /* 先读用户壁纸与本聊天图片，避免连环 pop-in */ if(__navGone()){ try{ if(NAV !== "chat") document.body.classList.remove("chatmode"); }catch(e){ console.warn('[fusheng]', e && e.message || e); } return; }
+  if(!ownsOpening()) return;
   view.innerHTML = `
   ${chatBgHTML()}
   <div class="chathead" id="chathead">
@@ -2505,39 +2510,38 @@ async function showTraverseChat(cfg){
   if(typeof plotlineBranchMountDrawer === "function") plotlineBranchMountDrawer(trav);
   mountChatModelEntry();
   attachHeadHide(); renderChat(true); renderWsBar(); paintChatBg(); /* 先定栏位显隐再渲染，免进场滚动被钳走（同单聊） */
-  const k = chatHistKey();
   /* P0-2/P1-4: 读失败≠空历史；先等冷启动预热，超时后才显示错误并早退。 */
   const __thRead = await readChatHistWithWarmup(k), __th0 = __thRead.ok ? __thRead.history : null;
+  if(!ownsOpening()) return;
   if(!__thRead.ok){ const _tlog = document.getElementById("chatlog");
     if(_tlog) _tlog.innerHTML = `<div class="msg"><div class="msgcol"><div class="bubble">${chatHistReadErrorText(__thRead.error)}</div></div></div>`; return;
   }
   if(!__th0.length){
     /* 等待占位（aibox P1）: 开场白生成慢时不再面对空白聊天——临时气泡, 不入历史, renderChat 时自然清掉 */
     try{ const _log2 = document.getElementById("chatlog"); if(_log2) _log2.insertAdjacentHTML("beforeend", `<div class="msg" id="travOpenWait"><div class="msgcol"><div class="bubble dim">正在生成开场…</div></div></div>`); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-    const rmTravWait = ()=>{ const w = document.getElementById("travOpenWait"); if(w) w.remove(); };
+    const wait = document.getElementById("travOpenWait");
+    let opening, offline = false;
     try{
-      const opening = await RP_TRAVERSE.genOpening(trav, cfg, window.travOpeningCall, {
+      opening = await RP_TRAVERSE.genOpening(trav, cfg, window.travOpeningCall, {
         budget: {maxContext: getRpCfg().maxContext, response: getRpCfg().respTokens,
           preset: getRpCfg().preset, stPreset: resolveStPreset()}
       });
-      rmTravWait();
-      const parsed = RP_TRAVERSE.parseWsBlock(opening);
-      if(parsed.patch) RP_TRAVERSE.saveState(trav.id,
-        RP_TRAVERSE.mergeState(RP_TRAVERSE.getState(trav.id), parsed.patch));
-      let __th2 = null;
-      try{ __th2 = getHist(k); }catch(e){ return; } /* 读失败：放弃写入 */
-      if(__th2.length) return; /* 用户已发消息：不开场白覆盖 */
-      const _divMsg = (typeof plotlineDivMsg === "function") ? plotlineDivMsg(trav) : null;
-      const _openMsg = {mid:(typeof nextMsgId==="function"?nextMsgId():"m"+Date.now().toString(36)), role:"assistant", content: parsed.clean || opening, ts:Date.now()};
-      saveHist(k, _divMsg ? [_divMsg, _openMsg] : [_openMsg]);
+    }catch(e){ offline = true; }
+    if(!ownsOpening()) return;
+    if(wait && wait === document.getElementById("travOpenWait")) wait.remove();
+    try{
+      const current = getHist(k);
+      if(!Array.isArray(current) || current.length) return;
+      if(offline) opening = RP_TRAVERSE.offlineOpening(trav);
+      const parsed = offline ? {clean:opening} : RP_TRAVERSE.parseWsBlock(opening);
+      const state = parsed.patch && RP_TRAVERSE.mergeState(RP_TRAVERSE.getStateStrict(trav.id), parsed.patch);
+      const div = (typeof plotlineDivMsg === "function") ? plotlineDivMsg(trav) : null;
+      const msg = {mid:(typeof nextMsgId==="function"?nextMsgId():"m"+Date.now().toString(36)), role:"assistant", content: parsed.clean || opening, ts:Date.now()};
+      if(!saveHist(k, div ? [div, msg] : [msg], true)?.durableSaved) return;
+      if(state) RP_TRAVERSE.saveState(trav.id, state);
     }catch(e){
-      rmTravWait();
-      let __th3 = null;
-      try{ __th3 = getHist(k); }catch(e2){ return; }
-      if(__th3.length) return;
-      const _divMsg2 = (typeof plotlineDivMsg === "function") ? plotlineDivMsg(trav) : null;
-      const _openMsg2 = {mid:(typeof nextMsgId==="function"?nextMsgId():"m"+Date.now().toString(36)), role:"assistant", content: RP_TRAVERSE.offlineOpening(trav), ts:Date.now()};
-      saveHist(k, _divMsg2 ? [_divMsg2, _openMsg2] : [_openMsg2]);
+      if(typeof rpToast === "function") rpToast("开场未保存，请重新进入会话重试");
+      return;
     }
     try{ if(typeof window.autoSceneImgsAfterSend==="function"){ const _oh=getHistSafe(k); window.autoSceneImgsAfterSend(k, _oh, _oh.length-1, {opening:true, force:true}); } }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     renderChat(); renderWsBar();

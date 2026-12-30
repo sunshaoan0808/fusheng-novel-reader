@@ -31777,10 +31777,15 @@ return {key: kind + ":" + id, name: name, bg: bg, loreEntries: loreEntries, gree
 function defaultState(){
 return {date: "", loc: "", favor: {}, items: [], progress: "", flags: {}};
 }
+function getStateStrict(travId){
+var raw = localStorage.getItem(WS_PRE + travId);
+if(raw === null) return defaultState();
+var st = JSON.parse(raw);
+if(!st || typeof st !== "object" || Array.isArray(st)) throw new Error("穿越世界状态无效");
+return st;
+}
 function getState(travId){
-try {
-return JSON.parse(localStorage.getItem(WS_PRE + travId)) || defaultState();
-} catch(e){ return defaultState();}
+try { return getStateStrict(travId); } catch(e){ return defaultState(); }
 }
 function saveState(travId, st){
 try { localStorage.setItem(WS_PRE + travId, JSON.stringify(st));}
@@ -36355,7 +36360,7 @@ newSession: newSession, get: get, save: save, del: del, recent: recent, recentId
 hasOtherPlotrunReference: hasOtherPlotrunReference,
 saveIdentity: saveIdentity, getIdentity: getIdentity, genIdentity: genIdentity,
 worldDisplayName: worldDisplayName, buildWorldBible: buildWorldBible,
-defaultState: defaultState, getState: getState, saveState: saveState,
+defaultState: defaultState, getState: getState, getStateStrict: getStateStrict, saveState: saveState,
 parseWsBlock: parseWsBlock, mergeState: mergeState, adjudicateFavor: adjudicateFavor, stateLine: stateLine,
 anchorsFor: anchorsFor,
 identityBlock: identityBlock, castBriefs: castBriefs, postInstructions: postInstructions,
