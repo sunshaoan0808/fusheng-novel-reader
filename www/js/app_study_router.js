@@ -88,6 +88,7 @@ function openStudy(route, target, returnTo){
   var fromOutside = (typeof NAV === "undefined" || NAV !== "study");
   var outsideNav = (fromOutside && typeof NAV === "string" && NAV) ? NAV : "product";
   var prev = { route: STUDY_NAV.route, target: STUDY_NAV.target };
+  if(route !== prev.route || String(target && target.courseId || "") !== String(prev.target && prev.target.courseId || "")) STUDY_NAV.crewDraft = null;
   STUDY_NAV.route = route;
   STUDY_NAV.target = target || null;
   if(studyRouteRoot(route)) STUDY_NAV.parent = null;
@@ -100,6 +101,7 @@ function openStudy(route, target, returnTo){
 window.openStudy = openStudy;
 
 function studyBack(){
+  STUDY_NAV.crewDraft = null;
   var p = STUDY_NAV.parent;
   if(!p || !p.route) return false;
   /* 从书架/世界/消息深链进来：原路回到发起页，不在同修里造一个假根页。 */
@@ -791,6 +793,7 @@ function studyRouteRenderSettings(){
         var g = ND_STUDY.crewOf(s) || null;
         if(g && g[role]) cur = String(g[role].pkgId || "") + "|" + String(g[role].name || "");
       }catch(e){ cur = ""; }
+      if(STUDY_NAV.crewDraftCourse === id && STUDY_NAV.crewDraft && STUDY_NAV.crewDraft[role] != null) cur = STUDY_NAV.crewDraft[role];
       return `<label class="study-set-row"><span>${label}</span><select class="study-import-select" onchange="studyRouteCrewPick('${jq(role)}',this.value)">`
         + `<option value="">不设</option>`
         + cls.map(function(e){ return `<option value="${studyRouteEsc(e.id)}"${e.id === cur ? " selected" : ""}>${studyRouteEsc(e.name)}</option>`; }).join("")
@@ -846,13 +849,15 @@ window.studyRouteToggleScope = function(kpId){
   studyRouteShow();
 };
 window.studyRouteCrewPick = function(role, val){
-  if(!STUDY_NAV.crewDraft) STUDY_NAV.crewDraft = {};
+  if(!STUDY_NAV.crewDraft || STUDY_NAV.crewDraftCourse !== (STUDY_NAV.target && STUDY_NAV.target.courseId)) STUDY_NAV.crewDraft = {};
+  STUDY_NAV.crewDraftCourse = STUDY_NAV.target && STUDY_NAV.target.courseId;
   STUDY_NAV.crewDraft[String(role || "")] = String(val || "");
   STUDY_NAV.crewPick = true;
 };
 window.studyRouteCrewSave = function(){
   var cid = STUDY_NAV.target && STUDY_NAV.target.courseId;
   if(!cid) return;
+  if(STUDY_NAV.crewDraftCourse !== cid) STUDY_NAV.crewDraft = null;
   try{ ND_STUDY.setLesson(cid); }catch(e){ /* ignore */ }
   var s = studyRouteCourseSession(cid);
   var g = null;
@@ -866,6 +871,10 @@ window.studyRouteCrewSave = function(){
   try{ r = ND_STUDY.setCrew(input, studyRouteNow()); }catch(e){ r = { ok: false }; }
   if(r && r.ok === false){
     try{ if(typeof toast === "function") toast(r.error || "编组保存失败"); }catch(e){ /* ignore */ }
+    studyRouteShow(); return;
+  } else if(r && r.durableSaved === false){
+    try{ if(typeof toast === "function") toast("编组仅本次会话生效，尚未写入本机存储。"); }catch(e){}
+    studyRouteShow(); return;
   } else if(r && r.rejected && r.rejected.length){
     try{ if(typeof toast === "function") toast("未写入：" + r.rejected.join("、")); }catch(e){ /* ignore */ }
   }
@@ -876,8 +885,8 @@ window.studyRoutePause = function(){
   var cid = STUDY_NAV.target && STUDY_NAV.target.courseId;
   var r = null;
   try{ r = ND_STUDY.pause(studyRouteNow(), cid || undefined); }catch(e){ r = { ok: false }; }
-  if(r && r.ok === false){
-    try{ if(typeof toast === "function") toast(r.error || "暂停失败"); }catch(e){ /* ignore */ }
+  if(!r || r.ok === false || r.durableSaved === false){
+    try{ if(typeof toast === "function") toast((r && r.error) || "暂停未落盘，刷新后可能丢失"); }catch(e){ /* ignore */ }
   }
   studyRouteShow();
 };
@@ -886,8 +895,9 @@ window.studyRouteReopenCourse = function(){
   if(!cid) return;
   var r = null;
   try{ r = ND_STUDY.reopenLesson(cid, studyRouteNow()); }catch(e){ r = { ok: false }; }
-  if(r && r.ok === false){
-    try{ if(typeof toast === "function") toast(r.error || "重开失败"); }catch(e){ /* ignore */ }
+  if(!r || r.ok === false || r.durableSaved === false){
+    try{ if(typeof toast === "function") toast((r && r.error) || "重开未保存，刷新后可能丢失"); }catch(e){}
+    return;
   }
   openStudy("classroom", { courseId: cid });
 };
@@ -1029,7 +1039,7 @@ function studyRouteJournalDetail(){
     + `<div class="study-journal-u-b">${studyRouteEsc(unresolved || (card && card.conclusion) || "没有未解点。")}</div></div>`
     + `<div class="study-journal-next"><div class="study-journal-q-k">下次约定</div>`
     + `<div class="study-journal-n-b">${studyRouteEsc(next)}</div>`
-    + `<div class="study-journal-acts"><button class="btn" type="button" onclick="studyRouteAgree()">约明天再试一题</button>`
+    + `<div class="study-journal-acts"><button class="btn" type="button" onclick="studyRouteAgree()" disabled title="明日约题尚未启用">约明天再试一题</button>`
     + `<button class="btn ghost" type="button" onclick="openStudy('journal')">稍后再定</button></div></div>`
     + `<details class="study-journal-all"><summary>查看原答与依据（${ev.length} 条）</summary>`;
   html += ev.length ? ev.map(function(e){
@@ -1053,7 +1063,7 @@ function studyRouteJournalDetail(){
   studyRouteMount(html);
 }
 window.studyRouteAgree = function(){
-  try{ if(typeof toast === "function") toast("已约下明天这一题；到点会出现在今天。"); }catch(e){ /* ignore */ }
+  try{ if(typeof toast === "function") toast("明日约题尚未启用，请在课程中手动继续学习。"); }catch(e){ /* ignore */ }
   openStudy("today");
 };
 window.studyRouteAgreeTomorrow = function(){
@@ -1079,7 +1089,13 @@ function studyRouteEnterClassroom(){
   try{ s = ND_STUDY.resume(); }catch(e){ s = null; }
   /* 点「继续」直接回到上次那一问：有暂停点就解除暂停，而不是先停一页「已暂停」。 */
   if(s && s.pausedAt){
-    try{ ND_STUDY.unpause(studyRouteNow(), s.lessonId); }catch(e){ /* 暂停点保留，仍停在原问 */ }
+    try{
+      var unpaused = ND_STUDY.unpause(studyRouteNow(), s.lessonId);
+      if(!unpaused || !unpaused.ok || unpaused.durableSaved === false){
+        if(window.__studyUI) window.__studyUI.notice = (unpaused && unpaused.error) || "继续状态仅在本次会话保留，未落盘。";
+        if(typeof toast === "function") toast((unpaused && unpaused.error) || "继续状态未落盘。");
+      }
+    }catch(e){ if(typeof toast === "function") toast("继续失败，暂停点未更新。"); }
   }
   if(window.__studyUI) window.__studyUI.focus = !!(s && !ND_STUDY.runDone(s));
   if(typeof window.showStudy === "function") window.showStudy();
@@ -1278,16 +1294,16 @@ function studyRoutePlanHTML(){
   if(!dev.needsReplan){
     html += `<div class="hint">落后未到 3 天、积压未到两倍日量：不发建议，按原路线走。</div>`;
   } else if(prop){
-    html += `<div class="study-p1-result pending">${studyRouteEsc(dev.reason)}：建议今天只保留 1 件事，日量收到 ${prop.minuteBudget} 分钟。</div>`;
+    html += `<div class="study-p1-result pending">${studyRouteEsc(dev.reason)}：建议按所列低优先任务顺延，日量收到 ${prop.minuteBudget} 分钟。</div>`;
     if(prop.deferTaskIds && prop.deferTaskIds.length)
       html += `<div class="study-p1-note">顺延 ${prop.deferTaskIds.length} 项低优先任务；链接仍可回到原处。</div>`;
     if(ov.cooldownUntil) html += `<div class="study-p1-note">建议冷却到 ${studyP1Date(ov.cooldownUntil)} 之后；接受不受冷却影响。</div>`;
     html += `<div class="study-p1-acts"><button type="button" class="btn" onclick="studyP1AcceptPlan('${jq(prop.revision)}')">接受这次重规划</button>`
-      + (ov.plan && ov.plan.revision ? `<button type="button" class="btn ghost" onclick="studyP1ClearPlan()">恢复原路线</button>` : "")
       + `</div>`;
   }
   if(ov.plan && ov.plan.revision && ov.plan.dayKey === dev.dayKey){
-    html += `<div class="study-p1-note">当前已接受计划：今天最多 ${ov.plan.todayLimit} 件 · 日量 ${ov.plan.minuteBudget} 分钟。</div>`;
+    html += `<button type="button" class="btn ghost" onclick="studyP1ClearPlan()">恢复原路线</button>`;
+    html += `<div class="study-p1-note">当前已接受计划：按所列任务顺延 · 日量 ${ov.plan.minuteBudget} 分钟。</div>`;
   }
   html += `</div>`;
   var rec = ov.recovery || {};
@@ -1379,7 +1395,8 @@ window.studyP1SubmitRetry = function(){
       return;
     }
     __studyP1UI.retryResult = res;
-    __studyP1UI.retryAttempt = "";
+    if(res.durableSaved === false) __studyP1UI.retryError = "仅本次会话保留，尚未写入本机存储，刷新后可能丢失。";
+    else __studyP1UI.retryAttempt = "";
     if(res.resolved){
       try{ __studyP1UI.retry.resolved = true; }catch(e){ /* ignore */ }
     }
@@ -1405,7 +1422,7 @@ window.studyP1VerifyDeck = function(deckId){
   catch(e){ r = null; }
   if(!r || !r.ok){ studyP1SetMsg((r && r.error) || "抽样验证失败。", true); studyRouteShow(); return; }
   __studyP1UI.verify = r;
-  studyP1SetMsg(r.note || "抽样完成。", !!r.bad);
+  studyP1SaveMsg(r, r.note || "抽样完成。", "抽样验证未保存。");
   studyRouteShow();
 };
 function studyP1SaveMsg(r, success, failure){

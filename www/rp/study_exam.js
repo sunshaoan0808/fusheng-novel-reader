@@ -16,6 +16,14 @@ function readStore(){
 function writeStore(o){
   try{
     if(typeof localStorage === "undefined") return false;
+    var raw = localStorage.getItem(STORE_KEY);
+    if(raw != null){
+      try{ var old = JSON.parse(raw); if(!old || typeof old !== "object" || Array.isArray(old)) throw Error("exam shape"); }
+      catch(e){
+        try{ localStorage.setItem(STORE_KEY + ":corrupt:" + Date.now(), raw); }catch(backupError){}
+        return false;
+      }
+    }
     localStorage.setItem(STORE_KEY, JSON.stringify(o));
     return true;
   }catch(e){ return false; }
@@ -135,7 +143,7 @@ function recordAttempt(exam, result){
     best: Math.max(Number(cur.best) || 0, pct), lastScore: pct,
     passed: !!(cur.passed || (result && result.passed)), bestAt: Date.now() };
   S[id] = next;
-  if(!writeStore(S)) return { persisted: false };
+  if(!writeStore(S)) return { persisted: false, error: "考核库读取或保存失败，原记录未覆盖。" };
   return Object.assign({ persisted: true }, next);
 }
 function getStats(lessonId){

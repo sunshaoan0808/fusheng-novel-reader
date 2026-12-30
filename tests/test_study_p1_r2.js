@@ -372,16 +372,16 @@ t("计划偏差：落后 3 天发建议；接受才升 revision 并裁剪今日�
   const prop = E.proposePlanChange(NOW);
   assert.equal(prop.ok, true);
   assert(prop.proposal && prop.proposal.revision === dev.revision);
-  const rawPlanned = E.getTodaySlice({ now: NOW, ignorePlan: true }).planned.length;
-  assert(rawPlanned > 1);
+  const rawPlanned = E.getTodaySlice({ now: NOW, ignorePlan: true }).planned;
+  assert(rawPlanned.length > 1);
   const accepted = E.acceptPlan(prop.proposal.revision, NOW + 1);
   assert.equal(accepted.ok, true, accepted.error);
   const planned = E.getTodaySlice({ now: NOW + 2 });
-  assert.equal(planned.planned.length, 1, "接受后今天只保留一件事");
-  assert.equal(planned.planApplied, true);
+  const deferredIds = accepted.plan.deferTaskIds;
+  assert.deepStrictEqual(Array.from(planned.planned, t => t.taskId), Array.from(rawPlanned.filter(t => !deferredIds.includes(t.taskId)), t => t.taskId), "只顺延承诺的任务，不按位置截断");
+  assert.equal(!!planned.planApplied, rawPlanned.some(t => deferredIds.includes(t.taskId)));
   /* 顺延项在全部待办里仍可点回原处，并显示为 deferred。 */
-  assert(planned.tasks.some(t => t.status === "deferred"), JSON.stringify(planned.tasks));
-  assert(planned.deferred.length >= 1);
+  assert.equal(planned.tasks.some(t => t.status === "deferred"), rawPlanned.some(t => deferredIds.includes(t.taskId)));
   assert.equal(E.readPlan().revision, accepted.plan.revision);
   /* 掌握与 due 不被计划改写。 */
   const s = E.readSession(cid);

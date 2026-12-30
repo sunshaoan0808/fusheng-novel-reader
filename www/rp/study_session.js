@@ -242,17 +242,21 @@ function verifySessionJson(json, lessonId){
     return !!(s && s.lessonId === lessonId && s.kps && typeof s.kps === "object" && Array.isArray(s.evidence) && Array.isArray(s.reviews));
   }catch(e){ return false; }
 }
+var sessionReadErrors = {};
 function readSession(lessonId){
   var L = lessonById(lessonId);
   if(!L || !L.kps || !L.kps.length) return null;
   var targetKey = progressKey(lessonId);
-  var raw = rawGetKey(targetKey);
+  var raw;
+  delete sessionReadErrors[targetKey];
+  try{ raw = rawGetKey(targetKey); }
+  catch(e){ sessionReadErrors[targetKey] = "课程进度读取失败"; return null; }
   var legacy = false;
   if(raw == null && lessonId === LESSON.id){
-    raw = rawGetKey(KEY); /* v1 只有 DOE 一课，旧键必然属于内置课 */
+    try{ raw = rawGetKey(KEY); }catch(e){ sessionReadErrors[targetKey] = "课程进度读取失败"; return null; } /* v1 */
     legacy = raw != null;
   }
-  if(!raw){
+  if(raw == null){
     delete sessionBaselines[targetKey];
     return null;
   }
@@ -261,6 +265,7 @@ function readSession(lessonId){
   if(!s){
     /* 坏进度不覆盖：原串备份后返回空，后续可导出恢复。 */
     backupCorrupt(targetKey, raw, "session-json");
+    sessionReadErrors[targetKey] = "课程进度损坏，请先导出恢复";
     delete sessionBaselines[targetKey];
     return null;
   }
@@ -294,7 +299,7 @@ function save(s, expectedRevision, opts){
   var w;
   if(!disk.ok){
     w = disk;
-  }else if(retry ? draftBases[key] !== disk.raw : (!opts.force && expected && storedRev !== expected)){
+  }else if(!opts.force && (retry ? draftBases[key] !== disk.raw : (expected && storedRev !== expected))){
     w = {
       ok: false, durableSaved: false, storageMode: disk.storageMode,
       revision: storedRev, conflict: true,
@@ -330,12 +335,17 @@ function start(now, lessonId, opts){
   var L = lessonId ? lessonById(lessonId) : currentLesson();
   if(!L || !L.kps || !L.kps.length) return null;
   var prev = readSession(L.id);
-  if(prev) archiveRaw(L.id, JSON.stringify(prev), "start-overwrite");
+  if(sessionReadErrors[progressKey(L.id)]) return null;
+  if(prev){
+    var archivedStart = archiveRaw(L.id, JSON.stringify(prev), "start-overwrite");
+    if(!archivedStart || !archivedStart.ok) return { ok: false, durableSaved: false, error: (archivedStart && archivedStart.error) || "旧课次归档失败，未重开。" };
+  }
   var s = newSession(now, L.id, opts);
   s.previousRunId = prev ? String(prev.lessonRunId || "") : "";
   var first = runKpsOf(s)[0] || L.kps[0];
   if(first && s.kps[first.id]) s.kps[first.id].state = "asking";
-  save(s, null, { force: true });
+  var initialWrite = save(s, null, { force: true });
+  s.ok = initialWrite.ok; s.durableSaved = initialWrite.durableSaved; s.error = initialWrite.error || null;
   return s;
 }
 function startLesson(id, now, opts){
@@ -350,6 +360,7 @@ function resume(now){
     if(!s.pausedAt && !s.runCompletedAt) s.activeSince = now == null ? Date.now() : now;
     return s;
   }
+  if(sessionReadErrors[progressKey(readActiveId())]) return null;
   return start(now);
 }
 /* 本次短课的实际知识点顺序：selectedKpIds 为空表示整课。 */
@@ -391,7 +402,7 @@ function pause(now, lessonId){
   };
   var w = save(s);
   return {
-    ok: true, durableSaved: w.durableSaved, storageMode: w.storageMode,
+    ok: w.ok, conflict: !!w.conflict, error: w.error || null, durableSaved: w.durableSaved, storageMode: w.storageMode,
     runStatus: "paused", pausePoint: clone(s.pausePoint),
     activeDurationMs: s.activeDurationMs, state: s
   };
@@ -405,7 +416,7 @@ function unpause(now, lessonId){
   if(!runDone(s)) s.runStatus = "active";
   s.activeSince = now;
   var w = save(s);
-  return { ok: true, durableSaved: w.durableSaved, runStatus: s.runStatus, state: s };
+  return { ok: w.ok, conflict: !!w.conflict, error: w.error || null, durableSaved: w.durableSaved, runStatus: s.runStatus, state: s };
 }
 function setRunScope(lessonId, ids, now){
   now = now == null ? Date.now() : now;
@@ -426,7 +437,7 @@ function setRunScope(lessonId, ids, now){
   touchActive(s, now);
   var w = save(s);
   var p = progress(s);
-  return { ok: true, selectedKpIds: (s.selectedKpIds || []).slice(), scopeKps: runKpsOf(s).length,
+  return { ok: w.ok, conflict: !!w.conflict, error: w.error || null, selectedKpIds: (s.selectedKpIds || []).slice(), scopeKps: runKpsOf(s).length,
     done: p.done, total: p.total, durableSaved: w.durableSaved, state: s };
 }
 function messagesOf(lessonId){
@@ -483,18 +494,22 @@ function runInfo(lessonId){
 function reset(){
   var L = currentLesson();
   var prev = readSession(L.id);
+  if(sessionReadErrors[progressKey(L.id)]) return { ok: false, durableSaved: false, error: sessionReadErrors[progressKey(L.id)] };
   var crew = prev && prev.crew ? clone(prev.crew) : null; /* v7：重学保留课堂编组 */
   var archived = prev ? archiveRaw(L.id, JSON.stringify(prev), "restart") : { ok: true, skipped: true };
+  if(!archived || !archived.ok) return { ok: false, durableSaved: false, error: (archived && archived.error) || "归档失败，未重置。" };
   var del = rawDelKey(progressKey(L.id));
+  if(!del.ok) return { ok: false, durableSaved: false, error: del.error || "删除旧进度失败，未重置。" };
   if(L.id === LESSON.id) rawDelKey(KEY); /* 旧键同属内置课，重置时一并清掉，避免又迁回旧进度 */
   var s = L.kps && L.kps.length ? newSession(Date.now(), L.id) : null;
   if(s && crew) s.crew = crew;
   if(s && prev) s.previousRunId = String(prev.lessonRunId || "");
-  if(s) save(s, null, { force: true });
+  var resetWrite = s ? save(s, null, { force: true }) : { ok: true };
+  if(s){ s.ok = resetWrite.ok; s.durableSaved = resetWrite.durableSaved; s.error = resetWrite.error || null; }
   setLastMaintenance({
-    action: "reset", ok: !!(archived && archived.ok && del && del.ok),
+    action: "reset", ok: !!(resetWrite.ok && archived && archived.ok && del && del.ok),
     archived: !!(archived && archived.ok), archiveKey: archived && archived.archiveKey || "",
-    deleted: !!(del && del.ok), error: (del && del.error) || (archived && archived.error) || null, at: Date.now()
+    deleted: !!(del && del.ok), error: resetWrite.error || (del && del.error) || (archived && archived.error) || null, at: Date.now()
   });
   return s;
 }
@@ -629,7 +644,7 @@ function lessons(now){ return (lessonList() || []).map(function(L){ return lesso
 function kpStateOf(s, kpId, now){
   if(!s) return "new";
   now = now || Date.now();
-  var due = s.reviews.some(function(r){ return r.kpId === kpId && r.status === "pending" && r.due <= now; });
+  var due = s.reviews.some(function(r){ return r.kpId === kpId && r.status === "pending" && !r.suspended && r.due <= now; });
   if(due) return "review";
   var k = s.kps[kpId];
   return (k && k.state) || "new";
@@ -1202,7 +1217,7 @@ function masteryStateOf(s, L, kpId, now){
   });
   if(mastered) return "mastered";
   if(classroom.length) return "classroom";
-  var due = (s.reviews || []).some(function(r){ return r && r.kpId === kpId && r.status === "pending" && r.due <= (now || Date.now()); });
+  var due = (s.reviews || []).some(function(r){ return r && r.kpId === kpId && r.status === "pending" && !r.suspended && r.due <= (now || Date.now()); });
   if(due) return "review";
   if(x.state === "derived") return (x.explained || (parseInt(x.hints, 10) || 0) > 0) ? "taught" : "historical";
   return x.state || "new";
@@ -1368,6 +1383,12 @@ function readPlan(){
   }catch(e){ return normalizePlan(null); }
 }
 function writePlan(p){
+  var disk = readStoredKey(PLAN_KEY);
+  if(!disk.ok) return disk;
+  if(disk.raw != null){
+    try{ var old = JSON.parse(disk.raw); if(!old || typeof old !== "object" || Array.isArray(old)) throw Error("plan shape"); }
+    catch(e){ backupCorrupt(PLAN_KEY, disk.raw, "plan-json"); return { ok: false, durableSaved: false, error: "学习计划损坏，未写入，请先导出恢复。" }; }
+  }
   var w = writeKey(PLAN_KEY, JSON.stringify(normalizePlan(p)));
   return w;
 }
@@ -1496,16 +1517,17 @@ function clearPlan(now){
   p.acceptedAt = now;
   p.revision = "";
   var w = writePlan(p);
-  return { ok: w.ok, plan: clone(p), durableSaved: w.durableSaved };
+  return { ok: w.ok, plan: clone(p), durableSaved: w.durableSaved, error: w.error || null };
 }
 function applyPlanToSlice(slice, now, opts){
   opts = opts || {};
   if(opts.ignorePlan) return slice;
   var p = readPlan();
   if(!p.dayKey || p.dayKey !== slice.dayKey || !p.todayLimit) return slice;
-  var limit = Math.max(1, p.todayLimit);
-  if(slice.planned.length <= limit) return slice;
-  var dropped = slice.planned.slice(limit);
+  var deferIds = {};
+  (p.deferTaskIds || []).forEach(function(id){ deferIds[id] = true; });
+  var dropped = slice.planned.filter(function(t){ return !!deferIds[t.taskId]; });
+  if(!dropped.length) return slice;
   var droppedIds = {};
   dropped.forEach(function(t){ droppedIds[t.taskId] = true; });
   /* 顺延的任务在总待办里也要标成 deferred：链接仍回原处，可取消顺延。 */
@@ -1528,7 +1550,7 @@ function applyPlanToSlice(slice, now, opts){
       deferredById[t.taskId] = t;
     }
   });
-  slice.planned = slice.planned.slice(0, limit);
+  slice.planned = slice.planned.filter(function(t){ return !droppedIds[t.taskId]; });
   slice.shown = slice.planned.slice(0, TODAY_DISPLAY_MAX);
   slice.planApplied = true;
   slice.planRevision = p.revision;

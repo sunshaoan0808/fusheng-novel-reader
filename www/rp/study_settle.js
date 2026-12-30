@@ -34,6 +34,7 @@ var personaPrompt = I.personaPrompt;
 var progress = I.progress;
 var rawDelKey = I.rawDelKey;
 var rawGetKey = I.rawGetKey;
+var backupCorrupt = I.backupCorrupt;
 var rawSetKey = I.rawSetKey;
 var readSession = I.readSession;
 var resolvePurposeCfg = I.resolvePurposeCfg;
@@ -897,17 +898,18 @@ function weekStats(now){
 function readDiaryDb(){
   var out = { entries: [], nextId: 1 };
   var raw = null;
-  try{ raw = rawGetKey(DIARY_KEY); }catch(e){ return out; }
+  try{ raw = rawGetKey(DIARY_KEY); }catch(e){ out.error = "日记读取失败"; return out; }
   if(!raw) return out;
   try{
     var v = JSON.parse(raw);
+    if(!v || !Array.isArray(v.entries)) throw Error("diary shape");
     if(v && Array.isArray(v.entries)){
       out.entries = v.entries.filter(function(e){ return e && typeof e.body === "string"; });
       var max = 0;
       out.entries.forEach(function(e){ if(typeof e.id === "number" && e.id > max) max = e.id; });
       out.nextId = Math.max(1, parseInt(v.nextId, 10) || 0, max + 1);
     }
-  }catch(e){ /* 坏数据从空开始，至少不覆盖原有条目 */ }
+  }catch(e){ backupCorrupt(DIARY_KEY, raw, "diary-json"); out.error = "日记库损坏，未写入"; }
   return out;
 }
 /* 有 RP_WIRING 时走它加载的 diary 引擎（快照含旧条目），否则按同一结构直接追加。 */
@@ -915,6 +917,8 @@ function appendDiaryRecord(rec){
   rec = rec || {};
   var body = String(rec.body == null ? "" : rec.body).trim();
   if(!body) return null;
+  var originalDb = readDiaryDb();
+  if(originalDb.error) return null;
   var eventId = String(rec.eventId || "");
   /* 同一结算事件只允许一篇日记：即使上次“条目已写、会话状态未写”也靠 eventId 兜住。 */
   if(eventId){
@@ -943,12 +947,17 @@ function appendDiaryRecord(rec){
       if(added){
         if(eventId) added.eventId = eventId;
         /* wired 引擎也走同一存储键：写盘失败不能当成功，否则 finishDiary 会标 written。 */
-        if(!rawSetKey(DIARY_KEY, JSON.stringify(wired.snapshot()))) return null;
+        var snapshot = wired.snapshot();
+        if(!snapshot || !Array.isArray(snapshot.entries) || originalDb.entries.some(function(old){
+          return !snapshot.entries.some(function(next){ return next && next.id === old.id && next.body === old.body; });
+        })) return null;
+        if(!rawSetKey(DIARY_KEY, JSON.stringify(snapshot))) return null;
         return clone(added);
       }
     }catch(e){ /* 引擎异常时落到直接追加 */ }
   }
   var db = readDiaryDb();
+  if(db.error) return null;
   var entry = { id: db.nextId, title: item.title, body: item.body, category: "study", round: null, eventId: item.eventId, tags: item.tags };
   db.entries.push(entry);
   if(!rawSetKey(DIARY_KEY, JSON.stringify({ entries: db.entries, nextId: db.nextId + 1 }))) return null;

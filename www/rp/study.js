@@ -148,10 +148,10 @@ function readStoredKey(k){
 function rawGetKey(k){
   /* 配额失败后 storage 里还是旧值；本次会话已写入内存的新值必须优先，
    * 否则刚答对的一步会“消失”。 */
+  var disk = readStoredKey(k);
+  if(!disk.ok) throw new Error(disk.error);
   if(dirty[k] && (k in memory)) return memory[k];
-  var st = store();
-  if(st){ try{ var v = st.getItem(k); if(v != null) return v; }catch(e){ /* ignore */ } }
-  return (k in memory) ? memory[k] : null;
+  return disk.raw;
 }
 /* 内容摘要：只用于 revision/去重，不做安全哈希。 */
 function revisionOf(raw){
