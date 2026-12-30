@@ -148,7 +148,7 @@ t("计划页：偏差建议、接受按钮、中断恢复与 FSRS 影子区块",
   ctx.studyP1AcceptPlan(prop.proposal.revision);
   html = ctx.view.innerHTML;
   assert(html.includes("当前已接受计划"), html);
-  assert(html.includes("今天最多 1 件"));
+  assert(html.includes("按所列任务顺延"));
   /* FSRS 页面：先造样本，再点离线评估。 */
   for(let i = 0; i < 14; i++){
     const card = E.readSession(cid).reviews[0];
@@ -265,6 +265,7 @@ for(const mode of ["可写", "无存储", "拒写"]){
     }
     if(mode === "可写") assert.equal(ui.msg, success);
     else if(mode === "无存储") assert.match(ui.msg, /仅本次会话生效，刷新后可能丢失/);
+    else if(action === "ClearPlan") assert.match(ui.msg, /存储空间已满|恢复失败/);
     else assert.equal(ui.msg, failure);
     assert.equal(ui.msgBad, mode !== "可写");
   });

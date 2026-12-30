@@ -88,6 +88,7 @@ function openStudy(route, target, returnTo){
   var fromOutside = (typeof NAV === "undefined" || NAV !== "study");
   var outsideNav = (fromOutside && typeof NAV === "string" && NAV) ? NAV : "product";
   var prev = { route: STUDY_NAV.route, target: STUDY_NAV.target };
+  if(route !== prev.route || String(target && target.courseId || "") !== String(prev.target && prev.target.courseId || "")) STUDY_NAV.crewDraft = null;
   STUDY_NAV.route = route;
   STUDY_NAV.target = target || null;
   if(studyRouteRoot(route)) STUDY_NAV.parent = null;
@@ -100,6 +101,7 @@ function openStudy(route, target, returnTo){
 window.openStudy = openStudy;
 
 function studyBack(){
+  STUDY_NAV.crewDraft = null;
   var p = STUDY_NAV.parent;
   if(!p || !p.route) return false;
   /* 从书架/世界/消息深链进来：原路回到发起页，不在同修里造一个假根页。 */
@@ -791,6 +793,7 @@ function studyRouteRenderSettings(){
         var g = ND_STUDY.crewOf(s) || null;
         if(g && g[role]) cur = String(g[role].pkgId || "") + "|" + String(g[role].name || "");
       }catch(e){ cur = ""; }
+      if(STUDY_NAV.crewDraftCourse === id && STUDY_NAV.crewDraft && STUDY_NAV.crewDraft[role] != null) cur = STUDY_NAV.crewDraft[role];
       return `<label class="study-set-row"><span>${label}</span><select class="study-import-select" onchange="studyRouteCrewPick('${jq(role)}',this.value)">`
         + `<option value="">不设</option>`
         + cls.map(function(e){ return `<option value="${studyRouteEsc(e.id)}"${e.id === cur ? " selected" : ""}>${studyRouteEsc(e.name)}</option>`; }).join("")
@@ -868,6 +871,10 @@ window.studyRouteCrewSave = function(){
   try{ r = ND_STUDY.setCrew(input, studyRouteNow()); }catch(e){ r = { ok: false }; }
   if(r && r.ok === false){
     try{ if(typeof toast === "function") toast(r.error || "编组保存失败"); }catch(e){ /* ignore */ }
+    studyRouteShow(); return;
+  } else if(r && r.durableSaved === false){
+    try{ if(typeof toast === "function") toast("编组仅本次会话生效，尚未写入本机存储。"); }catch(e){}
+    studyRouteShow(); return;
   } else if(r && r.rejected && r.rejected.length){
     try{ if(typeof toast === "function") toast("未写入：" + r.rejected.join("、")); }catch(e){ /* ignore */ }
   }
@@ -878,8 +885,8 @@ window.studyRoutePause = function(){
   var cid = STUDY_NAV.target && STUDY_NAV.target.courseId;
   var r = null;
   try{ r = ND_STUDY.pause(studyRouteNow(), cid || undefined); }catch(e){ r = { ok: false }; }
-  if(r && r.ok === false){
-    try{ if(typeof toast === "function") toast(r.error || "暂停失败"); }catch(e){ /* ignore */ }
+  if(!r || r.ok === false || r.durableSaved === false){
+    try{ if(typeof toast === "function") toast((r && r.error) || "暂停未落盘，刷新后可能丢失"); }catch(e){ /* ignore */ }
   }
   studyRouteShow();
 };
@@ -1082,7 +1089,13 @@ function studyRouteEnterClassroom(){
   try{ s = ND_STUDY.resume(); }catch(e){ s = null; }
   /* 点「继续」直接回到上次那一问：有暂停点就解除暂停，而不是先停一页「已暂停」。 */
   if(s && s.pausedAt){
-    try{ ND_STUDY.unpause(studyRouteNow(), s.lessonId); }catch(e){ /* 暂停点保留，仍停在原问 */ }
+    try{
+      var unpaused = ND_STUDY.unpause(studyRouteNow(), s.lessonId);
+      if(!unpaused || !unpaused.ok || unpaused.durableSaved === false){
+        if(window.__studyUI) window.__studyUI.notice = (unpaused && unpaused.error) || "继续状态仅在本次会话保留，未落盘。";
+        if(typeof toast === "function") toast((unpaused && unpaused.error) || "继续状态未落盘。");
+      }
+    }catch(e){ if(typeof toast === "function") toast("继续失败，暂停点未更新。"); }
   }
   if(window.__studyUI) window.__studyUI.focus = !!(s && !ND_STUDY.runDone(s));
   if(typeof window.showStudy === "function") window.showStudy();

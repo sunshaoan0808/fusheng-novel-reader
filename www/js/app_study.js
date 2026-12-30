@@ -1785,7 +1785,7 @@ window.studyReviewSubmit = async ()=>{
     return;
   }
   ui.answered = true;
-  ui.answerAttemptId = "";
+  if(r.durableSaved !== false) ui.answerAttemptId = "";
   ui.flipped = true;
   ui.answerResult = r;
   ui.stats.answered += 1;
@@ -2461,7 +2461,12 @@ window.studyResumeRun = ()=>{
   if(typeof ND_STUDY === "undefined" || typeof ND_STUDY.unpause !== "function") return;
   const L = ND_STUDY.currentLesson();
   if(!L) return;
-  ND_STUDY.unpause(Date.now(), L.id);
+  const resumed = ND_STUDY.unpause(Date.now(), L.id);
+  if(!resumed || !resumed.ok || resumed.durableSaved === false){
+    __studyUI.notice = (resumed && resumed.error) || "继续状态仅本次会话保留，尚未写入本机存储。";
+    if(typeof toast === "function") toast(__studyUI.notice);
+    renderStudy(); return;
+  }
   __studyUI.feedback = "";
   __studyUI.hint = "";
   __studyUI.focus = true;
