@@ -36372,9 +36372,17 @@ var DEFS = [
 {id:"edit_1",     name:"精雕细琢", desc:"编辑一条聊天消息", icon:"edit"},
 {id:"swipe_1",    name:"再来一次", desc:"使用重生/换一条回答", icon:"dice"},
 ];
+function loadStrict(){
+  var raw = localStorage.getItem(STORE);
+  if(raw === null) return {};
+  var m = JSON.parse(raw);
+  if(!m || typeof m !== "object" || Array.isArray(m) ||
+    Object.keys(m).some(function(id){ return !Number.isFinite(m[id]) || m[id] <= 0; }))
+    throw new Error("Invalid achievement data");
+  return m;
+}
 function load(){
-  try{ var m = JSON.parse(localStorage.getItem(STORE)); return (m && typeof m === "object") ? m : {}; }
-  catch(e){ return {}; }
+  try{ return loadStrict(); }catch(e){ return {}; }
 }
 function save(m){ try{ localStorage.setItem(STORE, JSON.stringify(m)); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
 function defOf(id){
@@ -36383,7 +36391,9 @@ function defOf(id){
 }
 function unlock(id){
   if(!defOf(id)) return false;
-  var m = load();
+  var m;
+  try{ m = loadStrict(); }
+  catch(e){ console.warn('[fusheng]', e && e.message || e); return false; }
   if(m[id]) return false;
   m[id] = Date.now();
   save(m);
