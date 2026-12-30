@@ -1063,11 +1063,14 @@ function readForWrite(){
 }
 function save(list){
   var s = JSON.stringify(list);
-  var ok = true;
-  try { localStorage.setItem(STORE, s); } catch(e){ ok = false; typeof RP_WARN!=="undefined"&&RP_WARN.saveFail("角色卡库保存失败", e); }
-  /* P2: 大体积角色卡 IDB 双写（复制模式）；LS 失败时靠 syncBig 兜底，故仍尝试 */
+  try { localStorage.setItem(STORE, s); } catch(e){
+    typeof RP_WARN!=="undefined"&&RP_WARN.saveFail("角色卡库保存失败", e);
+    /* syncBig 的异步投递不等于确认提交；拒写时保留旧库与旧镜像。 */
+    throw new Error("角色卡库保存失败，请释放存储空间后重试");
+  }
+  /* 主存提交后仍保留大卡搬迁能力；搬迁自身负责落盘验证。 */
   try{ if(typeof RP_STORE!=="undefined"){ RP_STORE.cacheSet(STORE, s); RP_STORE.syncBig(STORE, s); } }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  return ok;
+  return true;
 }
 function find(name){
   var l = list();

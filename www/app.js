@@ -2012,7 +2012,8 @@ window.travVisionFile = async (inp)=>{
         const jsonText = RP_CARDIMPORT.extractChara(buf);
         const card = RP_CARDIMPORT.normalizeTavern(RP_CARDIMPORT.parseCardJson(jsonText));
         if(!(await uiConfirm("导入角色卡", `导入角色卡「${esc(card.name)}」？<br>${esc((card.scenario||card.fields.core_identity||"").slice(0,80))}`, "导入"))) return;
-        RP_CARDIMPORT.add(card); achvUnlock("card_1");
+        try{ RP_CARDIMPORT.add(card); }catch(saveError){ rpToast(saveError.message); return; }
+        achvUnlock("card_1");
         const miss = RP_CARDIMPORT.missingGapfillKeys(card);
         if(miss.length >= 2){ cardGapfillPrompt(card.id, miss, []); return; }
         rpToast(`已导入「${card.name}」`); showTraverse(); return;
@@ -2079,17 +2080,19 @@ function travVisionSelect(){
 window.travVisionImport = ()=>{
   const chars = window._visionChars || [];
   const queue = [];
-  let n = 0;
+  let n = 0, failed = 0;
   chars.forEach((c,i)=>{
     const el = document.getElementById("vc_"+i);
     if(!el || !el.checked) return;
     const card = RP_CARDIMPORT.fromVisionChar(c);
-    RP_CARDIMPORT.add(card); n++;
+    try{ RP_CARDIMPORT.add(card); }catch(e){ failed++; return; }
+    n++;
     if(RP_CARDIMPORT.missingGapfillKeys(card).length >= 2) queue.push(card.id);
   });
+  if(!n){ rpToast(failed ? "导入失败，角色卡未保存，请检查存储空间后重试" : "没有选中任何人物"); return; }
+  if(failed){ rpToast(`已导入 ${n} 张，${failed} 张保存失败；可重试失败项`); return; }
   window._visionChars = null; window._visionDataUrl = null;
   achvUnlock("card_1");
-  if(!n){ rpToast("没有选中任何人物"); return; }
   /* 批量导入后: 有缺失层的卡走 AI 补完队列 */
   if(queue.length){
     const first = queue.shift();
