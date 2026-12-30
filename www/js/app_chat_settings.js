@@ -1858,7 +1858,12 @@ return true;
 /* 原生 onResume 回调入口 */
 window.__onAppResumed = ()=>{ maybeRecallNotify(); };
 window.saveNotifyUI = ()=>{
-const c = (()=>{ try{ return readNotifyCfgStrict().cfg; }catch(e){ try{ rpToastOnce("通知设置读取失败，请重试"); }catch(err){} return null; }})();
+const c = (()=>{
+  let raw;
+  try{ raw = localStorage.getItem(NOTIFY_KEY); }
+  catch(e){ try{ rpToastOnce("通知设置读取失败，请重试"); }catch(err){} return null; }
+  try{ return parseNotifyCfg(raw); }catch(e){ return parseNotifyCfg(null); }
+})();
 if(!c) return;
 const onEl = document.getElementById("r_notify_on");
 if(onEl) c.on = !!onEl.checked;
