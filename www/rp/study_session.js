@@ -256,7 +256,7 @@ function readSession(lessonId){
     try{ raw = rawGetKey(KEY); }catch(e){ sessionReadErrors[targetKey] = "课程进度读取失败"; return null; } /* v1 */
     legacy = raw != null;
   }
-  if(!raw){
+  if(raw == null){
     delete sessionBaselines[targetKey];
     return null;
   }
@@ -336,7 +336,10 @@ function start(now, lessonId, opts){
   if(!L || !L.kps || !L.kps.length) return null;
   var prev = readSession(L.id);
   if(sessionReadErrors[progressKey(L.id)]) return null;
-  if(prev) archiveRaw(L.id, JSON.stringify(prev), "start-overwrite");
+  if(prev){
+    var archivedStart = archiveRaw(L.id, JSON.stringify(prev), "start-overwrite");
+    if(!archivedStart || !archivedStart.ok) return { ok: false, durableSaved: false, error: (archivedStart && archivedStart.error) || "旧课次归档失败，未重开。" };
+  }
   var s = newSession(now, L.id, opts);
   s.previousRunId = prev ? String(prev.lessonRunId || "") : "";
   var first = runKpsOf(s)[0] || L.kps[0];
@@ -491,9 +494,12 @@ function runInfo(lessonId){
 function reset(){
   var L = currentLesson();
   var prev = readSession(L.id);
+  if(sessionReadErrors[progressKey(L.id)]) return { ok: false, durableSaved: false, error: sessionReadErrors[progressKey(L.id)] };
   var crew = prev && prev.crew ? clone(prev.crew) : null; /* v7：重学保留课堂编组 */
   var archived = prev ? archiveRaw(L.id, JSON.stringify(prev), "restart") : { ok: true, skipped: true };
+  if(!archived || !archived.ok) return { ok: false, durableSaved: false, error: (archived && archived.error) || "归档失败，未重置。" };
   var del = rawDelKey(progressKey(L.id));
+  if(!del.ok) return { ok: false, durableSaved: false, error: del.error || "删除旧进度失败，未重置。" };
   if(L.id === LESSON.id) rawDelKey(KEY); /* 旧键同属内置课，重置时一并清掉，避免又迁回旧进度 */
   var s = L.kps && L.kps.length ? newSession(Date.now(), L.id) : null;
   if(s && crew) s.crew = crew;
@@ -503,7 +509,7 @@ function reset(){
   setLastMaintenance({
     action: "reset", ok: !!(resetWrite.ok && archived && archived.ok && del && del.ok),
     archived: !!(archived && archived.ok), archiveKey: archived && archived.archiveKey || "",
-    deleted: !!(del && del.ok), error: (del && del.error) || (archived && archived.error) || null, at: Date.now()
+    deleted: !!(del && del.ok), error: resetWrite.error || (del && del.error) || (archived && archived.error) || null, at: Date.now()
   });
   return s;
 }
