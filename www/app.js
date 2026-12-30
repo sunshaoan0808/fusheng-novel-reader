@@ -2520,6 +2520,7 @@ async function showTraverseChat(cfg){
     /* 等待占位（aibox P1）: 开场白生成慢时不再面对空白聊天——临时气泡, 不入历史, renderChat 时自然清掉 */
     try{ const _log2 = document.getElementById("chatlog"); if(_log2) _log2.insertAdjacentHTML("beforeend", `<div class="msg" id="travOpenWait"><div class="msgcol"><div class="bubble dim">正在生成开场…</div></div></div>`); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     const wait = document.getElementById("travOpenWait");
+    const rmTravWait = ()=>{ if(wait && wait === document.getElementById("travOpenWait")) wait.remove(); };
     let opening, offline = false;
     try{
       opening = await RP_TRAVERSE.genOpening(trav, cfg, window.travOpeningCall, {
@@ -2528,7 +2529,7 @@ async function showTraverseChat(cfg){
       });
     }catch(e){ offline = true; }
     if(!ownsOpening()) return;
-    if(wait && wait === document.getElementById("travOpenWait")) wait.remove();
+    rmTravWait();
     try{
       const current = getHist(k);
       if(!Array.isArray(current) || current.length) return;
