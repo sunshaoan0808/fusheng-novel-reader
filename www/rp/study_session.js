@@ -242,14 +242,18 @@ function verifySessionJson(json, lessonId){
     return !!(s && s.lessonId === lessonId && s.kps && typeof s.kps === "object" && Array.isArray(s.evidence) && Array.isArray(s.reviews));
   }catch(e){ return false; }
 }
+var sessionReadErrors = {};
 function readSession(lessonId){
   var L = lessonById(lessonId);
   if(!L || !L.kps || !L.kps.length) return null;
   var targetKey = progressKey(lessonId);
-  var raw = rawGetKey(targetKey);
+  var raw;
+  delete sessionReadErrors[targetKey];
+  try{ raw = rawGetKey(targetKey); }
+  catch(e){ sessionReadErrors[targetKey] = "课程进度读取失败"; return null; }
   var legacy = false;
   if(raw == null && lessonId === LESSON.id){
-    raw = rawGetKey(KEY); /* v1 只有 DOE 一课，旧键必然属于内置课 */
+    try{ raw = rawGetKey(KEY); }catch(e){ sessionReadErrors[targetKey] = "课程进度读取失败"; return null; } /* v1 */
     legacy = raw != null;
   }
   if(!raw){
@@ -261,6 +265,7 @@ function readSession(lessonId){
   if(!s){
     /* 坏进度不覆盖：原串备份后返回空，后续可导出恢复。 */
     backupCorrupt(targetKey, raw, "session-json");
+    sessionReadErrors[targetKey] = "课程进度损坏，请先导出恢复";
     delete sessionBaselines[targetKey];
     return null;
   }
@@ -330,6 +335,7 @@ function start(now, lessonId, opts){
   var L = lessonId ? lessonById(lessonId) : currentLesson();
   if(!L || !L.kps || !L.kps.length) return null;
   var prev = readSession(L.id);
+  if(sessionReadErrors[progressKey(L.id)]) return null;
   if(prev) archiveRaw(L.id, JSON.stringify(prev), "start-overwrite");
   var s = newSession(now, L.id, opts);
   s.previousRunId = prev ? String(prev.lessonRunId || "") : "";
@@ -350,6 +356,7 @@ function resume(now){
     if(!s.pausedAt && !s.runCompletedAt) s.activeSince = now == null ? Date.now() : now;
     return s;
   }
+  if(sessionReadErrors[progressKey(readActiveId())]) return null;
   return start(now);
 }
 /* 本次短课的实际知识点顺序：selectedKpIds 为空表示整课。 */
