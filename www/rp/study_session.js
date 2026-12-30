@@ -1518,9 +1518,10 @@ function applyPlanToSlice(slice, now, opts){
   if(opts.ignorePlan) return slice;
   var p = readPlan();
   if(!p.dayKey || p.dayKey !== slice.dayKey || !p.todayLimit) return slice;
-  var limit = Math.max(1, p.todayLimit);
-  if(slice.planned.length <= limit) return slice;
-  var dropped = slice.planned.slice(limit);
+  var deferIds = {};
+  (p.deferTaskIds || []).forEach(function(id){ deferIds[id] = true; });
+  var dropped = slice.planned.filter(function(t){ return !!deferIds[t.taskId]; });
+  if(!dropped.length) return slice;
   var droppedIds = {};
   dropped.forEach(function(t){ droppedIds[t.taskId] = true; });
   /* 顺延的任务在总待办里也要标成 deferred：链接仍回原处，可取消顺延。 */
@@ -1543,7 +1544,7 @@ function applyPlanToSlice(slice, now, opts){
       deferredById[t.taskId] = t;
     }
   });
-  slice.planned = slice.planned.slice(0, limit);
+  slice.planned = slice.planned.filter(function(t){ return !droppedIds[t.taskId]; });
   slice.shown = slice.planned.slice(0, TODAY_DISPLAY_MAX);
   slice.planApplied = true;
   slice.planRevision = p.revision;

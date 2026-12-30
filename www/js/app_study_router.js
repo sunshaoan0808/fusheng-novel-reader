@@ -1281,16 +1281,16 @@ function studyRoutePlanHTML(){
   if(!dev.needsReplan){
     html += `<div class="hint">落后未到 3 天、积压未到两倍日量：不发建议，按原路线走。</div>`;
   } else if(prop){
-    html += `<div class="study-p1-result pending">${studyRouteEsc(dev.reason)}：建议今天只保留 1 件事，日量收到 ${prop.minuteBudget} 分钟。</div>`;
+    html += `<div class="study-p1-result pending">${studyRouteEsc(dev.reason)}：建议按所列低优先任务顺延，日量收到 ${prop.minuteBudget} 分钟。</div>`;
     if(prop.deferTaskIds && prop.deferTaskIds.length)
       html += `<div class="study-p1-note">顺延 ${prop.deferTaskIds.length} 项低优先任务；链接仍可回到原处。</div>`;
     if(ov.cooldownUntil) html += `<div class="study-p1-note">建议冷却到 ${studyP1Date(ov.cooldownUntil)} 之后；接受不受冷却影响。</div>`;
     html += `<div class="study-p1-acts"><button type="button" class="btn" onclick="studyP1AcceptPlan('${jq(prop.revision)}')">接受这次重规划</button>`
-      + (ov.plan && ov.plan.revision ? `<button type="button" class="btn ghost" onclick="studyP1ClearPlan()">恢复原路线</button>` : "")
       + `</div>`;
   }
   if(ov.plan && ov.plan.revision && ov.plan.dayKey === dev.dayKey){
-    html += `<div class="study-p1-note">当前已接受计划：今天最多 ${ov.plan.todayLimit} 件 · 日量 ${ov.plan.minuteBudget} 分钟。</div>`;
+    html += `<button type="button" class="btn ghost" onclick="studyP1ClearPlan()">恢复原路线</button>`;
+    html += `<div class="study-p1-note">当前已接受计划：按所列任务顺延 · 日量 ${ov.plan.minuteBudget} 分钟。</div>`;
   }
   html += `</div>`;
   var rec = ov.recovery || {};

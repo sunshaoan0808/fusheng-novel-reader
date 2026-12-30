@@ -1,0 +1,5 @@
+const {setup,assert}=require('./test_fix8a_storage');const {page}=require('./test_fix8a_ui');
+let failures=0;function t(n,f){try{f();console.log('PASS',n);}catch(e){failures++;console.error('FAIL',n,e.message);}}
+t('plan exact defer set',()=>{const {E,store}=setup();E.start(1000);const now=Date.now();const before=E.getTodaySlice({now,ignorePlan:true});assert(before.planned.length);const ids=before.planned.map(t=>t.taskId);store.setItem('nd_study_plan_v1',JSON.stringify({revision:'test',dayKey:before.dayKey,todayLimit:1,deferTaskIds:[ids[0]]}));const after=E.getTodaySlice({now});assert(!after.planned.some(t=>t.taskId===ids[0]));for(const id of ids.slice(1))assert(after.planned.some(t=>t.taskId===id));});
+t('clear plan without proposal',()=>{const {ctx:c,E}=page();E.planOverview=()=>({deviation:{needsReplan:false,dayKey:'today'},plan:{revision:'x',dayKey:'today',todayLimit:1},route:[],recovery:{}});c.studyRoutePlanHTML();const html=c.view.innerHTML;assert(html.includes('studyP1ClearPlan()'));});
+if(failures)process.exitCode=1;
