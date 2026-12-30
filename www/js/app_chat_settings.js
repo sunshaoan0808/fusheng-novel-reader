@@ -1731,17 +1731,22 @@ window.scrollTo(0,0);
  * __onAppResumed，或冷启动）且距上次聊天超过 X 小时，发一条本地通知。
  * 真发动作走原生 JsBridge.notifyLocal；浏览器预览时无桥接，不真发。 */
 const NOTIFY_KEY = "nd_notify_cfg";
-const getNotifyCfg = ()=>{
+const parseNotifyCfg = (raw)=>{
 const base = {on:false, hours:6, template:"{{npc_name}}：你回来了，{{username}}！", lastFired:0};
-let raw = null;
-try{ raw = JSON.parse(localStorage.getItem(NOTIFY_KEY)||"null"); }catch(e){ raw = null; }
-if(!raw || typeof raw !== "object" || Array.isArray(raw)) return base;
-const c = Object.assign(base, raw);
+if(raw === null) return base;
+const parsed = JSON.parse(raw);
+if(!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("Invalid notification settings");
+if(Object.prototype.hasOwnProperty.call(parsed, "lastFired") &&
+   (!Number.isFinite(parsed.lastFired) || parsed.lastFired < 0)) throw new Error("Invalid notification cooldown");
+const c = Object.assign({}, base, parsed);
 if(typeof c.on !== "boolean") c.on = !!c.on;
 if(!(typeof c.hours === "number" && isFinite(c.hours) && c.hours >= 1)) c.hours = 6;
 if(typeof c.template !== "string") c.template = base.template;
-if(!(typeof c.lastFired === "number" && isFinite(c.lastFired))) c.lastFired = 0;
 return c;
+};
+const getNotifyCfg = ()=>{
+try{ return parseNotifyCfg(localStorage.getItem(NOTIFY_KEY)); }
+catch(e){ return parseNotifyCfg(null); }
 };
 /* P2-14: 写入失败不能让"保存设置"流程抛异常跑到一半（配额满很常见） */
 const saveNotifyCfg = (c)=>{ try{ localStorage.setItem(NOTIFY_KEY, JSON.stringify(c)); return true; }
@@ -1822,7 +1827,8 @@ return (p && p.name) || "";
 }
 window.maybeRecallNotify = ()=>{
 try{
-const cfg = getNotifyCfg();
+const raw = localStorage.getItem(NOTIFY_KEY);
+const cfg = parseNotifyCfg(raw);
 if(!cfg.on) return false;
 const bridge = (typeof window!=="undefined") ? window.Android : null;
 if(!bridge || typeof bridge.notifyLocal!=="function") return false; /* 浏览器预览不真发 */
@@ -1832,8 +1838,17 @@ const now = Date.now(), gap = Math.max(1, cfg.hours||6) * 3600 * 1000;
 if(now - last.ts < gap) return false;
 if(now - (cfg.lastFired||0) < gap) return false; /* 同一窗口只发一次 */
 const text = renderNotifyText(cfg.template, last.name, usernameOf());
-bridge.notifyLocal(String(last.name||"TA"), text);
-cfg.lastFired = now; saveNotifyCfg(cfg);
+/* 冷却落盘后才调用桥，避免桥同步重入时再次发送。 */
+cfg.lastFired = now;
+const reserved = JSON.stringify(cfg);
+if(!saveNotifyCfg(cfg)) return false;
+try{ bridge.notifyLocal(String(last.name||"TA"), text); }
+catch(e){
+  /* 只撤销本次占位；若桥调用期间配置有更新（或回读失败），不写旧值。 */
+  try{ if(localStorage.getItem(NOTIFY_KEY) === reserved) localStorage.setItem(NOTIFY_KEY, raw); }
+  catch(err){ console.warn('[fusheng]', err && err.message || err); }
+  return false;
+}
 return true;
 }catch(e){ return false; }
 };
