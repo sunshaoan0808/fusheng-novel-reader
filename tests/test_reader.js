@@ -563,6 +563,25 @@ for (const select of [false, true]) {
   });
 }
 
+for (const all of [false, true]) {
+  t("A5 拒读" + (all ? "全部" : "字号") + "仍可打开并连续调整", async () => {
+    const e = mkEnv(), { getItem } = e.localStorage;
+    e.localStorage.getItem = k => {
+      if (all || k === "nd_read_fs") throw Error("blocked");
+      return getItem(k);
+    };
+    await openSaved(e);
+    const raw = e.ls[progKey];
+    assert(!e.view.innerHTML.includes("原著打开失败"));
+    assert(e.view.innerHTML.includes("rd_body") && e.view.innerHTML.includes("18px"));
+    e.api.rdSetFs(1); e.api.rdSetFs(1);
+    assert.equal(e.ls.nd_read_fs, "20");
+    e.api.rdGo(2); assert(e.view.innerHTML.includes("20px"));
+    e.api.rdExit();
+    if (all) assert.equal(e.ls[progKey], raw);
+  });
+}
+
 (async () => {
   for (const [name, fn] of tests) {
     try { await fn(); pass++; console.log("ok  " + name); }

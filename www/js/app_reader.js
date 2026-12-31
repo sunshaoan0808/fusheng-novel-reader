@@ -92,11 +92,15 @@ function rdSaveProg(position = rdPosition()){
   return false;
 }
 function rdFs(){
-  const v = parseInt(localStorage.getItem("nd_read_fs") || "18", 10);
-  return isNaN(v) ? 18 : Math.min(22, Math.max(14, v));
+  if(RD.fontSize != null) return RD.fontSize;
+  try{
+    const v = parseInt(localStorage.getItem("nd_read_fs") || "18", 10);
+    return isNaN(v) ? 18 : Math.min(22, Math.max(14, v));
+  }catch(e){ return 18; }
 }
 window.rdSetFs = (d)=>{
   const v = Math.min(22, Math.max(14, rdFs() + d));
+  RD.fontSize = v;
   try{ localStorage.setItem("nd_read_fs", String(v)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   const el = document.getElementById("rd_body");
   if(el) el.style.fontSize = "calc(" + v + "px * var(--fs))";
