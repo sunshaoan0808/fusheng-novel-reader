@@ -1188,7 +1188,8 @@ __chatAnchorStop();
 renderChatSearch();
 if(SEARCH.active && SEARCH.q.trim()){ // 新消息进来时重算命中
 searchHits();
-if(SEARCH.cur>=SEARCH.hits.length) SEARCH.cur = SEARCH.hits.length-1;
+/* 零命中后的 -1 也要归一化；后台更新只选中，不主动跳转滚动。 */
+SEARCH.cur = SEARCH.hits.length ? Math.max(0, Math.min(SEARCH.cur, SEARCH.hits.length-1)) : -1;
 updateSearchBar();
 }
 let lastAI = -1;

@@ -500,15 +500,16 @@ function debounce(fn, ms){
     t = setTimeout(function(){ fn.apply(self, args); }, ms);
   };
 }
-window.filterChars = debounce((kw)=>{
-/* P3 打磨：debounce 迟到 150ms，期间切页后 $("#clist") 已不在 →
- * null.innerHTML 会在 timer 里抛 TypeError；RUN 未就绪、条目缺 name
- *（坏数据）同口位一并守卫，守卫不住宁可这一帧不刷新。 */
-const el = $("#clist");
-if(!el || !RUN || !Array.isArray(RUN.profiles)) return;
-const items = RUN.profiles.filter(p=>p && String(p.name==null?"":p.name).includes(kw));
+window.filterChars = (function(){
+const refresh = debounce((kw, el, input, run)=>{
+/* 输入时捕获页面归属；同名节点重建、换书或输入改变后，迟到任务必须失效。 */
+if(!el || !input || el !== $("#clist") || input !== $("#q") ||
+run !== RUN || input.value !== kw || !run || !Array.isArray(run.profiles)) return;
+const items = run.profiles.filter(p=>p && String(p.name==null?"":p.name).includes(kw));
 el.innerHTML = charList(items);
 }, 150);
+return (kw)=>refresh(kw, $("#clist"), $("#q"), RUN);
+})();
 window.openChar = (name)=>{
 /* P4 打磨：查无此人（坏数据/迟到 onclick）回落人物页，不再 p.name 白屏 */
 const p = (RUN && Array.isArray(RUN.profiles) ? RUN.profiles : []).find(x=>x && x.name===name);

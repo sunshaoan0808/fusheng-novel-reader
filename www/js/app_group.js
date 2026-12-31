@@ -333,7 +333,12 @@ try{ favs = cs.filter(c=>{ try{ return RP_STATS.get(c.runId, c.name).fav; }catch
 const shuffled = shuffle(cs.slice()).slice(0, 8);
 /* P1 分类 chips 带数量：按标签过滤全部角色 */
 const counts = tagCountsOf(cs);
-const active = window.PICKER_TAG || "";
+let active = window.PICKER_TAG || "";
+/* 标签数量变化可能把旧选择挤出前十二名；不可保留不可见的过滤条件。 */
+if(active && !counts.some(x=>x.tag === active)){
+active = "";
+window.PICKER_TAG = "";
+}
 const list = active ? cs.filter(c=>charTagsOf(c.runId, c.name).indexOf(active) >= 0) : cs;
 /* B8: 导入卡组队入口。蒸馏 run 的群聊在 run 人物页里(发起群聊按钮), 导入卡没有 run,
    入口只能落在这个选人页 —— allChars() 里 runId==="imported" 的卡 ≥2 张才显示。 */
