@@ -1934,6 +1934,12 @@ if(typeof __curGen === "undefined" || __curGen === __ownGen){
 /* 幕间承接：进入下一幕时不重新选身份、不丢上一幕聊天记录。
  * 复用当前穿越会话（同一 travId / 同一历史 key），只把 plotrunId 指到新幕的 state，
  * 追加上一幕的分隔 + 新幕预生成开场白；魂穿保留 charName，走原著线保留 identityId。 */
+async function plotHistorySaved(k,rows,quiet){
+  try{
+    const s=saveHist(k,rows,quiet);
+    return !!s && (s.durableSaved===true || s.ok===true || await s.pending===true);
+  }catch(e){ return false; }
+}
 window.__plotlineNextStageImpl = async function(runId, stageId){
   let prev = null;
   try{ prev = (typeof CHAT !== "undefined" && CHAT && CHAT.travId) ? RP_TRAVERSE.get(CHAT.travId) : null; }catch(e){ prev = null; }
@@ -1955,11 +1961,11 @@ window.__plotlineNextStageImpl = async function(runId, stageId){
   if(!opening) opening = RP_TRAVERSE.offlineOpening(tr);
   const parsed = RP_TRAVERSE.parseWsBlock(opening);
   try{ if(parsed.patch) RP_TRAVERSE.saveState(tr.id, RP_TRAVERSE.mergeState(RP_TRAVERSE.getState(tr.id), parsed.patch)); }catch(e){}
-  let h; try{ h = getHistSafe(k); }catch(e){ h = []; }
-  if(!Array.isArray(h)) h = [];
+  let h; try{ h = getHist(k); }catch(e){}
+  if(!Array.isArray(h)) return toast('历史读取失败，无法承接下一幕');
   const div = (typeof plotlineDivMsg === "function") ? plotlineDivMsg(tr) : null;
   const msg = {mid:(typeof nextMsgId === "function" ? nextMsgId() : "m" + Date.now().toString(36)), role:"assistant", content: parsed.clean || opening, ts: Date.now()};
-  saveHist(k, h.concat(div ? [div, msg] : [msg]));
+  if(!await plotHistorySaved(k,h.concat(div ? [div, msg] : [msg]))) return toast('开场保存失败');
   CHAT = {mode:"traverse", travId: tr.id};
   setNav("chat");
 };
