@@ -16,11 +16,19 @@ var ROLES = ["chat", "distill", "image", "tts", "assist", "assistBackup", "summa
 var ROLE_NAMES = {chat: "对话", distill: "小说整理", image: "生图", tts: "朗读", assist:"小助手", assistBackup:"小助手备用", summary:"记忆摘要", director:"导演", ppa:"剧情推进", heartbeat:"心跳", diag:"诊断"};
 
 function lsGet(k){ try{ return localStorage.getItem(k); }catch(e){ return null; } }
+function lsRead(k){ try{ return {ok:true, value:localStorage.getItem(k)}; }catch(e){ return {ok:false, error:e}; } }
 function lsSet(k, v){ try{ localStorage.setItem(k, v); return true; }catch(e){ console.warn('[fusheng]', e && e.message || e); return false; } }
 function parse(k, dft){ try{ var v = JSON.parse(lsGet(k) || "null"); return v == null ? dft : v; }catch(e){ return dft; } }
+function parseRaw(raw, dft){ try{ var v = JSON.parse(raw == null ? "null" : raw); return v == null ? dft : v; }catch(e){ return dft; } }
+function strictJson(k, dft){
+  var r = lsRead(k); if(!r.ok) return r;
+  if(r.value == null) return {ok:true, value:dft};
+  try{ var v = JSON.parse(r.value); return {ok:true, value:v == null ? dft : v}; }
+  catch(e){ return {ok:false, error:e}; }
+}
 
 function getProviders(){ var a = parse(PKEY, null); return Array.isArray(a) ? a : []; }
-function saveProviders(a){ lsSet(PKEY, JSON.stringify(a || [])); }
+function saveProviders(a){ return lsSet(PKEY, JSON.stringify(a || [])); }
 function getRoles(){
   var r = parse(RKEY, null);
   if(!r || typeof r !== "object") r = {};
@@ -120,26 +128,36 @@ async function fetchModels(id){
 
 /* 旧配置迁移: 只在连接表不存在时执行一次; 旧键一律保留 */
 function ensureMigrated(){
-  if(lsGet(PKEY) !== null) return;
+  /* 读取失败与键不存在必须区分；失败时禁止先落空表覆盖用户连接。 */
+  var first = lsRead(PKEY);
+  if(!first.ok) return false;
+  if(first.value !== null) return true;
+  var keys = ["nd_api_cfg_v1", "nd_models", "nd_api_profiles", "nd_distill_llm"], raw = {};
+  for(var i = 0; i < keys.length; i++){
+    var rr = lsRead(keys[i]); if(!rr.ok) return false;
+    raw[keys[i]] = rr.value;
+  }
+  var main = parseRaw(raw.nd_api_cfg_v1, {}), modelCache = parseRaw(raw.nd_models, []);
+  var profiles = parseRaw(raw.nd_api_profiles, []), d = parseRaw(raw.nd_distill_llm, {});
+  if(!main || typeof main !== "object" || Array.isArray(main) || !Array.isArray(modelCache)
+    || !Array.isArray(profiles) || !d || typeof d !== "object" || Array.isArray(d)) return false;
   var providers = [], roles = {chat: null, distill: null, image: null, tts: null};
-  saveProviders(providers); saveRoles(roles); /* 先落空表, 防并发重复迁移 */
+  /* 先落空表只作为并发闸，但两个初始写入都必须成功。 */
+  if(!saveProviders(providers) || !saveRoles(roles)) return false;
   function add(base, key, name, models){
     if(!base && !key) return null;
     return addProvider({base: base || "", key: key || "", name: name, models: models || []});
   }
-  var main = parse("nd_api_cfg_v1", {});
-  var modelCache = parse("nd_models", []);
-  var pidMain = add(main.base, main.key, "主接口", Array.isArray(modelCache) ? modelCache : []);
+  var pidMain = add(main.base, main.key, "主接口", modelCache);
   if(pidMain && main.model) roles.chat = {pid: pidMain, model: main.model};
-  parse("nd_api_profiles", []).forEach(function(p){
+  profiles.forEach(function(p){
     if(p && (p.base || p.key)) add(p.base, p.key, p.name || "聊天配置档");
   });
-  var d = parse("nd_distill_llm", {});
   if(d.baseUrl || d.key){
     var pidD = add(d.baseUrl, d.key, "小说整理接口");
     if(pidD && d.model) roles.distill = {pid: pidD, model: d.model};
   }else if(d.model && pidMain){
-    roles.distill = {pid: pidMain, model: d.model}; /* 仅覆盖模型名、共用主接口 (用户当前形态) */
+    roles.distill = {pid: pidMain, model: d.model};
   }
   if(main.imgBase || main.imgKey){
     var pidI = add(main.imgBase || main.base, main.imgBase ? (main.imgKey || "") : (main.key || ""), "生图接口");
@@ -148,7 +166,7 @@ function ensureMigrated(){
     roles.image = {pid: pidMain, model: main.imgModel};
   }
   if(main.ttsModel && pidMain) roles.tts = {pid: pidMain, model: main.ttsModel};
-  saveRoles(roles);
+  return saveRoles(roles);
 }
 function migrateAuxModels(){
   var main=parse("nd_api_cfg_v1",{}), rp=parse("nd_rp_cfg_v1",{}), roles=getRoles();
@@ -170,7 +188,10 @@ function seedImageDefault(){
   if(pid && !getRoles().image) setRole("image", pid, s.model);
   lsSet("nd_img_seed_v1", "1");
 }
-try{ ensureMigrated(); migrateAuxModels(); seedImageDefault(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+try{
+  var __rolesMigrationReady = ensureMigrated();
+  if(__rolesMigrationReady){ migrateAuxModels(); seedImageDefault(); }
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 
 return {
   ROLES: ROLES, ROLE_NAMES: ROLE_NAMES,
