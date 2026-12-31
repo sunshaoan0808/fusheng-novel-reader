@@ -130,7 +130,7 @@ setTimeout(()=>{ try{ URL.revokeObjectURL(u); }catch(e){ console.warn('[fusheng]
 }
 /* JSON 下载 (ST 制品导出用, 无 BOM) */
 function downloadJson(name, obj){
-downloadRaw(name, JSON.stringify(obj, null, 2), "application/json;charset=utf-8");
+return downloadRaw(name, JSON.stringify(obj, null, 2), "application/json;charset=utf-8");
 }
 /* 原始文本下载 (无 BOM, JSONL 等用) */
 function downloadRaw(name, text, mime){
@@ -143,7 +143,8 @@ url = URL.createObjectURL(blob);
 a.href = url;
 a.download = name;
 document.body.appendChild(a); a.click();
-}catch(e){ copyText(text); rpToast("下载失败, 已复制到剪贴板"); }
+return true;
+}catch(e){ rpToast("下载失败，尝试复制到剪贴板"); copyText(text); return false; }
 finally{
 if(url != null){ const u = url, node = a;
 setTimeout(()=>{ try{ URL.revokeObjectURL(u); }catch(e){ console.warn('[fusheng]', e && e.message || e); } try{ node.remove(); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }, 800); }

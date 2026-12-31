@@ -257,7 +257,7 @@ window.exportStLore = (runId)=>{
 if(typeof RP_LOREBOOK === "undefined" || !RP_LOREBOOK.exportST){ rpToast("世界书模块未加载"); return; }
 const a = getLore(runId);
 if(!a.length){ rpToast("没有可导出的世界书条目"); return; }
-downloadJson("lorebook_st.json", RP_LOREBOOK.exportST(a));
+if(!downloadJson("lorebook_st.json", RP_LOREBOOK.exportST(a))) return;
 rpToast(`已导出 ${a.length} 条世界书 (ST 格式)`);
 };
 /* ================= AIRP C: 世界书试跑 / 触发诊断 =================

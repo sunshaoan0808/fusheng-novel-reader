@@ -106,6 +106,18 @@ test('11 edit keeps fields not exposed by the form',()=>{
   assert.equal(e.keyMatchPriority,7);
   assert.equal(e.extensions.use_regex,true);
 });
+test('12 download failure must not emit success toast',()=>{
+  const c = editor();
+  const code = src('js/app_foreshadow');
+  const start = code.indexOf('function downloadJson');
+  c.run(code.slice(start,code.indexOf('\n}',code.indexOf('\n}', code.indexOf('finally{',start))+2)+2));
+  c.copyText = ()=>{};
+  c.Blob = class {constructor(){throw Error('denied');}};
+  c.data.nd_lore_r = JSON.stringify([{content:'x'}]);
+  c.exportStLore('r');
+  assert.match(c.notices.at(-1),/下载失败/);
+  assert.ok(!c.notices.some(t=>t.includes('已导出')));
+});
 test('3 failed import commit stops achievement and gap fill',async()=>{
   const c = env(); let advanced = 0;
   c.RP_CARDIMPORT = {fromFile:()=>({name:'甲',fields:{}}),missingGapfillKeys:()=>['a','b']};
