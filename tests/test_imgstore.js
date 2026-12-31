@@ -108,12 +108,13 @@ t('store 失败保留原 data URL（不丢图）', () => {
   assert.strictEqual(A.store(D1, { kind: 'image', name: 'x' }), D1);
 });
 
-t('损坏索引容错：resolve 仍可用，stats 归零不抛错', () => {
+t('损坏索引自动重建：resolve 与 stats 保留快照', () => {
   const ls = freshLS();
   const ref = A.store(D1, { kind: 'image' });
   ls.setItem('nd_rp_blob_index_v1::chat_imgs', '{broken json');
   assert.strictEqual(A.resolve(ref), D1, '索引损坏不影响快照读取');
-  assert.deepStrictEqual(A.stats(), { count: 0, totalBytes: 0, byKind: {} });
+  assert.strictEqual(A.stats().count, 1);
+  assert.strictEqual(A.stats().byKind.image, 1);
   assert.strictEqual(A.store(D1, { kind: 'image' }), ref, '损坏索引下同图仍复用 ref');
   const id = A.parseRef(ref).id;
   ls.setItem('nd_rp_blob_v1::chat_imgs::' + id, 'not-json');
