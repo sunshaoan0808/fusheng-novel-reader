@@ -1990,7 +1990,7 @@ profileN: cntP, event3N: cntE, recordN: cntR,
 lean: leanmemOn() && !!(st && st.migrated3), apex: apexS && !!(st && st.apexMigrated)};
 }
 
-return {get: get, save: save, clear: clear, renderPrompt: renderPrompt,
+return {get: get, readForUpdate: readForUpdate, save: save, clear: clear, renderPrompt: renderPrompt,
 renderBudgeted: renderBudgeted, memPoolRatio: memPoolRatio,
 ironKey: ironKey, getIronLaw: getIronLaw, saveIronLaw: saveIronLaw,
 IRONLAW_MAX: IRONLAW_MAX, estTokens: estTokens,
