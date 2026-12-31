@@ -319,8 +319,9 @@ t("index 加载 rp/plotbranch.js 且位于 rp/plotrun.js 之后",
 t("index 无远程脚本且未混入测试脚本",
   !/<script[^>]+src=["']\s*https?:/i.test(index)
   && !scripts.some(s => /test_|plotbranch_wire/.test(s)));
-t("静态脚本数门禁同步 217（基线 202 + rp/plotbranch.js + rp/worldtick.js）",
-  scripts.length === 217, "当前 " + scripts.length);
+/* 2026-12-31 新增 +rp/smallphone.js +js/app_smallphone.js（小手机语音/转账/心声彩蛋纯模块 + 独立 overlay 原型）后，脚本数门禁按真实值同步为 219。 */
+t("静态脚本数门禁同步 219（基线 202 + rp/plotbranch.js + rp/worldtick.js）",
+  scripts.length === 219, "当前 " + scripts.length);
 
 console.log("plotbranch: " + pass + " pass, " + fail + " fail");
 if (fail) process.exit(1);

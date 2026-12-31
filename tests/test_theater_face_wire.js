@@ -33,17 +33,18 @@ t("index 加载 rp/theater_face.js 且紧跟 rp/theater.js（在 rp/events.js �
   scripts.includes("rp/theater_face.js")
   && scripts.indexOf("rp/theater_face.js") === scripts.indexOf("rp/theater.js") + 1
   && scripts.indexOf("rp/events.js") === scripts.indexOf("rp/theater_face.js") + 1);
-t("index 加载 js/app_theater_face.js 且紧跟 js/app_bgm.js、后接 js/app_pcomments.js、js/app_theater_light.js 与 app.js",
+t("index 加载 js/app_theater_face.js 且紧跟 js/app_bgm.js、后接 js/app_pcomments.js、js/app_theater_light.js、js/app_smallphone.js 与 app.js",
   scripts.includes("js/app_theater_face.js")
   && scripts.indexOf("js/app_theater_face.js") === scripts.indexOf("js/app_bgm.js") + 1
   && scripts.indexOf("js/app_pcomments.js") === scripts.indexOf("js/app_theater_face.js") + 1
   && scripts.indexOf("js/app_theater_light.js") === scripts.indexOf("js/app_pcomments.js") + 1
-  && scripts.indexOf("app.js") === scripts.indexOf("js/app_theater_light.js") + 1);
-t("index 静态脚本数为 217（基线 193 + 2，另 +rp/points.js + 2，再 +rp/worldtick.js）", scripts.length === 217, "当前 " + scripts.length);
+  && scripts.indexOf("js/app_smallphone.js") === scripts.indexOf("js/app_theater_light.js") + 1
+  && scripts.indexOf("app.js") === scripts.indexOf("js/app_smallphone.js") + 1);
+t("index 静态脚本数为 219（基线 193 + 2，另 +rp/points.js + 2，再 +rp/worldtick.js，2026-12-31 新增 +rp/smallphone.js +js/app_smallphone.js 同步 219）", scripts.length === 219, "当前 " + scripts.length);
 t("index 不引入远程脚本", !/<script[^>]+src=["']\s*https?:/i.test(index));
-t("脚本数门禁同步 217 且 p1/pf6 注明 +rp/theater_face.js +js/app_theater_face.js / +rp/points.js",
-  p1.includes("<= 217") && p1.includes("+rp/theater_face.js") && p1.includes("+js/app_theater_face.js") && p1.includes("+rp/points.js")
-  && pf6.includes("<= 217") && pf6.includes("+rp/theater_face.js") && pf6.includes("+js/app_theater_face.js") && pf6.includes("+rp/points.js"));
+t("脚本数门禁同步 219 且 p1/pf6 注明 +rp/theater_face.js +js/app_theater_face.js / +rp/points.js",
+  p1.includes("<= 219") && p1.includes("+rp/theater_face.js") && p1.includes("+js/app_theater_face.js") && p1.includes("+rp/points.js")
+  && pf6.includes("<= 219") && pf6.includes("+rp/theater_face.js") && pf6.includes("+js/app_theater_face.js") && pf6.includes("+rp/points.js"));
 t("app 分段 33 + INDEX.md 记录 app_theater_face.js",
   /^\/\* 浮生 · app 分段 33：/.test(appFace)
   && /分段 33/.test(indexMd) && indexMd.includes("js/app_theater_face.js"));

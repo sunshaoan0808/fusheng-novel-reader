@@ -29,7 +29,8 @@ t("index 加载 rp/theater_light.js（在 rp/theater.js 前）与 js/app_theater
   scriptSrcs.includes("rp/theater_light.js") && scriptSrcs.includes("js/app_theater_light.js")
   && scriptSrcs.indexOf("rp/theater_light.js") < scriptSrcs.indexOf("js/app_theater_light.js")
   && scriptSrcs.indexOf("js/app_theater_light.js") < scriptSrcs.indexOf("app.js"));
-t("index 静态脚本数为 217（基线 200 + 2 个新脚本 + rp/worldtick.js）", scriptSrcs.length === 217, "当前 " + scriptSrcs.length);
+/* 2026-12-31 新增 +rp/smallphone.js +js/app_smallphone.js（小手机语音/转账/心声彩蛋纯模块 + 独立 overlay 原型）后，脚本数门禁按真实值同步为 219。 */
+t("index 静态脚本数为 219（基线 200 + 2 个新脚本 + rp/worldtick.js）", scriptSrcs.length === 219, "当前 " + scriptSrcs.length);
 t("index 不引入远程脚本", !/<script[^>]+src=["']\s*https?:/i.test(index));
 t("app_theater_light.js 是 app 分段 35 且 INDEX.md 记录",
   /^\/\* 浮生 · app 分段 35：/.test(uiSrc)

@@ -23,16 +23,17 @@ t("index 加载 rp/imglook.js", scripts.includes("rp/imglook.js"));
 t("rp/imglook.js 紧跟 rp/darklines.js",
   scripts.includes("rp/darklines.js")
   && scripts.indexOf("rp/imglook.js") === scripts.indexOf("rp/darklines.js") + 1);
-t("index 静态脚本数 <= 217（+rp/points.js / +rp/theater_light.js / +rp/worldtick.js）", scriptTagCount <= 217, "当前 " + scriptTagCount);
-t("index 静态脚本数恰为 217（本单新增 imglook）", scriptTagCount === 217, "当前 " + scriptTagCount);
+/* 2026-12-31 新增 +rp/smallphone.js +js/app_smallphone.js（小手机语音/转账/心声彩蛋纯模块 + 独立 overlay 原型）后，脚本数门禁按真实值同步为 219。 */
+t("index 静态脚本数 <= 219（+rp/points.js / +rp/theater_light.js / +rp/worldtick.js）", scriptTagCount <= 219, "当前 " + scriptTagCount);
+t("index 静态脚本数恰为 219（本单新增 imglook）", scriptTagCount === 219, "当前 " + scriptTagCount);
 
 const p1Src = R("tests/test_p1_media.js");
 const pf6Src = R("tests/test_pf6_lazy_groups.js");
 const calSrc = R("tests/test_calendar_wire.js");
-t("脚本数门禁同步 217 且注明 +rp/imglook.js / +rp/bgm_auto.js / +rp/points.js / +rp/theater_light.js",
-  p1Src.includes("<= 217") && p1Src.includes("+rp/imglook.js")
-  && pf6Src.includes("<= 217") && pf6Src.includes("+rp/imglook.js")
-  && calSrc.includes("<= 217") && calSrc.includes("+rp/imglook.js"));
+t("脚本数门禁同步 219 且注明 +rp/imglook.js / +rp/bgm_auto.js / +rp/points.js / +rp/theater_light.js",
+  p1Src.includes("<= 219") && p1Src.includes("+rp/imglook.js")
+  && pf6Src.includes("<= 219") && pf6Src.includes("+rp/imglook.js")
+  && calSrc.includes("<= 219") && calSrc.includes("+rp/imglook.js"));
 
 /* ---------- 2. sceneimg.js：buildPrompt 特征门控 / 排除 / 身高 ---------- */
 function loadSceneimg(withLook, extra) {
