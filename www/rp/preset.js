@@ -264,9 +264,18 @@ var MARKER_PARTS = {
   travCast: "travCast"
 };
 
+function _loadStrict(){
+  try{
+    var raw = localStorage.getItem(LS_KEY);
+    if(raw == null || raw === "") return {ok:true, value:[]};
+    var a = JSON.parse(raw);
+    if(!Array.isArray(a)) return {ok:false, error:new Error("预设列表格式损坏")};
+    return {ok:true, value:a};
+  }catch(e){ return {ok:false, error:e}; }
+}
 function _load(){
-  try{ var a = JSON.parse(localStorage.getItem(LS_KEY) || "[]"); return Array.isArray(a) ? a : []; }
-  catch(e){ return []; }
+  var r = _loadStrict();
+  return r.ok ? r.value : [];
 }
 function _saveAll(a){
   try{
@@ -413,7 +422,9 @@ function _effectivePromptsForAuto(preset){
 }
 function _rawSourceGet(id){
   if(!id || _isBuiltinId(id)) return null;
-  var a = _load();
+  var loaded = _loadStrict();
+  if(!loaded.ok) return null;
+  var a = loaded.value;
   for(var i = 0; i < a.length; i++) if(a[i] && a[i].id === id) return _clone(a[i]);
   return null;
 }
@@ -502,8 +513,9 @@ function get(id){
 }
 function save(p){
   if(!p || _isBuiltinId(p.id)) return false; /* 内置预设只读, 拒绝覆盖 */
-  var stored = _storageCopy(p);
-  var a = _load(), found = false;
+  var loaded = _loadStrict();
+  if(!loaded.ok) return false;
+  var stored = _storageCopy(p), a = loaded.value, found = false;
   for(var i = 0; i < a.length; i++) if(a[i] && a[i].id === p.id){ a[i] = stored; found = true; break; }
   if(!found) a.push(stored);
   return _saveAll(a);
@@ -894,7 +906,8 @@ function updateEntry(pid, i, fields){
     e.injection_depth = fields.injection_position === "chat"
       ? Math.max(0, Math.floor(+fields.injection_depth || 0)) : null;
   }
-  save(p); return e;
+  if(!save(p)) return null;
+  return e;
 }
 function moveEntry(pid, i, delta){
   if(_isBuiltinId(pid)) return null;

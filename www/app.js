@@ -845,7 +845,8 @@ const role = document.getElementById("pe_role").value;
 const pos = document.getElementById("pe_pos").value;
 const depth = Math.max(0, Math.min(99, parseInt(document.getElementById("pe_depth").value) || 0));
 const content = document.getElementById("pe_content").value;
-RP_PRESET.updateEntry(pid, i, {name: name || undefined, role, content, injection_position: pos, injection_depth: depth});
+const saved = RP_PRESET.updateEntry(pid, i, {name: name || undefined, role, content, injection_position: pos, injection_depth: depth});
+if(!saved){ rpToast("预设保存失败，原内容已保留"); return; }
 window.__peSnap = null;
 renderStPresetSel();
 renderStPresetEntries(pid);
