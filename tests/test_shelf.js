@@ -119,10 +119,11 @@ function buildCharsEnv(extra){
     const c = buildCharsEnv({
       setTimeout: fn => { state.timerFn = fn; return 1; },
       clearTimeout: () => {},
-      $: sel => (sel === "#clist" ? (c.__clist || null) : null),
+      $: sel => (sel === "#clist" ? (c.__clist || null) : sel === "#q" ? c.__q : null),
       RUN: { run_id: "r1", novel: "红楼梦",
         profiles: [{ name: "林黛玉", md: "- core_identity: 林姑嫂之亲" }, { name: "贾宝玉", md: "- core_identity: 通灵宝玉" }] },
     });
+    c.__q = { value: "宝玉" };
     c.__clist = { innerHTML: "" };
     c.filterChars("宝玉");
     tNoThrow("页面切走(#clist 没了)后迟到回调不炸", () => { c.__clist = null; state.timerFn(); });
@@ -131,6 +132,7 @@ function buildCharsEnv(extra){
     state.timerFn();
     t("正常过滤仍生效", /贾宝玉/.test(c.__clist.innerHTML) && !/林黛玉/.test(c.__clist.innerHTML));
     c.RUN.profiles.push({ md: "- core_identity: 无名人" }); // 坏数据: 没有 name
+    c.__q.value = "通灵";
     c.filterChars("通灵");
     tNoThrow("档案缺 name 不炸过滤", () => state.timerFn());
     tNoThrow("RUN 未就绪时迟到回调不炸", () => { c.RUN = null; state.timerFn(); c.RUN = { run_id: "r1", novel: "x", profiles: [] }; });
