@@ -155,6 +155,7 @@ function mkEnv() {
     env.now = target;
   };
   env.flushRaf = () => { for (let r = 0; r < 3; r++) { const q = rafQ.splice(0); q.forEach(f => f()); if (!rafQ.length) break; } };
+  env.frame = () => rafQ.splice(0).forEach(f => f());
   env.tick = () => new Promise(res => setImmediate(res));
 
   vm.createContext(ctx);
@@ -166,6 +167,7 @@ function mkEnv() {
     "upShelfDistill: window.upShelfDistill, upCardDel: window.upCardDel, " +
     "rdBackToText: window.rdBackToText, upCardDistill: window.upCardDistill, " +
     "uploadShelfHTML: window.uploadShelfHTML, rdSetFs: window.rdSetFs })", ctx);
+  env.back = () => ctx.__backAction();
   env.view = view;
   return env;
 }
@@ -478,6 +480,107 @@ t("K5 putUpload 失败后重试能再入库,不锁死", async () => {
   await env.tick();
   assert.equal(env.RP_ORIG.__puts, 2, "失败后重试被闸门锁死: puts=" + env.RP_ORIG.__puts);
 });
+
+const progKey = "nd_read_prog_v1";
+async function openSaved(env = mkEnv(), back = () => {}) {
+  env.setLs(progKey, { B: { ch: 1, ratio: .75 }, C: { ch: 2, ratio: .5 } });
+  env.api.openReader("B", back);
+  env.RP_ORIG.calls[0].d.resolve(chapters(3));
+  await env.tick();
+  return env;
+}
+function land(env) { env.flush(500); env.flushRaf(); }
+
+t("A1 读失败零写，恢复后重新合并其他书", async () => {
+  const e = await openSaved(); land(e);
+  const raw = e.ls[progKey], { getItem, setItem } = e.localStorage;
+  let writes = 0;
+  e.localStorage.setItem = (k, v) => { writes++; setItem(k, v); };
+  e.localStorage.getItem = () => { e.localStorage.getItem = getItem; throw Error("blocked"); };
+  e.setScroll(800); e.fireScroll(); e.flush(400);
+  assert.equal(writes, 0);
+  assert.equal(e.ls[progKey], raw);
+  e.setLs(progKey, { ...JSON.parse(raw), D: { ch: 0, ratio: .1 } });
+  e.api.rdExit();
+  assert.deepStrictEqual(JSON.parse(e.ls[progKey]), {
+    B: { ch: 1, ratio: .25 }, C: { ch: 2, ratio: .5 }, D: { ch: 0, ratio: .1 }
+  });
+});
+t("A1 缺键可建表", async () => {
+  const e = await openSaved(); land(e);
+  delete e.ls[progKey]; e.api.rdExit();
+  assert.equal(JSON.parse(e.ls[progKey]).B.ratio, .75);
+});
+
+t("A2 等字体时退出保留书签", async () => {
+  const e = await openSaved(); e.api.rdExit();
+  assert.equal(JSON.parse(e.ls[progKey]).B.ratio, .75);
+});
+t("A2 双帧之间进目录取消落点及校正", async () => {
+  const e = await openSaved(); e.flush(500); e.frame(); e.api.rdChapterList();
+  const n = e.scrollCalls.length; land(e); e.flush(400);
+  assert.equal(e.scrollCalls.length, n);
+  assert.equal(JSON.parse(e.ls[progKey]).B.ratio, .75);
+});
+t("A2 旧防抖不能写新章", async () => {
+  const e = await openSaved(); e.fireScroll(); e.api.rdGo(2); land(e);
+  assert.deepStrictEqual(JSON.parse(e.ls[progKey]).B, { ch: 1, ratio: .75 });
+});
+t("A2 落点后主动回顶允许存零", async () => {
+  const e = await openSaved(); land(e); e.setScroll(0); e.api.rdExit();
+  assert.equal(JSON.parse(e.ls[progKey]).B.ratio, 0);
+});
+
+t("A3 拒写后目录返回用本次位置，恢复后能保存", async () => {
+  const e = await openSaved(); land(e); e.setScroll(800);
+  const { setItem } = e.localStorage;
+  e.localStorage.setItem = () => { throw Error("blocked"); };
+  e.fireScroll(); e.flush(400); e.api.rdChapterList(); e.api.rdBackToText(); land(e);
+  assert.equal(JSON.parse(e.ls[progKey]).B.ratio, .75);
+  assert.equal(e.scrollPos, 800);
+  assert.equal(e.toasts.length, 1);
+  e.localStorage.setItem = setItem; e.api.rdExit();
+  assert.equal(JSON.parse(e.ls[progKey]).B.ratio, .25);
+});
+t("A3 目录快照不跨章或开卷", async () => {
+  const e = await openSaved(); land(e); e.setScroll(800);
+  e.localStorage.setItem = () => { throw Error("blocked"); };
+  e.api.rdChapterList(); e.api.rdGo(2); land(e); assert.equal(e.scrollPos, 0);
+  e.api.openReader("B"); e.RP_ORIG.calls[1].d.resolve(chapters(3)); await e.tick();
+  land(e); assert.equal(e.scrollPos, 2400);
+});
+
+for (const select of [false, true]) {
+  t("A4 目录" + (select ? "选章" : "全局返回") + "后下一次返回退出", async () => {
+    let exits = 0;
+    const e = await openSaved(mkEnv(), () => { exits++; e.view.innerHTML = "OUT"; });
+    land(e); e.api.rdChapterList();
+    if (select) e.listClicks.get(2)(); else e.back();
+    assert(e.api.active && e.view.innerHTML.includes("rd_body"));
+    e.back(); land(e); e.flush(400);
+    assert.equal(e.api.active, false);
+    assert.equal(exits, 1); assert.equal(e.view.innerHTML, "OUT");
+  });
+}
+
+for (const all of [false, true]) {
+  t("A5 拒读" + (all ? "全部" : "字号") + "仍可打开并连续调整", async () => {
+    const e = mkEnv(), { getItem } = e.localStorage;
+    e.localStorage.getItem = k => {
+      if (all || k === "nd_read_fs") throw Error("blocked");
+      return getItem(k);
+    };
+    await openSaved(e);
+    const raw = e.ls[progKey];
+    assert(!e.view.innerHTML.includes("原著打开失败"));
+    assert(e.view.innerHTML.includes("rd_body") && e.view.innerHTML.includes("18px"));
+    e.api.rdSetFs(1); e.api.rdSetFs(1);
+    assert.equal(e.ls.nd_read_fs, "20");
+    e.api.rdGo(2); assert(e.view.innerHTML.includes("20px"));
+    e.api.rdExit();
+    if (all) assert.equal(e.ls[progKey], raw);
+  });
+}
 
 (async () => {
   for (const [name, fn] of tests) {

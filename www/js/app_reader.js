@@ -67,25 +67,40 @@ function rdDecodeText(buf){
 
 function rdProg(){
   try{
-    const p = JSON.parse(localStorage.getItem("nd_read_prog_v1") || "{}");
+    const p = JSON.parse(localStorage.getItem("nd_read_prog_v1") ?? "{}");
     /* 合法 JSON 但不是普通对象(标量/数组/null)时按空表处理：
      * 直接往标量挂属性在 sloppy 模式下静默失败，整本进度会永久丢。 */
     return (p && typeof p === "object" && !Array.isArray(p)) ? p : {};
-  }catch(e){ return {}; }
+  }catch(e){ return null; } /* 未能读取原表，不等于首次使用 */
 }
-function rdSaveProg(){
-  if(!RD.bookId || !RD.data) return;
-  const all = rdProg();
+function rdPosition(){
   const max = Math.max(1, document.documentElement.scrollHeight - innerHeight);
-  all[RD.bookId] = {ch: RD.ch, ratio: Math.min(1, Math.max(0, scrollY / max))};
-  try{ localStorage.setItem("nd_read_prog_v1", JSON.stringify(all)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return {ch: RD.ch, ratio: RD.pendingRatio || Math.min(1, Math.max(0, scrollY / max))};
+}
+function rdSaveProg(position = rdPosition()){
+  if(!RD.bookId || !RD.data || RD.pendingRatio) return false;
+  const all = rdProg();
+  if(all){
+    all[RD.bookId] = position;
+    try{ localStorage.setItem("nd_read_prog_v1", JSON.stringify(all)); return true; }
+    catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  }
+  if(!RD.saveWarned){
+    RD.saveWarned = true;
+    if(typeof rpToast === "function") rpToast("阅读进度未保存，请检查本地存储");
+  }
+  return false;
 }
 function rdFs(){
-  const v = parseInt(localStorage.getItem("nd_read_fs") || "18", 10);
-  return isNaN(v) ? 18 : Math.min(22, Math.max(14, v));
+  if(RD.fontSize != null) return RD.fontSize;
+  try{
+    const v = parseInt(localStorage.getItem("nd_read_fs") || "18", 10);
+    return isNaN(v) ? 18 : Math.min(22, Math.max(14, v));
+  }catch(e){ return 18; }
 }
 window.rdSetFs = (d)=>{
   const v = Math.min(22, Math.max(14, rdFs() + d));
+  RD.fontSize = v;
   try{ localStorage.setItem("nd_read_fs", String(v)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   const el = document.getElementById("rd_body");
   if(el) el.style.fontSize = "calc(" + v + "px * var(--fs))";
@@ -150,6 +165,7 @@ window.rdExit = rdExit;
 window.openReader = (bookId, back, chapter)=>{
   const wantCh = Number.isInteger(chapter) ? chapter : null;
   const seq = ++__rdOpenSeq;
+  __rdLandSeq++;
   RD = {bookId: bookId, title: "", data: null, ch: 0, back: back || (()=>showRuns())};
   __rdActive = true;
   document.body.classList.add("readermode");
@@ -165,7 +181,7 @@ window.openReader = (bookId, back, chapter)=>{
      * 旧代码会停在"正在打开"死页或报误导的"打开失败"，这里给可读的空态+返回。 */
     if(!data || !Array.isArray(data.chapters) || !data.chapters.length){ view.innerHTML = `<div class="empty">这本书没有可读的原著<br><button class="btn ghost" style="margin-top:12px" onclick="rdExit()">${icon("back")} 返回</button></div>`; return; }
     RD.data = data; RD.title = data.title || "";
-    const prog = rdProg()[bookId];
+    const prog = (rdProg() || {})[bookId];
     /* 持久化进度逐字段清洗：ch 必须是非负整数章序，ratio 必须是 [0,1] 有限数，
      * 坏值退回章首，不让阅读器停在死页或产生 NaN 落点。 */
     let savedCh = 0, savedRatio = 0;
@@ -197,6 +213,7 @@ function rdLand(ratio){
     if(seq !== __rdLandSeq) return;
     __rdProgScrollAt = Date.now();
     scrollTo(0, targetY());
+    RD.pendingRatio = 0;
     const landedY = scrollY;
     setTimeout(()=>{
       if(seq !== __rdLandSeq || scrollY !== landedY) return; /* 切章了或用户已自己滚过，不抢 */
@@ -219,6 +236,8 @@ function rdLand(ratio){
 function rdRenderChapter(ratio){
   const data = RD.data, ch = data.chapters[RD.ch];
   if(!ch) return;
+  __backAction = rdExit;
+  RD.listPosition = null;
   titleEl.textContent = RD.title || "原著";
   subEl.textContent = `第 ${RD.ch + 1} / ${data.chapters.length} 章`;
   const paras = String(ch.x || "").split("\n").map(s=>s.trim()).filter(Boolean)
@@ -251,10 +270,16 @@ function rdRenderChapter(ratio){
     __rdScrollBound = true;
     let t = 0;
     addEventListener("scroll", ()=>{
-      if(!__rdActive) return;
+      if(!__rdActive || !document.getElementById("rd_body")) return;
+      if(RD.pendingRatio && scrollY > 0){
+        RD.pendingRatio = 0; /* 用户先滚动，撤销排队的落点 */
+        __rdLandSeq++;
+      }
       clearTimeout(t);
-      /* 触发保存时再验一次：阅读器已退出/正文已不在屏（切了别的页）就不写 */
-      t = setTimeout(()=>{ if(__rdActive && document.getElementById("rd_body")) rdSaveProg(); }, 400);
+      const generation = __rdLandSeq;
+      t = setTimeout(()=>{
+        if(generation === __rdLandSeq && __rdActive && document.getElementById("rd_body")) rdSaveProg();
+      }, 400);
     }, {passive: true});
     /* chrome 显隐与进度同步：独立监听（rAF 节流），与上面的保存防抖互不干扰。
      * 方向累计过阈值才翻转显隐，防小幅抖动来回闪；进度文案每帧顺带刷新。 */
@@ -277,8 +302,10 @@ function rdRenderChapter(ratio){
     }, {passive: true});
   }
   rdBindTap();
+  RD.pendingRatio = ratio || 0;
+  window.scrollTo(0, 0);
   if(ratio) rdLand(ratio);
-  else { __rdLandSeq++; window.scrollTo(0, 0); }
+  else __rdLandSeq++;
   rdChromeSync();
   rdChromeShow();
   try{
@@ -298,15 +325,17 @@ window.rdGo = (i)=>{
  * 落点前逐字段清洗（与 openReader 同一钩位规则）：持久化进度可能被旧版/
  * 篡改写成非数值或越界，直接透传会 scrollTo(0, NaN) 或甩出可滚范围。 */
 function rdBackToText(){
-  const p = RD.bookId ? rdProg()[RD.bookId] : null;
+  const p = RD.listPosition || (RD.bookId ? (rdProg() || {})[RD.bookId] : null);
   let r = 0;
   if(p && typeof p.ratio === "number" && Number.isFinite(p.ratio)) r = Math.min(1, Math.max(0, p.ratio));
   rdRenderChapter(p && p.ch === RD.ch ? r : 0);
 }
 window.rdBackToText = rdBackToText;
 window.rdChapterList = ()=>{
-  if(!RD.data) return;
-  rdSaveProg(); /* 进目录前先把当前章位置落盘，返回时按它恢复 */
+  if(!RD.data || !document.getElementById("rd_body")) return;
+  RD.listPosition = rdPosition(); /* 快照只属于本次开卷，不依赖持久化成功 */
+  rdSaveProg(RD.listPosition);
+  __rdLandSeq++;
   __backAction = ()=>rdBackToText();
   titleEl.textContent = RD.title || "原著";
   subEl.textContent = `共 ${RD.data.chapters.length} 章`;
