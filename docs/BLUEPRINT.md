@@ -1,6 +1,6 @@
 # 浮生蓝图（产品能力总览与路线图）
 
-- 基线：`1e192d4`（`feat/st-regex-compat`，已部署 dev server；`main` 基线仍为 `7a7a0c7`，待合入）
+- 基线：`3b71845`（`feat/st-regex-compat`，已部署 dev server；`main` 基线仍为 `7a7a0c7`，待合入）
 - 最后更新：2026-12-31
 - 验收基线：`npm test` 635/635 个测试文件通过
 - 说明：功能状态按代码/测试现状记录；路线图为下一阶段优先级，不是承诺排期
@@ -85,6 +85,7 @@
 - ✅ 主叙事请求不再注入 `optCardsInstr`：`app_plotline` 向 `RP` 统一传 `optCards:false`，free chat 默认不出选项；`NO_OPT_GUARD` 压尾防止模型模仿历史里的选项块，若仍输出则落盘前剥离
 - ✅ 选项只在原著线前台决策点 / 显式入戏模式后置生成：独立调用 `supplementOptCards` / `repairRoleplayOptCards`，失败静默；决策点推进后不再给旧节点补选项
 - ✅ 实测：自由聊天回复无 `<small>`/选项；模拟决策点时网络调用序列出现独立 `optfill`，正文无选项指令；`test_optcards_deferred` 23、`test_optcards_fallback` 36、`test_traverse_optcards` 9、`test_dice_instr` 35；全量 **635/635**
+- ✅ **选项模式 UI**：设置页 `剧情选项模式` 提供 `off / auto / always`（旧 `optCards:false` 无 `optMode` 兼容为 off；默认 auto）；实测 `always` 自由聊天独立 `optfill` 出 4 选项，切回 `auto` 自由聊天无选项；`test_optcards_deferred` 31 pass
 
 ### 已完成（2026-12-31 第六轮：BGM CC0 / 原著线 P2 模块 / 五幕来源 / 小手机）
 
