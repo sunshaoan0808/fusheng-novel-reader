@@ -71,8 +71,9 @@ function showEndingDetail(e){
   });
 }
 function showEndingAlbum(){
+  let rows;
+  try{ rows=RP_ENDING_FLOW.album(); }catch(e){ return rpToast(e.message); }
   const d=endingDialog('结局图鉴');
-  const rows=RP_ENDING_FLOW.album();
   if(!rows.length) endingText(d,'还没有收束过故事。');
   for(const e of rows) endingButton(d,`${e.book} · ${e.title} × ${e.count} ›`,()=>showEndingDetail(e));
 }
@@ -144,6 +145,7 @@ async function offerPlotEnding(id,k,history,manual=false,fork=null){
         const book=(window.__DATA__?.index || []).find(x=>x.run_id===live.runId);
         intent=RP_ENDING_FLOW.prepare(live,summary,book?.novel || '');
         if(!intent) return;
+        if(summary) RP_PLOTRUN.checkedNgPlus(live.runId);
         live.endingCommit=intent;
         if(!RP_PLOTRUN.saveCurrent(live)) return failed();
         cardVersion=JSON.stringify(live);
@@ -164,7 +166,7 @@ async function offerPlotEnding(id,k,history,manual=false,fork=null){
       if(intent.summary){ achvUnlock('plotline_all'); renderChat(); }
       else rpToast('本线已收束并收入图鉴，主线停止推进');
       showEndingDetail(entry);
-    }catch(_){ failed(); }
+    }catch(e){ if(/损坏/.test(e.message)) endingText(d,e.message); else failed(); }
   };
   endingButton(d,'收束',()=>decide('confirm'));
   endingButton(d,'再演一段',()=>decide('continue'));

@@ -18584,7 +18584,7 @@ async function sendTraverse(travId, text, opts){
               }
             }
             if(idx < 0) h.push(notice); else h.splice(idx, 0, notice);
-            var saved=saveHist('nd_travchat_'+travId,h);
+            var saved=saveHist("nd_travchat_" + travId, h);
             if(!saved.ok && await saved.pending!==true){ if(typeof rpToast==='function') rpToast('分支提示未保存'); return; }
             try{
               if(typeof renderChat === "function" && typeof CHAT !== "undefined" && CHAT &&
@@ -44973,11 +44973,16 @@ function bookEnding(runId, playthrough){
 /* NG+ 记录：走完一本书就留一世记忆，重开同书时注入 */
 function ngPlusKey(runId){ return "nd_ngplus_" + runId; }
 function ngPlusFor(runId){ var v = lsGet(ngPlusKey(runId)); return (v && v.cycle) ? v : null; }
+function checkedNgPlus(runId){
+  var raw=localStorage.getItem(ngPlusKey(runId)), prev;
+  if(raw==null) return null;
+  try{prev=JSON.parse(raw);}catch(e){}
+  if(!prev || !Number.isInteger(prev.cycle) || prev.cycle<1 || (prev.commits!=null && !Array.isArray(prev.commits))) throw Error('二周目记录损坏，请备份后修复或恢复存档');
+  return prev;
+}
 function recordNgPlus(runId, ending, novelTitle, commitId){
   if(!ending) return null;
-  var prev;
-  try{ prev = JSON.parse(localStorage.getItem(ngPlusKey(runId)) || 'null'); }
-  catch(e){ return null; }
+  var prev=checkedNgPlus(runId);
   var commits = (prev && prev.commits) || [];
   if(commitId && commits.indexOf(commitId) >= 0) return prev;
   var rec = { cycle: (prev ? prev.cycle : 0) + 1, ts: Date.now(),
@@ -45049,7 +45054,7 @@ var api = {
   stageOpening:stageOpening, stageBrief:stageBrief,
   absenceOf: absenceOf, absenceNames: absenceNames, stageActorsOf: stageActorsOf,
   settlementFor:settlementFor, transitionFor:transitionFor,
-  bookEnding:bookEnding, saveCurrent:saveCurrent, ngPlusFor:ngPlusFor, recordNgPlus:recordNgPlus, ngPlusBlock:ngPlusBlock,
+  bookEnding:bookEnding, saveCurrent:saveCurrent, ngPlusFor:ngPlusFor, checkedNgPlus:checkedNgPlus, recordNgPlus:recordNgPlus, ngPlusBlock:ngPlusBlock,
   rebuildSeverity:_k5RebuildSeverity,
   _cut:cut
 };
@@ -45400,7 +45405,13 @@ if(typeof module!=="undefined" && module.exports) module.exports=RP_ENDING_JUDGE
 var RP_ENDING_FLOW = (function(){
   const key = 'nd_ending_gallery_v1';
   const list = x => Array.isArray(x) ? x : [];
-  function album(){ return list(JSON.parse(localStorage.getItem(key) || '[]')); }
+  function album(){
+    const raw=localStorage.getItem(key);
+    if(raw==null) return [];
+    let rows; try{rows=JSON.parse(raw);}catch(e){}
+    if(!Array.isArray(rows) || rows.some(x=>!x || typeof x!=='object' || Array.isArray(x))) throw Error('结局图鉴损坏，请备份后修复或恢复存档');
+    return rows;
+  }
 
   function exclusions(s){
     const branch = s.branch || {}, broken = list(branch.brokenAnchors);

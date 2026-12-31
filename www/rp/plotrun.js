@@ -1385,11 +1385,16 @@ function bookEnding(runId, playthrough){
 /* NG+ 记录：走完一本书就留一世记忆，重开同书时注入 */
 function ngPlusKey(runId){ return "nd_ngplus_" + runId; }
 function ngPlusFor(runId){ var v = lsGet(ngPlusKey(runId)); return (v && v.cycle) ? v : null; }
+function checkedNgPlus(runId){
+  var raw=localStorage.getItem(ngPlusKey(runId)), prev;
+  if(raw==null) return null;
+  try{prev=JSON.parse(raw);}catch(e){}
+  if(!prev || !Number.isInteger(prev.cycle) || prev.cycle<1 || (prev.commits!=null && !Array.isArray(prev.commits))) throw Error('二周目记录损坏，请备份后修复或恢复存档');
+  return prev;
+}
 function recordNgPlus(runId, ending, novelTitle, commitId){
   if(!ending) return null;
-  var prev;
-  try{ prev = JSON.parse(localStorage.getItem(ngPlusKey(runId)) || 'null'); }
-  catch(e){ return null; }
+  var prev=checkedNgPlus(runId);
   var commits = (prev && prev.commits) || [];
   if(commitId && commits.indexOf(commitId) >= 0) return prev;
   var rec = { cycle: (prev ? prev.cycle : 0) + 1, ts: Date.now(),
@@ -1461,7 +1466,7 @@ var api = {
   stageOpening:stageOpening, stageBrief:stageBrief,
   absenceOf: absenceOf, absenceNames: absenceNames, stageActorsOf: stageActorsOf,
   settlementFor:settlementFor, transitionFor:transitionFor,
-  bookEnding:bookEnding, saveCurrent:saveCurrent, ngPlusFor:ngPlusFor, recordNgPlus:recordNgPlus, ngPlusBlock:ngPlusBlock,
+  bookEnding:bookEnding, saveCurrent:saveCurrent, ngPlusFor:ngPlusFor, checkedNgPlus:checkedNgPlus, recordNgPlus:recordNgPlus, ngPlusBlock:ngPlusBlock,
   rebuildSeverity:_k5RebuildSeverity,
   _cut:cut
 };

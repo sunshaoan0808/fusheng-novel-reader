@@ -3983,7 +3983,7 @@ async function sendTraverse(travId, text, opts){
               }
             }
             if(idx < 0) h.push(notice); else h.splice(idx, 0, notice);
-            var saved=saveHist('nd_travchat_'+travId,h);
+            var saved=saveHist("nd_travchat_" + travId, h);
             if(!saved.ok && await saved.pending!==true){ if(typeof rpToast==='function') rpToast('分支提示未保存'); return; }
             try{
               if(typeof renderChat === "function" && typeof CHAT !== "undefined" && CHAT &&

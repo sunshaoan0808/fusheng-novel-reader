@@ -2,7 +2,13 @@
 var RP_ENDING_FLOW = (function(){
   const key = 'nd_ending_gallery_v1';
   const list = x => Array.isArray(x) ? x : [];
-  function album(){ return list(JSON.parse(localStorage.getItem(key) || '[]')); }
+  function album(){
+    const raw=localStorage.getItem(key);
+    if(raw==null) return [];
+    let rows; try{rows=JSON.parse(raw);}catch(e){}
+    if(!Array.isArray(rows) || rows.some(x=>!x || typeof x!=='object' || Array.isArray(x))) throw Error('结局图鉴损坏，请备份后修复或恢复存档');
+    return rows;
+  }
 
   function exclusions(s){
     const branch = s.branch || {}, broken = list(branch.brokenAnchors);
