@@ -22,6 +22,11 @@ function plot(){
  c.run(src('rp/director'));c.run(src('rp/plotrun'));const p=c.RP_PLOTRUN;return {c,p,s:p.start('r','a')};
 }
 test('F6 aside freezes background node',async()=>{const {p,s}=plot();s.directorTrack.mode='aside';p.save(s);assert.equal((await p.judgeAdvance(s,'a',[])).ok,false);assert.equal(p.completeNode(s,'a','x',true).ok,false)});
+test('F6 aside never appends achieved evidence',async()=>{
+ const {c,p,s}=plot();c.run(src('rp/narrative_ledger'));s.directorTrack.mode='aside';p.save(s);
+ c.RP_DIRECTOR.judgeNode=async()=>({ok:true,status:'achieved',achieved:true,evidence:'城门打开'});
+ await p.judgeAdvance(s,'a',[{role:'assistant',mid:'m',content:'城门打开'}]);assert.equal(s.narrativeLedger?.events?.length||0,0);
+});
 test('F7 literal exit',()=>assert.equal(plot().c.RP_DIRECTOR.classifyIntent('回主线').kind,'return_main'));
 test('F8 soul manual ending',()=>{const c=session();c.RP_TRAVERSE.get=()=>({mode:'soul',plotrunId:'p'});c.RP_PLOTRUN.load=()=>({});c.offerPlotEnding=()=>true;assert.equal(c.run(ui.slice(ui.indexOf('function manualPlotEnding'),ui.indexOf('async function offerPlotEnding'))+'manualPlotEnding()'),true)});
 test('F9 settled freezes progress',async()=>{const {p,s}=plot();s.ending={status:'settled'};p.save(s);assert.equal((await p.judgeAdvance(s,'a',[])).ok,false);assert.equal(p.completeNode(s,'a','x',true).ok,false)});

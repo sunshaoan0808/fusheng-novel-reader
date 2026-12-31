@@ -845,7 +845,7 @@ async function judgeAdvance(state, nodeId, history, opts){
     commitments:(state.worldTick && state.worldTick.commitments) || (state.directorContext && state.directorContext.commitments) || []});
   invalid = checkRevision(original, expected, opts.isCurrent);
   if(invalid || JSON.stringify(original) !== before) return rejected(invalid || "stale");
-  _appendNarrativeVerdict(state, node, verdict, history);
+  if(!paused) _appendNarrativeVerdict(state, node, verdict, history);
   var quote = verdict && String(verdict.evidence || "").trim();
   var verdictStatus = verdict && verdict.status || (verdict && verdict.achieved ? "achieved" : "not_achieved");
   var reason = "director";
