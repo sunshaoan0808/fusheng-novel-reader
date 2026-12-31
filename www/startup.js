@@ -1573,6 +1573,16 @@ function read(cur, legacy){
   try{ return JSON.parse(raw || "[]") || []; }catch(e){ return []; }
 }
 
+/* Mutation reads distinguish missing keys from inaccessible/corrupt snapshots. */
+function readStrict(cur, legacy){
+  var raw = localStorage.getItem(cur);
+  if(raw == null && legacy && legacy !== cur) raw = localStorage.getItem(legacy);
+  if(raw == null) return [];
+  var value = JSON.parse(raw);
+  if(!Array.isArray(value)) throw new Error("invalid scoped snapshot");
+  return value;
+}
+
 /* 写: 只写新键 */
 function write(cur, arr){ localStorage.setItem(cur, JSON.stringify(arr)); }
 
@@ -1581,7 +1591,7 @@ function readKeyed(prefix, runId, name){ return read(key(prefix, runId, name), l
 function writeKeyed(prefix, runId, name, arr){ write(key(prefix, runId, name), arr); }
 
 return {suffix: suffix, key: key, legacyKey: legacyKey,
-        read: read, write: write, readKeyed: readKeyed, writeKeyed: writeKeyed};
+        read: read, readStrict: readStrict, write: write, readKeyed: readKeyed, writeKeyed: writeKeyed};
 })();
 ;
 
@@ -39896,7 +39906,7 @@ function legacyKeyOf(runId, cardName){
 }
 
 function getDyn(runId, cardName){
-  return RP_SCOPE.read(keyOf(runId, cardName), legacyKeyOf(runId, cardName));
+  return RP_SCOPE.readStrict(keyOf(runId, cardName), legacyKeyOf(runId, cardName));
 }
 function setDyn(runId, cardName, arr){
   try{ return RP_SCOPE.write(keyOf(runId, cardName), arr) !== false; }catch(e){ console.warn('[fusheng]', e && e.message || e); return false; }
@@ -40047,14 +40057,15 @@ async function detectChanges(runId, name, history, callChat, cfg){
 }
 /* 用户锁定/解锁 */
 function setLock(runId, a, b, locked, cardName){
-  var dyn = getDyn(runId, cardName);
+  var dyn;
+  try{ dyn = getDyn(runId, cardName); }catch(e){ return false; }
   var k = relKey(a, b);
   var ex = dyn.find(function(d){ return relKey(d.a, d.b) === k; });
   if(ex){ ex.locked = !!locked; }
   else if(locked){
     dyn.push({a: a, b: b, summary: "", type: "neutral", locked: true, updated: Date.now()});
   }
-  setDyn(runId, cardName, dyn);
+  return setDyn(runId, cardName, dyn);
 }
 function isLocked(runId, a, b, cardName){
   var dyn = getDyn(runId, cardName);
@@ -40108,7 +40119,8 @@ function proposeChange(runId, cardName, proposal, opts){
     return { ok: false, reason: reason, detail: detail || reason, auditEntry: rec };
   }
   if(!a || !b || !summary) return reject("invalid-proposal", "缺少关系双方或摘要", "restricted-write", null, proposal);
-  var dyn = getDyn(runId, cardName);
+  var dyn;
+  try{ dyn = getDyn(runId, cardName); }catch(e){ return reject("read_failed", "动态关系读取失败，未写入"); }
   var k = relKey(a, b);
   var existing = dyn.find(function(d){ return relKey(d.a, d.b) === k; });
   if(existing && existing.locked){

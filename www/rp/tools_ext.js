@@ -523,10 +523,12 @@ reg({id: "memory_add_fact", cat: "memory", perm: "write",
     var p = memPair(a, ctx); if(p.err) return p.err;
     /* 还没有记忆状态的角色（刚开聊、从未采集）：先按 RP_MEM.seedStores 起一份空状态，
      * 否则 addFact 在 null 上取 profile3 直接抛。与事件簿页"先有状态再增删"同口径。 */
-    if(!RP_MEM.get(p.runId, p.name)){
+    var st;
+    try{ st = RP_MEM.readForUpdate(p.runId, p.name); }catch(e){ return "执行失败：记忆读取异常，未写入。"; }
+    if(!st){
       var seed = null;
       try{ seed = RP_MEM.seedStores ? RP_MEM.seedStores({}) : {short: [], long: "", profile3: [], event3: [], record3: []}; }catch(e){ seed = null; }
-      if(seed) RP_MEM.save(p.runId, p.name, seed);
+      if(!seed || !RP_MEM.save(p.runId, p.name, seed, true)) return "执行失败：记忆初始化未保存。";
     }
     var r = RP_MEM.addFact(p.runId, p.name, {text: String(a.text || ""), cat: a.cat ? String(a.cat) : undefined});
     if(!r || r.ok === false) return (r && r.err === "over") ? "事实总字数已达上限，先删或缩短一条。" : "加事实失败，请重试。";

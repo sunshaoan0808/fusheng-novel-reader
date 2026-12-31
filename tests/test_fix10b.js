@@ -21,4 +21,18 @@ cases[1]=async()=>{
   assert.equal(R.setLock('r1','X','Y',true,'甲'),false);
   assert.equal(Object.keys(E.store).length,0);
 };
+cases[2]=async()=>{
+  for(const hot of [false,true]){
+    const E=env(), k='nd_mem2_r1_甲';
+    if(hot){ E.store[k]=JSON.stringify({short:[],long:'旧记忆'}); vm.runInContext("RP_MEM.get('r1','甲')",E.ctx); }
+    E.store[k]='{broken';
+    const out=await E.ASST._tools.memory_add_fact.run({text:'喜欢喝茶'},pair);
+    assert.match(out,/失败/); assert.equal(E.store[k],'{broken');
+    E.ctx.CHAT={mode:'single',runId:'r1',name:'甲'};
+    E.ctx.getHistSafe=()=>[{role:'user',content:'茶'}]; E.ctx.chatHistKey=()=> 'h';
+    E.ctx.rpToast=t=>{E.toast=t;}; E.ctx.achvUnlock=()=>{}; E.ctx.pinNudge=()=>{};
+    load(E,'www/js/app_msgmenu.js'); E.ctx.msgSheet=()=>{};
+    E.ctx.pinChatMsg(0); assert.match(E.toast,/失败/); assert.equal(E.store[k],'{broken');
+  }
+};
 (async()=>{ const ids=process.argv.slice(2).length?process.argv.slice(2):Object.keys(cases); for(const id of ids){await cases[id](); console.log('PASS audit9b #'+id);} })().catch(e=>{console.error(e);process.exitCode=1;});
