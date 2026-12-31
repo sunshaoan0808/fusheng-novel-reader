@@ -22,6 +22,13 @@
   var MAX_CARD_TEXT = 1600;
   var MAX_DIRECTION = 200;
   var SOURCE_SEPARATORS = ["=== 开场1 ===", "=== 开场2 ===", "=== 开场3 ===", "=== 开场4 ===", "=== 开场5 ==="];
+  var DEFAULT_WB_SOURCE = "card";
+  var WB_SOURCES = [
+    {id: "card", label: "卡片世界书", hint: "仅使用角色卡自带世界书（默认）"},
+    {id: "run", label: "当前 run / 剧本世界书", hint: "仅使用当前 run 或剧本世界书（取不到时回退卡片）"},
+    {id: "both", label: "两者合并", hint: "卡片世界书与 run 世界书合并去重，卡片优先"},
+    {id: "none", label: "不注入世界书", hint: "不向五幕开场上下文注入世界书"}
+  ];
 
   /* 内置方向：只给短标签与一句短提示，不写长提示词。 */
   var DIRECTIONS = [
@@ -41,6 +48,11 @@
     if(s.length <= max) return s;
     if(max === 1) return "…";
     return s.slice(0, max - 1) + "…";
+  }
+  function normalizeWbSource(v){
+    var s = _trim(v);
+    if(s === "card" || s === "run" || s === "both" || s === "none") return s;
+    return DEFAULT_WB_SOURCE;
   }
   function _charLen(s){
     try{
@@ -301,6 +313,7 @@
   function loadCfg(){
     var direction = "";
     var custom = "";
+    var wbSource = DEFAULT_WB_SOURCE;
     try{
       var ls = _ls();
       var raw = (ls && typeof ls.getItem === "function") ? ls.getItem(CFG_KEY) : null;
@@ -311,23 +324,26 @@
             direction = _truncate(_trim(parsed.direction), 120);
           if(typeof parsed.custom === "string")
             custom = _truncate(_trim(parsed.custom), 120);
+          wbSource = normalizeWbSource(parsed.wbSource);
         }
       }
-    }catch(e){ direction = ""; custom = ""; }
-    return {direction: direction, custom: custom};
+    }catch(e){ direction = ""; custom = ""; wbSource = DEFAULT_WB_SOURCE; }
+    return {direction: direction, custom: custom, wbSource: normalizeWbSource(wbSource)};
   }
   function saveCfg(cfg){
     var prev = loadCfg();
     var hasDir = !!(cfg && typeof cfg === "object" && Object.prototype.hasOwnProperty.call(cfg, "direction"));
     var hasCustom = !!(cfg && typeof cfg === "object" && Object.prototype.hasOwnProperty.call(cfg, "custom"));
+    var hasWbSource = !!(cfg && typeof cfg === "object" && Object.prototype.hasOwnProperty.call(cfg, "wbSource"));
     var direction = hasDir ? _truncate(_trim(cfg.direction), 120) : prev.direction;
     var custom = hasCustom ? _truncate(_trim(cfg.custom), 120) : prev.custom;
+    var wbSource = hasWbSource ? normalizeWbSource(cfg.wbSource) : prev.wbSource;
     try{
       var ls = _ls();
       if(ls && typeof ls.setItem === "function")
-        ls.setItem(CFG_KEY, JSON.stringify({direction: direction, custom: custom}));
+        ls.setItem(CFG_KEY, JSON.stringify({direction: direction, custom: custom, wbSource: wbSource}));
     }catch(e){ console.warn("[fusheng]", e && e.message || e); }
-    return {direction: direction, custom: custom};
+    return {direction: direction, custom: custom, wbSource: wbSource};
   }
 
   /* ---------- 角色资料与方向 ---------- */
@@ -424,7 +440,7 @@
     var system = _fiveSystemPrompt();
     var cardText = _cardText(card);
     if(cardText) system += "\n\n【角色卡资料】\n" + cardText;
-    var ctx = _ctxText(ctxText);
+    var ctx = _trim(o.wbSource) === "none" ? "" : _ctxText(ctxText);
     if(ctx) system += "\n\n【世界书与背景摘要】\n" + ctx;
     var dir = _directionText(o.direction);
     if(dir) system += "\n\n【开场方向】\n" + dir;
@@ -655,6 +671,8 @@
     MAX_ITEMS: MAX_ITEMS,
     MAX_NOTE: MAX_NOTE,
     MAX_TITLE: MAX_TITLE,
+    DEFAULT_WB_SOURCE: DEFAULT_WB_SOURCE,
+    WB_SOURCES: WB_SOURCES,
     DIRECTIONS: DIRECTIONS,
     SOURCE_SEPARATORS: SOURCE_SEPARATORS,
     scopeKey: scopeKey,
@@ -668,6 +686,7 @@
     applyCommentsToCandidate: applyCommentsToCandidate,
     loadCfg: loadCfg,
     saveCfg: saveCfg,
+    normalizeWbSource: normalizeWbSource,
     buildFiveMessages: buildFiveMessages,
     parseFive: parseFive,
     validFive: validFive,

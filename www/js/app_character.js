@@ -5781,9 +5781,16 @@ function openings5DirIsBuiltin(v){
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return false;
 }
+function openings5NormWbSource(v){
+  const s = String(v == null ? "" : v).trim();
+  if(s === "run" || s === "both" || s === "none") return s;
+  return "card";
+}
+const OPENINGS5_WB_HINT = "来源：卡片世界书＝仅卡片；当前 run / 剧本世界书＝仅当前世界（无则回退卡片）；两者合并＝卡片优先去重；不注入世界书＝只用角色字段；世界书最多 12 条、总长≤3000字。";
 function openings5CfgLoad(){
   let direction = "";
   let custom = "";
+  let wbSource = "card";
   try{
     const ls = openings5Store();
     const raw = (ls && typeof ls.getItem === "function") ? ls.getItem(OPENINGS5_CFG_KEY) : null;
@@ -5794,28 +5801,118 @@ function openings5CfgLoad(){
           direction = parsed.direction.trim().slice(0, 120);
         if(typeof parsed.custom === "string")
           custom = parsed.custom.trim().slice(0, 120);
+        wbSource = openings5NormWbSource(parsed.wbSource);
       }
     }
-  }catch(e){ direction = ""; custom = ""; }
-  return {direction: openings5NormDir(direction), custom: custom};
+  }catch(e){ direction = ""; custom = ""; wbSource = "card"; }
+  return {direction: openings5NormDir(direction), custom: custom, wbSource: openings5NormWbSource(wbSource)};
 }
 function openings5CfgSave(cfg){
   const prev = openings5CfgLoad();
   const hasDir = !!(cfg && typeof cfg === "object" && Object.prototype.hasOwnProperty.call(cfg, "direction"));
   const hasCustom = !!(cfg && typeof cfg === "object" && Object.prototype.hasOwnProperty.call(cfg, "custom"));
+  const hasWbSource = !!(cfg && typeof cfg === "object" && Object.prototype.hasOwnProperty.call(cfg, "wbSource"));
   const direction = hasDir ? openings5NormDir(cfg.direction) : prev.direction;
   const custom = hasCustom
     ? String(cfg.custom == null ? "" : cfg.custom).trim().slice(0, 120)
     : prev.custom;
+  const wbSource = hasWbSource ? openings5NormWbSource(cfg.wbSource) : prev.wbSource;
   try{
     const ls = openings5Store();
     if(ls && typeof ls.setItem === "function")
-      ls.setItem(OPENINGS5_CFG_KEY, JSON.stringify({direction: direction, custom: custom}));
+      ls.setItem(OPENINGS5_CFG_KEY, JSON.stringify({direction: direction, custom: custom, wbSource: wbSource}));
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  return {direction: direction, custom: custom};
+  return {direction: direction, custom: custom, wbSource: wbSource};
 }
-function openings5Context(card){
+function openings5WbEntry(e, allowDesc){
+  if(!e || typeof e !== "object") return null;
+  const t = String(e.title || e.name || e.comment || "").trim();
+  const content = String(e.content || e.rules || e.text
+    || (allowDesc ? (e.desc || e.description || "") : "") || "").trim();
+  if(!t && !content) return null;
+  return {title: t, content: content};
+}
+function openings5WbEntryArray(v){
+  if(Array.isArray(v)) return v;
+  if(v && typeof v === "object"){
+    if(Array.isArray(v.worldbook)) return v.worldbook;
+    if(v.worldbook && typeof v.worldbook === "object" && Array.isArray(v.worldbook.items))
+      return v.worldbook.items;
+    if(Array.isArray(v.items)) return v.items;
+  }
+  return null;
+}
+function openings5RunWorldbook(opts, card){
+  const o = (opts && typeof opts === "object" && !Array.isArray(opts)) ? opts : {};
   const c = (card && typeof card === "object") ? card : {};
+  try{
+    const direct = openings5WbEntryArray(o.run);
+    if(direct) return direct;
+  }catch(e){}
+  const runId = String(o.runId == null ? "" : o.runId);
+  const name = String(o.name == null ? (c.name || "") : o.name);
+  let data = null;
+  try{
+    if(typeof window !== "undefined" && window && window.__DATA__) data = window.__DATA__;
+    else if(typeof __DATA__ !== "undefined" && __DATA__) data = __DATA__;
+    else if(typeof globalThis !== "undefined" && globalThis && globalThis.__DATA__) data = globalThis.__DATA__;
+  }catch(e){ data = null; }
+  const runs = (data && data.runs && typeof data.runs === "object") ? data.runs : null;
+  try{
+    if(runId && runs && Object.prototype.hasOwnProperty.call(runs, runId)){
+      const run = runs[runId];
+      if(run && typeof run === "object"){
+        const rwb = openings5WbEntryArray(run);
+        if(rwb) return rwb;
+        return [];
+      }
+    }
+  }catch(e){}
+  try{
+    if(c && c.worldRunId && runs && runs[c.worldRunId]){
+      const wr = openings5WbEntryArray(runs[c.worldRunId]);
+      if(wr) return wr;
+    }
+  }catch(e){}
+  try{
+    if(runId && typeof RP !== "undefined" && RP && typeof RP.synthRunFor === "function"){
+      const syn = RP.synthRunFor(runId, name);
+      const sw = openings5WbEntryArray(syn);
+      if(sw) return sw;
+    }
+  }catch(e){}
+  try{
+    if(runId.indexOf("distill_") === 0 && typeof DISTILL_PACKAGE !== "undefined" && DISTILL_PACKAGE &&
+       typeof DISTILL_PACKAGE.getData === "function"){
+      const raw = DISTILL_PACKAGE.getData(runId.slice(8), "worldbook");
+      const pkgWb = openings5WbEntryArray(raw);
+      if(pkgWb) return pkgWb;
+    }
+  }catch(e){}
+  return null;
+}
+function openings5MergeWorldbook(cardList, runList){
+  const out = [];
+  const seen = {};
+  const addList = (list, allowDesc)=>{
+    if(!Array.isArray(list)) return;
+    for(let i = 0; i < list.length; i++){
+      const ent = openings5WbEntry(list[i], allowDesc);
+      if(!ent) continue;
+      const key = ent.title + "\u0001" + ent.content;
+      if(Object.prototype.hasOwnProperty.call(seen, key)) continue;
+      seen[key] = true;
+      out.push(list[i]);
+    }
+  };
+  addList(cardList, false);
+  addList(runList, true);
+  return out;
+}
+function openings5Context(card, opts){
+  const c = (card && typeof card === "object") ? card : {};
+  const o = (opts && typeof opts === "object" && !Array.isArray(opts)) ? opts : {};
+  const source = openings5NormWbSource(o.wbSource);
   const lines = [];
   try{
     const name = String(c.name || "").trim();
@@ -5836,18 +5933,65 @@ function openings5Context(card){
       }
       if(val) lines.push(k + "：" + val);
     }
-    const wb = Array.isArray(c.worldbook) ? c.worldbook : [];
-    for(let wi = 0; wi < wb.length && wi < 12; wi++){
-      const e = wb[wi];
-      if(!e || typeof e !== "object") continue;
-      const t = String(e.title || e.name || e.comment || "").trim();
-      const content = String(e.content || e.rules || e.text || "").trim();
-      if(!t && !content) continue;
-      lines.push("世界书·" + (t || "条目") + "：" + content);
+    const cardWb = Array.isArray(c.worldbook) ? c.worldbook : [];
+    if(source === "card"){
+      for(let wi = 0; wi < cardWb.length && wi < 12; wi++){
+        const e = cardWb[wi];
+        if(!e || typeof e !== "object") continue;
+        const t = String(e.title || e.name || e.comment || "").trim();
+        const content = String(e.content || e.rules || e.text || "").trim();
+        if(!t && !content) continue;
+        lines.push("世界书·" + (t || "条目") + "：" + content);
+      }
+    }else if(source !== "none"){
+      let entries = [];
+      if(source === "run"){
+        const runWb = openings5RunWorldbook(o, c);
+        entries = (runWb !== null && runWb !== undefined) ? runWb : cardWb;
+      }else{
+        const runWb = openings5RunWorldbook(o, c);
+        entries = openings5MergeWorldbook(cardWb, Array.isArray(runWb) ? runWb : []);
+      }
+      let added = 0;
+      for(let wi = 0; wi < entries.length && added < 12; wi++){
+        const e = entries[wi];
+        if(!e || typeof e !== "object") continue;
+        const t = String(e.title || e.name || e.comment || "").trim();
+        const content = String(e.content || e.rules || e.text || e.desc || e.description || "").trim();
+        if(!t && !content) continue;
+        lines.push("世界书·" + (t || "条目") + "：" + content);
+        added++;
+      }
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   const txt = lines.join("\n");
   return txt.length > 3000 ? (txt.slice(0, 2999) + "…") : txt;
+}
+function openings5WbSources(){
+  let list = [];
+  try{
+    if(typeof RP_OPENINGS5 !== "undefined" && RP_OPENINGS5 &&
+       Array.isArray(RP_OPENINGS5.WB_SOURCES))
+      list = RP_OPENINGS5.WB_SOURCES;
+  }catch(e){ list = []; }
+  if(!list.length){
+    list = [
+      {id: "card", label: "卡片世界书", hint: "仅使用角色卡自带世界书（默认）"},
+      {id: "run", label: "当前 run / 剧本世界书", hint: "仅使用当前 run 或剧本世界书（取不到时回退卡片）"},
+      {id: "both", label: "两者合并", hint: "卡片世界书与 run 世界书合并去重，卡片优先"},
+      {id: "none", label: "不注入世界书", hint: "不向五幕开场上下文注入世界书"}
+    ];
+  }
+  return list;
+}
+function openings5WbOptionsHTML(current){
+  const cur = openings5NormWbSource(current);
+  const list = openings5WbSources();
+  return list.map(d=>{
+    const id = openings5NormWbSource(d && d.id);
+    const label = String((d && d.label) || id);
+    return '<option value="' + esc(id) + '"' + (id === cur ? ' selected' : '') + '>' + esc(label) + '</option>';
+  }).join("");
 }
 function openings5DirChipsHTML(current){
   let list = [];
@@ -6031,7 +6175,6 @@ window.openOpenings5Studio = (runId, name, card)=>{
   let direction = openings5NormDir(cfg0.direction);
   let custom = cfg0.custom || "";
   if(custom && !direction && openings5DirIsBuiltin(custom)) direction = openings5NormDir(custom);
-  const ctxText = openings5Context(cardObj);
   let fiveCards = [];
   let refineNotes = {};
   let genAt = "";
@@ -6057,6 +6200,8 @@ window.openOpenings5Studio = (runId, name, card)=>{
     + `</div>`
     + `<div class="field"><label>补充要求（可选，≤400字）</label>`
     + `<input id="op5Extra" type="text" maxlength="400" placeholder="例：不要替玩家设定身份，保留状态栏" autocomplete="off"></div>`
+    + `<div class="field"><label>世界书来源</label><select id="op5WbSource"></select>`
+    + `<div class="hint">${esc(OPENINGS5_WB_HINT)}</div></div>`
     + `<div class="btnrow" style="margin-top:8px">`
     + `<button class="btn" type="button" id="op5Gen">生成五幕</button>`
     + `<button class="btn ghost" type="button" id="op5Close">关闭</button>`
@@ -6153,6 +6298,10 @@ window.openOpenings5Studio = (runId, name, card)=>{
   const onKey = (ev)=>{
     if(ev && ev.key === "Escape") close();
   };
+  const wbSelect = overlay.querySelector("#op5WbSource");
+  let wbSource = openings5NormWbSource(cfg0.wbSource);
+  let ctxText = "";
+  if(wbSelect) wbSelect.innerHTML = openings5WbOptionsHTML(cfg0.wbSource);
   if(closeBtn) closeBtn.addEventListener("click", close);
   if(closeX) closeX.addEventListener("click", close);
   overlay.addEventListener("click", (ev)=>{ if(ev && ev.target === overlay) close(); });
@@ -6204,6 +6353,13 @@ window.openOpenings5Studio = (runId, name, card)=>{
       openings5CfgSave({custom: custom});
     });
   }
+  if(wbSelect){
+    wbSelect.addEventListener("change", ()=>{
+      wbSource = openings5NormWbSource(wbSelect.value);
+      wbSelect.value = wbSource;
+      openings5CfgSave({wbSource: wbSource});
+    });
+  }
   renderChips();
   refreshLocal();
   if(genBtn){
@@ -6221,6 +6377,10 @@ window.openOpenings5Studio = (runId, name, card)=>{
       }
       const extra = extraInput ? String(extraInput.value || "").trim().slice(0, 400) : "";
       const dirValue = custom.trim() ? custom.trim() : direction;
+      wbSource = openings5NormWbSource(wbSelect ? wbSelect.value : wbSource);
+      if(wbSelect) wbSelect.value = wbSource;
+      openings5CfgSave({wbSource: wbSource});
+      ctxText = openings5Context(cardObj, {wbSource: wbSource, runId: runId, name: name});
       /* 墨提斯之镜（写作自检）separate：五幕开场生成前跑一次自检；inline 由 buildFiveMessages 内联注入。 */
       let op5Selfcheck = "";
       try{
@@ -6237,6 +6397,7 @@ window.openOpenings5Studio = (runId, name, card)=>{
           card: cardObj,
           runId: runId,
           name: name,
+          wbSource: wbSource,
           selfcheckText: op5Selfcheck
         });
       }catch(e){ console.warn('[fusheng]', e && e.message || e); msgs = null; }
