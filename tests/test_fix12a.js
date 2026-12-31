@@ -55,3 +55,13 @@ test('3 failed import commit stops achievement and gap fill',async()=>{
   assert.equal(advanced,0);
   assert.match(c.notices.pop(),/导入失败.*quota/);
 });
+test('4 rejected write keeps session and mirrors intact',()=>{
+  const c = env(); c.load('cardwriter'); let mirrors = 0;
+  c.RP_STORE = {cacheSet:()=>mirrors++,syncBig:()=>mirrors++};
+  c.data.nd_custom_chars = '[]';
+  c.data.nd_cw_w1 = JSON.stringify({id:'w1',card:{fields:{}}});
+  c.localStorage.setItem = ()=>{throw Error('quota');};
+  assert.throws(()=>c.run(`RP_WRITER.finish('w1','甲','书')`),/quota|保存失败/);
+  assert.ok(c.data.nd_cw_w1);
+  assert.equal(mirrors,0);
+});

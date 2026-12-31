@@ -1165,7 +1165,7 @@ list.unshift({id: id, name: card.name || "未命名", novel: "自定义", worldR
   altGreetings: card.greeting ? [card.greeting] : [],
   exampleDialogue: card.exampleDialogue || "",
   createdAt: Date.now()});
-RP_WRITER.saveCustomChars(list);
+try{ RP_WRITER.saveCustomChars(list); }catch(e){ rpToast(e.message); return null; }
 try{ achvUnlock("card_1"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 VIBE_STATE.card = null;
 if(!silent){ rpToast("已保存"); showWriter(); }
@@ -1280,7 +1280,7 @@ try{
     RP_SOUL.bindProfile(list[i], RP_SOUL_CFG.readBindSelect());
   }
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-RP_WRITER.saveCustomChars(list);
+try{ RP_WRITER.saveCustomChars(list); }catch(e){ rpToast(e.message); return; }
 }else{
 const c = RP_CARDIMPORT.findById(id);
 if(!c){ rpToast("卡片不存在"); return; }

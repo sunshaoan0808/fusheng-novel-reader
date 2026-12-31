@@ -82,7 +82,7 @@ function getCustomChars(strict){
 function saveCustomChars(list){
   var s = JSON.stringify(list);
   try { localStorage.setItem(CHAR_KEY, s); }
-  catch(e){ typeof RP_WARN!=="undefined"&&RP_WARN.saveFail("自定义角色保存失败", e); }
+  catch(e){ throw new Error('自定义角色保存失败：' + e.message); }
   /* P2: 大体积角色卡 IDB 双写（复制模式） */
   try{ if(typeof RP_STORE!=="undefined"){ RP_STORE.cacheSet(CHAR_KEY, s); RP_STORE.syncBig(CHAR_KEY, s); } }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
