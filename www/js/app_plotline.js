@@ -620,12 +620,13 @@ if(CHAT.mode==='single') return replaceSingle(userText,h.slice(0,idx),current,h[
 /* U2: 非末尾重生先留内存快照；请求失败时撤销截断，不把 ghost 当作新剧情。 */
 const snapshot = h.slice();
 const rollback = ()=>{
-saveHist(k, snapshot);
+if(!restore() || !saveHist(k,snapshot,true)?.ok) return rpToast('重生回滚失败');
 try{ if(typeof syncVarReplayForChat === "function") syncVarReplayForChat(k); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 renderChat(false, {noAnim:true});
 rpToast("重生失败，已恢复重生前的聊天记录");
 };
-saveHist(k, h.slice(0, idx));
+const restore=saveChangedTurns(k,h.slice(0,uidx),h.slice(uidx));
+if(!restore) return rpToast('重生前保存失败');
 try{ if(typeof syncVarReplayForChat === "function") syncVarReplayForChat(k); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 renderChat();
 try{
