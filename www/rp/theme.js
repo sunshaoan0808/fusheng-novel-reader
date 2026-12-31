@@ -211,8 +211,10 @@ function getBgMode(){
   try{ return localStorage.getItem(BGKEY) === "custom" ? "custom" : "theme"; }catch(e){ return "theme"; }
 }
 function setBgMode(m){
-  try{ localStorage.setItem(BGKEY, m === "custom" ? "custom" : "theme"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  return getBgMode();
+  var next = m === "custom" ? "custom" : "theme";
+  try{ localStorage.setItem(BGKEY, next); }
+  catch(e){ console.warn('[fusheng]', e && e.message || e); return null; }
+  return getBgMode() === next ? next : null;
 }
 /* ============ 自定义主题：用户命名的「色板基底 + 壁纸 + 字体」快照 ============ */
 var CKEY = "nd_custom_themes_v1";

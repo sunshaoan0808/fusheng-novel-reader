@@ -800,7 +800,7 @@ const pending = (_wallWrites.get(key) || Promise.resolve()).then(async ()=>{
   }else{
     await RP_STORE.setItemAsync(key, JSON.stringify(value));
   }
-  publish(value);
+  if(typeof publish === "function" && publish(value) === false) throw new Error("壁纸相关设置未保存");
   return true;
 }).catch(e=>{ console.warn('[fusheng]', e && e.message || e); return false; });
 _wallWrites.set(key, pending);
@@ -912,9 +912,10 @@ try{ await _gwWarm; }finally{ _gwWarm = null; }
 return getGlobalWallOpts();
 }
 window.saveGlobalWallpaper = (url, opts)=>commitWall(GLOBAL_WALL_KEY, ()=>wallWithOpts({url}, opts), o=>{
-GLOBAL_WALL = o; _gwLoaded = true;
 /* 上传全局图时选用自定义壁纸。调整已有图不会改来源。 */
-try{ if(typeof RP_THEME!=="undefined") RP_THEME.setBgMode("custom"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+if(typeof RP_THEME!=="undefined" && RP_THEME.setBgMode("custom") !== "custom") return false;
+GLOBAL_WALL = o; _gwLoaded = true;
+return true;
 });
 window.clearGlobalWallpaper = ()=>commitWall(GLOBAL_WALL_KEY, ()=>null, ()=>{ GLOBAL_WALL = null; _gwLoaded = true; });
 function adjustWall(key, get, publish, opts){
@@ -952,9 +953,14 @@ wallpaperEditor("chat");
 };
 /* 背景来源切换：跟随主题 / 自定义壁纸（全局上传图） */
 window.bgSrcUI = (m)=>{
-try{ if(typeof RP_THEME !== "undefined") RP_THEME.setBgMode(m); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+try{
+  if(typeof RP_THEME !== "undefined" && RP_THEME.setBgMode(m) !== (m === "custom" ? "custom" : "theme")){
+    rpToast("背景来源保存失败，请重试"); return false;
+  }
+}catch(e){ console.warn('[fusheng]', e && e.message || e); rpToast("背景来源保存失败，请重试"); return false; }
 try{ if(typeof CHAT !== "undefined" && CHAT && CHAT.open) paintChatBg(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 wallpaperEditor("global");
+return true;
 };
 /* 浮生暖系 (2026-10-15): soul 卡单聊时注入暖系角色头卡 + 快捷 chips */
 function applySoulWarm(){
