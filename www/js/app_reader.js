@@ -74,7 +74,7 @@ function rdProg(){
   }catch(e){ return null; } /* 未能读取原表，不等于首次使用 */
 }
 function rdSaveProg(){
-  if(!RD.bookId || !RD.data) return;
+  if(!RD.bookId || !RD.data || RD.pendingRatio) return;
   const all = rdProg();
   if(!all) return;
   const max = Math.max(1, document.documentElement.scrollHeight - innerHeight);
@@ -151,6 +151,7 @@ window.rdExit = rdExit;
 window.openReader = (bookId, back, chapter)=>{
   const wantCh = Number.isInteger(chapter) ? chapter : null;
   const seq = ++__rdOpenSeq;
+  __rdLandSeq++;
   RD = {bookId: bookId, title: "", data: null, ch: 0, back: back || (()=>showRuns())};
   __rdActive = true;
   document.body.classList.add("readermode");
@@ -198,6 +199,7 @@ function rdLand(ratio){
     if(seq !== __rdLandSeq) return;
     __rdProgScrollAt = Date.now();
     scrollTo(0, targetY());
+    RD.pendingRatio = 0;
     const landedY = scrollY;
     setTimeout(()=>{
       if(seq !== __rdLandSeq || scrollY !== landedY) return; /* 切章了或用户已自己滚过，不抢 */
@@ -252,10 +254,16 @@ function rdRenderChapter(ratio){
     __rdScrollBound = true;
     let t = 0;
     addEventListener("scroll", ()=>{
-      if(!__rdActive) return;
+      if(!__rdActive || !document.getElementById("rd_body")) return;
+      if(RD.pendingRatio && scrollY > 0){
+        RD.pendingRatio = 0; /* 用户先滚动，撤销排队的落点 */
+        __rdLandSeq++;
+      }
       clearTimeout(t);
-      /* 触发保存时再验一次：阅读器已退出/正文已不在屏（切了别的页）就不写 */
-      t = setTimeout(()=>{ if(__rdActive && document.getElementById("rd_body")) rdSaveProg(); }, 400);
+      const generation = __rdLandSeq;
+      t = setTimeout(()=>{
+        if(generation === __rdLandSeq && __rdActive && document.getElementById("rd_body")) rdSaveProg();
+      }, 400);
     }, {passive: true});
     /* chrome 显隐与进度同步：独立监听（rAF 节流），与上面的保存防抖互不干扰。
      * 方向累计过阈值才翻转显隐，防小幅抖动来回闪；进度文案每帧顺带刷新。 */
@@ -278,8 +286,10 @@ function rdRenderChapter(ratio){
     }, {passive: true});
   }
   rdBindTap();
+  RD.pendingRatio = ratio || 0;
+  window.scrollTo(0, 0);
   if(ratio) rdLand(ratio);
-  else { __rdLandSeq++; window.scrollTo(0, 0); }
+  else __rdLandSeq++;
   rdChromeSync();
   rdChromeShow();
   try{
@@ -308,6 +318,7 @@ window.rdBackToText = rdBackToText;
 window.rdChapterList = ()=>{
   if(!RD.data) return;
   rdSaveProg(); /* 进目录前先把当前章位置落盘，返回时按它恢复 */
+  __rdLandSeq++;
   __backAction = ()=>rdBackToText();
   titleEl.textContent = RD.title || "原著";
   subEl.textContent = `共 ${RD.data.chapters.length} 章`;

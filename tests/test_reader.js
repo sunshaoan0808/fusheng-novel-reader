@@ -155,6 +155,7 @@ function mkEnv() {
     env.now = target;
   };
   env.flushRaf = () => { for (let r = 0; r < 3; r++) { const q = rafQ.splice(0); q.forEach(f => f()); if (!rafQ.length) break; } };
+  env.frame = () => rafQ.splice(0).forEach(f => f());
   env.tick = () => new Promise(res => setImmediate(res));
 
   vm.createContext(ctx);
@@ -508,6 +509,25 @@ t("A1 缺键可建表", async () => {
   const e = await openSaved(); land(e);
   delete e.ls[progKey]; e.api.rdExit();
   assert.equal(JSON.parse(e.ls[progKey]).B.ratio, .75);
+});
+
+t("A2 等字体时退出保留书签", async () => {
+  const e = await openSaved(); e.api.rdExit();
+  assert.equal(JSON.parse(e.ls[progKey]).B.ratio, .75);
+});
+t("A2 双帧之间进目录取消落点及校正", async () => {
+  const e = await openSaved(); e.flush(500); e.frame(); e.api.rdChapterList();
+  const n = e.scrollCalls.length; land(e); e.flush(400);
+  assert.equal(e.scrollCalls.length, n);
+  assert.equal(JSON.parse(e.ls[progKey]).B.ratio, .75);
+});
+t("A2 旧防抖不能写新章", async () => {
+  const e = await openSaved(); e.fireScroll(); e.api.rdGo(2); land(e);
+  assert.deepStrictEqual(JSON.parse(e.ls[progKey]).B, { ch: 1, ratio: .75 });
+});
+t("A2 落点后主动回顶允许存零", async () => {
+  const e = await openSaved(); land(e); e.setScroll(0); e.api.rdExit();
+  assert.equal(JSON.parse(e.ls[progKey]).B.ratio, 0);
 });
 
 (async () => {
