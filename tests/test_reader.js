@@ -479,6 +479,37 @@ t("K5 putUpload 失败后重试能再入库,不锁死", async () => {
   assert.equal(env.RP_ORIG.__puts, 2, "失败后重试被闸门锁死: puts=" + env.RP_ORIG.__puts);
 });
 
+const progKey = "nd_read_prog_v1";
+async function openSaved(env = mkEnv(), back = () => {}) {
+  env.setLs(progKey, { B: { ch: 1, ratio: .75 }, C: { ch: 2, ratio: .5 } });
+  env.api.openReader("B", back);
+  env.RP_ORIG.calls[0].d.resolve(chapters(3));
+  await env.tick();
+  return env;
+}
+function land(env) { env.flush(500); env.flushRaf(); }
+
+t("A1 读失败零写，恢复后重新合并其他书", async () => {
+  const e = await openSaved(); land(e);
+  const raw = e.ls[progKey], { getItem, setItem } = e.localStorage;
+  let writes = 0;
+  e.localStorage.setItem = (k, v) => { writes++; setItem(k, v); };
+  e.localStorage.getItem = () => { e.localStorage.getItem = getItem; throw Error("blocked"); };
+  e.setScroll(800); e.fireScroll(); e.flush(400);
+  assert.equal(writes, 0);
+  assert.equal(e.ls[progKey], raw);
+  e.setLs(progKey, { ...JSON.parse(raw), D: { ch: 0, ratio: .1 } });
+  e.api.rdExit();
+  assert.deepStrictEqual(JSON.parse(e.ls[progKey]), {
+    B: { ch: 1, ratio: .25 }, C: { ch: 2, ratio: .5 }, D: { ch: 0, ratio: .1 }
+  });
+});
+t("A1 缺键可建表", async () => {
+  const e = await openSaved(); land(e);
+  delete e.ls[progKey]; e.api.rdExit();
+  assert.equal(JSON.parse(e.ls[progKey]).B.ratio, .75);
+});
+
 (async () => {
   for (const [name, fn] of tests) {
     try { await fn(); pass++; console.log("ok  " + name); }

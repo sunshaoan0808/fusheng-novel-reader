@@ -67,15 +67,16 @@ function rdDecodeText(buf){
 
 function rdProg(){
   try{
-    const p = JSON.parse(localStorage.getItem("nd_read_prog_v1") || "{}");
+    const p = JSON.parse(localStorage.getItem("nd_read_prog_v1") ?? "{}");
     /* 合法 JSON 但不是普通对象(标量/数组/null)时按空表处理：
      * 直接往标量挂属性在 sloppy 模式下静默失败，整本进度会永久丢。 */
     return (p && typeof p === "object" && !Array.isArray(p)) ? p : {};
-  }catch(e){ return {}; }
+  }catch(e){ return null; } /* 未能读取原表，不等于首次使用 */
 }
 function rdSaveProg(){
   if(!RD.bookId || !RD.data) return;
   const all = rdProg();
+  if(!all) return;
   const max = Math.max(1, document.documentElement.scrollHeight - innerHeight);
   all[RD.bookId] = {ch: RD.ch, ratio: Math.min(1, Math.max(0, scrollY / max))};
   try{ localStorage.setItem("nd_read_prog_v1", JSON.stringify(all)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -165,7 +166,7 @@ window.openReader = (bookId, back, chapter)=>{
      * 旧代码会停在"正在打开"死页或报误导的"打开失败"，这里给可读的空态+返回。 */
     if(!data || !Array.isArray(data.chapters) || !data.chapters.length){ view.innerHTML = `<div class="empty">这本书没有可读的原著<br><button class="btn ghost" style="margin-top:12px" onclick="rdExit()">${icon("back")} 返回</button></div>`; return; }
     RD.data = data; RD.title = data.title || "";
-    const prog = rdProg()[bookId];
+    const prog = (rdProg() || {})[bookId];
     /* 持久化进度逐字段清洗：ch 必须是非负整数章序，ratio 必须是 [0,1] 有限数，
      * 坏值退回章首，不让阅读器停在死页或产生 NaN 落点。 */
     let savedCh = 0, savedRatio = 0;
@@ -298,7 +299,7 @@ window.rdGo = (i)=>{
  * 落点前逐字段清洗（与 openReader 同一钩位规则）：持久化进度可能被旧版/
  * 篡改写成非数值或越界，直接透传会 scrollTo(0, NaN) 或甩出可滚范围。 */
 function rdBackToText(){
-  const p = RD.bookId ? rdProg()[RD.bookId] : null;
+  const p = RD.bookId ? (rdProg() || {})[RD.bookId] : null;
   let r = 0;
   if(p && typeof p.ratio === "number" && Number.isFinite(p.ratio)) r = Math.min(1, Math.max(0, p.ratio));
   rdRenderChapter(p && p.ch === RD.ch ? r : 0);
