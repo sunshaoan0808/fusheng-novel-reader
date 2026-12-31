@@ -361,8 +361,11 @@ return {
     var pid = document.getElementById("lr_p_" + role).value;
     var custom = document.getElementById("lr_mc_" + role).value.trim();
     var sel = document.getElementById("lr_m_" + role).value;
-    LLM_ROLES.setRole(role, pid || null, custom || sel || "");
+    var ok = LLM_ROLES.setRole(role, pid || null, custom || sel || "");
+    if(!ok){ msg("保存失败，请重试"); refresh(); return false; }
     msg(LLM_ROLES.ROLE_NAMES[role] + " 已选择");
+    refresh();
+    return true;
   }
 };
 })();
