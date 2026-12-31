@@ -85,7 +85,7 @@ function setPlotMode(m){
 }
 function manualPlotEnding(){
   const t=RP_TRAVERSE.get(CHAT.travId), k=chatHistKey();
-  if(t?.mode!=='plotline' || !t.plotrunId || (typeof STREAMING!=='undefined' && STREAMING)) return;
+  if(!t?.plotrunId || (typeof STREAMING!=='undefined' && STREAMING)) return;
   if(RP_PLOTRUN.load(t.plotrunId)?.ending?.status==='settled') return rpToast('本线已收束');
   return offerPlotEnding(t.plotrunId,k,getHist(k),true);
 }
@@ -188,7 +188,7 @@ function stageEndHTML(s){
       + (s.next.firstTitle ? `<div class="stageend-nmeta">开场事件：${esc(s.next.firstTitle)}${s.next.actors && s.next.actors.length ? ` · 在场：${esc(s.next.actors.join("、"))}` : ""}</div>` : "")
       + `<button class="btn stageend-go" onclick="plotlineNextStage('${jq(s.runId)}','${jq(s.next.id)}')">确认进入下一幕 ›</button></div>`;
   }else{
-    nx = `<div class="stageend-next"><div class="stageend-ntitle">全书终幕已走完</div><div class="stageend-nmeta">节点已走完，仍可再演或选择收束。</div></div>`;
+    nx = `<div class="stageend-next"><div class="stageend-ntitle">全书终幕已走完</div><div class="stageend-nmeta">节点已走完，仍可再演或选择收束。</div><button onclick="manualPlotEnding()">收束当前线</button></div>`;
   }
   return `<div class="stageend"><div class="stageend-head">${icon("clapperboard",16)} 本幕走完 · 《${esc(s.stageTitle)}》</div>`
     + `<div class="stageend-meta">第 ${s.stageNo}/${s.totalStages} 幕 · 完成 ${s.done}/${s.total} 个事件</div>`
@@ -1755,7 +1755,7 @@ try{
         }
         if(added && !await plotHistorySaved(k,_fh,true)) rpToast('命运提示未保存');
       }
-      if(!progressFailed && _st2 && __roundAlive() && _ts2.mode === 'plotline' && plotMode()!=='free'){
+      if(!progressFailed && _st2 && __roundAlive() && _ts2.plotrunId && plotMode()!=='free'){
         await offerPlotEnding(_st2.id,k,r.history || h,false,forkSaved?null:__plotFork);
       }
     }

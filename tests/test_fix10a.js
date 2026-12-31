@@ -23,6 +23,7 @@ function plot(){
 }
 test('F6 aside freezes background node',async()=>{const {p,s}=plot();s.directorTrack.mode='aside';p.save(s);assert.equal((await p.judgeAdvance(s,'a',[])).ok,false);assert.equal(p.completeNode(s,'a','x',true).ok,false)});
 test('F7 literal exit',()=>assert.equal(plot().c.RP_DIRECTOR.classifyIntent('回主线').kind,'return_main'));
+test('F8 soul manual ending',()=>{const c=session();c.RP_TRAVERSE.get=()=>({mode:'soul',plotrunId:'p'});c.RP_PLOTRUN.load=()=>({});c.offerPlotEnding=()=>true;assert.equal(c.run(ui.slice(ui.indexOf('function manualPlotEnding'),ui.indexOf('async function offerPlotEnding'))+'manualPlotEnding()'),true)});
 // next
 function env(extra={}){
  const db={}, c={console, localStorage:{getItem:k=>db[k]??null,setItem:(k,v)=>db[k]=v},db,...extra};

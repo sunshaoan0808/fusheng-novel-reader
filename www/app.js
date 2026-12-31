@@ -2488,7 +2488,7 @@ async function showTraverseChat(cfg){
   <button class="backbtn" onclick="exitChat()">‹</button>
   <div class="avatar">${esc((title||"穿")[0])}</div>
   <div class="chead-main"><div class="cname">${esc(title)} <span class="badge">${modeName}</span>${_plotHud}<span class="aimark">AI</span></div>
-  <div class="cstat"><span>${esc(trav.worldName)}</span></div></div>${trav.mode==='plotline' && trav.plotrunId ? '<button style="flex:none" onclick="manualPlotEnding()">收束当前线</button>' : ''}
+  <div class="cstat"><span>${esc(trav.worldName)}</span></div></div>${trav.plotrunId ? '<button style="flex:none" onclick="manualPlotEnding()">收束当前线</button>' : ''}
   <button class="menubtn" onclick="toggleChatSearch()" title="搜索聊天记录">${icon("search")}</button>
 <button class="menubtn" onclick="toggleDrawer(true)" title="菜单">${icon("menu")}</button>
   </div>
