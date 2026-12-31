@@ -80,4 +80,20 @@ cases[6]=async()=>{
   E.ctx.AGENT_RELATIONS.setDyn=()=>false;
   assert.match(await E.ASST._tools.clear_chat_history.run({},pair),/失败/);
 };
+cases[7]=async()=>{
+  const E=env(); for(const f of ['calibration','narrative_ledger','relation_state','relation_attribution','relation_updater','relation_wire']) load(E,'www/rp/'+f+'.js');
+  const stateKey='rp_relation_state_v1:'+JSON.stringify(['r1','甲']), seenKey='rp_relation_seen_v1:'+JSON.stringify(['r1','甲']);
+  E.store[seenKey]='100'; const set=E.ctx.localStorage.setItem;
+  E.ctx.localStorage.setItem=(k,v)=>{if(k===stateKey)throw Error('QuotaExceededError');set(k,v);};
+  const h=id=>[{role:'user',content:'你好',mid:'u'+id},{role:'assistant',content:'你好',mid:id}];
+  E.ctx.RP_RELATION_WIRE.turn('r1','甲',h('1'));
+  assert.equal(E.store[seenKey],'100','failed turn must not touch seen');
+  assert.equal(E.ctx.RP_RELATION_WIRE.pendingCount('r1','甲'),1);
+  load(E,'www/rp/relation_wire.js');
+  E.ctx.localStorage.setItem=set;
+  E.ctx.RP_RELATION_WIRE.turn('r1','甲',h('2'));
+  assert.equal(JSON.parse(E.store[stateKey]).story_clock,2);
+  assert.equal(E.ctx.RP_RELATION_WIRE.pendingCount('r1','甲'),0);
+  E.ctx.RP_RELATION_WIRE.turn('r1','甲',h('2')); assert.equal(JSON.parse(E.store[stateKey]).story_clock,2);
+};
 (async()=>{ const ids=process.argv.slice(2).length?process.argv.slice(2):Object.keys(cases); for(const id of ids){await cases[id](); console.log('PASS audit9b #'+id);} })().catch(e=>{console.error(e);process.exitCode=1;});
