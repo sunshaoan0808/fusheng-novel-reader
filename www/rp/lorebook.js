@@ -75,6 +75,8 @@ function normalize(e, index){
   if(Array.isArray(_content)) _content = _content.join("\n"); /* 蒸馏世界书 rules 为数组 */
   return {
     id: e.id || uid("lore"),
+    stExtensionKeys: e.stExtensionKeys,
+    stId: e.stId, stPosition: e.stPosition,
     name: trimStr(e.name != null ? e.name : e.title),
     enabled: e.enabled !== false && e.disable !== true,
     content: trimStr(_content),
@@ -821,6 +823,7 @@ function importST(d){
     /* NLe 的 matchWholeWords 缺省为 false (PLe 为 true), 此处忠实还原 */
     out.push(normalize({
       id: uid("st"),
+      stId: firstVal(e.id, e.uid), stPosition: firstVal(e.position, ext.position),
       name: firstStr(e.name, e.title),
       content: content,
       comment: firstStr(e.comment, e.notes),
@@ -848,6 +851,7 @@ function importST(d){
       placementPosition: pos ? pos.placementPosition : e.placementPosition,
       depth: firstVal(e.depth, ext.depth),
       category: e.category,
+      stExtensionKeys: Object.keys(mergedExt),
       extensions: mergedExt
     }, out.length));
   });
@@ -898,7 +902,7 @@ function exportST(list){
     var prob = (e.probability == null ? 100 : +e.probability);
     var grp = (e.inclusionGroup || []).join(",");
     entries[uid] = {
-      uid: uid,
+      uid: e.stId ?? uid,
       key: e.key || [],
       keysecondary: e.keysecondary || [],
       comment: e.comment || "",
@@ -907,7 +911,7 @@ function exportST(list){
       selective: typeof e.selective === 'boolean' ? e.selective : (e.keysecondary || []).length > 0,
       selectiveLogic: (e.selectiveLogic == null ? 0 : +e.selectiveLogic),
       order: (e.priority == null ? (i + 1) : +e.priority),
-      position: placementToStPosition(e.placement, e.placementPosition),
+      position: e.stPosition ?? placementToStPosition(e.placement, e.placementPosition),
       disable: e.enabled === false,
       probability: e.useProbability === false && e.disabledProbability != null ? e.disabledProbability : prob,
       useProbability: typeof e.useProbability === 'boolean' ? e.useProbability : prob < 100,

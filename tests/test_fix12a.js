@@ -54,6 +54,22 @@ test('6 inactive gates preserve their settings',()=>{
   assert.equal(out.probability,0);
   assert.equal(out.keysecondary[0],'火');
 });
+test('7 embedded book survives card round trip',()=>{
+  const c = editor(); c.load('cardimport','cardexport');
+  const ci = c.run('RP_CARDIMPORT');
+  const card = ci.normalizeTavern({name:'甲',description:'乙',character_book:{name:'书',scan_depth:5,token_budget:800,recursive_scanning:true,
+    entries:[{id:0,keys:['剑'],content:'谱',position:'before_char',depth:3,comment:'备注',use_regex:true,extensions:{vendor:1}}]}});
+  const data = c.RP_CARDEXPORT.buildTavernCard(card).data;
+  const back = ci.normalizeTavern(data), e = back.worldbook[0];
+  assert.equal(e.placement,'personality');
+  assert.equal(e.placementPosition,'before');
+  assert.equal(e.depth,3);
+  assert.equal(e.comment,'备注');
+  assert.equal(e.extensions.vendor,1);
+  assert.equal(e.extensions.use_regex,true);
+  assert.equal(data.character_book.entries[0].id,0);
+  assert.deepEqual(back.bookMeta,card.bookMeta);
+});
 test('3 failed import commit stops achievement and gap fill',async()=>{
   const c = env(); let advanced = 0;
   c.RP_CARDIMPORT = {fromFile:()=>({name:'甲',fields:{}}),missingGapfillKeys:()=>['a','b']};
