@@ -59,7 +59,7 @@ function extractFn(s, name){
             mode === "group" ? {mode: "group", runId: "r1", name: null, members: ["林黛玉", "薛宝钗"]} :
             {mode: "single", runId: "r1", name: "林黛玉"},
       getCfg: () => ({}), getRpCfg: () => ({}), chatHistKey: () => "k",
-      getHist: () => state.h, saveHist: (k, h) => { state.h = h; },
+      getHist: () => state.h, saveHist: (k, h) => { state.h = h; return {ok:true}; },
       getChatOpt: () => ({}), setStreaming: () => {}, streamSignal: () => ({}),
       getChapterIdx: () => 0, diceInstrFor: () => "", activePlotOutline: () => "",
       scenarioInstr: () => "", getSceneText: () => "", resolveStPreset: () => "",

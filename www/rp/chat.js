@@ -2813,7 +2813,7 @@ async function regenerate(runId, name, opts){
     last.candidates = last.candidates || [last.content];
     last.candidates.push(reply);
     last.ci = last.candidates.length - 1;
-    last.content = reply;
+    reviseReplyImages(last, reply);
     if(__pcRes && __pcRes.data) last.pcomments = __pcRes.data;
     else if(__pcRes && __pcRes.enabled){ try{ delete last.pcomments; }catch(e){} }
     if(wireRe) last.wire = {favorChanges: wireRe.favorChanges || [], notices: wireRe.notices || []};
@@ -2837,11 +2837,21 @@ async function regenerate(runId, name, opts){
   return {history: h};
 }
 
+function reviseReplyImages(msg, content){
+  if(typeof RP_SCENEIMG !== "undefined" && RP_SCENEIMG.reviseMessage){
+    RP_SCENEIMG.reviseMessage(msg, content); return;
+  }
+  msg.revision = (parseInt(msg.revision, 10) || 1) + 1;
+  delete msg.revisionId;
+  msg.content = content;
+  if(msg.scene){ delete msg.scene.img; msg.scene.imageStatus = "invalid"; }
+  delete msg.cgImg; msg.cgImgStatus = "invalid";
+}
 function swipe(msg, dir){
   if(!msg.candidates || msg.candidates.length < 2) return false;
   var n = msg.candidates.length;
   msg.ci = ((msg.ci || 0) + dir + n) % n;
-  msg.content = msg.candidates[msg.ci];
+  reviseReplyImages(msg, msg.candidates[msg.ci]);
   return true;
 }
 
@@ -2852,7 +2862,7 @@ function delCandidate(msg){
   var ci = msg.ci || 0;
   msg.candidates.splice(ci, 1);
   msg.ci = Math.min(ci, msg.candidates.length - 1);
-  msg.content = msg.candidates[msg.ci];
+  reviseReplyImages(msg, msg.candidates[msg.ci]);
   return true;
 }
 
