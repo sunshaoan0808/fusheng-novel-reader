@@ -685,7 +685,8 @@ if(en && !_mostlyCjk(en)) out = en;
 }
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 if(signal && signal.aborted) return zh;
-_trCache[zh] = out;
+/* 网络失败/中文兜底不能固化为成功译文，否则后续永远不再重试。 */
+if(out !== zh && out && !_mostlyCjk(out)) _trCache[zh] = out;
 if(Object.keys(_trCache).length > 40) delete _trCache[Object.keys(_trCache)[0]];
 return out;
 }
