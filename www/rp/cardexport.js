@@ -119,7 +119,7 @@ function buildTavernCard(c, opts){
       entries.push({
         name: e.name || e.title || "", content: e.content,
         keys: Array.isArray(keys) ? keys.slice() : [],
-        secondary_keys: secondary, selective: secondary.length > 0,
+        secondary_keys: secondary, selective: typeof e.selective === 'boolean' ? e.selective : secondary.length > 0,
         enabled: e.enabled !== false && e.disable !== true,
         constant: !!e.constant, case_sensitive: !!e.case_sensitive,
         insertion_order: entries.length,
@@ -128,7 +128,8 @@ function buildTavernCard(c, opts){
         prioritizeInclusion: !!e.prioritizeInclusion,
         groupOverride: !!e.prioritizeInclusion,
         extensions: {
-          probability: prob, useProbability: prob < 100,
+          probability: e.useProbability === false && e.disabledProbability != null ? e.disabledProbability : prob,
+          useProbability: typeof e.useProbability === 'boolean' ? e.useProbability : prob < 100,
           match_whole_words: !!e.matchWholeWords, selectiveLogic: e.selectiveLogic
         }
       });

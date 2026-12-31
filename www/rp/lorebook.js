@@ -80,6 +80,9 @@ function normalize(e, index){
     content: trimStr(_content),
     comment: trimStr(e.comment),
     key: keys.map(trimStr).filter(Boolean),
+    selective: e.selective,
+    useProbability: e.useProbability,
+    disabledProbability: e.disabledProbability,
     keysecondary: keysec.map(trimStr).filter(Boolean),
     selectiveLogic: logic,
     case_sensitive: !!e.case_sensitive,
@@ -404,7 +407,7 @@ function evalEntry(e, text){
   if(e.constant) return 0;
   var pHits = e.key.filter(function(k){ return keyMatches(k, text, e); }).length;
   if(!pHits) return -1;
-  var sec = e.keysecondary;
+  var sec = e.selective === false ? [] : e.keysecondary;
   if(sec.length){
     var sHits = sec.filter(function(k){ return keyMatches(k, text, e); }).length;
     var L = e.selectiveLogic;
@@ -421,7 +424,7 @@ function evalEntryDiag(e, text){
   if(e.constant) return {ok: true, m: 0, primaryHits: [], secondaryHits: [], reason: "matched"};
   var pHitsArr = e.key.filter(function(k){ return keyMatches(k, text, e); });
   if(!pHitsArr.length) return {ok: false, reason: "no-primary-hit", primaryHits: [], secondaryHits: []};
-  var sec = e.keysecondary, sHitsArr = [];
+  var sec = e.selective === false ? [] : e.keysecondary, sHitsArr = [];
   if(sec.length){
     sHitsArr = sec.filter(function(k){ return keyMatches(k, text, e); });
     var L = e.selectiveLogic;
@@ -822,6 +825,9 @@ function importST(d){
       content: content,
       comment: firstStr(e.comment, e.notes),
       key: keys,
+      selective: e.selective,
+      useProbability: useProb,
+      disabledProbability: useProb === false ? firstVal(e.probability, ext.probability) : undefined,
       keysecondary: secs,
       enabled: e.enabled !== undefined ? !!e.enabled
              : (e.active !== undefined ? !!e.active
@@ -898,13 +904,13 @@ function exportST(list){
       comment: e.comment || "",
       content: e.content || "",
       constant: !!e.constant,
-      selective: (e.keysecondary || []).length > 0,
+      selective: typeof e.selective === 'boolean' ? e.selective : (e.keysecondary || []).length > 0,
       selectiveLogic: (e.selectiveLogic == null ? 0 : +e.selectiveLogic),
       order: (e.priority == null ? (i + 1) : +e.priority),
       position: placementToStPosition(e.placement, e.placementPosition),
       disable: e.enabled === false,
-      probability: prob,
-      useProbability: prob < 100,
+      probability: e.useProbability === false && e.disabledProbability != null ? e.disabledProbability : prob,
+      useProbability: typeof e.useProbability === 'boolean' ? e.useProbability : prob < 100,
       depth: (e.depth == null ? null : +e.depth),
       group: grp,
       groupOverride: !!e.prioritizeInclusion,

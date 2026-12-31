@@ -44,6 +44,16 @@ test('1 damaged lore snapshot blocks delete',async()=>{
     assert.match(c.notices.pop(),/读取失败/);
   }
 });
+test('6 inactive gates preserve their settings',()=>{
+  const c = editor(), L = c.RP_LOREBOOK;
+  const book = L.importST({entries:[{key:['剑'],content:'谱',secondary_keys:['火'],selective:false,probability:0,useProbability:false}]});
+  assert.equal(L.match(book,'剑').length,1);
+  const out = Object.values(L.exportST(book).entries)[0];
+  assert.equal(out.selective,false);
+  assert.equal(out.useProbability,false);
+  assert.equal(out.probability,0);
+  assert.equal(out.keysecondary[0],'火');
+});
 test('3 failed import commit stops achievement and gap fill',async()=>{
   const c = env(); let advanced = 0;
   c.RP_CARDIMPORT = {fromFile:()=>({name:'甲',fields:{}}),missingGapfillKeys:()=>['a','b']};
