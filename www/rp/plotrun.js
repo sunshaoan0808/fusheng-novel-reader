@@ -804,6 +804,7 @@ async function judgeAdvance(state, nodeId, history, opts){
   }
   var invalid = checkRevision(state, expected, opts.isCurrent);
   if(invalid || state.currentNodeId !== nodeId) return rejected(invalid || "stale");
+  if(state.ending?.status==='settled') return rejected('settled');
   if(state.endingCommit) return rejected("ending-pending");
   state = JSON.parse(before);
   function commit(result, verdict){
@@ -964,6 +965,7 @@ function completeNode(state, nodeId, choice, strict){
   var current = readRun(state.id);
   if(current.reason) return {ok:false, reason:current.reason};
   if(current.state.directorTrack && current.state.directorTrack.mode==='aside') return {ok:false,reason:'aside'};
+  if(current.state.ending?.status==='settled') return {ok:false,reason:'settled'};
   if(current.state.endingCommit) return {ok:false, reason:"ending-pending"};
   if(current.raw !== expected){
     // Legacy callers can hold the snapshot across a synchronous world-clock sync.

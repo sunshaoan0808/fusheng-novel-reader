@@ -162,6 +162,7 @@ async function offerPlotEnding(id,k,history,manual=false,fork=null){
       if(!RP_PLOTRUN.saveCurrent(live)) return failed();
       d.close();
       if(intent.summary){ achvUnlock('plotline_all'); renderChat(); }
+      else rpToast('本线已收束并收入图鉴，主线停止推进');
       showEndingDetail(entry);
     }catch(_){ failed(); }
   };
