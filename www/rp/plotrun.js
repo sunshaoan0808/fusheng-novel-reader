@@ -1444,8 +1444,9 @@ function listStages(runId){
     if(!s || !s.id) continue;
     var total = stageNodes(runId, s.id).length;
     var st = latestFor(runId, s.id);
+    if(!st) st=allStates().filter(x=>x.runId===runId && _doneInStage(x,s.id)>0).sort((a,b)=>b.updatedAt-a.updatedAt)[0];
     var done = st ? _doneInStage(st, s.id) : 0;
-    var fin = !!st && isFinished(st);
+    var fin = !!st && (st.stageId!==s.id || isFinished(st));
     out.push({ id:s.id, title:s.title, description:s.description,
       total:total, done:done, pct: total ? Math.round(done / total * 100) : 0,
       resumable: !!st && !fin, finished: fin, plotrunId: st ? st.id : null });
