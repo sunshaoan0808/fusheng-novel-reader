@@ -89,6 +89,13 @@ test('9 ST classic positions and standard extension fields',()=>{
   assert.equal(e.extensions.case_sensitive,true);
   assert.equal(e.extensions.group_override,false);
 });
+test('10 ST snake case group override',()=>{
+  const L = editor().RP_LOREBOOK;
+  const entry = {content:'x',extensions:{group_override:true}};
+  assert.equal(L.importST({entries:[entry]})[0].prioritizeInclusion,true);
+  entry.groupOverride = false;
+  assert.equal(L.importST({entries:[entry]})[0].prioritizeInclusion,false);
+});
 test('3 failed import commit stops achievement and gap fill',async()=>{
   const c = env(); let advanced = 0;
   c.RP_CARDIMPORT = {fromFile:()=>({name:'甲',fields:{}}),missingGapfillKeys:()=>['a','b']};
