@@ -522,8 +522,8 @@ for(const m of h){
 if(n <= 30) break;
 if(!m) continue;
 /* 去重后的引用也可能仍在图库、归档或别的消息里。这里只摘字段。 */
-if(m.scene && m.scene.img){ delete m.scene.img; n--; if(n <= 30) break; }
-if(m.cgImg){ delete m.cgImg; n--; }
+if(m.scene && m.scene.img){ delete m.scene.img; m.scene.imageStatus = "evicted"; delete m.scene.imageBinding; delete m.scene.boundRevisionId; n--; if(n <= 30) break; }
+if(m.cgImg){ delete m.cgImg; m.cgImgStatus = "evicted"; delete m.cgBinding; n--; }
 }
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 };

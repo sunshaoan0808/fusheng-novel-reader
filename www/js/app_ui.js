@@ -384,6 +384,8 @@ function sceneCardHTML(card, opts) {
     h += `<div class="polaroid sm${isFreshImg(safeImg) ? " developing" : ""}"><img class="sct-img" src="${escH(safeImg)}" alt="" onclick="event.stopPropagation();viewImgFull(this.src)"></div>`;
   else if (card.imageStatus === "invalid")
     h += `<div class="sct-img-invalid" role="status">配图已失效 · 回复已修订</div>`;
+  else if (card.imageStatus === "evicted")
+    h += `<div class="sct-img-invalid" role="status">配图已收起 · 超过聊天图片上限</div>`;
   else if (autoPending)
     h += `<div class="polaroid sm sct-pending" role="status" aria-live="polite"><span class="sct-pending-t">场景配图中…</span></div>`;
   if (opts && opts.idx != null && typeof sceneImgForm === "function" && !autoPending)
