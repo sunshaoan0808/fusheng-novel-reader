@@ -12,7 +12,8 @@ t("index 加载 rp/calendar.js", scripts.includes("rp/calendar.js"));
 t("rp/calendar.js 紧跟 rp/ledger.js",
   scripts.includes("rp/ledger.js")
   && scripts.indexOf("rp/calendar.js") === scripts.indexOf("rp/ledger.js") + 1);
-t("index 静态脚本数 <= 217（同步 +rp/selfcheck.js / +rp/lines.js / +rp/blobstore.js / +rp/imgstore.js / +rp/space.js / +rp/theater.js / +rp/events.js +rp/darklines.js / +rp/imglook.js / +rp/bgm.js +js/app_bgm.js / +rp/bgm_auto.js / +rp/points.js / +rp/theater_light.js +js/app_theater_light.js / +rp/worldtick.js）", scripts.length <= 217);
+/* 2026-12-31 新增 +rp/smallphone.js +js/app_smallphone.js（小手机语音/转账/心声彩蛋纯模块 + 独立 overlay 原型）后，脚本数门禁按真实值同步为 219。 */
+t("index 静态脚本数 <= 219（同步 +rp/selfcheck.js / +rp/lines.js / +rp/blobstore.js / +rp/imgstore.js / +rp/space.js / +rp/theater.js / +rp/events.js +rp/darklines.js / +rp/imglook.js / +rp/bgm.js +js/app_bgm.js / +rp/bgm_auto.js / +rp/points.js / +rp/theater_light.js +js/app_theater_light.js / +rp/worldtick.js）", scripts.length <= 219);
 
 function mkCtx(withVars){
   const store = new Map();

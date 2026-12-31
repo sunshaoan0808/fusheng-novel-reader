@@ -57,5 +57,6 @@
 | 33 | `js/app_theater_face.js` | — | 2026-12-19 新增（非迁移，分段 33）：小剧场「交互面」自有 DOM 渲染器（text/tabs/reveal/choice，textContent 渲染，状态经 RP_THEATER_FACE 持久化；无内联 onclick、不执行远程/内联脚本） |
 | 34 | `js/app_pcomments.js` | — | 2026-12-19 新增（非迁移）：晋江段评式段落评论渲染（marker + 面板 + 主题/标记大小 class；只用 createElement/textContent，无 innerHTML 评论内容、无内联 onclick、不写聊天历史；引擎 `rp/pcomments.js`） |
 | 35 | `js/app_theater_light.js` | — | 2026-12-19 新增（非迁移）：自有轻量视觉小说剧场原型（自挂载「🎬 轻量剧场」入口 + 固定舞台 overlay/立绘占位/对话气泡/选项/粘贴 JSON 试玩；textContent 渲染，复用现有小助手模型调用链；引擎 `rp/theater_light.js`） |
+| 36 | `js/app_smallphone.js` | — | 2026-12-31 新增（非迁移）：小手机彩蛋原型（语音/转账/心声气泡 overlay；自注入浮生小助手 `.asst_tools` 的「📱 小手机」入口；textContent 渲染、无 inline onclick；默认不自动打开、不改聊天历史、不调模型、不联网；引擎 `rp/smallphone.js`） |
 | — | `app.js` | 2706 | 设置（存储用量、API/模型、外观、数据管理）、分析任务、写卡助手、卡片编辑器、新手引导、启动、穿越 P0–P3 |
 | — | `js/a11y.js` | 115 | 通用无障碍补丁（在 app.js 之后加载） |
