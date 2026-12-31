@@ -1,8 +1,8 @@
 # 浮生蓝图（产品能力总览与路线图）
 
-- 基线：`a093621`（`feat/st-regex-compat`，已部署 dev server；`main` 基线仍为 `7a7a0c7`，待合入）
+- 基线：`1e192d4`（`feat/st-regex-compat`，已部署 dev server；`main` 基线仍为 `7a7a0c7`，待合入）
 - 最后更新：2026-12-31
-- 验收基线：`npm test` 634/634 个测试文件通过
+- 验收基线：`npm test` 635/635 个测试文件通过
 - 说明：功能状态按代码/测试现状记录；路线图为下一阶段优先级，不是承诺排期
 
 ## 一、产品定位
@@ -79,6 +79,12 @@
 - 本地 ST 对照环境（`sillytavern.claw.ssan.me` → 本机 18000）：装了兔子镜 3.18.0、Self-Check、构画，以及 Rainday/GM/五幕脚本，用于对照开发，不进入浮生产物
 
 ## 三、路线图（已刷新；P0 安全收口按用户要求放最后，ASR 暂不考虑）
+
+### 已完成（2026-12-31 第七轮：选项后置生成）
+
+- ✅ 主叙事请求不再注入 `optCardsInstr`：`app_plotline` 向 `RP` 统一传 `optCards:false`，free chat 默认不出选项；`NO_OPT_GUARD` 压尾防止模型模仿历史里的选项块，若仍输出则落盘前剥离
+- ✅ 选项只在原著线前台决策点 / 显式入戏模式后置生成：独立调用 `supplementOptCards` / `repairRoleplayOptCards`，失败静默；决策点推进后不再给旧节点补选项
+- ✅ 实测：自由聊天回复无 `<small>`/选项；模拟决策点时网络调用序列出现独立 `optfill`，正文无选项指令；`test_optcards_deferred` 23、`test_optcards_fallback` 36、`test_traverse_optcards` 9、`test_dice_instr` 35；全量 **635/635**
 
 ### 已完成（2026-12-31 第六轮：BGM CC0 / 原著线 P2 模块 / 五幕来源 / 小手机）
 
