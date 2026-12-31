@@ -1822,14 +1822,16 @@ function selfcheckNormalizeCfg(raw){
   }
   if(!raw || typeof raw !== "object" || Array.isArray(raw))
     return {mode: "off", preset: selfcheckDefaultPreset(), updatedAt: "",
-      review: false, reviewContentOnly: false};
+      review: false, reviewContentOnly: false, strong: false};
   if(!raw.preset || typeof raw.preset !== "object" || Array.isArray(raw.preset) ||
      !Array.isArray(raw.preset.questions))
     return {mode: "off", preset: selfcheckDefaultPreset(), updatedAt: "",
-      review: false, reviewContentOnly: false};
+      review: false, reviewContentOnly: false, strong: false};
   const mode = (raw.mode === "inline" || raw.mode === "separate") ? raw.mode : "off";
   const review = raw.review === true;
   const reviewContentOnly = raw.reviewContentOnly === true;
+  const strong = raw.strong === true ||
+    (raw.strong === undefined && raw.preset && raw.preset.strong === true);
   let preset = selfcheckDefaultPreset();
   try{
     if(typeof RP_SELFCHECK !== "undefined" && RP_SELFCHECK &&
@@ -1838,10 +1840,17 @@ function selfcheckNormalizeCfg(raw){
     else
       preset = raw.preset;
   }catch(e){ return {mode: "off", preset: selfcheckDefaultPreset(), updatedAt: "",
-    review: false, reviewContentOnly: false}; }
+    review: false, reviewContentOnly: false, strong: false}; }
+  if(preset && typeof preset === "object"){
+    if(strong && preset.strong !== true) preset = Object.assign({}, preset, {strong: true});
+    else if(!strong && preset.strong === true){
+      preset = Object.assign({}, preset);
+      delete preset.strong;
+    }
+  }
   return {mode: mode, preset: preset,
     updatedAt: typeof raw.updatedAt === "string" ? raw.updatedAt : "",
-    review: review, reviewContentOnly: reviewContentOnly};
+    review: review, reviewContentOnly: reviewContentOnly, strong: strong};
 }
 function selfcheckLoadCfg(){
   try{
@@ -1956,10 +1965,12 @@ function selfcheckPanelRefresh(){
     reviewContentOnlyEl.checked = cfg.reviewContentOnly === true;
     reviewContentOnlyEl.disabled = !(cfg.review === true);
   }
+  const strongEl = document.getElementById("selfcheckStrong");
+  if(strongEl) strongEl.checked = cfg.strong === true;
   const metaEl = document.getElementById("selfcheckMeta");
   if(metaEl){
     const n = (cfg.preset && Array.isArray(cfg.preset.questions)) ? cfg.preset.questions.length : 0;
-    metaEl.textContent = "当前模式：" + selfcheckModeText(cfg.mode) + " · 题目 " + n + " 条 · 上一轮复盘：" + (cfg.review === true ? "开启" : "关闭");
+    metaEl.textContent = "当前模式：" + selfcheckModeText(cfg.mode) + " · 题目 " + n + " 条 · 上一轮复盘：" + (cfg.review === true ? "开启" : "关闭") + " · 强规范：" + (cfg.strong === true ? "开启" : "关闭");
   }
   const listEl = document.getElementById("selfcheckList");
   if(listEl) listEl.innerHTML = selfcheckQuestionsHTML(cfg.preset);
@@ -1999,7 +2010,11 @@ function selfcheckCollectCfg(){
         nextQs[idx] = next;
     }catch(e){ nextQs[idx] = next; }
   });
+  const strongEl = document.getElementById("selfcheckStrong");
+  const strong = !!(strongEl && strongEl.checked === true);
   let preset = Object.assign({}, base.preset, {questions: nextQs});
+  if(strong) preset.strong = true;
+  else delete preset.strong;
   try{
     if(typeof RP_SELFCHECK !== "undefined" && RP_SELFCHECK &&
        typeof RP_SELFCHECK.normalizePreset === "function")
@@ -2012,7 +2027,7 @@ function selfcheckCollectCfg(){
   const reviewContentOnlyEl = document.getElementById("selfcheckReviewContentOnly");
   const reviewContentOnly = review && !!(reviewContentOnlyEl && reviewContentOnlyEl.checked === true);
   return selfcheckNormalizeCfg({mode: mode, preset: preset, updatedAt: updatedAt,
-    review: review, reviewContentOnly: reviewContentOnly});
+    review: review, reviewContentOnly: reviewContentOnly, strong: strong});
 }
 function selfcheckPanelBind(){
   if(typeof document === "undefined") return;
@@ -2029,6 +2044,8 @@ function selfcheckPanelBind(){
   if(reviewEl) reviewEl.addEventListener("change", saveFromForm);
   const reviewContentOnlyEl = document.getElementById("selfcheckReviewContentOnly");
   if(reviewContentOnlyEl) reviewContentOnlyEl.addEventListener("change", saveFromForm);
+  const strongEl = document.getElementById("selfcheckStrong");
+  if(strongEl) strongEl.addEventListener("change", saveFromForm);
   const saveBtn = document.getElementById("selfcheckSave");
   if(saveBtn) saveBtn.addEventListener("click", saveFromForm);
   /* 上一轮复盘 issue 勾选：委托 change，读改写 last，只改 selected，保留 items/status/at。 */
@@ -2052,6 +2069,64 @@ function selfcheckPanelBind(){
     });
   }
 }
+/* 强规范运行时桥：配置仍落在 nd_rp_selfcheck_cfg_v1；仅 strong=true 时把强规范传进
+ * RP_SELFCHECK 的 separate 请求构造与 RP_PROMPT 的结论注入，关闭时原样委托旧实现。 */
+function selfcheckStrongCfgOn(){
+  try{
+    if(typeof localStorage === "undefined") return false;
+    const raw = localStorage.getItem("nd_rp_selfcheck_cfg_v1");
+    if(!raw) return false;
+    const v = JSON.parse(raw);
+    if(!v || typeof v !== "object") return false;
+    if(v.strong === true) return true;
+    return !!(v.preset && typeof v.preset === "object" && v.preset.strong === true);
+  }catch(e){ return false; }
+}
+function selfcheckStrongBridge(){
+  try{
+    if(typeof RP_SELFCHECK === "undefined" || !RP_SELFCHECK) return;
+    const sc = RP_SELFCHECK;
+    if(sc.__strongBridge) return;
+    sc.__strongBridge = true;
+    if(typeof sc.buildSeparateMessages === "function" && !sc.__origBuildSeparateMessages){
+      const origMsgs = sc.buildSeparateMessages;
+      sc.__origBuildSeparateMessages = origMsgs;
+      sc.buildSeparateMessages = function(questions, context, opts){
+        if(selfcheckStrongCfgOn() &&
+           !(opts && opts.strong === false) &&
+           !(context && typeof context === "object" && !Array.isArray(context) && context.strong === false)){
+          return origMsgs.call(this, questions, context, Object.assign({}, opts || {}, {strong: true}));
+        }
+        return origMsgs.call(this, questions, context, opts);
+      };
+    }
+    if(typeof sc.buildReviewRequest === "function" && !sc.__origBuildReviewRequest){
+      const origReview = sc.buildReviewRequest;
+      sc.__origBuildReviewRequest = origReview;
+      sc.buildReviewRequest = function(prevAnswers, prevOutput, opts){
+        if(selfcheckStrongCfgOn() && !(opts && opts.strong === false)){
+          return origReview.call(this, prevAnswers, prevOutput,
+            Object.assign({}, opts || {}, {strong: true}));
+        }
+        return origReview.call(this, prevAnswers, prevOutput, opts);
+      };
+    }
+    if(typeof RP_PROMPT !== "undefined" && RP_PROMPT &&
+       typeof RP_PROMPT.buildSeparateInjection === "function" &&
+       !RP_PROMPT.__selfcheckStrongInjection){
+      const origInj = RP_PROMPT.buildSeparateInjection;
+      RP_PROMPT.buildSeparateInjection = function(items, opts){
+        if(selfcheckStrongCfgOn() && !(opts && opts.strong === false) &&
+           typeof sc.buildSeparateInjection === "function"){
+          return sc.buildSeparateInjection(items, Object.assign({}, opts || {}, {strong: true}));
+        }
+        return origInj.apply(this, arguments);
+      };
+      RP_PROMPT.__selfcheckStrongInjection = true;
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
+selfcheckStrongBridge();
 /* ============ 段评配置（RP_PCOMMENTS，默认关闭；读写 localStorage，保存后重渲染标记） ============ */
 /* 聊天抽屉直达：打开档案页并滚动到「💬 段评」配置卡；找不到面板时留在档案页不报错。 */
 /* 段评设置卡片 HTML：档案页与独立设置弹层共用同一份，避免两处 UI 分叉。 */
@@ -5413,6 +5488,7 @@ window.openCardArchive = (runId, nm)=>{
     + `<div class="hint">内联模式会要求模型先闭合已有 thinking，再在正文前输出 &lt;rp_check&gt; 自检块；解析后会从消息中剥离并展示在下方（最近一次）与日志中。自检失败、未闭合或格式错误时不会裁切正文，正文原样保留。不要求新增内部推理。独立调用模式会在主请求前先用小助手模型完成自检，把解析出的结论/依据注入主 prompt 的高优先级自检段，不把 &lt;rp_check&gt; 原文发进主上下文；独立调用失败、空响应或无配置只记录最近一次错误，不阻断正文生成，也不改写历史消息。上一轮复盘默认关闭，仅独立调用（separate）模式生效：开启后在同一次独立调用中先输出 &lt;rp_previous_review&gt; 再输出 &lt;rp_check&gt;，复盘最多 3 条，不写聊天历史、不改正文，复盘失败不阻断自检与正文；可在下方最近一次记录中逐条勾选作为下一轮修复方向。</div>`
     + `<div class="field"><label><input type="checkbox" id="selfcheckReview"> 开启上一轮复盘（仅独立调用模式生效）</label></div>`
     + `<div class="field"><label><input type="checkbox" id="selfcheckReviewContentOnly"> 复盘只读 &lt;content&gt; 正文（默认关闭；仅复盘开启时可操作）</label></div>`
+    + `<div class="field"><label><input type="checkbox" id="selfcheckStrong"> 开启强规范（仅独立调用模式生效；fail/restricted 项须给出可执行修正方向或在下一轮修复方向中显式体现）</label></div>`
     + `<div id="selfcheckList"></div>`
     + `<div class="btnrow" style="margin-top:8px">`
     + `<button class="btn" id="selfcheckSave" type="button">保存自检设置</button>`

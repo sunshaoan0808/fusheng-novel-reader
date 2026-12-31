@@ -12,6 +12,9 @@
   var QUESTION_LENGTHS = ["brief", "standard", "detailed"];
   var CHECK_OPEN = "<rp_check>";
   var CHECK_CLOSE = "</rp_check>";
+  var STRONG_CHECK_RULE = "强规范：自检中判定为 fail/restricted 的项，必须在现有 <answer> 字段中给出可执行的修正方向；若上一轮存在相关修复方向，必须在下一轮修复方向中显式体现，不得只写问题描述或空泛表态，也不得新增无关字段。";
+  var STRONG_REVIEW_RULE = "强规范：上一轮复盘中判定为 fail/restricted 的问题，必须在现有 <suggestion> 字段中给出可执行的修正方向，并在下一轮修复方向中显式体现，不得只写问题描述或空泛表态，也不得新增无关字段。";
+  var STRONG_INJECT_RULE = "【强规范】自检中判定为 fail/restricted 的项必须给出可执行的修正方向，并在下一轮修复方向中显式体现；不得只写问题描述或空泛表态，沿用现有题号/答案/依据字段，不新增无关字段。";
 
   function _str(v){
     return v == null ? "" : String(v);
@@ -81,6 +84,7 @@
       questions: questions
     };
     if(p.id !== undefined && p.id !== null && _str(p.id) !== "") out.id = _str(p.id);
+    if(typeof p.strong === "boolean") out.strong = p.strong;
     return out;
   }
 
@@ -131,11 +135,13 @@
     var out = [];
     var seenText = {};
     var seenId = {};
+    var strongFlag = false;
     for(var i = 0; i < list.length; i++){
       var p = normalizePreset(list[i]);
       if(!p.enabled) continue;
       var eligible = p.kind === "general" || (p.kind === "character" && key !== "" && p.characterKey === key);
       if(!eligible) continue;
+      if(p.strong === true) strongFlag = true;
       for(var j = 0; j < p.questions.length; j++){
         var q = p.questions[j];
         if(!q || !q.enabled) continue;
@@ -160,6 +166,13 @@
       while(usedIds[cand]){ cand = base + "_" + suffix; suffix++; }
       out[n].id = cand;
       usedIds[cand] = true;
+    }
+    if(strongFlag){
+      try{
+        Object.defineProperty(out, "__selfcheckStrong", {
+          value: true, enumerable: false, configurable: true, writable: true
+        });
+      }catch(e){ out.__selfcheckStrong = true; }
     }
     return out;
   }
@@ -383,6 +396,7 @@
 
   function buildReviewRequest(prevAnswers, prevOutput, opts){
     opts = opts || {};
+    var strong = opts.strong === true;
     var body;
     if(opts.contentOnly){
       body = extractContent(prevOutput);
@@ -406,6 +420,7 @@
     lines.push("");
     lines.push("上一轮正文（最多 20000 字）：");
     lines.push(body);
+    if(strong) lines.push(STRONG_REVIEW_RULE);
     return lines.join("\n");
   }
 
@@ -465,7 +480,11 @@
   }
 
   /* ---------- 独立调用消息（仅构造，不发送） ---------- */
-  function buildSeparateMessages(questions, context){
+  function buildSeparateMessages(questions, context, opts){
+    var strong = !!(opts && opts.strong === true);
+    if(questions && questions.__selfcheckStrong === true) strong = true;
+    if(context && typeof context === "object" && !Array.isArray(context) &&
+       context.strong === true) strong = true;
     var qs = _questionList(questions);
     var ctxText;
     var reviewReq = "";
@@ -477,11 +496,12 @@
       if(typeof context === "object" && !Array.isArray(context)){
         reviewReq = _str(context.reviewRequest).trim();
         directives = formatRepairDirectives(context.repairDirectives);
-        if(reviewReq || directives.length){
+        var hasStrongKey = Object.prototype.hasOwnProperty.call(context, "strong");
+        if(reviewReq || directives.length || hasStrongKey){
           baseCtx = {};
           for(var ck in context){
             if(Object.prototype.hasOwnProperty.call(context, ck) &&
-               ck !== "reviewRequest" && ck !== "repairDirectives")
+               ck !== "reviewRequest" && ck !== "repairDirectives" && ck !== "strong")
               baseCtx[ck] = context[ck];
           }
           if(!Object.keys(baseCtx).length) baseCtx = "";
@@ -509,6 +529,10 @@
     systemLines.push(CHECK_CLOSE);
     if(reviewReq){
       systemLines.push("每个 <item id=\"题号\"> 内包含 <answer>，题目要求依据时再包含 <evidence>；每题 1-3 句、自包含，不改题号。");
+    }
+    if(strong){
+      systemLines.push(STRONG_CHECK_RULE);
+      if(reviewReq) systemLines.push(STRONG_REVIEW_RULE);
     }
     var system = systemLines.join("\n");
     var userLines = [];
@@ -538,6 +562,40 @@
     ];
   }
 
+  /* 独立调用结论注入文本（仅构造，不发送）：默认输出与既有注入格式逐字一致；
+   * opts.strong===true 时在末尾追加强规范要求，不新增条目字段。 */
+  function buildSeparateInjection(items, opts){
+    try{
+      var strong = !!(opts && opts.strong === true);
+      if(!Array.isArray(items) || !items.length) return "";
+      var head = "【本轮写作前自检结论（必须落实，不得回显本区）】";
+      var maxLen = 1200;
+      var lines = [head];
+      var total = head.length;
+      var tagRe = /<\/?rp_check\b[^>]*>/gi;
+      for(var i = 0; i < items.length; i++){
+        var it = items[i];
+        if(!it || typeof it !== "object") continue;
+        var id = String(it.id == null ? "" : it.id).trim() || ("q" + (i + 1));
+        var ans = String(it.answer == null ? "" : it.answer).replace(tagRe, "").trim();
+        if(!ans) continue;
+        var ev = String(it.evidence == null ? "" : it.evidence).replace(tagRe, "").trim();
+        var line = "[" + id + "] " + ans;
+        if(ev) line += "\n依据：" + ev;
+        var remain = maxLen - total - 1;
+        if(remain <= 0) break;
+        if(line.length > remain) line = line.slice(0, Math.max(0, remain - 1)) + "…";
+        lines.push(line);
+        total += line.length + 1;
+      }
+      if(lines.length <= 1) return "";
+      var out = lines.join("\n");
+      if(out.length > maxLen) out = out.slice(0, maxLen);
+      if(strong) out += "\n" + STRONG_INJECT_RULE;
+      return out;
+    }catch(e){ return ""; }
+  }
+
   return {
     createQuestion: createQuestion,
     normalizeQuestion: normalizeQuestion,
@@ -552,6 +610,7 @@
     buildReviewRequest: buildReviewRequest,
     parseReviewBlock: parseReviewBlock,
     formatRepairDirectives: formatRepairDirectives,
-    buildSeparateMessages: buildSeparateMessages
+    buildSeparateMessages: buildSeparateMessages,
+    buildSeparateInjection: buildSeparateInjection
   };
 });
