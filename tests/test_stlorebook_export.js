@@ -45,7 +45,9 @@ t("key 为数组", Array.isArray(e0.key));
 ctx.__out = out;
 const b = run(`RP_LOREBOOK.importST(__out)`);
 t("导出可被 importST 读回", b && b.length === 4);
-const strip = (o)=>{ const c = Object.assign({}, o); delete c.id; return c; };
+// 对比本机语义；导出会新增标准扩展并规范化位置数字。
+const strip = ({id,stPosition,stExtensionKeys,extensions,...fields})=>fields;
+t('保留非映射扩展', a.every((e,i)=>b[i].extensions.exclude_recursion === e.extensions.exclude_recursion));
 t("往返条目一致",
   JSON.stringify(a.map(strip)) === JSON.stringify(b.map(strip)));
 
@@ -63,12 +65,9 @@ const pos = run(`(function(){
     one(mk("scenario","after")).placement
   ];
 })()`);
-t("personality/before -> before_char", pos[0] === "before_char");
-t("personality/after -> after_char", pos[1] === "after_char");
-t("default/before -> before_an", pos[2] === "before_an");
-t("default/after -> after_an", pos[3] === "after_an");
-t("scenario 标记为 after_scenario 且 placement 原样保留",
-  pos[4] === "after_scenario" && pos[5] === "scenario");
+t('角色前后', pos[0] === 0 && pos[1] === 1);
+t('默认不占用作者注', pos[2] === 0 && pos[3] === 1);
+t('scenario 对外退到角色后，保留本机标记', pos[4] === 1 && pos[5] === 'scenario');
 // scenario 条目往返不丢 placement
 const sc = run(`(function(){
   const L = RP_LOREBOOK;

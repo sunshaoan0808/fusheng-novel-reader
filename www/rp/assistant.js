@@ -1352,9 +1352,9 @@ function restoreSnap(snap){
     if(saveLore(snap.runId, snap.prev, snap.name) === false) throw new Error("世界书撤销保存失败");
   }else if(snap.kind === "cards"){
     if(!snap.existed && typeof RP_WRITER !== "undefined")
-      RP_WRITER.saveCustomChars(RP_WRITER.getCustomChars().filter(function(c){ return c.name !== snap.name; }));
+      RP_WRITER.saveCustomChars(RP_WRITER.getCustomChars(true).filter(function(c){ return c.name !== snap.name; }));
   }else if(snap.kind === "cardfield"){
-    var list = RP_WRITER.getCustomChars();
+    var list = RP_WRITER.getCustomChars(true);
     for(var i = 0; i < list.length; i++){
       if(list[i].name === snap.name){
         list[i].fields = list[i].fields || {};

@@ -1653,6 +1653,13 @@ function estTokens(s){
  * 老字段映射: title->name, trigger_keywords/keys->key, rules->content。
  * 缺字段给 Janitor 默认值 (见规格 1.1 PLe)。priority 由列表位置派生 (priority=index+1)。
  * 老式 priority(越大越先, 数字) 记在 _legacyPriority, 由 normalizeAll 做一次性语义迁移。 */
+function loreAnchor(e){
+  if(e.stPosition === 4 || e.stPosition === '4') return 'depth:' + (e.depth ?? 4);
+  if(e.stPosition === 2 || e.stPosition === 'before_an') return 'authorBefore';
+  if(e.stPosition === 3 || e.stPosition === 'after_an') return 'authorAfter';
+  if(e.placement === 'personality' && e.placementPosition === 'before') return 'coreBefore';
+  return PLACEMENT_ANCHOR[e.placement];
+}
 function normalize(e, index){
   e = e || {};
   var isLegacyShape = (e.title != null || e.trigger_keywords != null || e.rules != null) &&
@@ -1673,11 +1680,16 @@ function normalize(e, index){
   if(Array.isArray(_content)) _content = _content.join("\n"); /* 蒸馏世界书 rules 为数组 */
   return {
     id: e.id || uid("lore"),
+    stExtensionKeys: e.stExtensionKeys,
+    stId: e.stId, stPosition: e.stPosition,
     name: trimStr(e.name != null ? e.name : e.title),
     enabled: e.enabled !== false && e.disable !== true,
     content: trimStr(_content),
     comment: trimStr(e.comment),
     key: keys.map(trimStr).filter(Boolean),
+    selective: e.selective,
+    useProbability: e.useProbability,
+    disabledProbability: e.disabledProbability,
     keysecondary: keysec.map(trimStr).filter(Boolean),
     selectiveLogic: logic,
     case_sensitive: !!e.case_sensitive,
@@ -2002,7 +2014,7 @@ function evalEntry(e, text){
   if(e.constant) return 0;
   var pHits = e.key.filter(function(k){ return keyMatches(k, text, e); }).length;
   if(!pHits) return -1;
-  var sec = e.keysecondary;
+  var sec = e.selective === false ? [] : e.keysecondary;
   if(sec.length){
     var sHits = sec.filter(function(k){ return keyMatches(k, text, e); }).length;
     var L = e.selectiveLogic;
@@ -2019,7 +2031,7 @@ function evalEntryDiag(e, text){
   if(e.constant) return {ok: true, m: 0, primaryHits: [], secondaryHits: [], reason: "matched"};
   var pHitsArr = e.key.filter(function(k){ return keyMatches(k, text, e); });
   if(!pHitsArr.length) return {ok: false, reason: "no-primary-hit", primaryHits: [], secondaryHits: []};
-  var sec = e.keysecondary, sHitsArr = [];
+  var sec = e.selective === false ? [] : e.keysecondary, sHitsArr = [];
   if(sec.length){
     sHitsArr = sec.filter(function(k){ return keyMatches(k, text, e); });
     var L = e.selectiveLogic;
@@ -2208,7 +2220,7 @@ function build(entries, textOrMessages, budgetTokens, msgCount, estFn, opts){
       return;
     }
     used += tok;
-    var anchor = PLACEMENT_ANCHOR[e.placement];
+    var anchor = loreAnchor(e);
     if(anchor){
       var cur = placed[anchor] || "";
       placed[anchor] = e.placementPosition === "before"
@@ -2331,7 +2343,7 @@ function dryRun(entries, textOrMessages, opts){
       return;
     }
     used += tk; slotCount++;
-    var anchor = PLACEMENT_ANCHOR[e.placement];
+    var anchor = loreAnchor(e);
     if(anchor){
       var cur = placed[anchor] || "";
       placed[anchor] = e.placementPosition === "before"
@@ -2416,10 +2428,14 @@ function importST(d){
     /* NLe 的 matchWholeWords 缺省为 false (PLe 为 true), 此处忠实还原 */
     out.push(normalize({
       id: uid("st"),
+      stId: firstVal(e.id, e.uid), stPosition: firstVal(e.position, ext.position),
       name: firstStr(e.name, e.title),
       content: content,
       comment: firstStr(e.comment, e.notes),
       key: keys,
+      selective: e.selective,
+      useProbability: useProb,
+      disabledProbability: useProb === false ? firstVal(e.probability, ext.probability) : undefined,
       keysecondary: secs,
       enabled: e.enabled !== undefined ? !!e.enabled
              : (e.active !== undefined ? !!e.active
@@ -2433,13 +2449,14 @@ function importST(d){
       selectiveLogic: firstVal(e.selectiveLogic, ext.selectiveLogic),
       groupWeight: firstVal(e.groupWeight, ext.groupWeight, ext.group_weight),
       /* 内部字段 > 经典字段 > 扩展；null/空串为缺失，显式 false 不可吞。 */
-      prioritizeInclusion: [e.prioritizeInclusion, e.groupOverride, ext.prioritizeInclusion, ext.groupOverride]
+      prioritizeInclusion: [e.prioritizeInclusion, e.groupOverride, ext.prioritizeInclusion, ext.groupOverride, ext.group_override]
         .filter(function(v){ return v != null && v !== ""; })[0],
       keyMatchPriority: e.keyMatchPriority,
-      placement: pos ? pos.placement : e.placement,
-      placementPosition: pos ? pos.placementPosition : e.placementPosition,
+      placement: e.placement || pos?.placement,
+      placementPosition: e.placementPosition || pos?.placementPosition,
       depth: firstVal(e.depth, ext.depth),
       category: e.category,
+      stExtensionKeys: Object.keys(mergedExt),
       extensions: mergedExt
     }, out.length));
   });
@@ -2464,15 +2481,14 @@ function splitKeys(v){
   return a.map(trimStr).filter(Boolean);
 }
 
-  /* ST position 逆映射: 本机 placement/placementPosition -> ST position 字符串。
- * 四种经典组合用 RisuAI 系字符串(本机导入可读回); scenario/exampleDialogs 是
- * Janitor 系概念, ST 无对应, 用 "after_scenario"/"after_example_dialogs" 标记
- * (ST 会忽略未知值, 本机重导入时经 placement 字段还原, 见 exportST)。 */
-function placementToStPosition(placement, placementPosition){
-  if(placement === "personality") return placementPosition === "before" ? "before_char" : "after_char";
-  if(placement === "scenario") return "after_scenario";
-  if(placement === "exampleDialogs") return "after_example_dialogs";
-  return placementPosition === "before" ? "before_an" : "after_an";
+  /* ST 经典位置使用数字；本机专有锚点另存，外部降级到角色前后。 */
+function placementToStPosition(e){
+  var aliases = ['before_char','after_char','before_an','after_an'];
+  var index = aliases.indexOf(e.stPosition);
+  if(index >= 0) return index;
+  if(Number.isInteger(e.stPosition)) return e.stPosition;
+  if(e.placement === 'default' && e.depth != null) return 4;
+  return e.placementPosition === 'before' ? 0 : 1;
 }
 
 /* 本机条目 -> SillyTavern 世界书 JSON (importST 的逆操作)。
@@ -2490,19 +2506,19 @@ function exportST(list){
     var prob = (e.probability == null ? 100 : +e.probability);
     var grp = (e.inclusionGroup || []).join(",");
     entries[uid] = {
-      uid: uid,
+      uid: e.stId ?? uid,
       key: e.key || [],
       keysecondary: e.keysecondary || [],
       comment: e.comment || "",
       content: e.content || "",
       constant: !!e.constant,
-      selective: (e.keysecondary || []).length > 0,
+      selective: typeof e.selective === 'boolean' ? e.selective : (e.keysecondary || []).length > 0,
       selectiveLogic: (e.selectiveLogic == null ? 0 : +e.selectiveLogic),
       order: (e.priority == null ? (i + 1) : +e.priority),
-      position: placementToStPosition(e.placement, e.placementPosition),
+      position: placementToStPosition(e),
       disable: e.enabled === false,
-      probability: prob,
-      useProbability: prob < 100,
+      probability: e.useProbability === false && e.disabledProbability != null ? e.disabledProbability : prob,
+      useProbability: typeof e.useProbability === 'boolean' ? e.useProbability : prob < 100,
       depth: (e.depth == null ? null : +e.depth),
       group: grp,
       groupOverride: !!e.prioritizeInclusion,
@@ -2511,8 +2527,15 @@ function exportST(list){
       matchWholeWords: !!e.matchWholeWords,
       placement: e.placement || "default",
       placementPosition: e.placementPosition || "after",
-      extensions: (e.extensions && typeof e.extensions === "object") ? e.extensions : {}
+      extensions: {...e.extensions}
     };
+    var item = entries[uid];
+    Object.assign(item.extensions, {
+      position:item.position, depth:item.depth, probability:item.probability,
+      useProbability:item.useProbability, selectiveLogic:item.selectiveLogic,
+      group:item.group, group_weight:item.groupWeight, group_override:item.groupOverride,
+      case_sensitive:item.caseSensitive, match_whole_words:item.matchWholeWords
+    });
   });
   return {entries: entries};
 }
@@ -4801,9 +4824,22 @@ function buildMessages(card, ctx, budget){
   if(__outlineText) add("outline", __outlineText);
   add("persona", ctx.persona ? "【玩家人设】\n" + ctx.persona : "");
   /* P0 卡兼容: 卡片 system_prompt / creator_notes 进 system (以前被静默丢弃) */
+  var corePrefix = lorePlacedText(loreRes, 'coreBefore').trim();
+  if(corePrefix) corePrefix += '\n';
+  function withDepthLore(history){
+    var out = history.slice();
+    Object.keys(loreRes.placed || {}).filter(k=>k.startsWith('depth:'))
+      .sort((a,b)=>Number(a.slice(6))-Number(b.slice(6))).forEach(k=>{
+        out.splice(Math.max(0, history.length - Number(k.slice(6))), 0,
+          {role:'system', content:loreRes.placed[k]});
+      });
+    return out;
+  }
   var sysPromptSeg = "";
   if(card.systemPrompt) sysPromptSeg += String(card.systemPrompt).trim();
+  sysPromptSeg += lorePlacedText(loreRes,'authorBefore');
   if(card.creatorNotes) sysPromptSeg += (sysPromptSeg ? "\n" : "") + "【作者注】\n" + String(card.creatorNotes).trim();
+  sysPromptSeg += lorePlacedText(loreRes,'authorAfter');
   /* 2026-10-07: 管线反 OOC 纠错 (probe→judge→correction), 高优先级注入。
    * card.oocCorrections 由 findCard 从 run.corrections 按人物名过滤挂载。 */
   var oocSeg = "";
@@ -4824,7 +4860,7 @@ function buildMessages(card, ctx, budget){
   /* S-5 按卡文风档 */
   add("flair", flairInstr(card.flair));
   add("narrator", NARRATOR_INSTR);
-  add("core", "【核心人设】\n" + renderFields(card, LAYERS.identity.concat(LAYERS.core), __keStage, __keCut)
+  add("core", corePrefix + "【核心人设】\n" + renderFields(card, LAYERS.identity.concat(LAYERS.core), __keStage, __keCut)
     + lorePlacedText(loreRes, "core"));
   /* P0-1: memory 段走三池预算 (RP_MEM.renderBudgeted); 退化路径用 ctx.memory 纯文本 */
   var memBudget = (budget && budget.memBudget) || 1000;
@@ -5003,7 +5039,7 @@ function buildMessages(card, ctx, budget){
        * 拆出去的【外貌与举止】折进 charDesc —— 每个 ST 预设都有 charDescription,
        * 不折的话 ST 模式下外在字段会被静默丢弃。放在核心人设之后、记忆之前。 */
       charDesc: ["你是" + name + "，《" + (ctx.novel || "") + "》中的人物。",
-        "【核心人设】\n" + renderFields(card, LAYERS.identity.concat(LAYERS.core), __keStage, __keCut) + lorePlacedText(loreRes, "core"),
+        corePrefix + "【核心人设】\n" + renderFields(card, LAYERS.identity.concat(LAYERS.core), __keStage, __keCut) + lorePlacedText(loreRes, "core"),
         renderFields(card, LAYERS.timeline, __keStage, __keCut) ? "【生平】\n" + renderFields(card, LAYERS.timeline, __keStage, __keCut) : "",
         __appearText ? "【外貌与举止】\n" + __appearText : "",
         (!__bpOff("memory") && memSeg) ? "【长期记忆】\n" + memSeg + "\n" + MEM_CONSTRAINT : "",
@@ -5391,7 +5427,7 @@ function buildMessages(card, ctx, budget){
         sourcePath: "history#" + k.index, tokens: k.tokens,
         text: (src[k.index] && src[k.index].content) || "", included: true});
     });
-    parts.history = hist;
+    parts.history = withDepthLore(hist);
     messages = RP_PRESET.assemble({prompts: pList}, parts);
     if(ctx.concise){ /* 简洁指令并入首条 system */
       for(var ci = 0; ci < messages.length; ci++)
@@ -5443,7 +5479,7 @@ function buildMessages(card, ctx, budget){
   sysText = subMacros(sysText, name, ctx.personaName);
   if(ctx.concise) sysText += "\n\n" + CONCISE_INSTR; /* #15 简洁回复指令 */
   messages = [{role: "system", content: sysText}];
-  for(var k = 0; k < hist.length; k++) messages.push(hist[k]);
+  messages = messages.concat(withDepthLore(hist));
   hKeep.forEach(function(hk, hki){
     segments.push({role: hk.role, kind: "history", sourcePath: "history#" + hk.index,
       tokens: hk.tokens, text: (src[hk.index] && src[hk.index].content) || "",
@@ -11924,18 +11960,24 @@ function newSession(worldRunId){
 }
 
 /* ---- 自定义角色库 ---- */
-function getCustomChars(){
+function getCustomChars(strict){
   try {
     var s = localStorage.getItem(CHAR_KEY);
     /* P2: localStorage 副本被清理后，回退 IDB 内存镜像；v36: getSync 在文件层同步补读，冷启动也安全 */
     if(s == null && typeof RP_STORE!=="undefined") s = (RP_STORE.getSync || RP_STORE.cacheGet).call(RP_STORE, CHAR_KEY);
-    return JSON.parse(s) || [];
-  } catch(e){ return []; }
+    if(s == null) return [];
+    var list = JSON.parse(s);
+    if(!Array.isArray(list)) throw new Error('invalid snapshot');
+    return list;
+  } catch(e){
+    if(strict) throw new Error('自创卡库读取失败，已取消修改');
+    return [];
+  }
 }
 function saveCustomChars(list){
   var s = JSON.stringify(list);
   try { localStorage.setItem(CHAR_KEY, s); }
-  catch(e){ typeof RP_WARN!=="undefined"&&RP_WARN.saveFail("自定义角色保存失败", e); }
+  catch(e){ throw new Error('自定义角色保存失败：' + e.message); }
   /* P2: 大体积角色卡 IDB 双写（复制模式） */
   try{ if(typeof RP_STORE!=="undefined"){ RP_STORE.cacheSet(CHAR_KEY, s); RP_STORE.syncBig(CHAR_KEY, s); } }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
@@ -11945,7 +11987,7 @@ function findCustom(name){
   return null;
 }
 function delCustom(id){
-  saveCustomChars(getCustomChars().filter(function(c){ return c.id !== id; }));
+  saveCustomChars(getCustomChars(true).filter(function(c){ return c.id !== id; }));
 }
 
 /* ---- 采访 system prompt ---- */
@@ -12017,7 +12059,7 @@ async function selfCheck(fields, cfg, callChat){
 function finish(id, name, novel){
   var s = getSession(id);
   if(!s || !s.card) throw new Error("卡片未生成");
-  var list = getCustomChars();
+  var list = getCustomChars(true);
   list.unshift({id: "c" + Date.now().toString(36), name: name,
     novel: novel || "自定义", worldRunId: s.worldRunId || "",
     fields: s.card, createdAt: Date.now()});
@@ -12054,7 +12096,7 @@ async function quickGen(name, premise, cfg, callChat, signal){
   return parseCardJson(raw);
 }
 function quickFinish(name, parsed){
-  var list = getCustomChars();
+  var list = getCustomChars(true);
   list.unshift({id: "c" + Date.now().toString(36), name: name,
     novel: "自定义", worldRunId: "",
     fields: (parsed && parsed.fields) || {},
@@ -26298,7 +26340,7 @@ function buildTavernCard(c, opts){
       extensions: ext
     }
   };
-  /* 卡内书使用数组，不复制 raw、个人覆盖或未知扩展。 */
+  /* 只透传书和条目元数据，不复制整卡 raw。 */
   if(c && Array.isArray(c.worldbook)){
     var entries = [];
     c.worldbook.forEach(function(e){
@@ -26307,9 +26349,12 @@ function buildTavernCard(c, opts){
       var secondary = Array.isArray(e.keysecondary) ? e.keysecondary.slice() : [];
       var prob = typeof e.probability === "number" ? e.probability : 100;
       entries.push({
+        id: e.stId ?? e.id, uid: e.stId ?? e.id, comment: e.comment || '',
+        position: e.stPosition, placement: e.placement, placementPosition: e.placementPosition,
+        depth: e.depth, keyMatchPriority: e.keyMatchPriority,
         name: e.name || e.title || "", content: e.content,
         keys: Array.isArray(keys) ? keys.slice() : [],
-        secondary_keys: secondary, selective: secondary.length > 0,
+        secondary_keys: secondary, selective: typeof e.selective === 'boolean' ? e.selective : secondary.length > 0,
         enabled: e.enabled !== false && e.disable !== true,
         constant: !!e.constant, case_sensitive: !!e.case_sensitive,
         insertion_order: entries.length,
@@ -26318,12 +26363,15 @@ function buildTavernCard(c, opts){
         prioritizeInclusion: !!e.prioritizeInclusion,
         groupOverride: !!e.prioritizeInclusion,
         extensions: {
-          probability: prob, useProbability: prob < 100,
+          ...Object.fromEntries(Object.entries(e.extensions || {}).filter(([key])=>
+            e.stExtensionKeys?.includes(key) || key === 'use_regex')), depth: e.depth,
+          probability: e.useProbability === false && e.disabledProbability != null ? e.disabledProbability : prob,
+          useProbability: typeof e.useProbability === 'boolean' ? e.useProbability : prob < 100,
           match_whole_words: !!e.matchWholeWords, selectiveLogic: e.selectiveLogic
         }
       });
     });
-    if(entries.length) out.data.character_book = {entries: entries, extensions: {}};
+    if(entries.length) out.data.character_book = {...c.bookMeta, entries: entries, extensions: c.bookMeta?.extensions || {}};
   }
   /* v3 字段 roundtrip (ST v2 导入器会忽略未知字段, v3 可读回) */
   if(dp) out.data.depth_prompt = dp;
@@ -48171,7 +48219,7 @@ function importData(obj){
         if(addCard(alb.id, "imported", nm)) added++; else skipped++;
       }else if(entry.card && entry.runId === "custom" && typeof RP_WRITER !== "undefined"){
         var cn = entry.card.name;
-        var list = RP_WRITER.getCustomChars();
+        var list = RP_WRITER.getCustomChars(true);
         if(!list.some(function(c){ return c.name === cn; })){ list.push(entry.card); RP_WRITER.saveCustomChars(list); }
         if(addCard(alb.id, "custom", cn)) added++; else skipped++;
       }else if(entry.ref && entry.ref.name){

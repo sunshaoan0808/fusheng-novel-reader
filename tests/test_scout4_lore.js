@@ -21,7 +21,7 @@ function ui(){
   const ctx = {console, JSON, Math, Date, Promise, Map, RegExp, String, Number, Object, Array, isFinite, parseInt,
     localStorage, document, window:null, globalThis:null, CHAT:{runId:"r1",name:"阿绫",mode:"single"},
     __DATA__:{runs:{r1:{novel:"清安录", worldbook:[{id:"base",title:"门规",keys:["门派"],content:"下层门规"}]}}},
-    RP_SCOPE:{key:(p,r)=>p+r, legacyKey:(p,r)=>p+r, read:(k)=>{try{return JSON.parse(localStorage.getItem(k));}catch(e){return null;}}, write:(k,v)=>localStorage.setItem(k,JSON.stringify(v))},
+    RP_SCOPE:{key:(p,r)=>p+r, legacyKey:(p,r)=>p+r, readStrict:k=>JSON.parse(localStorage.getItem(k)??'[]'), read:(k)=>{try{return JSON.parse(localStorage.getItem(k));}catch(e){return null;}}, write:(k,v)=>localStorage.setItem(k,JSON.stringify(v))},
     getRpCfg:()=>({maxContext:8192,respTokens:512,preset:"classic"}), rpToast:()=>{}, rpToastOnce:()=>{}, isQuotaErr:()=>false,
     icon:()=>"", jq:s=>String(s), esc:s=>String(s), __scrollKeepBegin:()=>({}), __scrollKeepEnd(){},
     RP_AIFILL:{btn:()=>""}, view:el("view"), titleEl:el("title"), subEl:el("sub"), setTab(){}, showChat(){}, achvUnlock(){},

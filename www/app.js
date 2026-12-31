@@ -1157,14 +1157,15 @@ window.vibeSave = (silent)=>{
 const card = VIBE_STATE.card;
 if(!card){ rpToast("没有可保存的卡片"); return null; }
 const fields = RP_VIBE.toCardFields(card);
-const list = RP_WRITER.getCustomChars() || [];
+let list;
+try{ list = RP_WRITER.getCustomChars(true); }catch(e){ rpToast(e.message); return null; }
 const id = "c" + Date.now().toString(36);
 list.unshift({id: id, name: card.name || "未命名", novel: "自定义", worldRunId: "",
   fields: fields,
   altGreetings: card.greeting ? [card.greeting] : [],
   exampleDialogue: card.exampleDialogue || "",
   createdAt: Date.now()});
-RP_WRITER.saveCustomChars(list);
+try{ RP_WRITER.saveCustomChars(list); }catch(e){ rpToast(e.message); return null; }
 try{ achvUnlock("card_1"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 VIBE_STATE.card = null;
 if(!silent){ rpToast("已保存"); showWriter(); }
@@ -1266,7 +1267,8 @@ const tempRaw = get("ce_temp").value.trim();
 const temp = tempRaw === "" ? null : Math.max(0.6, Math.min(1.8, +tempRaw || 0.9));
 const tags = get("ce_tags").value.split(/[,，、]/).map(s=>s.trim()).filter(Boolean).slice(0,12);
 if(src==="custom"){
-const list = RP_WRITER.getCustomChars()||[];
+let list;
+try{ list = RP_WRITER.getCustomChars(true); }catch(e){ rpToast(e.message); return; }
 const i = list.findIndex(c=>c.id===id);
 if(i<0){ rpToast("卡片不存在"); return; }
 list[i] = Object.assign({}, list[i], {name, fields:f, altGreetings:alt, exampleDialogue:exd,
@@ -1278,7 +1280,7 @@ try{
     RP_SOUL.bindProfile(list[i], RP_SOUL_CFG.readBindSelect());
   }
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-RP_WRITER.saveCustomChars(list);
+try{ RP_WRITER.saveCustomChars(list); }catch(e){ rpToast(e.message); return; }
 }else{
 const c = RP_CARDIMPORT.findById(id);
 if(!c){ rpToast("卡片不存在"); return; }
@@ -1914,7 +1916,10 @@ window.travImportFile = async (inp)=>{
     const sum = hasFlow ? RP_IMPORTFLOW.stageSummary(flow) : null;
     const extra = sum ? `<br><span class="meta">${esc(sum.text)}</span>` : "";
     if(!(await uiConfirm("导入角色卡", `导入角色卡「${esc(card.name)}」？<br>${esc((card.scenario||card.fields.core_identity||"").slice(0,80))}${extra}`, "导入"))) return;
-    if(hasFlow && flow && flow.ok) RP_IMPORTFLOW.storeFlow(flow);
+    if(hasFlow && flow && flow.ok){
+      const result = RP_IMPORTFLOW.storeFlow(flow);
+      if(!result || !result.stored) throw new Error(result && result.storeError || "角色卡未入库");
+    }
     else RP_CARDIMPORT.add(card);
     achvUnlock("card_1");
     /* 功能一: AI 补完缺失层。关键层缺 2 个以上才提示, 用户确认才调模型 */

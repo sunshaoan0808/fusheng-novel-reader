@@ -99,7 +99,7 @@ function importData(obj){
         if(addCard(alb.id, "imported", nm)) added++; else skipped++;
       }else if(entry.card && entry.runId === "custom" && typeof RP_WRITER !== "undefined"){
         var cn = entry.card.name;
-        var list = RP_WRITER.getCustomChars();
+        var list = RP_WRITER.getCustomChars(true);
         if(!list.some(function(c){ return c.name === cn; })){ list.push(entry.card); RP_WRITER.saveCustomChars(list); }
         if(addCard(alb.id, "custom", cn)) added++; else skipped++;
       }else if(entry.ref && entry.ref.name){

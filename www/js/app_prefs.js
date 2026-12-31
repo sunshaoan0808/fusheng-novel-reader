@@ -1703,7 +1703,7 @@ window.writerAbandon = async (id)=>{
 if(await uiConfirm("放弃写卡", "放弃这次写卡？", "放弃")){ RP_WRITER.delSession(id); showWriter(); }
 };
 window.writerDelCustom = async (id)=>{
-if(await uiConfirm("删除角色卡", "删除这张角色卡？", "删除")){ RP_WRITER.delCustom(id); showWriter(); }
+if(await uiConfirm("删除角色卡", "删除这张角色卡？", "删除")){ try{ RP_WRITER.delCustom(id); }catch(e){ rpToast(e.message); return; } showWriter(); }
 };
 
 /* ==== 写卡对话发送（自 app.js 迁出, 守 3000 行闸） ==== */

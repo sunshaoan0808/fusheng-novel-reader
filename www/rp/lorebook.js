@@ -55,6 +55,13 @@ function estTokens(s){
  * 老字段映射: title->name, trigger_keywords/keys->key, rules->content。
  * 缺字段给 Janitor 默认值 (见规格 1.1 PLe)。priority 由列表位置派生 (priority=index+1)。
  * 老式 priority(越大越先, 数字) 记在 _legacyPriority, 由 normalizeAll 做一次性语义迁移。 */
+function loreAnchor(e){
+  if(e.stPosition === 4 || e.stPosition === '4') return 'depth:' + (e.depth ?? 4);
+  if(e.stPosition === 2 || e.stPosition === 'before_an') return 'authorBefore';
+  if(e.stPosition === 3 || e.stPosition === 'after_an') return 'authorAfter';
+  if(e.placement === 'personality' && e.placementPosition === 'before') return 'coreBefore';
+  return PLACEMENT_ANCHOR[e.placement];
+}
 function normalize(e, index){
   e = e || {};
   var isLegacyShape = (e.title != null || e.trigger_keywords != null || e.rules != null) &&
@@ -75,11 +82,16 @@ function normalize(e, index){
   if(Array.isArray(_content)) _content = _content.join("\n"); /* 蒸馏世界书 rules 为数组 */
   return {
     id: e.id || uid("lore"),
+    stExtensionKeys: e.stExtensionKeys,
+    stId: e.stId, stPosition: e.stPosition,
     name: trimStr(e.name != null ? e.name : e.title),
     enabled: e.enabled !== false && e.disable !== true,
     content: trimStr(_content),
     comment: trimStr(e.comment),
     key: keys.map(trimStr).filter(Boolean),
+    selective: e.selective,
+    useProbability: e.useProbability,
+    disabledProbability: e.disabledProbability,
     keysecondary: keysec.map(trimStr).filter(Boolean),
     selectiveLogic: logic,
     case_sensitive: !!e.case_sensitive,
@@ -404,7 +416,7 @@ function evalEntry(e, text){
   if(e.constant) return 0;
   var pHits = e.key.filter(function(k){ return keyMatches(k, text, e); }).length;
   if(!pHits) return -1;
-  var sec = e.keysecondary;
+  var sec = e.selective === false ? [] : e.keysecondary;
   if(sec.length){
     var sHits = sec.filter(function(k){ return keyMatches(k, text, e); }).length;
     var L = e.selectiveLogic;
@@ -421,7 +433,7 @@ function evalEntryDiag(e, text){
   if(e.constant) return {ok: true, m: 0, primaryHits: [], secondaryHits: [], reason: "matched"};
   var pHitsArr = e.key.filter(function(k){ return keyMatches(k, text, e); });
   if(!pHitsArr.length) return {ok: false, reason: "no-primary-hit", primaryHits: [], secondaryHits: []};
-  var sec = e.keysecondary, sHitsArr = [];
+  var sec = e.selective === false ? [] : e.keysecondary, sHitsArr = [];
   if(sec.length){
     sHitsArr = sec.filter(function(k){ return keyMatches(k, text, e); });
     var L = e.selectiveLogic;
@@ -610,7 +622,7 @@ function build(entries, textOrMessages, budgetTokens, msgCount, estFn, opts){
       return;
     }
     used += tok;
-    var anchor = PLACEMENT_ANCHOR[e.placement];
+    var anchor = loreAnchor(e);
     if(anchor){
       var cur = placed[anchor] || "";
       placed[anchor] = e.placementPosition === "before"
@@ -733,7 +745,7 @@ function dryRun(entries, textOrMessages, opts){
       return;
     }
     used += tk; slotCount++;
-    var anchor = PLACEMENT_ANCHOR[e.placement];
+    var anchor = loreAnchor(e);
     if(anchor){
       var cur = placed[anchor] || "";
       placed[anchor] = e.placementPosition === "before"
@@ -818,10 +830,14 @@ function importST(d){
     /* NLe 的 matchWholeWords 缺省为 false (PLe 为 true), 此处忠实还原 */
     out.push(normalize({
       id: uid("st"),
+      stId: firstVal(e.id, e.uid), stPosition: firstVal(e.position, ext.position),
       name: firstStr(e.name, e.title),
       content: content,
       comment: firstStr(e.comment, e.notes),
       key: keys,
+      selective: e.selective,
+      useProbability: useProb,
+      disabledProbability: useProb === false ? firstVal(e.probability, ext.probability) : undefined,
       keysecondary: secs,
       enabled: e.enabled !== undefined ? !!e.enabled
              : (e.active !== undefined ? !!e.active
@@ -835,13 +851,14 @@ function importST(d){
       selectiveLogic: firstVal(e.selectiveLogic, ext.selectiveLogic),
       groupWeight: firstVal(e.groupWeight, ext.groupWeight, ext.group_weight),
       /* 内部字段 > 经典字段 > 扩展；null/空串为缺失，显式 false 不可吞。 */
-      prioritizeInclusion: [e.prioritizeInclusion, e.groupOverride, ext.prioritizeInclusion, ext.groupOverride]
+      prioritizeInclusion: [e.prioritizeInclusion, e.groupOverride, ext.prioritizeInclusion, ext.groupOverride, ext.group_override]
         .filter(function(v){ return v != null && v !== ""; })[0],
       keyMatchPriority: e.keyMatchPriority,
-      placement: pos ? pos.placement : e.placement,
-      placementPosition: pos ? pos.placementPosition : e.placementPosition,
+      placement: e.placement || pos?.placement,
+      placementPosition: e.placementPosition || pos?.placementPosition,
       depth: firstVal(e.depth, ext.depth),
       category: e.category,
+      stExtensionKeys: Object.keys(mergedExt),
       extensions: mergedExt
     }, out.length));
   });
@@ -866,15 +883,14 @@ function splitKeys(v){
   return a.map(trimStr).filter(Boolean);
 }
 
-  /* ST position 逆映射: 本机 placement/placementPosition -> ST position 字符串。
- * 四种经典组合用 RisuAI 系字符串(本机导入可读回); scenario/exampleDialogs 是
- * Janitor 系概念, ST 无对应, 用 "after_scenario"/"after_example_dialogs" 标记
- * (ST 会忽略未知值, 本机重导入时经 placement 字段还原, 见 exportST)。 */
-function placementToStPosition(placement, placementPosition){
-  if(placement === "personality") return placementPosition === "before" ? "before_char" : "after_char";
-  if(placement === "scenario") return "after_scenario";
-  if(placement === "exampleDialogs") return "after_example_dialogs";
-  return placementPosition === "before" ? "before_an" : "after_an";
+  /* ST 经典位置使用数字；本机专有锚点另存，外部降级到角色前后。 */
+function placementToStPosition(e){
+  var aliases = ['before_char','after_char','before_an','after_an'];
+  var index = aliases.indexOf(e.stPosition);
+  if(index >= 0) return index;
+  if(Number.isInteger(e.stPosition)) return e.stPosition;
+  if(e.placement === 'default' && e.depth != null) return 4;
+  return e.placementPosition === 'before' ? 0 : 1;
 }
 
 /* 本机条目 -> SillyTavern 世界书 JSON (importST 的逆操作)。
@@ -892,19 +908,19 @@ function exportST(list){
     var prob = (e.probability == null ? 100 : +e.probability);
     var grp = (e.inclusionGroup || []).join(",");
     entries[uid] = {
-      uid: uid,
+      uid: e.stId ?? uid,
       key: e.key || [],
       keysecondary: e.keysecondary || [],
       comment: e.comment || "",
       content: e.content || "",
       constant: !!e.constant,
-      selective: (e.keysecondary || []).length > 0,
+      selective: typeof e.selective === 'boolean' ? e.selective : (e.keysecondary || []).length > 0,
       selectiveLogic: (e.selectiveLogic == null ? 0 : +e.selectiveLogic),
       order: (e.priority == null ? (i + 1) : +e.priority),
-      position: placementToStPosition(e.placement, e.placementPosition),
+      position: placementToStPosition(e),
       disable: e.enabled === false,
-      probability: prob,
-      useProbability: prob < 100,
+      probability: e.useProbability === false && e.disabledProbability != null ? e.disabledProbability : prob,
+      useProbability: typeof e.useProbability === 'boolean' ? e.useProbability : prob < 100,
       depth: (e.depth == null ? null : +e.depth),
       group: grp,
       groupOverride: !!e.prioritizeInclusion,
@@ -913,8 +929,15 @@ function exportST(list){
       matchWholeWords: !!e.matchWholeWords,
       placement: e.placement || "default",
       placementPosition: e.placementPosition || "after",
-      extensions: (e.extensions && typeof e.extensions === "object") ? e.extensions : {}
+      extensions: {...e.extensions}
     };
+    var item = entries[uid];
+    Object.assign(item.extensions, {
+      position:item.position, depth:item.depth, probability:item.probability,
+      useProbability:item.useProbability, selectiveLogic:item.selectiveLogic,
+      group:item.group, group_weight:item.groupWeight, group_override:item.groupOverride,
+      case_sensitive:item.caseSensitive, match_whole_words:item.matchWholeWords
+    });
   });
   return {entries: entries};
 }

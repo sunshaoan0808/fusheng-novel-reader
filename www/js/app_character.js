@@ -3534,7 +3534,7 @@ function spaceDraftSaveCard(runId, nm, card){
   }catch(e){ ok = false; }
   if(!ok){ spacePanelMsg("已取消存为草稿卡"); return false; }
   try{
-    const list = RP_WRITER.getCustomChars();
+    const list = RP_WRITER.getCustomChars(true);
     const nextList = Array.isArray(list) ? list.slice() : [];
     const draftCard = spaceDraftCustomCard(patch);
     nextList.unshift(draftCard);
