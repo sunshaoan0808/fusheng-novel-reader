@@ -17,6 +17,11 @@ test('F5 delayed branch cannot resurrect truncated reply',async()=>{
  c.run(s.slice(s.lastIndexOf('  /* P1-e：',s.indexOf('var __pbOpts =')),s.indexOf('    onAsyncResult:'))+s.slice(s.indexOf('    onAsyncResult:'),s.indexOf('\n  };',s.indexOf('    onAsyncResult:'))+5));
  await Promise.resolve();await c.__pbOpts.onAsyncResult({branchBecameActive:true});assert.equal(c.writes,0);
 });
+function plot(){
+ const c=env({getWorldcard:()=>({directorDefinitions:[{stages:['a','b'].map(id=>({id,nodeIds:[id]})),nodes:['a','b'].map(id=>({id,stageId:id,execution:'background'}))}]})});
+ c.run(src('rp/director'));c.run(src('rp/plotrun'));const p=c.RP_PLOTRUN;return {c,p,s:p.start('r','a')};
+}
+test('F6 aside freezes background node',async()=>{const {p,s}=plot();s.directorTrack.mode='aside';p.save(s);assert.equal((await p.judgeAdvance(s,'a',[])).ok,false);assert.equal(p.completeNode(s,'a','x',true).ok,false)});
 // next
 function env(extra={}){
  const db={}, c={console, localStorage:{getItem:k=>db[k]??null,setItem:(k,v)=>db[k]=v},db,...extra};

@@ -44202,7 +44202,7 @@ function _enterAside(state, node, evidence){
   if(tr.mode !== "aside"){
     tr.mode = "aside";
     tr.mainSnapshot = {worldTick:_cloneTrackValue(state.worldTick), branch:_cloneTrackValue(state.branch),
-      nodeId:state.currentNodeId, stageId:state.stageId, at:Date.now()};
+      nodeId:state.currentNodeId, stageId:state.stageId, completed:(state.completedNodeIds||[]).slice(), at:Date.now()};
   }
   tr.sideLedger = Array.isArray(tr.sideLedger) ? tr.sideLedger : [];
   tr.sideLedger.push({type:"aside", nodeId:node && node.id || state.currentNodeId || "", evidence:String(evidence || "").slice(0,240), at:Date.now()});
@@ -44233,6 +44233,8 @@ function _returnFromAside(state, node, evidence){
   tr.mode = "main";
   tr.sideLedger = (tr.sideLedger || []).concat([{type:"return_main", nodeId:node && node.id || state.currentNodeId || "",
     evidence:String(evidence || "").slice(0,240), at:Date.now()}]).slice(-20);
+  state.currentNodeId=snap.nodeId; state.stageId=snap.stageId;
+  if(snap.completed) state.completedNodeIds=snap.completed.slice();
   tr.mainSnapshot = null;
   return {merged:true, sideLedger:tr.sideLedger.slice(-20)};
 }
@@ -44399,7 +44401,8 @@ async function judgeAdvance(state, nodeId, history, opts){
     _noteAdvance(original, nodeId, result);
     return result;
   }
-  var candidateCheck = _candidateGate(state, node);
+  var paused=state.directorTrack && state.directorTrack.mode==='aside';
+  var candidateCheck = !paused && _candidateGate(state, node);
   if(candidateCheck && !candidateCheck.ok){
     var blockedCandidate = _res(ruleId, false, {reason:"candidate_blocked", status:"candidate_blocked", counted:true,
       missing:candidateCheck.reasonCodes || [], retry:"repair_candidate", evidence:Object.assign({}, base,
@@ -44410,14 +44413,14 @@ async function judgeAdvance(state, nodeId, history, opts){
   /* 改命后的原著事件已经从因果图移除：直接交给 completeNode 做分支跳转，
    * 不调用导演、不累计 waitRounds，也不靠 ADVANCE_MAX_WAIT 强行放行原事件。 */
   var unavailableReason = _nodeUnavailableReason(state, node);
-  if(unavailableReason){
+  if(!paused && unavailableReason){
     var redirected = _res(ruleId, true, {reason:unavailableReason, status:"redirected",
       evidence:Object.assign({}, base, {source:"branch", skipped:true, unavailable:unavailableReason,
         nextNodeId:(nextNode(state) && nextNode(state).id) || null})});
     if(state.waitRounds) delete state.waitRounds[nodeId];
     return commit(redirected, null);
   }
-  if(node.execution !== "foreground"){
+  if(!paused && node.execution !== "foreground"){
     var bg = _res(ruleId, true, {reason:"background", status:"allowed", evidence:base});
     return commit(bg, null);
   }
@@ -44434,6 +44437,10 @@ async function judgeAdvance(state, nodeId, history, opts){
   var verdictStatus = verdict && verdict.status || (verdict && verdict.achieved ? "achieved" : "not_achieved");
   var reason = "director";
   /* 明示暂离：保留锚点，不累计偏离，也不强拉；支线状态另轨记账。 */
+  if(paused && verdictStatus!=='return_main' && !verdict.returnMain){
+    _enterAside(state,node,quote || (history||[]).slice(-2).map(function(m){return m.content;}).join(' '));
+    return commit(_res(ruleId,false,{reason:'aside',status:'aside',counted:false}),null);
+  }
   if(verdictStatus === "aside" || verdict.aside){
     _enterAside(state, node, quote);
     var asideResult = _res(ruleId, false, {reason:"explicit_aside", status:"aside", counted:false,
@@ -44544,6 +44551,7 @@ function completeNode(state, nodeId, choice, strict){
   var original = state, expected = revisions.get(state);
   var current = readRun(state.id);
   if(current.reason) return {ok:false, reason:current.reason};
+  if(current.state.directorTrack && current.state.directorTrack.mode==='aside') return {ok:false,reason:'aside'};
   if(current.state.endingCommit) return {ok:false, reason:"ending-pending"};
   if(current.raw !== expected){
     // Legacy callers can hold the snapshot across a synchronous world-clock sync.
