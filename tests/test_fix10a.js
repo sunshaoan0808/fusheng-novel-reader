@@ -22,6 +22,7 @@ function plot(){
  c.run(src('rp/director'));c.run(src('rp/plotrun'));const p=c.RP_PLOTRUN;return {c,p,s:p.start('r','a')};
 }
 test('F6 aside freezes background node',async()=>{const {p,s}=plot();s.directorTrack.mode='aside';p.save(s);assert.equal((await p.judgeAdvance(s,'a',[])).ok,false);assert.equal(p.completeNode(s,'a','x',true).ok,false)});
+test('F7 literal exit',()=>assert.equal(plot().c.RP_DIRECTOR.classifyIntent('回主线').kind,'return_main'));
 // next
 function env(extra={}){
  const db={}, c={console, localStorage:{getItem:k=>db[k]??null,setItem:(k,v)=>db[k]=v},db,...extra};

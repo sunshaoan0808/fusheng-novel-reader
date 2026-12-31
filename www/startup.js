@@ -43283,9 +43283,9 @@ var s = _intentText(text), title = _intentText(node && node.title);
 if(!s) return {kind:"none", counted:false, evidence:""};
 var branch = /改命|分岔|分支|另走一条线|另走一条路|不按原著|改变命运|确认分岔|走自己的线|不走主线/.test(s);
 if(branch) return {kind:"branch", counted:false, evidence:String(text).trim().slice(0, 240), reason:"explicit_branch_intent"};
-var ret = /回归主线|回到主线|继续主线|拉回主线|回归当前剧情/.test(s);
+var ret = /^回主线[。！!]?$/ .test(s) || /回归主线|回到主线|继续主线|拉回主线|回归当前剧情/.test(s);
 if(ret) return {kind:"return_main", counted:false, evidence:String(text).trim().slice(0, 240), reason:"explicit_return_main"};
-var aside = /暂离主线|离开主线|闲逛|逛逛|日常|支线探索|先做别的|先不推进|不推进主线|歇一会|休息一下/.test(s);
+var aside = /暂离主线|离开主线|闲逛|支线探索|先做别的|先不推进|不推进主线/.test(s);
 if(aside) return {kind:"aside", counted:false, evidence:String(text).trim().slice(0, 240), reason:"explicit_aside"};
 return {kind:"scene", counted:true, evidence:"", title:title};
 }

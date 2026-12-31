@@ -1682,6 +1682,7 @@ try{
         const _adv = await RP_PLOTRUN.judgeAdvance(_st2, _st2.currentNodeId,
           (r && r.history) || h, {cfg:cfg, chatId:k, isCurrent:()=>__roundAlive() && plotMode()==='guide' &&
             CHAT && CHAT.travId === _ts2.id && RP_TRAVERSE.get(CHAT.travId)?.plotrunId === _st2.id});
+        if(_adv.recoveryCard && __roundAlive()) rpToast(_adv.recoveryCard.title+'：'+_adv.recoveryCard.options.join(' / '));
         progressFailed = _adv.reason === 'commit-failed' || _adv.reason === 'read-failed' || _adv.reason === 'missing' || _adv.reason === 'stale';
         if(_adv.ok && plotMode()==='guide' && __roundAlive()){
         const _wasFin = RP_PLOTRUN.isFinished(_st2);
