@@ -38,8 +38,17 @@ function pacingOk(p){ return p === "continue" || p === "escalate" || p === "brea
 
 /* ---------- 存储 ---------- */
 function keyOf(chatId){ return "nd_director_" + chatId;}
-function lsGet(k){ try{ var v = localStorage.getItem(k); return v? JSON.parse(v): null;}catch(e){ return null;}}
-function lsSet(k, v){ try{ localStorage.setItem(k, JSON.stringify(v));}catch(e){ console.warn('[fusheng]', e && e.message || e); }}
+function warnStorage(e){ if(typeof RP_WARN!=='undefined') RP_WARN.saveFail('导演排程读写失败',e); else console.warn('[director]',e.message); }
+function lsGet(k){
+  try{
+    var raw=localStorage.getItem(k);
+    if(raw==null) return null;
+    var v=JSON.parse(raw);
+    if(!v || v.v!==1 || !Array.isArray(v.delayed)) throw Error('导演排程损坏');
+    return v;
+  }catch(e){ warnStorage(e); return false; }
+}
+function lsSet(k,v){ try{localStorage.setItem(k,JSON.stringify(v));return true;}catch(e){warnStorage(e);return false;} }
 
 /* 全局配置（读 app.js 的 getRpCfg，测试环境无则用默认） */
 function gcfg(){
@@ -56,15 +65,11 @@ return m || (cfg && cfg.model) || "";
 
 function ensure(chatId){
 var st = lsGet(keyOf(chatId));
-if(st && st.v === 1){
-if(!Array.isArray(st.delayed)) st.delayed = [];
-return st;
-}
+if(st!==null) return st;
 st = {v: 1, msgCount: 0, roundsSinceEvent: 0, lastBeat: "", lastPacing: "", delayed: []};
-lsSet(keyOf(chatId), st);
-return st;
+return lsSet(keyOf(chatId),st) ? st : false;
 }
-function save(chatId, st){ lsSet(keyOf(chatId), st);}
+function save(chatId, st){ return lsSet(keyOf(chatId), st);}
 function get(chatId){ return lsGet(keyOf(chatId));}
 /* 本轮导演点名的配角 (供 chat.js 注入 NPC 卡); 无则空数组 */
 function getNpc(chatId){
@@ -459,6 +464,7 @@ if(!enabled()) return "";
 var cfg = o.cfg || {};
 if(!cfg.base ||!cfg.key) return ""; /* 未配 API：静默跳过 */
 var st = ensure(chatId);
+if(!st) return '';
 st.msgCount++;
 st.lastNpc = []; /* 每轮清空: 只有本轮导演真点名才留下 */
 var out = [];
@@ -498,7 +504,7 @@ if(!fired.length) st.roundsSinceEvent++;
 }else if(!fired.length){
 st.roundsSinceEvent++;
 }
-save(chatId, st);
+if(!save(chatId, st)) return '';
 return out.join("\n\n");
 }
 

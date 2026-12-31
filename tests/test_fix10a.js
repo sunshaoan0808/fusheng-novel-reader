@@ -30,7 +30,8 @@ test('F11 reject wrong mid and failed undo',()=>{const {c,p,s}=plot();p.complete
 test('F12 removed mid invalidates evidence and progression',()=>{const {p,s}=plot();p.completeNode(s,'a','x',true,'m');s.narrativeLedger={events:[{status:'achieved',evidence_spans:[{message_id:'m',quote:'old'}]}]};p.save(s);p.invalidateTurns?.(s,['m']);assert.equal(s.narrativeLedger.events.length,0);assert.equal(s.currentNodeId,'a');assert.equal(s.choices.length,0)});
 test('F13 regen appends user only once',async()=>{const c=session();let rows=[{role:'user',content:'x'},{role:'assistant',content:'y'}];Object.assign(c,{STREAMING:false,document:{getElementById:()=>null},chatRevision:()=>()=>true,renderChat(){},getHist:()=>rows,saveHist:(k,h)=>{rows=h;return {ok:true}},sendChatText:async content=>rows.push({role:'user',content})});c.run(ui.slice(ui.indexOf('function saveChangedTurns'),ui.indexOf('/* 2026-11-23: 失败提示')));await c.regenMsgAt(1);assert.equal(rows.length,1)});
 test('F14 rolled stage remains finished',()=>{const {c,p,s}=plot();p.completeNode(s,'a','x',true,'m');assert.equal(s.stageId,'b');c.localStorage.length=Object.keys(c.db).length;c.localStorage.key=i=>Object.keys(c.db)[i];assert.equal(p.listStages('r')[0].finished,true)});
-// next
+test('F15 corrupt schedule survives ensure',()=>{const {c}=plot();c.db.nd_director_x='{';c.RP_DIRECTOR.ensure('x');assert.equal(c.db.nd_director_x,'{')});
+test('F15 failed dequeue emits nothing',async()=>{const {c}=plot(),d=c.RP_DIRECTOR,s=d.ensure('x');s.delayed=[{fireAt:1,beat:'城门忽然打开'}];d.save('x',s);c.localStorage.setItem=()=>{throw Error('quota')};assert.equal(await d.onUserMessage('x',{cfg:{base:'x',key:'k'}}),'');assert.equal(d.get('x').delayed.length,1)});
 function env(extra={}){
  const db={}, c={console, localStorage:{getItem:k=>db[k]??null,setItem:(k,v)=>db[k]=v},db,...extra};
  c.window=c; vm.createContext(c); c.run=s=>vm.runInContext(s,c); return c;
