@@ -288,8 +288,9 @@ function insertCustom(arr, name, snap, legacyKey){
   var entry = {id:id, name:String(name || "我的主题"), base:snap.base || "moye",
     wp:sanitizeWp(snap.wp), font:snap.font || "", ts:now};
   if(legacyKey) entry.legacyAppearance = legacyKey;
+  if(arr.length >= 24) return themeFailure("limit");
   arr.unshift(entry);
-  try{ localStorage.setItem(CKEY, JSON.stringify(arr.slice(0, 24))); }
+  try{ localStorage.setItem(CKEY, JSON.stringify(arr)); }
   catch(e){ return themeFailure("write", e); }
   return {ok:true, value:entry};
 }

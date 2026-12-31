@@ -49,7 +49,7 @@ function refreshAsstFollowPreview(){
   if(followBox){ followBox.replaceChildren(); followBox.insertAdjacentHTML("beforeend", asstFollowHTML()); }
 }
 function themeWriteNotice(action, result){
-const reason = {read:"读取主题设置失败", write:"存储拒绝写入", missing:"主题不存在", partial:"部分更改已保存，请检查当前主题"};
+const reason = {read:"读取主题设置失败", write:"存储拒绝写入", missing:"主题不存在", limit:"自定义主题已达 24 套上限，请先删除一套", partial:"部分更改已保存，请检查当前主题"};
 rpToast(action + "：" + (reason[result.reason] || "无法完成，请重试"));
 }
 window.setThemeUI = (id)=>{
