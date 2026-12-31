@@ -10972,12 +10972,13 @@ try{
 }
 function saveSelectedStyle(kind, id){
 try{
-  if(typeof localStorage === "undefined" || !localStorage) return;
-  var raw = {};
-  try{ raw = JSON.parse(localStorage.getItem(STYLE_KEY) || "{}") || {}; }catch(e){ raw = {}; }
+  if(typeof localStorage === "undefined" || !localStorage) return false;
+  var raw = JSON.parse(localStorage.getItem(STYLE_KEY) || "{}");
+  if(!raw || typeof raw !== "object" || Array.isArray(raw)) return false;
   raw[kind || "scene"] = String(id || "auto");
   localStorage.setItem(STYLE_KEY, JSON.stringify(raw));
-}catch(e){}
+  return true;
+}catch(e){ return false; }
 }
 function styleFor(kind, classic, key, styleId){
 var arr = _styleArr(kind, classic);
@@ -11067,7 +11068,7 @@ var viewText = framingSummary(opts.viewContext);
 if(viewText) parts.push("取景参考：" + viewText);
 }
 if(typeof RP_IMAGEPACK !== "undefined" && RP_IMAGEPACK && typeof RP_IMAGEPACK.promptFor === "function"){
-var exDesign = RP_IMAGEPACK.promptFor(names);
+var exDesign = RP_IMAGEPACK.promptFor(names, opts.runId);
 if(exDesign) parts.push(exDesign);
 }
 var styleClassic = (opts.classic !== false);
@@ -11140,7 +11141,8 @@ if(en && !_mostlyCjk(en)) out = en;
 }
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 if(signal && signal.aborted) return zh;
-_trCache[zh] = out;
+/* 网络失败/中文兜底不能固化为成功译文，否则后续永远不再重试。 */
+if(out !== zh && out && !_mostlyCjk(out)) _trCache[zh] = out;
 if(Object.keys(_trCache).length > 40) delete _trCache[Object.keys(_trCache)[0]];
 return out;
 }
@@ -11537,7 +11539,7 @@ if(!budgetReserved){
 var gate = consumeAutoBudget(chatKey, args);
 if(!gate.ok) return null;
 }
-var prompt = buildPrompt(scene, {appearance: args.appearance, excerpt: args.excerpt, exclusions: args.exclusions, styleKey: args.styleKey, classic: args.classic});
+var prompt = buildPrompt(scene, {runId: args.runId, appearance: args.appearance, excerpt: args.excerpt, exclusions: args.exclusions, styleKey: args.styleKey, classic: args.classic});
 var retries = (args.retries == null) ? 2 : Math.max(0, parseInt(args.retries, 10) || 0);
 var delay = (args.retryDelay == null) ? 1500 : Math.max(0, parseInt(args.retryDelay, 10) || 0);
 var seedBase = (args.seed != null) ? (parseInt(args.seed, 10) || 0)
@@ -11571,17 +11573,25 @@ return null;
 }finally{ run.close(); }
 }
 
-var lastAutoAt = 0;
+var cgAutoAt = Object.create(null);
 /* CG 定格自动落图：节流（35 秒内最多一张，Pollinations 免费档限流更严，
  * 撞限流也只是这张不出）、失败返回 null 静默。成功返回图片引用字符串。 */
 async function autoCgImage(args){
 try{
 args = args || {};
-var now = Date.now();
-if(now - lastAutoAt < 35000) return null;
-lastAutoAt = now;
-var prompt = buildPrompt(args.scene, {appearance: args.appearance, excerpt: args.excerpt, exclusions: args.exclusions, styleKey: args.styleKey, classic: args.classic});
-return await generate(args.cfg, null, prompt, (now % 100000));
+var chatKey = String(args.chatKey || args.runId || "global");
+var now = Date.now(), last = Number(cgAutoAt[chatKey] || 0);
+if(now - last < 35000) return null;
+var prompt = buildPrompt(args.scene, {runId: args.runId, appearance: args.appearance, excerpt: args.excerpt, exclusions: args.exclusions, styleKey: args.styleKey, classic: args.classic});
+var task = generate(args.cfg, null, prompt, (now % 100000), args.signal);
+var timeout = Number(args.timeoutMs);
+if(!(timeout > 0)) timeout = 45000;
+var timer;
+var result = await Promise.race([task, new Promise(function(_, reject){ timer = setTimeout(function(){ reject(new Error("scene image timeout")); }, timeout); })]);
+clearTimeout(timer);
+if(args.signal && args.signal.aborted) return null;
+cgAutoAt[chatKey] = Date.now();
+return result;
 }catch(e){ return null; }
 }
 
@@ -17162,10 +17172,8 @@ async function send(runId, name, text, opts){
    * 事件，界面层按 mid 把图挂到这条消息并落盘（本函数只管生成与通知）。 */
   try{
     if(typeof RP_SCENEIMG !== "undefined" && wireRes && wireRes.notices && RP_SCENEIMG.cgAutoOn()){
-      var cgN = null;
-      for(var _ci = 0; _ci < wireRes.notices.length; _ci++)
-        if(wireRes.notices[_ci] && wireRes.notices[_ci].kind === "cg"){ cgN = wireRes.notices[_ci]; break; }
-      if(cgN){
+      var cgNs = wireRes.notices.filter(function(n){ return n && n.kind === "cg"; });
+      cgNs.forEach(function(cgN){
         var cgId = String(cgN.text || "").replace(/^解锁新图鉴：/, "");
         var cgApp = {}, cgScene = wireRes.sceneCard;
         try{
@@ -17213,7 +17221,7 @@ async function send(runId, name, text, opts){
           }catch(e){ console.warn('[fusheng]', e && e.message || e); }
         }).catch(function(e){ console.warn('[fusheng]', e && e.message || e); })
         .then(function(){ if(__cgAc && __cgAbortByChat[__cgKey] === __cgAc) delete __cgAbortByChat[__cgKey]; });
-      }
+      });
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   /* 游玩统计：记一轮 + prompt/回复 token 估算（纯本地，RP_STATS） */
@@ -17430,7 +17438,7 @@ async function regenerate(runId, name, opts){
     last.candidates = last.candidates || [last.content];
     last.candidates.push(reply);
     last.ci = last.candidates.length - 1;
-    last.content = reply;
+    reviseReplyImages(last, reply);
     if(__pcRes && __pcRes.data) last.pcomments = __pcRes.data;
     else if(__pcRes && __pcRes.enabled){ try{ delete last.pcomments; }catch(e){} }
     if(wireRe) last.wire = {favorChanges: wireRe.favorChanges || [], notices: wireRe.notices || []};
@@ -17454,11 +17462,21 @@ async function regenerate(runId, name, opts){
   return {history: h};
 }
 
+function reviseReplyImages(msg, content){
+  if(typeof RP_SCENEIMG !== "undefined" && RP_SCENEIMG.reviseMessage){
+    RP_SCENEIMG.reviseMessage(msg, content); return;
+  }
+  msg.revision = (parseInt(msg.revision, 10) || 1) + 1;
+  delete msg.revisionId;
+  msg.content = content;
+  if(msg.scene){ delete msg.scene.img; msg.scene.imageStatus = "invalid"; }
+  delete msg.cgImg; msg.cgImgStatus = "invalid";
+}
 function swipe(msg, dir){
   if(!msg.candidates || msg.candidates.length < 2) return false;
   var n = msg.candidates.length;
   msg.ci = ((msg.ci || 0) + dir + n) % n;
-  msg.content = msg.candidates[msg.ci];
+  reviseReplyImages(msg, msg.candidates[msg.ci]);
   return true;
 }
 
@@ -17469,7 +17487,7 @@ function delCandidate(msg){
   var ci = msg.ci || 0;
   msg.candidates.splice(ci, 1);
   msg.ci = Math.min(ci, msg.candidates.length - 1);
-  msg.content = msg.candidates[msg.ci];
+  reviseReplyImages(msg, msg.candidates[msg.ci]);
   return true;
 }
 
@@ -37741,6 +37759,9 @@ function idbSetItem(k, v){
     return _tx("readwrite", function(s){ return s.put({k: k, v: v}); }).then(function(){
       /* commit 成功后才写索引标记；标记写失败不得报成功（否则数据不可达） */
       if(!_markOnce(IDX_PREFIX, k)) throw new Error("store: idb mark failed: " + k);
+      /* 同步读者必须立即看到已提交的新值；不能留下会被 warmCache 优先读取的旧 LS。 */
+      memSet(k, v);
+      if(!_lsSet(k, v)) _lsDel(k);
     }, function(){
       /* IDB 抛错：同步回退 localStorage。
        * P1-9(a): 必须清掉 COPY 标记，否则 warmCache 会用 IDB 里的旧值盖掉本次回退的新值。
@@ -37748,9 +37769,11 @@ function idbSetItem(k, v){
       if(!_lsSet(k, v)) throw new Error("store: persist failed (idb+ls): " + k);
       _lsDel(COPY_PREFIX + k);
       _lsDel(IDX_PREFIX + k); /* 新值在 LS，旧 IDX 标记不能继续指向旧 IDB 值 */
+      memSet(k, v);
     });
   }
   if(!_lsSet(k, v)) throw new Error("store: persist failed (ls): " + k);
+  memSet(k, v);
   return Promise.resolve();
 }
 /* 同步文件层写入（仅 >256KB 且有原生同步桥接时可用）：
@@ -38119,7 +38142,7 @@ function wipeAll(){
   var pending = [];
   /* 文件层：直接清空整个 ndblob 目录，不依赖标记 */
   if(fileOK()){
-    pending.push(NDFILE.clearAll().then(function(){}, function(){}));
+    pending.push(NDFILE.clearAll().then(function(){ return true; }, function(){ return false; }));
   }
   try{
     _lsKeys().forEach(function(k){
@@ -38132,13 +38155,13 @@ function wipeAll(){
     try{
       idbDone = new Promise(function(resolve){
         var req = indexedDB.deleteDatabase(DB_NAME);
-        req.onsuccess = function(){ resolve(); };
-        req.onerror = function(){ resolve(); };
-        req.onblocked = function(){ resolve(); };
+        req.onsuccess = function(){ resolve(true); };
+        req.onerror = function(){ resolve(false); };
+        req.onblocked = function(){ resolve(false); };
       });
     }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   }
-  return Promise.all(pending.concat([idbDone])).then(function(){ return true; });
+  return Promise.all(pending.concat([idbDone])).then(function(results){ return results.every(function(x){ return x !== false; }); });
 }
 
 /* 估算 IDB 用量（字节）。无 navigator.storage.estimate 时返回 null，Node 下不报错。 */
@@ -51189,9 +51212,10 @@ var RP_WIRING = (function () {
   }
   function saveJSON(key, val) {
     try {
-      if (typeof localStorage === "undefined") return;
+      if (typeof localStorage === "undefined") return false;
       localStorage.setItem(key, JSON.stringify(val));
-    } catch (e) { console.warn('[fusheng]', e && e.message || e); }
+      return true;
+    } catch (e) { console.warn('[fusheng]', e && e.message || e); return false; }
   }
   function loadStrict(key) {
     var raw = localStorage.getItem(key);
@@ -51300,7 +51324,10 @@ var RP_WIRING = (function () {
   var gallery = createCgGallery ? createCgGallery() : null;
   var CG_STORAGE_KEY = "rp_wire_cg_v1";
   if (gallery) {
-    var savedCg = loadJSON(CG_STORAGE_KEY, null);
+    var savedCgRaw = null;
+    try{ savedCgRaw = localStorage.getItem(CG_STORAGE_KEY); }catch(e){ savedCgRaw = null; }
+    var savedCg = null;
+    if(savedCgRaw){ try{ savedCg = JSON.parse(savedCgRaw); }catch(e){ console.warn('[fusheng] damaged CG index preserved'); } }
     if (savedCg && Array.isArray(savedCg.unlocked)) {
       savedCg.unlocked.forEach(function (id) {
         gallery.register({ id: id, title: id, art: "cg:" + id });
@@ -51477,10 +51504,14 @@ var RP_WIRING = (function () {
       var id = ctx.zones.cg.trim();
       if (!id) return false;
       gallery.register({ id: id, title: id, art: "cg:" + id });
+      var beforeCg = gallery.snapshot();
       var first = gallery.unlock(id);
       if (first) {
         if (notices) notices.post({ kind: "cg", text: "解锁新图鉴：" + id, priority: 2 });
-        saveJSON(CG_STORAGE_KEY, gallery.snapshot());
+        if(!saveJSON(CG_STORAGE_KEY, gallery.snapshot())){
+          gallery.restore(beforeCg);
+          return false;
+        }
       }
       return first;
     });

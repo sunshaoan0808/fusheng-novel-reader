@@ -439,10 +439,14 @@ window.repickOption = async ()=>{
 window.swipeMsg = (idx, dir)=>{
 const k = chatHistKey();
 let h = null;
-try{ h = getHist(k); }catch(e){ rpToast("聊天记录读取失败"); return; }
+try{ h = JSON.parse(JSON.stringify(getHist(k))); }catch(e){ rpToast("聊天记录读取失败"); return; }
 const m = h[idx];
 if(!m || m.role !== "assistant") return;
-if(RP.swipe(m, dir)){ saveHist(k, h); renderChat(); achvUnlock("swipe_1"); }
+if(RP.swipe(m, dir)){
+  const result = saveHist(k, h);
+  if(!result || !result.ok){ rpToast("聊天记录保存失败，未切换版本"); return; }
+  renderChat(); achvUnlock("swipe_1");
+}
 };
 window.delCandidateMsg = (idx)=>{
 const k = chatHistKey();
@@ -450,7 +454,7 @@ let h = null;
 try{ h = getHist(k); }catch(e){ rpToast("聊天记录读取失败"); return; }
 const m = h[idx];
 if(!m || m.role !== "assistant" || !Array.isArray(m.candidates)) return;
-const updated = {...m, candidates: m.candidates.slice()};
+const updated = JSON.parse(JSON.stringify(m));
 if(!RP.delCandidate(updated)) return;
 const next = h.slice();
 next[idx] = updated;
@@ -469,7 +473,7 @@ const rcfg = getRpCfg();
 const k = chatHistKey();
 /* P0-3: 历史读失败则拒绝重生（不能拿空历史去覆盖） */
 let h = null;
-try{ h = getHist(k); }catch(e){ rpToast("聊天记录读取失败"); return false; }
+try{ h = JSON.parse(JSON.stringify(getHist(k))); }catch(e){ rpToast("聊天记录读取失败"); return false; }
 let rname = CHAT.name;
 if(CHAT.mode==="group"){
 for(let i=h.length-1;i>=0;i--){ if(h[i].role==="assistant"&&h[i].speaker){ rname = h[i].speaker; break; } }
@@ -532,7 +536,8 @@ onSystem: (preview, stats)=>{ LAST_SYSTEM = preview + "\n\n【预算】" + JSON.
 }
 /* P0-13: 等待重生期间被读档/回溯/清空/切会话作废则丢弃迟到结果 */
 if(!__regenAlive()) return false;
-saveHist(k, r.history);
+const __regenSaved = saveHist(k, r.history);
+if(!__regenSaved || !__regenSaved.ok){ rpToast("重生历史保存失败，未切换版本"); return false; }
 try{ if(typeof syncVarReplayForChat === "function") syncVarReplayForChat(k); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 /* 场景自动配图：重生落定后也走自动配图（不重复计轮） */
 try{
@@ -542,7 +547,6 @@ for(let _i = r.history.length - 1; _i >= 0; _i--){ if(r.history[_i] && r.history
 if(_rIdx >= 0) window.autoSceneImgsAfterSend(k, r.history, _rIdx, {countTurn: false});
 }
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-saveHist(k, r.history);
 achvUnlock("swipe_1");
 return true;
 }catch(e){

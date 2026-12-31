@@ -628,7 +628,7 @@ if(!original) return;
 const currentRevision = revision(original);
 if(d.boundRevisionId && String(d.boundRevisionId) !== currentRevision) return;
 const put = (stored)=>{
-const h = getHist(key), m = target(h);
+const h = JSON.parse(JSON.stringify(getHist(key))), m = target(h);
 if(!m || revision(m) !== currentRevision) return;
 let storedRef = stored;
 try{
@@ -644,14 +644,15 @@ try{ if(typeof RP_IMAGEPACK !== "undefined" && RP_IMAGEPACK && typeof RP_IMAGEPA
 } }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 try{ if(typeof markFreshImg === "function"){ markFreshImg(stored); markFreshImg(storedRef); } }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 if(typeof window.capChatImgs === "function") window.capChatImgs(h);
-saveHist(key, h);
+const result = saveHist(key, h);
+if(result && result.ok === false) return;
 if(d.cgId){
 const galleryBinding = m.cgBinding;
 /* 图鉴留底走 RP_STORE（大键落 IDB/文件层，避免多聊图片副本挤爆 LS 配额）；
  * 无 RP_STORE 的纯单测/降级环境才回落 localStorage。 */
 const __CG_ART_KEY = "nd_cg_art_v1";
 const __mergeCgArt = (raw) => {
-  const map = raw === null ? {} : JSON.parse(raw);
+  const map = raw === null ? {} : (()=>{ try{return JSON.parse(raw);}catch(e){ try{ localStorage.setItem(__CG_ART_KEY+"::corrupt::"+Date.now(), String(raw)); }catch(_e){} return {}; } })();
   if(!map || typeof map !== 'object' || Array.isArray(map)) throw Error('invalid gallery');
   delete map[d.cgId];
   Object.defineProperty(map,d.cgId,{enumerable:true,configurable:true,value:{v:2,ref:storedRef,meta:galleryBinding}});

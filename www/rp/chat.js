@@ -2545,10 +2545,8 @@ async function send(runId, name, text, opts){
    * 事件，界面层按 mid 把图挂到这条消息并落盘（本函数只管生成与通知）。 */
   try{
     if(typeof RP_SCENEIMG !== "undefined" && wireRes && wireRes.notices && RP_SCENEIMG.cgAutoOn()){
-      var cgN = null;
-      for(var _ci = 0; _ci < wireRes.notices.length; _ci++)
-        if(wireRes.notices[_ci] && wireRes.notices[_ci].kind === "cg"){ cgN = wireRes.notices[_ci]; break; }
-      if(cgN){
+      var cgNs = wireRes.notices.filter(function(n){ return n && n.kind === "cg"; });
+      cgNs.forEach(function(cgN){
         var cgId = String(cgN.text || "").replace(/^解锁新图鉴：/, "");
         var cgApp = {}, cgScene = wireRes.sceneCard;
         try{
@@ -2596,7 +2594,7 @@ async function send(runId, name, text, opts){
           }catch(e){ console.warn('[fusheng]', e && e.message || e); }
         }).catch(function(e){ console.warn('[fusheng]', e && e.message || e); })
         .then(function(){ if(__cgAc && __cgAbortByChat[__cgKey] === __cgAc) delete __cgAbortByChat[__cgKey]; });
-      }
+      });
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   /* 游玩统计：记一轮 + prompt/回复 token 估算（纯本地，RP_STATS） */
@@ -2813,7 +2811,7 @@ async function regenerate(runId, name, opts){
     last.candidates = last.candidates || [last.content];
     last.candidates.push(reply);
     last.ci = last.candidates.length - 1;
-    last.content = reply;
+    reviseReplyImages(last, reply);
     if(__pcRes && __pcRes.data) last.pcomments = __pcRes.data;
     else if(__pcRes && __pcRes.enabled){ try{ delete last.pcomments; }catch(e){} }
     if(wireRe) last.wire = {favorChanges: wireRe.favorChanges || [], notices: wireRe.notices || []};
@@ -2837,11 +2835,21 @@ async function regenerate(runId, name, opts){
   return {history: h};
 }
 
+function reviseReplyImages(msg, content){
+  if(typeof RP_SCENEIMG !== "undefined" && RP_SCENEIMG.reviseMessage){
+    RP_SCENEIMG.reviseMessage(msg, content); return;
+  }
+  msg.revision = (parseInt(msg.revision, 10) || 1) + 1;
+  delete msg.revisionId;
+  msg.content = content;
+  if(msg.scene){ delete msg.scene.img; msg.scene.imageStatus = "invalid"; }
+  delete msg.cgImg; msg.cgImgStatus = "invalid";
+}
 function swipe(msg, dir){
   if(!msg.candidates || msg.candidates.length < 2) return false;
   var n = msg.candidates.length;
   msg.ci = ((msg.ci || 0) + dir + n) % n;
-  msg.content = msg.candidates[msg.ci];
+  reviseReplyImages(msg, msg.candidates[msg.ci]);
   return true;
 }
 
@@ -2852,7 +2860,7 @@ function delCandidate(msg){
   var ci = msg.ci || 0;
   msg.candidates.splice(ci, 1);
   msg.ci = Math.min(ci, msg.candidates.length - 1);
-  msg.content = msg.candidates[msg.ci];
+  reviseReplyImages(msg, msg.candidates[msg.ci]);
   return true;
 }
 

@@ -899,10 +899,12 @@ window.__wipeAllData = function(opts){
   opts = opts || {};
   const finish = ()=>{
     try{
-      if(opts.clearAll){
+    if(opts.clearAll){
         localStorage.clear();
       }else{
-        Object.keys(localStorage).filter(k=>k.startsWith("nd_")).forEach(k=>localStorage.removeItem(k));
+        Object.keys(localStorage).filter(k=>k.startsWith("nd_") || k === "rp_wire_cg_v1").forEach(k=>localStorage.removeItem(k));
+        try{ if(typeof window.__galleryArtRaw !== "undefined") window.__galleryArtRaw = null; }catch(e){}
+        try{ if(typeof gallery !== "undefined" && gallery && gallery.restore) gallery.restore({unlocked:[]}); }catch(e){}
       }
     }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     if(opts.reload){ location.reload(); return; }

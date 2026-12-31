@@ -218,7 +218,7 @@ function eql(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
   t("loadExcl 空存储返回空状态", eq(A.loadExcl("none"), { version: 1, byName: {}, updatedAt: "" }));
 
   global.localStorage.setItem(A.exclKey("corrupt"), "{bad json");
-  t("loadExcl 坏 JSON 容错为空状态", eq(A.loadExcl("corrupt"), { version: 1, byName: {}, updatedAt: "" }));
+  t("loadExcl 坏 JSON 标记读失败", A.loadExcl("corrupt").readFailed === true);
   global.localStorage.setItem(A.exclKey("badshape"), JSON.stringify({
     version: 99, byName: { A: ["glasses", "bad", "glasses"], B: "not-array" }, updatedAt: 123
   }));
@@ -277,8 +277,8 @@ function eql(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
     saveThrew = A.saveExcl("x", base);
     clearThrew = A.clearExcl("x");
   } catch (err) { threw = true; }
-  t("存储抛错时 load/save/clear 均静默容错", !threw &&
-    eq(loadThrew.byName, {}) && !!saveThrew && eq(clearThrew.byName, {}));
+  t("存储抛错时 load 标记失败且 save 抛错", threw &&
+    loadThrew.readFailed === true && saveThrew === null);
   global.localStorage = origStorage;
 }
 

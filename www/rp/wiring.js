@@ -23,9 +23,10 @@ var RP_WIRING = (function () {
   }
   function saveJSON(key, val) {
     try {
-      if (typeof localStorage === "undefined") return;
+      if (typeof localStorage === "undefined") return false;
       localStorage.setItem(key, JSON.stringify(val));
-    } catch (e) { console.warn('[fusheng]', e && e.message || e); }
+      return true;
+    } catch (e) { console.warn('[fusheng]', e && e.message || e); return false; }
   }
   function loadStrict(key) {
     var raw = localStorage.getItem(key);
@@ -134,7 +135,10 @@ var RP_WIRING = (function () {
   var gallery = createCgGallery ? createCgGallery() : null;
   var CG_STORAGE_KEY = "rp_wire_cg_v1";
   if (gallery) {
-    var savedCg = loadJSON(CG_STORAGE_KEY, null);
+    var savedCgRaw = null;
+    try{ savedCgRaw = localStorage.getItem(CG_STORAGE_KEY); }catch(e){ savedCgRaw = null; }
+    var savedCg = null;
+    if(savedCgRaw){ try{ savedCg = JSON.parse(savedCgRaw); }catch(e){ console.warn('[fusheng] damaged CG index preserved'); } }
     if (savedCg && Array.isArray(savedCg.unlocked)) {
       savedCg.unlocked.forEach(function (id) {
         gallery.register({ id: id, title: id, art: "cg:" + id });
@@ -311,10 +315,14 @@ var RP_WIRING = (function () {
       var id = ctx.zones.cg.trim();
       if (!id) return false;
       gallery.register({ id: id, title: id, art: "cg:" + id });
+      var beforeCg = gallery.snapshot();
       var first = gallery.unlock(id);
       if (first) {
         if (notices) notices.post({ kind: "cg", text: "解锁新图鉴：" + id, priority: 2 });
-        saveJSON(CG_STORAGE_KEY, gallery.snapshot());
+        if(!saveJSON(CG_STORAGE_KEY, gallery.snapshot())){
+          gallery.restore(beforeCg);
+          return false;
+        }
       }
       return first;
     });

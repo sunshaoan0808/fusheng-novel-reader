@@ -8,18 +8,20 @@
 var SEQ_KEY = "nd_rp_imagepack_seq_v1", CAT_KEY = "nd_rp_imagepack_v1", DES_KEY = "nd_rp_character_designs_v1";
 var CAT_MAX = 300;
 function ls(){ try{ return (typeof localStorage !== "undefined") ? localStorage : null; }catch(e){ return null; } }
-function getSeq(){ try{ var s = ls(); var n = parseInt(s && s.getItem(SEQ_KEY), 10); return isFinite(n) && n > 0 ? n : 0; }catch(e){ return 0; } }
-function readObj(k){ try{ var s = ls(); var raw = s && s.getItem(k); var o = raw ? JSON.parse(raw) : {}; return (o && typeof o === "object" && !Array.isArray(o)) ? o : {}; }catch(e){ return {}; } }
-function writeObj(k, o){ try{ var s = ls(); if(s) s.setItem(k, JSON.stringify(o || {})); }catch(e){} return o || {}; }
+function getSeq(){ var s = ls(); if(!s) throw Error("图像包存储不可用"); var raw = s.getItem(SEQ_KEY); if(raw == null) return 0; if(!/^\d+$/.test(raw) || !Number.isSafeInteger(Number(raw))) throw Error("图像编号损坏"); return Number(raw); }
+function readObj(k){ var s = ls(); if(!s) throw Error("图像包存储不可用"); var raw = s.getItem(k); var o = raw == null ? {} : JSON.parse(raw); if(!o || typeof o !== "object" || Array.isArray(o)) throw Error("图像包数据损坏：" + k); return o; }
+function writeObj(k, o){ var s = ls(); if(!s) throw Error("图像包存储不可用"); s.setItem(k, JSON.stringify(o || {})); return o || {}; }
 function formatId(n){ var x = String(Math.max(0, parseInt(n, 10) || 0)); while(x.length < 6) x = "0" + x; return "img-" + x; }
 function catalog(){ return readObj(CAT_KEY); }
 /* 发一个新编号并登记。即使目录被清空/删除，序号也绝不回退。 */
 function issue(meta){
   meta = meta || {};
+  var cat = catalog(); /* 坏目录先拒绝，不能用空表覆盖。 */
   var n = getSeq() + 1;
-  try{ var s = ls(); if(s) s.setItem(SEQ_KEY, String(n)); }catch(e){}
+  while(cat[formatId(n)]) n++;
+  if(!Number.isSafeInteger(n)) throw Error("图像编号已超限");
+  ls().setItem(SEQ_KEY, String(n)); /* 失败不签发；目录失败可以留空号，但绝不复用。 */
   var id = formatId(n);
-  var cat = catalog();
   var rec = { id: id, kind: String(meta.kind || "image"), ref: String(meta.ref || ""),
     runId: String(meta.runId || ""), name: String(meta.name || ""), cgId: String(meta.cgId || ""),
     prompt: String(meta.prompt || "").slice(0, 2000), createdAt: Number(meta.createdAt) || Date.now() };
@@ -50,21 +52,24 @@ function setDesign(key, data){
 }
 function deleteDesign(key){ var all = allDesigns(); delete all[String(key || "")]; writeObj(DES_KEY, all); return true; }
 /* 按角色名/别名匹配所有定妆；用于生图时追加固定外观。 */
-function designsForName(name){
+function designsForName(name, runId){
   var want = String(name || "").trim(); if(!want) return [];
   var all = allDesigns(), out = [];
   Object.keys(all).forEach(function(k){
+    /* 未提供作用域不猜书；裸键仅作为显式全局定妆兼容。 */
+    var sep = k.indexOf("::");
+    if(sep >= 0 && (runId == null || k.slice(0, sep) !== String(runId))) return;
     var d = normDesign(all[k]);
     var base = k.indexOf("::") >= 0 ? k.slice(k.indexOf("::") + 2) : k;
     if(base === want || d.aliases.indexOf(want) >= 0) out.push({ key: k, name: base, design: d });
   });
   return out;
 }
-function promptFor(names){
+function promptFor(names, runId){
   names = Array.isArray(names) ? names : [names];
   var lines = [];
   names.forEach(function(nm){
-    designsForName(nm).forEach(function(it){
+    designsForName(nm, runId).forEach(function(it){
       var d = it.design;
       var bits = [];
       if(d.outfit) bits.push("固定外观/服饰：" + d.outfit);

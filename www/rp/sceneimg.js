@@ -517,12 +517,13 @@ try{
 }
 function saveSelectedStyle(kind, id){
 try{
-  if(typeof localStorage === "undefined" || !localStorage) return;
-  var raw = {};
-  try{ raw = JSON.parse(localStorage.getItem(STYLE_KEY) || "{}") || {}; }catch(e){ raw = {}; }
+  if(typeof localStorage === "undefined" || !localStorage) return false;
+  var raw = JSON.parse(localStorage.getItem(STYLE_KEY) || "{}");
+  if(!raw || typeof raw !== "object" || Array.isArray(raw)) return false;
   raw[kind || "scene"] = String(id || "auto");
   localStorage.setItem(STYLE_KEY, JSON.stringify(raw));
-}catch(e){}
+  return true;
+}catch(e){ return false; }
 }
 function styleFor(kind, classic, key, styleId){
 var arr = _styleArr(kind, classic);
@@ -612,7 +613,7 @@ var viewText = framingSummary(opts.viewContext);
 if(viewText) parts.push("取景参考：" + viewText);
 }
 if(typeof RP_IMAGEPACK !== "undefined" && RP_IMAGEPACK && typeof RP_IMAGEPACK.promptFor === "function"){
-var exDesign = RP_IMAGEPACK.promptFor(names);
+var exDesign = RP_IMAGEPACK.promptFor(names, opts.runId);
 if(exDesign) parts.push(exDesign);
 }
 var styleClassic = (opts.classic !== false);
@@ -685,7 +686,8 @@ if(en && !_mostlyCjk(en)) out = en;
 }
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 if(signal && signal.aborted) return zh;
-_trCache[zh] = out;
+/* 网络失败/中文兜底不能固化为成功译文，否则后续永远不再重试。 */
+if(out !== zh && out && !_mostlyCjk(out)) _trCache[zh] = out;
 if(Object.keys(_trCache).length > 40) delete _trCache[Object.keys(_trCache)[0]];
 return out;
 }
@@ -1082,7 +1084,7 @@ if(!budgetReserved){
 var gate = consumeAutoBudget(chatKey, args);
 if(!gate.ok) return null;
 }
-var prompt = buildPrompt(scene, {appearance: args.appearance, excerpt: args.excerpt, exclusions: args.exclusions, styleKey: args.styleKey, classic: args.classic});
+var prompt = buildPrompt(scene, {runId: args.runId, appearance: args.appearance, excerpt: args.excerpt, exclusions: args.exclusions, styleKey: args.styleKey, classic: args.classic});
 var retries = (args.retries == null) ? 2 : Math.max(0, parseInt(args.retries, 10) || 0);
 var delay = (args.retryDelay == null) ? 1500 : Math.max(0, parseInt(args.retryDelay, 10) || 0);
 var seedBase = (args.seed != null) ? (parseInt(args.seed, 10) || 0)
@@ -1116,17 +1118,25 @@ return null;
 }finally{ run.close(); }
 }
 
-var lastAutoAt = 0;
+var cgAutoAt = Object.create(null);
 /* CG 定格自动落图：节流（35 秒内最多一张，Pollinations 免费档限流更严，
  * 撞限流也只是这张不出）、失败返回 null 静默。成功返回图片引用字符串。 */
 async function autoCgImage(args){
 try{
 args = args || {};
-var now = Date.now();
-if(now - lastAutoAt < 35000) return null;
-lastAutoAt = now;
-var prompt = buildPrompt(args.scene, {appearance: args.appearance, excerpt: args.excerpt, exclusions: args.exclusions, styleKey: args.styleKey, classic: args.classic});
-return await generate(args.cfg, null, prompt, (now % 100000));
+var chatKey = String(args.chatKey || args.runId || "global");
+var now = Date.now(), last = Number(cgAutoAt[chatKey] || 0);
+if(now - last < 35000) return null;
+var prompt = buildPrompt(args.scene, {runId: args.runId, appearance: args.appearance, excerpt: args.excerpt, exclusions: args.exclusions, styleKey: args.styleKey, classic: args.classic});
+var task = generate(args.cfg, null, prompt, (now % 100000), args.signal);
+var timeout = Number(args.timeoutMs);
+if(!(timeout > 0)) timeout = 45000;
+var timer;
+var result = await Promise.race([task, new Promise(function(_, reject){ timer = setTimeout(function(){ reject(new Error("scene image timeout")); }, timeout); })]);
+clearTimeout(timer);
+if(args.signal && args.signal.aborted) return null;
+cgAutoAt[chatKey] = Date.now();
+return result;
 }catch(e){ return null; }
 }
 

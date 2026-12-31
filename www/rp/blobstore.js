@@ -275,12 +275,13 @@
     }
 
     function readIndex() {
-      var raw = safeGet(idxKey);
-      if (!raw) return { version: VERSION, items: [] };
+      var raw;
+      try { raw = adapter.getItem(idxKey); } catch(e) { throw Error('blob index read failed'); }
+      if (!raw) return rebuildIndex() || { version: VERSION, items: [], error: true };
       try {
         var obj = JSON.parse(raw);
         if (!obj || typeof obj !== 'object' || obj.version !== VERSION || !Array.isArray(obj.items)) {
-          return { version: VERSION, items: [] };
+          return rebuildIndex() || { version: VERSION, items: [], error: true };
         }
         var items = [];
         for (var i = 0; i < obj.items.length; i++) {
@@ -289,7 +290,7 @@
         }
         return { version: VERSION, items: items };
       } catch (e) {
-        return { version: VERSION, items: [] };
+        return rebuildIndex() || { version: VERSION, items: [], error: true };
       }
     }
 
@@ -349,7 +350,9 @@
       var bytes = utf8ByteLength(dataString);
       if (bytes > maxBytes) return { ok: false, error: 'too-large', bytes: bytes };
 
-      var index = readIndex();
+      var index;
+      try { index = readIndex(); } catch(e) { return {ok:false,error:'storage-error'}; }
+      if(index.error) return {ok:false,error:'storage-error'};
       var existing = null;
       for (var i = 0; i < index.items.length; i++) {
         if (index.items[i].id === id) {
@@ -377,6 +380,7 @@
         sourceKey: header.sourceKey !== undefined ? String(header.sourceKey) : ''
       };
       var record = { version: VERSION, id: id, meta: outMeta, data: dataString };
+      var previousRaw = safeGet(makeKey(ns, id));
       if (!safeSet(makeKey(ns, id), JSON.stringify(record))) {
         return { ok: false, error: 'storage-error' };
       }
@@ -392,7 +396,10 @@
         }
       }
       if (!replaced) nextItems.push(outMeta);
-      if (!writeIndex(nextItems)) return { ok: false, error: 'storage-error' };
+      if (!writeIndex(nextItems)) {
+        var rolledBack = previousRaw == null ? safeRemove(makeKey(ns, id)) : safeSet(makeKey(ns, id), previousRaw);
+        return { ok: false, error: 'storage-error', rollbackComplete: rolledBack };
+      }
       return { ok: true, meta: copyMeta(outMeta) };
     }
 
@@ -413,7 +420,7 @@
         else nextItems.push(index.items[i]);
       }
       var hadSnapshot = safeGet(makeKey(ns, id)) !== null;
-      safeRemove(makeKey(ns, id));
+      if(!safeRemove(makeKey(ns, id))) return {ok:false,error:'storage-error'};
       delete knownIds[id];
       if (!writeIndex(nextItems)) return { ok: false, error: 'storage-error' };
       return { ok: true, removed: removed || hadSnapshot };
@@ -544,22 +551,22 @@
       // There is no guaranteed listKeys support. Delete snapshots referenced by
       // this namespace's index, then remove the index. If the adapter exposes a
       // key listing, also sweep any orphan snapshot keys for this namespace.
-      var index = readIndex();
+      var index = readIndex(), ok = true;
       for (var i = 0; i < index.items.length; i++) {
-        safeRemove(makeKey(ns, index.items[i].id));
+        if(!safeRemove(makeKey(ns, index.items[i].id))) ok = false;
       }
-      safeRemove(idxKey);
+      if(!safeRemove(idxKey)) ok = false;
       var keys = enumerateKeys();
       if (keys) {
         var prefix = SNAPSHOT_PREFIX + ns + '::';
         for (var j = 0; j < keys.length; j++) {
           if (typeof keys[j] === 'string' && keys[j].indexOf(prefix) === 0) {
-            safeRemove(keys[j]);
+            if(!safeRemove(keys[j])) ok = false;
           }
         }
       }
       knownIds = Object.create(null);
-      return { ok: true };
+      return ok ? { ok: true } : {ok:false,error:'storage-error'};
     }
 
     return {

@@ -52,7 +52,13 @@ function bytesToBlobUrl(bytes, mime){
   catch(e){ return null; }
 }
 function revokePackUrls(runId){
-  (_urls[runId] || []).forEach(function(u){ try{ URL.revokeObjectURL(u); }catch(e){ /* ignore */ } });
+  var owned = _urls[runId] || [];
+  /* 只摘除属于本包 URL 的键，不能删掉另一包/内置后来覆盖的图。 */
+  [window.CHARIMG, window.CHARAVATAR].forEach(function(map){
+    if(!map) return;
+    Object.keys(map).forEach(function(k){ if(owned.indexOf(map[k]) >= 0) delete map[k]; });
+  });
+  owned.forEach(function(u){ try{ URL.revokeObjectURL(u); }catch(e){ /* ignore */ } });
   _urls[runId] = [];
 }
 function pushUrl(runId, u){ if(u){ (_urls[runId] || (_urls[runId] = [])).push(u); } return u; }
@@ -81,6 +87,8 @@ function isPackLoaded(runId){ return !!_loaded[runId]; }
 /* 图片注入：封面按包存 coverFor；立绘/头像写现有全局映射（同名键不覆盖内置）。 */
 function injectImages(pack, run){
   var files = pack.files, novel = String(run.novel || "");
+  /* 更新/重新激活先释放本包旧图，保留内置及其它包的有效映射。 */
+  revokePackUrls(pack.record.run_id);
   var out = { cover: null, char: 0, avatar: 0 };
   files.forEach(function(bytes, pathName){
     if(pathName === "cover.png" || pathName === "cover.jpg" || pathName === "cover.jpeg" || pathName === "cover.webp"){
@@ -97,12 +105,10 @@ function injectImages(pack, run){
     var key = novel + "|" + baseName(pathName);
     if(isChar){
       if(!window.CHARIMG) window.CHARIMG = {};
-      if(!window.CHARIMG[key]) window.CHARIMG[key] = u;
-      out.char++;
+      if(!window.CHARIMG[key]){ window.CHARIMG[key] = u; out.char++; }
     } else {
       if(!window.CHARAVATAR) window.CHARAVATAR = {};
-      if(!window.CHARAVATAR[key]) window.CHARAVATAR[key] = u;
-      out.avatar++;
+      if(!window.CHARAVATAR[key]){ window.CHARAVATAR[key] = u; out.avatar++; }
     }
   });
   if(out.cover) _covers[pack.record.run_id] = out.cover;

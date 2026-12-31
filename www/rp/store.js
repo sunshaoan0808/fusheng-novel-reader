@@ -328,6 +328,9 @@ function idbSetItem(k, v){
     return _tx("readwrite", function(s){ return s.put({k: k, v: v}); }).then(function(){
       /* commit 成功后才写索引标记；标记写失败不得报成功（否则数据不可达） */
       if(!_markOnce(IDX_PREFIX, k)) throw new Error("store: idb mark failed: " + k);
+      /* 同步读者必须立即看到已提交的新值；不能留下会被 warmCache 优先读取的旧 LS。 */
+      memSet(k, v);
+      if(!_lsSet(k, v)) _lsDel(k);
     }, function(){
       /* IDB 抛错：同步回退 localStorage。
        * P1-9(a): 必须清掉 COPY 标记，否则 warmCache 会用 IDB 里的旧值盖掉本次回退的新值。
@@ -335,9 +338,11 @@ function idbSetItem(k, v){
       if(!_lsSet(k, v)) throw new Error("store: persist failed (idb+ls): " + k);
       _lsDel(COPY_PREFIX + k);
       _lsDel(IDX_PREFIX + k); /* 新值在 LS，旧 IDX 标记不能继续指向旧 IDB 值 */
+      memSet(k, v);
     });
   }
   if(!_lsSet(k, v)) throw new Error("store: persist failed (ls): " + k);
+  memSet(k, v);
   return Promise.resolve();
 }
 /* 同步文件层写入（仅 >256KB 且有原生同步桥接时可用）：
@@ -706,7 +711,7 @@ function wipeAll(){
   var pending = [];
   /* 文件层：直接清空整个 ndblob 目录，不依赖标记 */
   if(fileOK()){
-    pending.push(NDFILE.clearAll().then(function(){}, function(){}));
+    pending.push(NDFILE.clearAll().then(function(){ return true; }, function(){ return false; }));
   }
   try{
     _lsKeys().forEach(function(k){
@@ -719,13 +724,13 @@ function wipeAll(){
     try{
       idbDone = new Promise(function(resolve){
         var req = indexedDB.deleteDatabase(DB_NAME);
-        req.onsuccess = function(){ resolve(); };
-        req.onerror = function(){ resolve(); };
-        req.onblocked = function(){ resolve(); };
+        req.onsuccess = function(){ resolve(true); };
+        req.onerror = function(){ resolve(false); };
+        req.onblocked = function(){ resolve(false); };
       });
     }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   }
-  return Promise.all(pending.concat([idbDone])).then(function(){ return true; });
+  return Promise.all(pending.concat([idbDone])).then(function(results){ return results.every(function(x){ return x !== false; }); });
 }
 
 /* 估算 IDB 用量（字节）。无 navigator.storage.estimate 时返回 null，Node 下不报错。 */

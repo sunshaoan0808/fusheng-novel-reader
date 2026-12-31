@@ -102,7 +102,11 @@ async function main(){
   const fake = makeFakeIDB();
   const {ls, E} = loadModule({indexedDB: fake});
   t("有IDB时SUPPORTED为true", E("RP_STORE.SUPPORTED()") === true);
+  E('RP_STORE.cacheSet("nd_chat_a", "old")');
+  ls.setItem("nd_chat_a", "old");
   await E('RP_STORE.setItemAsync("nd_chat_a","hello")');
+  t("P1-11 同步缓存读到恢复新值", E('RP_STORE.getSyncStrict("nd_chat_a")') === "hello");
+  t("P1-11 LS旧副本不压过新值", ls.getItem("nd_chat_a") !== "old");
   t("set写入IDB", fake._map.get("nd_chat_a") === "hello");
   t("set留索引标记", ls._store["nd_idbidx_nd_chat_a"] === "1");
   t("get从IDB读", await E('RP_STORE.getItemAsync("nd_chat_a")') === "hello");
