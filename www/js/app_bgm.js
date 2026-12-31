@@ -194,6 +194,59 @@
     try{ renderAutoState(); }catch(e){}
     try{ syncMiniBar(); }catch(e){}
   }
+  /* ---------- CC0 兜底曲库：过滤无效条目、选曲与可播性检查 ---------- */
+  function validFallbackTrack(track){
+    if(!track || typeof track !== "object" || Array.isArray(track)) return false;
+    if(!track.id || !track.title) return false;
+    return /^https?:\/\//i.test(String(track.url || ""));
+  }
+  function ensureCc0Track(track){
+    if(!validFallbackTrack(track)) return null;
+    if(track.license === "CC0") return track;
+    try{ return Object.assign({}, track, {license: "CC0"}); }catch(e){ return null; }
+  }
+  function isCc0Track(track){
+    return !!(track && typeof track === "object" && track.license === "CC0");
+  }
+  async function loadFallbackList(B){
+    if(!B || typeof B.fetchFallback !== "function") return [];
+    try{
+      var res = await B.fetchFallback();
+      var list = Array.isArray(res) ? res : (res && Array.isArray(res.items) ? res.items : []);
+      var out = [];
+      for(var i = 0; i < list.length; i++){
+        var tr = ensureCc0Track(list[i]);
+        if(tr) out.push(tr);
+      }
+      return out;
+    }catch(e){ return []; }
+  }
+  async function pickFallbackTrack(B, mood){
+    if(!B) return null;
+    var list = await loadFallbackList(B);
+    if(typeof B.fallbackForMood === "function"){
+      var opts = list.length ? {tracks: list} : undefined;
+      var picked = null;
+      try{ picked = await B.fallbackForMood(mood, opts); }catch(e){ picked = null; }
+      var tr = ensureCc0Track(picked);
+      if(tr) return tr;
+    }
+    for(var i = 0; i < list.length; i++){
+      var item = ensureCc0Track(list[i]);
+      if(item) return item;
+    }
+    return null;
+  }
+  async function isCurrentPlayable(B, track){
+    if(!track || typeof track !== "object") return false;
+    if(validFallbackTrack(track)) return true;
+    if(!B || typeof B.song !== "function") return true;
+    try{
+      var info = await B.song(track.id);
+      if(!info || info.playable === false) return false;
+      return info.playable === true || /^https?:\/\//i.test(String(info.url || ""));
+    }catch(e){ return true; }
+  }
   async function handleBgmChoice(detail){
     var title = detail && detail.title != null ? String(detail.title).trim() : "";
     var artist = detail && detail.artist != null ? String(detail.artist).trim() : "";
@@ -219,11 +272,16 @@
         }catch(e){ return false; }
       };
     }
-    /* 模型漏隐藏块时的氛围兜底：只在当前没有任何曲目时启用，不反复替换现有歌曲。 */
+    var curUnplayable = false;
+    /* 模型漏隐藏块时的氛围兜底：当前可播曲目不因兜底被替换；当前曲目不可播才允许切换。 */
     if(isFallback){
       try{
         var cur0 = (typeof B.currentTrack === "function") ? B.currentTrack(B.loadState()) : null;
-        if(cur0 && cur0.title) return;
+        if(cur0 && cur0.title){
+          var curOk0 = await isCurrentPlayable(B, cur0);
+          if(curOk0) return;
+          curUnplayable = true;
+        }
       }catch(e){ return; }
     }
     var res = null;
@@ -240,11 +298,37 @@
     }catch(e){
       res = {error: "search-failed", message: _err(e)};
     }
+    var usedFallback = false;
+    if(!res || !res.track){
+      /* 搜索/探测无结果：当前已有可播曲目则保留，不拿兜底抢走；无曲目或当前不可播才尝试 CC0。 */
+      var prevNow = null;
+      try{ prevNow = (typeof B.currentTrack === "function") ? B.currentTrack(B.loadState()) : null; }catch(e){ prevNow = null; }
+      if(prevNow && prevNow.title){
+        var prevNowOk = await isCurrentPlayable(B, prevNow);
+        if(prevNowOk){
+          if(!isFallback){
+            var miss = "未找到角色选曲：" + title;
+            ui.autoMsg = miss;
+            setNotice(miss);
+            try{ if(ui.open) renderAutoState(); }catch(e){}
+            try{ syncMiniBar(); }catch(e){}
+          }
+          return;
+        }
+        curUnplayable = true;
+      }
+      var fbMood = isFallback ? fallbackText : (title + (artist ? " " + artist : ""));
+      var fbt = await pickFallbackTrack(B, fbMood);
+      if(fbt){
+        res = {track: fbt};
+        usedFallback = true;
+      }
+    }
     if(!res || !res.track){
       if(isFallback) return;
-      var miss = "未找到角色选曲：" + title;
-      ui.autoMsg = miss;
-      setNotice(miss);
+      var miss2 = "未找到角色选曲：" + title;
+      ui.autoMsg = miss2;
+      setNotice(miss2);
       try{ if(ui.open) renderAutoState(); }catch(e){}
       try{ syncMiniBar(); }catch(e){}
       return;
@@ -258,6 +342,12 @@
     var track = res.track;
     var now = Date.now();
     var prev = B.currentTrack(B.loadState());
+    if(usedFallback && prev && prev.title){
+      var prevStillOk = await isCurrentPlayable(B, prev);
+      if(prevStillOk) return;
+      curUnplayable = true;
+    }
+    if(curUnplayable) prev = null;
     var lastAt = readLastSwitchAt();
     var Ok = true;
     try{
@@ -285,7 +375,7 @@
       try{ syncMediaSessionNow(false, playRes); }catch(e){}
       setAutoPending(track);
       ui.autoMsg = "";
-      setNotice("▶ 角色选曲：" + (track.title || title) + "（点迷你条播放）");
+      setNotice("▶ 角色选曲：" + (track.title || title) + (usedFallback ? "（CC0 兜底）" : "") + "（点迷你条播放）");
       try{ if(ui.open) renderNow(); }catch(e){}
       syncMiniBar();
       return;
@@ -301,7 +391,7 @@
     setAutoPending(null);
     ui.autoMsg = "";
     markLastSwitch(track, now);
-    setNotice("角色选曲：" + (track.title || title));
+    setNotice(usedFallback ? ("CC0 兜底：" + (track.title || title)) : ("角色选曲：" + (track.title || title)));
     try{ if(ui.open){ renderNow(); renderQueue(); } }catch(e){}
     syncMiniBar();
   }
@@ -517,6 +607,7 @@
         var bits = [];
         if(tr.artist) bits.push(tr.artist);
         if(tr.album) bits.push(tr.album);
+        if(isCc0Track(tr)) bits.push("CC0 兜底");
         artistEl.textContent = bits.join(" · ");
       } else {
         artistEl.textContent = st.queue.length ? "已恢复队列，点播放继续" : "搜索歌曲或粘贴歌单开始";
@@ -589,6 +680,7 @@
     }
     st.queue.forEach(function(tr, i){
       var sub = tr.artist || "";
+      if(isCc0Track(tr)) sub = sub ? (sub + " · CC0 兜底") : "CC0 兜底";
       var parts = rowShell(tr.cover, tr.title, sub);
       if(i === st.index) parts.row.classList.add("on");
       parts.acts.appendChild(_btn("播放", "play-q", {"data-idx": i}));
@@ -613,7 +705,9 @@
         rp.acts.appendChild(_btn("打开歌单", "open-search-pl", {"data-idx": i}));
         box.appendChild(rp.row);
       } else {
-        var r = rowShell(item.cover, item.title, item.artist || "");
+        var songSub = item.artist || "";
+        if(isCc0Track(item)) songSub = songSub ? (songSub + " · CC0 兜底") : "CC0 兜底";
+        var r = rowShell(item.cover, item.title, songSub);
         r.acts.appendChild(_btn("播放", "play-search", {"data-idx": i}));
         r.acts.appendChild(_btn("加入队列", "queue-search", {"data-idx": i}));
         box.appendChild(r.row);
@@ -771,6 +865,16 @@
     try{
       var res = await RP_BGM.search(q, ui.searchType, {limit: 30});
       var list = Array.isArray(res) ? res : (res && Array.isArray(res.items) ? res.items : []);
+      if(!list.length && ui.searchType === "song"){
+        var fbList = await loadFallbackList(B);
+        if(fbList.length){
+          ui.searchResults = fbList;
+          ui.searchDone = true;
+          ui.searchMsg = "未找到网易云结果，已显示 CC0 兜底曲目";
+          renderSearch();
+          return;
+        }
+      }
       ui.searchResults = list;
       ui.searchDone = true;
       ui.searchMsg = list.length ? "" : "没有找到结果";
@@ -778,6 +882,16 @@
     }catch(e){
       ui.searchDone = true;
       ui.searchResults = [];
+      if(ui.searchType === "song"){
+        var fbOnErr = await loadFallbackList(B);
+        if(fbOnErr.length){
+          ui.searchResults = fbOnErr;
+          ui.searchMsg = "搜索失败，已显示 CC0 兜底曲目";
+          renderSearch();
+          setErr("搜索失败，已切换 CC0 兜底");
+          return;
+        }
+      }
       ui.searchMsg = "搜索失败";
       renderSearch();
       setErr("搜索失败：" + _err(e));
@@ -1103,6 +1217,30 @@
     syncMiniBar();
     setNotice("已加入 " + tracks.length + " 首到队列");
   }
+  async function playManualFallback(B, track){
+    if(!B || !track) return false;
+    var mood = track.mood || track.title || track.artist || "";
+    var fbTrack = await pickFallbackTrack(B, mood);
+    if(!fbTrack || fbTrack.id === track.id) return false;
+    var fbState = B.addTrack(B.loadState(), fbTrack);
+    B.saveState(fbState);
+    var fbIdx = -1;
+    for(var i = 0; i < fbState.queue.length; i++){
+      if(fbState.queue[i].id === fbTrack.id){ fbIdx = i; break; }
+    }
+    if(fbIdx < 0) return false;
+    renderQueue();
+    setErr("");
+    var fbRes = await runPlayer(function(){ return RP_BGM.playAt(fbIdx); });
+    if(fbRes && !fbRes.error){
+      ui.autoMsg = "";
+      setNotice("原曲不可播，已切换 CC0 兜底：" + (fbTrack.title || "未命名"));
+      try{ renderNow(); }catch(e){}
+      syncMiniBar();
+      return true;
+    }
+    return false;
+  }
   async function playSingle(track){
     var B = getBgm();
     if(!B || !track) return;
@@ -1121,18 +1259,22 @@
     try{ info = await RP_BGM.song(track.id); }catch(e){ info = null; }
     if(!info || info.playable !== false) return;
     var A = getAuto();
-    if(!A || typeof A.resolveSelection !== "function") return;
-    var probeFn = null;
-    if(typeof B.song === "function"){
-      probeFn = async function(tr){
-        try{ var sres = await B.song(tr && tr.id); return !!(sres && sres.playable); }
-        catch(e){ return false; }
-      };
-    }
     var alt = null;
-    try{ alt = await A.resolveSelection({title: track.title, artist: track.artist}, {probeFn: probeFn}); }
-    catch(e){ alt = null; }
-    if(!alt || !alt.track || alt.track.id === track.id) return;
+    if(A && typeof A.resolveSelection === "function"){
+      var probeFn = null;
+      if(typeof B.song === "function"){
+        probeFn = async function(tr){
+          try{ var sres = await B.song(tr && tr.id); return !!(sres && sres.playable); }
+          catch(e){ return false; }
+        };
+      }
+      try{ alt = await A.resolveSelection({title: track.title, artist: track.artist}, {probeFn: probeFn}); }
+      catch(e){ alt = null; }
+    }
+    if(!alt || !alt.track || alt.track.id === track.id){
+      await playManualFallback(B, track);
+      return;
+    }
     var altTrack = alt.track;
     var st2 = B.addTrack(B.loadState(), altTrack);
     B.saveState(st2);
@@ -1149,7 +1291,9 @@
       setNotice("原曲不可播，已切换可播版本：" + (altTrack.title || "未命名"));
       try{ renderNow(); }catch(e){}
       syncMiniBar();
+      return;
     }
+    await playManualFallback(B, track);
   }
 
   function onPanelClick(ev){
