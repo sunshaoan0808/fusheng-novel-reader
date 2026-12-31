@@ -1653,6 +1653,13 @@ function estTokens(s){
  * 老字段映射: title->name, trigger_keywords/keys->key, rules->content。
  * 缺字段给 Janitor 默认值 (见规格 1.1 PLe)。priority 由列表位置派生 (priority=index+1)。
  * 老式 priority(越大越先, 数字) 记在 _legacyPriority, 由 normalizeAll 做一次性语义迁移。 */
+function loreAnchor(e){
+  if(e.stPosition === 4 || e.stPosition === '4') return 'depth:' + (e.depth ?? 4);
+  if(e.stPosition === 2 || e.stPosition === 'before_an') return 'authorBefore';
+  if(e.stPosition === 3 || e.stPosition === 'after_an') return 'authorAfter';
+  if(e.placement === 'personality' && e.placementPosition === 'before') return 'coreBefore';
+  return PLACEMENT_ANCHOR[e.placement];
+}
 function normalize(e, index){
   e = e || {};
   var isLegacyShape = (e.title != null || e.trigger_keywords != null || e.rules != null) &&
@@ -2213,7 +2220,7 @@ function build(entries, textOrMessages, budgetTokens, msgCount, estFn, opts){
       return;
     }
     used += tok;
-    var anchor = PLACEMENT_ANCHOR[e.placement];
+    var anchor = loreAnchor(e);
     if(anchor){
       var cur = placed[anchor] || "";
       placed[anchor] = e.placementPosition === "before"
@@ -2336,7 +2343,7 @@ function dryRun(entries, textOrMessages, opts){
       return;
     }
     used += tk; slotCount++;
-    var anchor = PLACEMENT_ANCHOR[e.placement];
+    var anchor = loreAnchor(e);
     if(anchor){
       var cur = placed[anchor] || "";
       placed[anchor] = e.placementPosition === "before"
@@ -4811,9 +4818,22 @@ function buildMessages(card, ctx, budget){
   if(__outlineText) add("outline", __outlineText);
   add("persona", ctx.persona ? "【玩家人设】\n" + ctx.persona : "");
   /* P0 卡兼容: 卡片 system_prompt / creator_notes 进 system (以前被静默丢弃) */
+  var corePrefix = lorePlacedText(loreRes, 'coreBefore').trim();
+  if(corePrefix) corePrefix += '\n';
+  function withDepthLore(history){
+    var out = history.slice();
+    Object.keys(loreRes.placed || {}).filter(k=>k.startsWith('depth:'))
+      .sort((a,b)=>Number(a.slice(6))-Number(b.slice(6))).forEach(k=>{
+        out.splice(Math.max(0, history.length - Number(k.slice(6))), 0,
+          {role:'system', content:loreRes.placed[k]});
+      });
+    return out;
+  }
   var sysPromptSeg = "";
   if(card.systemPrompt) sysPromptSeg += String(card.systemPrompt).trim();
+  sysPromptSeg += lorePlacedText(loreRes,'authorBefore');
   if(card.creatorNotes) sysPromptSeg += (sysPromptSeg ? "\n" : "") + "【作者注】\n" + String(card.creatorNotes).trim();
+  sysPromptSeg += lorePlacedText(loreRes,'authorAfter');
   /* 2026-10-07: 管线反 OOC 纠错 (probe→judge→correction), 高优先级注入。
    * card.oocCorrections 由 findCard 从 run.corrections 按人物名过滤挂载。 */
   var oocSeg = "";
@@ -4834,7 +4854,7 @@ function buildMessages(card, ctx, budget){
   /* S-5 按卡文风档 */
   add("flair", flairInstr(card.flair));
   add("narrator", NARRATOR_INSTR);
-  add("core", "【核心人设】\n" + renderFields(card, LAYERS.identity.concat(LAYERS.core), __keStage, __keCut)
+  add("core", corePrefix + "【核心人设】\n" + renderFields(card, LAYERS.identity.concat(LAYERS.core), __keStage, __keCut)
     + lorePlacedText(loreRes, "core"));
   /* P0-1: memory 段走三池预算 (RP_MEM.renderBudgeted); 退化路径用 ctx.memory 纯文本 */
   var memBudget = (budget && budget.memBudget) || 1000;
@@ -5013,7 +5033,7 @@ function buildMessages(card, ctx, budget){
        * 拆出去的【外貌与举止】折进 charDesc —— 每个 ST 预设都有 charDescription,
        * 不折的话 ST 模式下外在字段会被静默丢弃。放在核心人设之后、记忆之前。 */
       charDesc: ["你是" + name + "，《" + (ctx.novel || "") + "》中的人物。",
-        "【核心人设】\n" + renderFields(card, LAYERS.identity.concat(LAYERS.core), __keStage, __keCut) + lorePlacedText(loreRes, "core"),
+        corePrefix + "【核心人设】\n" + renderFields(card, LAYERS.identity.concat(LAYERS.core), __keStage, __keCut) + lorePlacedText(loreRes, "core"),
         renderFields(card, LAYERS.timeline, __keStage, __keCut) ? "【生平】\n" + renderFields(card, LAYERS.timeline, __keStage, __keCut) : "",
         __appearText ? "【外貌与举止】\n" + __appearText : "",
         (!__bpOff("memory") && memSeg) ? "【长期记忆】\n" + memSeg + "\n" + MEM_CONSTRAINT : "",
@@ -5401,7 +5421,7 @@ function buildMessages(card, ctx, budget){
         sourcePath: "history#" + k.index, tokens: k.tokens,
         text: (src[k.index] && src[k.index].content) || "", included: true});
     });
-    parts.history = hist;
+    parts.history = withDepthLore(hist);
     messages = RP_PRESET.assemble({prompts: pList}, parts);
     if(ctx.concise){ /* 简洁指令并入首条 system */
       for(var ci = 0; ci < messages.length; ci++)
@@ -5453,7 +5473,7 @@ function buildMessages(card, ctx, budget){
   sysText = subMacros(sysText, name, ctx.personaName);
   if(ctx.concise) sysText += "\n\n" + CONCISE_INSTR; /* #15 简洁回复指令 */
   messages = [{role: "system", content: sysText}];
-  for(var k = 0; k < hist.length; k++) messages.push(hist[k]);
+  messages = messages.concat(withDepthLore(hist));
   hKeep.forEach(function(hk, hki){
     segments.push({role: hk.role, kind: "history", sourcePath: "history#" + hk.index,
       tokens: hk.tokens, text: (src[hk.index] && src[hk.index].content) || "",

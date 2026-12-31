@@ -70,6 +70,16 @@ test('7 embedded book survives card round trip',()=>{
   assert.equal(data.character_book.entries[0].id,0);
   assert.deepEqual(back.bookMeta,card.bookMeta);
 });
+test('8 ST placement around core, author and history',()=>{
+  const c = editor(); c.load('prompt');
+  const worldbook = c.RP_LOREBOOK.importST({entries:['before_char','before_an','after_an',4].map((position,i)=>({constant:true,content:'SLOT'+i,position,depth:1}))});
+  const {messages} = c.run('RP_PROMPT').buildMessages({name:'甲',fields:{core_identity:'CORE'},creatorNotes:'AUTHOR'},
+    {worldbook,history:[{role:'user',content:'FIRST'},{role:'assistant',content:'LAST'}]}, {maxContext:8192,response:512});
+  const text = messages.map(m=>m.content).join('\n');
+  assert.match(text,/SLOT0[^]*【核心人设】/);
+  assert.match(text,/SLOT1[^]*AUTHOR[^]*SLOT2/);
+  assert.match(text,/FIRST[^]*SLOT3[^]*LAST/);
+});
 test('3 failed import commit stops achievement and gap fill',async()=>{
   const c = env(); let advanced = 0;
   c.RP_CARDIMPORT = {fromFile:()=>({name:'甲',fields:{}}),missingGapfillKeys:()=>['a','b']};

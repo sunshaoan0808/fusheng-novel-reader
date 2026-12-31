@@ -55,6 +55,13 @@ function estTokens(s){
  * 老字段映射: title->name, trigger_keywords/keys->key, rules->content。
  * 缺字段给 Janitor 默认值 (见规格 1.1 PLe)。priority 由列表位置派生 (priority=index+1)。
  * 老式 priority(越大越先, 数字) 记在 _legacyPriority, 由 normalizeAll 做一次性语义迁移。 */
+function loreAnchor(e){
+  if(e.stPosition === 4 || e.stPosition === '4') return 'depth:' + (e.depth ?? 4);
+  if(e.stPosition === 2 || e.stPosition === 'before_an') return 'authorBefore';
+  if(e.stPosition === 3 || e.stPosition === 'after_an') return 'authorAfter';
+  if(e.placement === 'personality' && e.placementPosition === 'before') return 'coreBefore';
+  return PLACEMENT_ANCHOR[e.placement];
+}
 function normalize(e, index){
   e = e || {};
   var isLegacyShape = (e.title != null || e.trigger_keywords != null || e.rules != null) &&
@@ -615,7 +622,7 @@ function build(entries, textOrMessages, budgetTokens, msgCount, estFn, opts){
       return;
     }
     used += tok;
-    var anchor = PLACEMENT_ANCHOR[e.placement];
+    var anchor = loreAnchor(e);
     if(anchor){
       var cur = placed[anchor] || "";
       placed[anchor] = e.placementPosition === "before"
@@ -738,7 +745,7 @@ function dryRun(entries, textOrMessages, opts){
       return;
     }
     used += tk; slotCount++;
-    var anchor = PLACEMENT_ANCHOR[e.placement];
+    var anchor = loreAnchor(e);
     if(anchor){
       var cur = placed[anchor] || "";
       placed[anchor] = e.placementPosition === "before"
