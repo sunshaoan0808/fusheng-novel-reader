@@ -12,7 +12,9 @@ assert.equal(sources.length, 137);
 assert.equal(new Set(sources).size, sources.length);
 const physical = html.replace(/<!--[\s\S]*?-->/g, '');
 const scripts = [...physical.matchAll(/<script\b[^>]*\bsrc="([^"]+)"/g)].map(m => m[1]);
-assert.equal(scripts.length, 80, '137 requests replaced with one, not hidden executable tags');
+/* 2026-12-31 新增 +rp/smallphone.js +js/app_smallphone.js（小手机语音/转账/心声彩蛋纯模块 + overlay 原型）后，
+ * index.html 物理静态脚本数按真实值从 80 同步为 82（startup manifest 137 源不变）。 */
+assert.equal(scripts.length, 82, '137 requests replaced with one, not hidden executable tags');
 assert.equal(scripts.filter(f => f === 'startup.js').length, 1);
 assert.ok(scripts.indexOf('icons.js') < scripts.indexOf('startup.js'));
 assert.ok(scripts.indexOf('startup.js') < scripts.indexOf('js/app_core.js'));

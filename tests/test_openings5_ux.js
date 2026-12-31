@@ -243,7 +243,8 @@ const regression = [
   ["test_openings5.js", /openings5:\s*61 pass, 0 fail/],
   ["test_openings5_wire.js", /openings5_wire:\s*43 pass, 0 fail/],
   ["test_card_openings.js", /38 pass, 0 fail/],
-  ["test_app_split.js", /app_split:\s*46 pass, 0 fail/]
+  /* 2026-12-31 新增 js/app_smallphone.js（app 分段 36）后 app_split 多一条分段可编译检查：46 -> 47 pass。 */
+  ["test_app_split.js", /app_split:\s*47 pass, 0 fail/]
 ];
 for (const [file, re] of regression) {
   const r = runTest(file);

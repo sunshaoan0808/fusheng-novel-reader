@@ -285,7 +285,8 @@ const testsToRun = [
   ["test_cardlanding.js", /28 pass, 0 fail/],
   ["test_discover.js", /22 pass, 0 fail/],
   ["test_pipeline_link.js", /18 passed, 0 failed/],
-  ["test_app_split.js", /46 pass, 0 fail/],
+  /* 2026-12-31 新增 js/app_smallphone.js（app 分段 36）后 app_split 多一条分段可编译检查：46 -> 47 pass。 */
+  ["test_app_split.js", /47 pass, 0 fail/],
   ["test_p1_media.js", /22 pass, 0 fail/],
   ["test_pf6_lazy_groups.js", /96 pass, 0 fail/],
   ["test_globals_export.js", /7 pass, 0 fail/],
