@@ -17,6 +17,10 @@
 
   var storageOverride = null;
   var fetchOverride = null;
+  var navigatorOverride = null;
+  var hasNavigatorOverride = false;
+  var mediaSessionOverride = null;
+  var hasMediaSessionOverride = false;
 
   function _str(v){ return v == null ? "" : String(v); }
   function _trim(v){ return _str(v).trim(); }
@@ -29,6 +33,15 @@
   function _fetchFn(){
     if(typeof fetchOverride === "function") return fetchOverride;
     try{ return (root && typeof root.fetch === "function") ? root.fetch.bind(root) : null; }catch(e){ return null; }
+  }
+  function _navigator(){
+    if(hasNavigatorOverride) return navigatorOverride || null;
+    try{ return (root && root.navigator) || null; }catch(e){ return null; }
+  }
+  function _mediaSession(){
+    if(hasMediaSessionOverride) return mediaSessionOverride || null;
+    var nav = _navigator();
+    try{ return (nav && nav.mediaSession) || null; }catch(e){ return null; }
   }
   function _sanitize(msg, token){
     var s = _str(msg || "");
@@ -274,6 +287,97 @@
     if(st.index < 0 || st.index >= st.queue.length) return null;
     var t = st.queue[st.index];
     return {id: t.id, title: t.title, artist: t.artist, album: t.album, cover: t.cover, duration: t.duration};
+  }
+
+  /* ================= MediaSession 适配（纯函数 / 无环境静默 no-op） ================= */
+  var MEDIA_ACTIONS = ["play", "pause", "nexttrack", "previoustrack"];
+  function _safeMediaArtworkUrl(url){
+    var s = _trim(url);
+    if(!s) return "";
+    if(/^https?:\/\//i.test(s) || /^data:image\//i.test(s) || s.charAt(0) === "/") return s;
+    return "";
+  }
+  function buildMediaMetadata(track){
+    if(!track || typeof track !== "object" || Array.isArray(track)) return null;
+    var tr = normalizeTrack(track);
+    if(!tr){
+      /* 轻量曲目对象（无 id）也可生成元数据，不编造任何缺失字段。 */
+      var rawArtist = track.artist != null ? track.artist : (track.artists != null ? track.artists : "");
+      var artist = Array.isArray(rawArtist)
+        ? rawArtist.map(function(x){ return _trim(x); }).filter(Boolean).join(" / ")
+        : _trim(rawArtist);
+      var rawTitle = track.title != null ? track.title : (track.name != null ? track.name : "");
+      var rawCover = track.cover != null ? track.cover : (track.coverUrl != null ? track.coverUrl : "");
+      tr = {title: _trim(rawTitle), artist: artist, cover: _trim(rawCover)};
+    }
+    var out = {title: tr.title || "", artist: tr.artist || ""};
+    var cover = _safeMediaArtworkUrl(tr.cover);
+    if(cover) out.artwork = [{src: cover}];
+    return out;
+  }
+  function setMediaSessionMetadata(track){
+    var ms = _mediaSession();
+    if(!ms) return false;
+    var data = buildMediaMetadata(track);
+    var meta = null;
+    if(data){
+      meta = data;
+      var MM = root && root.MediaMetadata;
+      if(typeof MM === "function"){
+        try{ meta = new MM(data); }catch(e){ meta = data; }
+      }
+    }
+    try{ ms.metadata = meta; return true; }catch(e){ return false; }
+  }
+  function setMediaSessionPlaybackState(state){
+    var ms = _mediaSession();
+    if(!ms) return false;
+    var s = _trim(state).toLowerCase();
+    if(s !== "playing" && s !== "paused" && s !== "none") s = "none";
+    try{ ms.playbackState = s; return true; }catch(e){ return false; }
+  }
+  function bindMediaSessionActions(handlers){
+    var ms = _mediaSession();
+    if(!ms || typeof ms.setActionHandler !== "function") return false;
+    var source = (handlers && typeof handlers === "object" && !Array.isArray(handlers)) ? handlers : null;
+    var defaults = {
+      play: function(){ return resume(); },
+      pause: function(){ return pause(); },
+      nexttrack: function(){ return next(); },
+      previoustrack: function(){ return prev(); }
+    };
+    var bound = 0;
+    for(var i = 0; i < MEDIA_ACTIONS.length; i++){
+      var action = MEDIA_ACTIONS[i];
+      var fn = null;
+      if(source){
+        if(typeof source[action] === "function") fn = source[action];
+      } else if(typeof defaults[action] === "function"){
+        fn = defaults[action];
+      }
+      if(typeof fn !== "function") continue;
+      var wrapped = (function(handler){
+        return function(){
+          try{
+            var r = handler.apply(null, arguments);
+            if(r && typeof r.catch === "function") r.catch(function(){});
+            return r;
+          }catch(e){ return undefined; }
+        };
+      })(fn);
+      try{
+        ms.setActionHandler(action, wrapped);
+        bound++;
+      }catch(e){ /* 个别 action 不支持时跳过 */ }
+    }
+    return bound > 0;
+  }
+  function syncMediaSession(track, state){
+    var ms = _mediaSession();
+    if(!ms) return false;
+    if(track !== undefined) setMediaSessionMetadata(track);
+    if(state !== undefined) setMediaSessionPlaybackState(state);
+    return true;
   }
 
   function _rand(opts){
@@ -709,6 +813,7 @@
     }
     player.index = idx;
     player.currentTime = 0;
+    try{ syncMediaSession(st.queue[idx]); }catch(e){}
     try{ audio.src = url; }catch(e){ try{ if(typeof audio.setAttribute === "function") audio.setAttribute("src", url); }catch(_){} }
     try{ audio.volume = st.volume; }catch(e){}
     var p;
@@ -722,6 +827,7 @@
       if(!_validIndex(ns, idx)) ns = normalizeState(st);
       ns.index = idx;
       saveState(ns);
+      try{ setMediaSessionPlaybackState("playing"); }catch(e){}
       emit();
       return {ok: true, index: idx, track: st.queue[idx], playing: true, needsGesture: false};
     }, function(err){
@@ -734,6 +840,7 @@
           if(_validIndex(ns, idx)) ns.index = idx;
           saveState(ns);
         }
+        try{ setMediaSessionPlaybackState("paused"); }catch(e){}
         emit();
         return {ok: true, index: idx, track: st.queue[idx], playing: false, needsGesture: true};
       }
@@ -921,6 +1028,7 @@
     var a = _audioRef();
     if(a){ try{ if(typeof a.pause === "function") a.pause(); }catch(e){} }
     player.playing = false;
+    try{ setMediaSessionPlaybackState("paused"); }catch(e){}
     emit();
     return getPlaybackInfo();
   }
@@ -936,6 +1044,7 @@
     player.retryCount = 0;
     player.failStreak = 0;
     player.errorBusy = null;
+    try{ setMediaSessionPlaybackState("none"); }catch(e){}
     emit();
     return getPlaybackInfo();
   }
@@ -966,12 +1075,14 @@
       await Promise.resolve(p);
       player.playing = true;
       player.needsGesture = false;
+      try{ syncMediaSession(st.queue[idx], "playing"); }catch(e){}
       emit();
       return {ok: true, index: idx, track: st.queue[idx], playing: true, needsGesture: false};
     }catch(e){
       if(_isNotAllowed(e)){
         player.playing = false;
         player.needsGesture = true;
+        try{ setMediaSessionPlaybackState("paused"); }catch(e){}
         emit();
         return {ok: true, index: idx, track: st.queue[idx], playing: false, needsGesture: true};
       }
@@ -1041,7 +1152,16 @@
     MODES: MODES.slice(),
     _setStorage: function(ls){ storageOverride = ls || null; },
     _setFetch: function(fn){ fetchOverride = (typeof fn === "function") ? fn : null; },
-    _resetEnv: function(){ storageOverride = null; fetchOverride = null; },
+    _setNavigator: function(nav){ hasNavigatorOverride = true; navigatorOverride = nav || null; },
+    _setMediaSession: function(ms){ hasMediaSessionOverride = true; mediaSessionOverride = ms || null; },
+    _resetEnv: function(){
+      storageOverride = null;
+      fetchOverride = null;
+      navigatorOverride = null;
+      hasNavigatorOverride = false;
+      mediaSessionOverride = null;
+      hasMediaSessionOverride = false;
+    },
     loadCfg: loadCfg,
     saveCfg: saveCfg,
     emptyState: emptyState,
@@ -1063,6 +1183,11 @@
     nextIndex: nextIndex,
     prevIndex: prevIndex,
     currentTrack: currentTrack,
+    buildMediaMetadata: buildMediaMetadata,
+    setMediaSessionMetadata: setMediaSessionMetadata,
+    setMediaSessionPlaybackState: setMediaSessionPlaybackState,
+    bindMediaSessionActions: bindMediaSessionActions,
+    syncMediaSession: syncMediaSession,
     api: api,
     search: search,
     discover: discover,
