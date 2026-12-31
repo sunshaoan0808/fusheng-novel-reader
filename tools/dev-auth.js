@@ -72,12 +72,50 @@ function check(req) {
 }
 
 function clientIp(req) {
-  const xff = headerValue(getHeader(req, 'x-forwarded-for')).split(',')[0].trim();
-  if (xff) return xff;
   const sock = req && (req.socket || req.connection);
-  if (sock && sock.remoteAddress) return String(sock.remoteAddress);
-  if (req && req.ip) return String(req.ip);
-  return 'unknown';
+  const sockAddr = sock && sock.remoteAddress ? String(sock.remoteAddress) : '';
+  if (!sockAddr) {
+    if (req && req.ip) return String(req.ip);
+    return 'unknown';
+  }
+  if (trustProxyEnabled() && isLoopbackOrPrivate(sockAddr)) {
+    const xff = headerValue(getHeader(req, 'x-forwarded-for')).split(',')[0].trim();
+    if (xff) return xff;
+  }
+  return sockAddr;
+}
+
+/* Only trust X-Forwarded-For when the TCP peer is a local/private reverse proxy
+ * (nginx/openresty on the same host or private network). TRUST_PROXY=0 forces
+ * the socket address to be used even for loopback/private peers. */
+function trustProxyEnabled() {
+  const v = (process.env.TRUST_PROXY || '').trim().toLowerCase();
+  return !(v === '0' || v === 'false' || v === 'no' || v === 'off');
+}
+
+function isLoopbackOrPrivate(addr) {
+  let s = String(addr || '').trim().toLowerCase();
+  const zone = s.indexOf('%');
+  if (zone >= 0) s = s.slice(0, zone);
+  if (s.charAt(0) === '[' && s.charAt(s.length - 1) === ']') s = s.slice(1, -1);
+  if (s.indexOf('::ffff:') === 0) {
+    const v4 = s.slice(7);
+    if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(v4)) s = v4;
+  }
+  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(s);
+  if (m) {
+    const a = Number(m[1]), b = Number(m[2]), c = Number(m[3]), d = Number(m[4]);
+    if (a > 255 || b > 255 || c > 255 || d > 255) return false;
+    if (a === 127 || a === 10) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 169 && b === 254) return true;
+    return false;
+  }
+  if (s === '::1') return true;
+  if (s.indexOf('fc') === 0 || s.indexOf('fd') === 0) return true;
+  if (/^fe[89ab]/.test(s)) return true;
+  return false;
 }
 
 /* One limiter instance per proxy. allow(req) returns {ok:true} or
