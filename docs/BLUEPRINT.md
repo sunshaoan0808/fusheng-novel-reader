@@ -1,8 +1,8 @@
 # 浮生蓝图（产品能力总览与路线图）
 
-- 基线：`7a7a0c7`（`main`，合并 `feat/st-regex-compat`；最新分支包 v950097-beta）
-- 最后更新：2026-12-20（分支合入主线后，第四轮路线图刷新）
-- 验收基线：`npm test` 605/605 个测试文件通过
+- 基线：`a8e0ee0`（`feat/st-regex-compat`，已部署 dev server；`main` 基线仍为 `7a7a0c7`，待合入）
+- 最后更新：2026-12-31
+- 验收基线：`npm test` 628/628 个测试文件通过
 - 说明：功能状态按代码/测试现状记录；路线图为下一阶段优先级，不是承诺排期
 
 ## 一、产品定位
@@ -33,16 +33,16 @@
 - `RP_CALENDAR` 轴日历：自定义历法、日期锚、节日/生日、未来 7 天
 - `RP_LINES` 线：起线→延展→成形→收束→淡出、pin/stall、**历史版本/回退**
 - `RP_SPACE` 间：只读局外讨论/查询；**语义路由（draft_card/query/answer）、候选卡草稿 JSON 解析/整稿校验/应用到新卡草稿已做**，仍不写主线/世界书
-- **走原著线 / 旅人（设计定稿见 `docs/plan-plotline.md`）**：原著因果骨架 + 旅人身份 + 可切换改命分支；旅人身份模板/改写分支待接（见路线图）
+- **走原著线 / 旅人（设计定稿见 `docs/plan-plotline.md`）**：原著因果骨架 + 旅人身份 + 可切换改命分支；旅人身份模板、分支引擎、世界规则/世界 tick、偏离报告已落地
 - `RP_POINTS` 点：8 天三时段日程、天气温度、锁天、三类点、`<point_widget>` 解析/序列化、prompt 摘要（当前天+未来 5 天）、档案页 AI 生成；**手动编辑标题/正文/天气/温度、当前天切换、跨天推进（`editPoint/editDay/advanceDays/setCurrentDay` + UI）已做**
 - `RP_BLOBSTORE` / `RP_IMGSTORE`：索引+快照存储，图片移出 localStorage
-- 未吸收（P0 最后）：点的成人票位与 `RP_ADULT` 真正票序联动（目前仅标记）
+- ✅ **成人票年龄门控与点票位闭环（2026-12-22 已完成）**：未成年/年龄不明强制降级普通票，不静默改年龄
 
 ### 4. 写作规则与自检（借鉴墨提斯之镜 Self-Check）
 - `RP_RULES`：文风/限制/其他、position/depth/role、分组、资料方案、角色绑定、快捷指令 off/once/always、内置 gm-narrative 规则包
 - `RP_SELFCHECK`：默认 off；inline `<rp_check>` 解析剥离；separate 独立调用；上一轮复盘/修复方向勾选
 - 已接：单聊/群聊 inline、穿越/走剧本 inline+separate、小剧场、五幕开场
-- 未吸收：separate 的「强规范」开关
+- ✅ **separate「强规范」开关（2026-12-31 已吸收）**：默认关闭零变化；开启后要求 fail/restricted 项给出可执行修正方向并进入下一轮修复方向
 
 ### 5. GM 调度与叙事协议（借鉴酒馆 GM 参考包）
 - `RP_EVENTS` 事件池：权重抽签/once/冷却/落地四档/余韵结算
@@ -80,6 +80,14 @@
 
 ## 三、路线图（已刷新；P0 安全收口按用户要求放最后，ASR 暂不考虑）
 
+### 已完成（2026-12-31 第五轮：并行派单与部署）
+
+- ✅ **dev 生图代理加固**：`tools/dev-img-proxy.js` 120s 超时、连接重置/超时/上游 502/503 最多一次重试、结构化请求日志（不含 key/body）；`tools/dev-auth.js` 仅回环/私网反代信任 `X-Forwarded-For`，支持 `TRUST_PROXY=0`；`test_dev_img_proxy` 31、`test_dev_proxy_auth` 46
+- ✅ **BGM MediaSession**：`RP_BGM` 与 `app_bgm.js` 增加元数据、播放态同步与 play/pause/nexttrack/previoustrack 媒体键，无 `navigator.mediaSession` 环境静默 no-op；`test_bgm_media_session` 51
+- ✅ **RP_SELFCHECK separate 强规范**：配置 `strong` 默认 false，旧配置零变化；自检请求、复盘请求与注入文本追加强规范要求；写作自检面板加开关；`test_selfcheck_strong` 25
+- ✅ 三项派单在独立 worktree 复核并合入 `feat/st-regex-compat`；合并后全量 `npm test` **628/628**；dev server 已重启并验证公网资产
+- 交接基线：`a8e0ee0`；`main` 尚未合入最新分支，APK 尚未重打
+
 ### 已完成（2026-12-20 第四轮：分支合入主线）
 - ✅ **分支合入主线**：`feat/st-regex-compat` 合入 `origin/main`（merge `7a7a0c7`）；主线持续刷新，新想法仍先在分支试验，稳定后合入
 - ✅ **走原著线连续化**：幕只作章节标签，幕末自动续下一幕，不弹结算/不重置身份与聊天（`v950095-beta`）
@@ -101,6 +109,15 @@
 - ✅ **自有轻量剧场原型**：净室原创 `RP_THEATER_LIGHT` + UI（`c1c2ed9`），受控 JSON/状态机/舞台气泡/选项/粘贴 JSON 试玩
 - ✅ **生图链路 P0 修复**：场景摘录清洗、导入卡外貌锚点、自动配图预算（`458665d`）
 - 合计：`npm test` 523/523
+
+### 下一步 · 2026-12-31 刷新
+
+1. **交付收口（优先）**：`feat/st-regex-compat` 推送/合入 `main` 由用户拍板；按 `device-smoke-checklist.md` 真机验收 12-23～12-31 批次（成人票常驻、18+ 双飞包、阶段门控、连续性与生图降级、BGM MediaSession、自检强规范）
+2. **生图链路剩余 P1/P2**：`chatgpt2api` 512MB 并发压测；真实 dev 页面验证超时/重试/日志与 XFF 限流；P2 角色参考图/头像一致性锁定
+3. **BGM P2 剩余**：CC0 兜底曲库（先定资产来源）；扫码登录/我的歌单/每日推荐真机验证；锁屏后台播放不做
+4. **原著线 P2 剩余**：分支事件重排生成、多结局结算（先设计再派小单）
+5. **低优先积压**：小手机语音/转账/心声气泡；五幕开场世界书来源分层选择
+6. **暂不做**：ASR 语音输入（用户明确搁置）
 
 ### 下一步 · 2026-12-20 第四轮刷新
 

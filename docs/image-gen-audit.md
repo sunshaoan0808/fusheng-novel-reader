@@ -86,9 +86,9 @@ P0（直接影响画面正确性/成本）
 3. 自动配图加预算：每聊生成上限、每日上限、连续失败熔断；默认档建议「关键场景/每 N 轮」，纯手动更保守。
 
 P1（稳定性/隐私）
-4. dev-img-proxy 加 120s 超时 + 1 次重试 + 请求耗时/状态日志；需要时接 grok2api 备用。
-5. chatgpt2api 容器加 healthcheck，512MB 做一次并发压测。
-6. 图片移出 localStorage；`X-Forwarded-For` 限流改为只信任入口覆盖的头或 socket IP。
+4. dev-img-proxy 加 120s 超时 + 1 次重试 + 请求耗时/状态日志；需要时接 grok2api 备用。（2026-12-31 已落地超时/重试/日志脱敏；grok2api 备用未接）
+5. chatgpt2api 容器加 healthcheck，512MB 做一次并发压测。（healthcheck 已加；512MB 并发压测仍待做）
+6. 图片移出 localStorage；`X-Forwarded-For` 限流改为只信任入口覆盖的头或 socket IP。（图片已由 `RP_BLOBSTORE/RP_IMGSTORE` 迁 ref；XFF 信任边界 2026-12-31 已收紧）
 
 P2（观感）
 7. 画风选项 + 角色参考图/头像锁一致性；scene 字段从 `:::newspaper` 状态栏解析（地点/时间/天气）作为兜底。
