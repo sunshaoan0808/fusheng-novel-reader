@@ -958,7 +958,7 @@ function progressionRevision(state){
   ['updatedAt','worldTick','lastTickKey','lastTickReason','backgroundTickKeys'].forEach(function(k){ delete copy[k]; });
   return JSON.stringify(copy);
 }
-function completeNode(state, nodeId, choice, strict){
+function completeNode(state, nodeId, choice, strict, mid){
   if(!state || !nodeId || !nodeById(state.runId, nodeId) || (state.completedNodeIds || []).indexOf(nodeId) >= 0)
     return {ok:false, reason:"not-pending"};
   var original = state, expected = revisions.get(state);
@@ -997,7 +997,7 @@ function completeNode(state, nodeId, choice, strict){
   cids.push(nodeId);
   if(state.waitRounds) delete state.waitRounds[nodeId];
   if(choice !== undefined && choice !== null && String(choice) !== ""){
-    state.choices.push({ nodeId:nodeId, choice:cut(choice, 200), ts:Date.now() });
+    state.choices.push({ nodeId:nodeId, stageId:state.stageId, mid:mid, choice:cut(choice, 200), ts:Date.now() });
   }
   var nxt = nextNode(state);
   var stageDone = !nxt;
@@ -1030,18 +1030,23 @@ function completeNode(state, nodeId, choice, strict){
   return committed;
 }
 /* 后悔药：弹出最后一次 completeNode 的效果（决策点重新选择用） */
-function revertLast(state){
-  if(!state) return state;
+function revertLast(state,mid){
+  if(!state || state.endingCommit || state.ending?.status==='settled') return false;
+  var original=state;
+  state=_cloneTrackValue(original);
   var chs = state.choices || [];
   var ch = chs.pop();
+  if(!ch || (mid && ch.mid!==mid)) return false;
   if(ch && ch.nodeId){
     var cids = state.completedNodeIds || [];
     var i = cids.lastIndexOf(ch.nodeId);
     if(i >= 0) cids.splice(i, 1);
     state.currentNodeId = ch.nodeId;
+    state.stageId=ch.stageId || state.stageId;
   }
-  save(state);
-  return state;
+  if(!save(state,{expected:revisions.get(original)})) return false;
+  publishDraft(original,state);
+  return original;
 }
 /* 当前节点对象（行囊页等只读展示用）：无当前节点（未开/已走完）返回 null */
 function currentNode(state){

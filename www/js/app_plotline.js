@@ -409,7 +409,9 @@ function repickInfo(){
     const oc = (typeof parseAnyOptCard === "function") ? parseAnyOptCard(decMsg.content) : parseOptCard(decMsg.content); if(!oc) return null;
     const t = String(userPick.content||"").trim();
     if(!oc.options.some(o=>String(o).trim()===t)) return null;
-    return { decIdx: h.length-3 };
+    const st=RP_PLOTRUN.load(RP_TRAVERSE.get(CHAT.travId).plotrunId);
+    if(!aiReply.mid || st?.choices?.slice(-1)[0]?.mid!==aiReply.mid) return null;
+    return { decIdx: h.length-3, mid:aiReply.mid, st };
   }catch(e){ return null; }
 }
 window.repickOption = async ()=>{
@@ -419,15 +421,13 @@ window.repickOption = async ()=>{
   const k = chatHistKey();
   let h = null;
   try{ h = getHist(k); }catch(e){ rpToast("聊天记录读取失败"); return; }
-  const saved = saveHist(k, h.slice(0, -2)); /* 去掉你的选择和 AI 回复，保留原历史 */
-  if(!saved || !saved.ok){ rpToast("聊天记录保存失败，未回退"); return; }
-  try{
-    const ts = (typeof RP_TRAVERSE!=="undefined") ? RP_TRAVERSE.get(CHAT.travId) : null;
-    if(ts && ts.plotrunId && typeof RP_PLOTRUN!=="undefined"){
-      const st = RP_PLOTRUN.load(ts.plotrunId);
-      if(st) RP_PLOTRUN.revertLast(st);
-    }
-  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  if(h[h.length-1]?.mid!==info.mid) return rpToast('消息已变化');
+  const before=JSON.parse(JSON.stringify(info.st));
+  if(!RP_PLOTRUN.revertLast(info.st,info.mid)) return rpToast('进度未回退');
+  if(!saveHist(k,h.slice(0,-2),true)?.ok){
+    Object.assign(info.st,before);
+    return rpToast(RP_PLOTRUN.saveCurrent(info.st)?'聊天记录保存失败，未回退':'进度恢复失败');
+  }
   renderChat(true);
   rpToast("已回到决策点，重新选吧");
 };
@@ -1690,7 +1690,7 @@ try{
         if(_adv.ok && plotMode()==='guide' && __roundAlive()){
         const _wasFin = RP_PLOTRUN.isFinished(_st2);
         const _doneNodeId = _st2.currentNodeId;
-        const _commit = RP_PLOTRUN.completeNode(_st2, _st2.currentNodeId, text, true);
+        const _commit = RP_PLOTRUN.completeNode(_st2, _st2.currentNodeId, text, true, r.history?.slice(-1)[0]?.mid);
         progressFailed = !_commit.ok;
         if(_commit.ok){
         const _playerDriven = _commit.completed && typeof RP_PLOTRUN.hasPlayerChoice === "function" && RP_PLOTRUN.hasPlayerChoice(_adv);
