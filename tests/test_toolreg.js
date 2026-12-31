@@ -12,11 +12,12 @@
 const fs = require("fs");
 const path = require("path");
 const cp = require("child_process");
+const vm = require("vm");
 const makeEnv = require("./lib_toolenv");
 
 let pass = 0, fail = 0;
 const t = (name, cond) => { cond ? pass++ : (fail++, console.log("FAIL:", name)); };
-const E = makeEnv({pre: ["scope.js", "plotrun.js", "wcoverride.js", "agent_relations.js"], data: {index: [{run_id: "r1", novel: "红楼梦测试", characters: ["林黛玉", "薛宝钗"]}],
+const E = makeEnv({pre: ["scope.js", "memory.js", "plotrun.js", "wcoverride.js", "agent_relations.js"], data: {index: [{run_id: "r1", novel: "红楼梦测试", characters: ["林黛玉", "薛宝钗"]}],
   runs: {r1: {run_id: "r1", novel: "红楼梦测试", characters: ["林黛玉", "薛宝钗"]}}, rp_cards: {}}});
 const ctx = E.ctx, REG = E.REG, ASST = E.ASST, CMD = E.CMD;
 const DANGER = ["plot_abandon", "delete_lorebook_entry", "delete_stage", "chat_delete_message",
@@ -153,9 +154,7 @@ const DANGER = ["plot_abandon", "delete_lorebook_entry", "delete_stage", "chat_d
   t("不在聊天里 clear_chat_history 如实报", /当前不在聊天里/.test(out));
   ctx.CHAT = {mode: "single", runId: "r1", name: "林黛玉", members: []};
 
-  /* 记忆：载入真实 rp/memory.js */
-  const vm = require("vm");
-  vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "www/rp/memory.js"), "utf8"), ctx, {filename: "memory.js"});
+  /* 记忆模块已在宿主初始化时加载，清聊天也必须真实清记忆。 */
   out = await call("memory_add_fact", {text: "她左眉有一颗小痣", cat: "外貌"});
   t("memory_add_fact 写入", /已给「林黛玉」记下事实/.test(out));
   out = await call("memory_get");

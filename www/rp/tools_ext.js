@@ -220,21 +220,31 @@ reg({id: "clear_chat_history", cat: "chat", perm: "danger",
   desc: "清空当前聊天的聊天记录，连带清掉这个角色的记忆与动态关系，从头来过（平行存档不动）。不可自动撤销",
   params: {},
   readReq: ["get_chat_transcript", "list_saves"],
-  run: function(a, ctx){
-    if(!inChat()) return "当前不在聊天里，没有记录可清。";
+  run: async function(a, ctx){
+    if(!inChat()) return "执行失败：当前不在聊天里，没有记录可清。";
     if(typeof chatHistKey !== "function") return "会话键接口不可用。";
     var hk = null; try{ hk = chatHistKey(); }catch(e){ hk = null; }
     if(!hk) return "拿不到当前会话键。";
     var n = 0;
-    try{ var h = getHist(hk) || []; n = h.length; }catch(e){ n = 0; }
-    lsDel(hk);
-    try{ if(typeof RP_STORE !== "undefined" && RP_STORE.removeItemAsync) RP_STORE.removeItemAsync(hk); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-    try{ if(typeof RP_MEM !== "undefined" && CHAT.mode === "single") RP_MEM.clear(CHAT.runId, CHAT.name); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-    try{ if(typeof AGENT_RELATIONS !== "undefined" && AGENT_RELATIONS.setDyn && CHAT.mode === "single") AGENT_RELATIONS.setDyn(CHAT.runId, CHAT.name, []); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    try{
+      n = (getHist(hk) || []).length;
+      var old = typeof groupKey !== "undefined" && groupKey.legacy ? groupKey.legacy(hk) : null;
+      var keys = old && old !== hk ? [old, hk] : [hk];
+      for(var key of keys){
+        if(typeof RP_STORE !== "undefined" && RP_STORE.removeItemAsync) await RP_STORE.removeItemAsync(key);
+        localStorage.removeItem(key);
+        if(localStorage.getItem(key) != null) throw new Error("聊天记录删除未生效");
+      }
+      if(CHAT.mode === "single"){
+        if(typeof RP_MEM === "undefined" || !RP_MEM.clear(CHAT.runId, CHAT.name)) throw new Error("记忆清空失败");
+        if(typeof AGENT_RELATIONS === "undefined" || !AGENT_RELATIONS.setDyn(CHAT.runId, CHAT.name, [])) throw new Error("动态关系清空失败");
+        if(AGENT_RELATIONS.getDyn(CHAT.runId, CHAT.name).length) throw new Error("动态关系回读不为空");
+      }
+      if((getHist(hk) || []).length) throw new Error("聊天记录回读不为空");
+    }catch(e){ return "执行失败：" + (e.message || e) + "；可能部分已清除，请核对后重试。"; }
     try{ if(typeof renderChat === "function") renderChat(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-    var left = null; try{ left = (getHist(hk) || []).length; }catch(e){ left = null; }
-    return "已清空" + (CHAT.mode === "group" ? "这个群聊" : "与「" + CHAT.name + "」") + "的聊天记录（原 " + n + " 条" +
-      (left === 0 ? "，已回读确认为空" : "") + "），记忆与动态关系一并清掉。";
+    return "已清空" + (CHAT.mode === "group" ? "这个群聊" : "与「" + CHAT.name + "」") + "的聊天记录（原 " + n + " 条，已回读确认为空）" +
+      (CHAT.mode === "single" ? "，记忆与动态关系一并清掉。" : "。");
   },
   summary: function(){ return "清空当前聊天记录（含记忆与关系，不可撤销）"; }});
 reg({id: "tts_speak", cat: "chat", perm: "write",

@@ -68,4 +68,16 @@ cases[5]=async()=>{
   E.ctx.localStorage.setItem=(k,v)=>{E.store[k]=String(v);};
   assert.match(await tool.run({id:'1'},pair),/已取消置顶/);
 };
+cases[6]=async()=>{
+  const E=env(); E.ctx.CHAT={mode:'group',runId:'r1'};
+  E.ctx.chatHistKey=()=> 'new'; E.ctx.groupKey={legacy:()=> 'old'};
+  E.store.old=JSON.stringify([{content:'旧聊天'}]);
+  E.ctx.getHist=k=>{if(E.store[k]==null && E.store.old) E.store[k]=E.store.old; return JSON.parse(E.store[k]||'[]');};
+  let removed=0; E.ctx.RP_STORE={removeItemAsync:async k=>{await Promise.resolve();delete E.store[k];removed++;}};
+  const out=await E.ASST._tools.clear_chat_history.run({},pair);
+  assert.equal(E.store.old,undefined); assert.equal(E.ctx.getHist('new').length,0); assert.equal(removed,2); assert.match(out,/已清空/);
+  E.ctx.CHAT={mode:'single',runId:'r1',name:'甲'};
+  E.ctx.AGENT_RELATIONS.setDyn=()=>false;
+  assert.match(await E.ASST._tools.clear_chat_history.run({},pair),/失败/);
+};
 (async()=>{ const ids=process.argv.slice(2).length?process.argv.slice(2):Object.keys(cases); for(const id of ids){await cases[id](); console.log('PASS audit9b #'+id);} })().catch(e=>{console.error(e);process.exitCode=1;});
