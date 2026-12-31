@@ -141,4 +141,10 @@ cases[11]=async()=>{
   assert.equal(E.ASST.undoLast(),null); assert.equal(E.ASST.undoDepth(),1); assert.equal(E.store.nd_asst_memory_v1,'["茶","伞"]');
   E.ctx.localStorage.setItem=set; assert(E.ASST.undoLast()); assert.equal(E.ASST.undoDepth(),0); assert.equal(E.store.nd_asst_memory_v1,'["茶"]');
 };
+cases[12]=async()=>{
+  const E=env();
+  E.store['nd_mem2_r1_甲']=JSON.stringify({short:[],event3:[{id:1},{id:2},{id:3,perm:true},{id:3,perm:true},{id:4,perm:true,void:true}]});
+  assert.match(await E.ASST._tools.memory_get.run({},pair),/永久事件：1 条/);
+  E.store['nd_mem2_r1_甲']='{bad'; assert.match(await E.ASST._tools.memory_get.run({},pair),/失败/);
+};
 (async()=>{ const ids=process.argv.slice(2).length?process.argv.slice(2):Object.keys(cases); for(const id of ids){await cases[id](); console.log('PASS audit9b #'+id);} })().catch(e=>{console.error(e);process.exitCode=1;});

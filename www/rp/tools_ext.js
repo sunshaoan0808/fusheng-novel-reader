@@ -504,7 +504,8 @@ reg({id: "memory_get", cat: "memory", perm: "read",
   run: function(a, ctx){
     if(typeof RP_MEM === "undefined") return "记忆模块不可用。";
     var p = memPair(a, ctx); if(p.err) return p.err;
-    var st = null; try{ st = RP_MEM.get(p.runId, p.name) || {}; }catch(e){ st = {}; }
+    var st = null;
+    try{ st = RP_MEM.readForUpdate(p.runId, p.name) || {}; }catch(e){ return "执行失败：记忆读取异常，未按空记忆汇报。"; }
     var L = ["【" + p.name + " 的记忆】"];
     var sh = st.short || [];
     L.push("短期记忆 " + sh.length + "/" + (RP_MEM.SHORT_MAX || 30) + " 条" + (sh.length ? "：" : "（空）"));
@@ -520,7 +521,15 @@ reg({id: "memory_get", cat: "memory", perm: "read",
         L.push("  · id=" + f.id + " [" + (f.cat || "未分类") + "] " + cut(f.text || "", 80) + (f.pin ? " 📌" : ""));
       });
     }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-    if(st.event3 && st.event3.length) L.push("永久事件：" + st.event3.length + " 条");
+    var events = Array.isArray(st.event3) ? st.event3 : [];
+    if(typeof RP_APEX !== "undefined" && RP_APEX.latestOf) events = RP_APEX.latestOf(events);
+    else {
+      var latest = new Map();
+      events.forEach(function(e, i){ if(e) latest.set(e.id == null ? "row:" + i : "id:" + e.id, e); });
+      events = Array.from(latest.values());
+    }
+    var permanent = events.filter(function(e){ return e && e.perm && !e.void; }).length;
+    L.push("永久事件：" + permanent + " 条");
     if(st.long) L.push("长期印象：" + cut(st.long, 160));
     try{ L.push("记忆采集：" + (RP_MEM.collectPaused() ? "已暂停" : "进行中")); }catch(e){ /* 无接口 */ }
     return L.join("\n");
