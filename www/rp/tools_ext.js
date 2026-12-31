@@ -198,7 +198,7 @@ reg({id: "plot_abandon", cat: "plot", perm: "danger",
 
 /* ================= 关系锁定 ================= */
 reg({id: "relations_lock", cat: "book", perm: "write",
-  desc: "锁定或解锁一条人物关系：锁定后 AI 聊天中不再改动这条关系（a/b 用角色名，顺序无关）",
+  desc: "锁定或解锁一条人物关系：锁定后 AI 聊天中不再改动这条关系（a/b 用角色名，区分方向：a 对 b 的关系）",
   params: {a: "s", b: "s", locked: "b"},
   readReq: ["get_relations"],
   run: function(a, ctx){
@@ -206,9 +206,10 @@ reg({id: "relations_lock", cat: "book", perm: "write",
     var r = ridOf(a, ctx); if(!r) return "先告诉我是哪本书。";
     var locked = parseBool(a.locked);
     if(locked === null) return "locked 要给 true（锁定）或 false（解锁）。";
-    AGENT_RELATIONS.setLock(r, String(a.a), String(a.b), locked, (ctx && ctx.charName) || null);
+    if(!AGENT_RELATIONS.setLock(r, String(a.a), String(a.b), locked, (ctx && ctx.charName) || null)) return "执行失败：关系锁定未保存。";
     var now = null;
     try{ now = AGENT_RELATIONS.isLocked(r, String(a.a), String(a.b), (ctx && ctx.charName) || null); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    if(now !== locked) return "执行失败：关系锁定回读不符。";
     return "已" + (locked ? "锁定" : "解锁") + "「" + a.a + "」与「" + a.b + "」的关系" +
       (now === locked ? "，已回读确认。" : "。");
   },
@@ -219,21 +220,31 @@ reg({id: "clear_chat_history", cat: "chat", perm: "danger",
   desc: "清空当前聊天的聊天记录，连带清掉这个角色的记忆与动态关系，从头来过（平行存档不动）。不可自动撤销",
   params: {},
   readReq: ["get_chat_transcript", "list_saves"],
-  run: function(a, ctx){
-    if(!inChat()) return "当前不在聊天里，没有记录可清。";
+  run: async function(a, ctx){
+    if(!inChat()) return "执行失败：当前不在聊天里，没有记录可清。";
     if(typeof chatHistKey !== "function") return "会话键接口不可用。";
     var hk = null; try{ hk = chatHistKey(); }catch(e){ hk = null; }
     if(!hk) return "拿不到当前会话键。";
     var n = 0;
-    try{ var h = getHist(hk) || []; n = h.length; }catch(e){ n = 0; }
-    lsDel(hk);
-    try{ if(typeof RP_STORE !== "undefined" && RP_STORE.removeItemAsync) RP_STORE.removeItemAsync(hk); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-    try{ if(typeof RP_MEM !== "undefined" && CHAT.mode === "single") RP_MEM.clear(CHAT.runId, CHAT.name); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-    try{ if(typeof AGENT_RELATIONS !== "undefined" && AGENT_RELATIONS.setDyn && CHAT.mode === "single") AGENT_RELATIONS.setDyn(CHAT.runId, CHAT.name, []); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    try{
+      n = (getHist(hk) || []).length;
+      var old = typeof groupKey !== "undefined" && groupKey.legacy ? groupKey.legacy(hk) : null;
+      var keys = old && old !== hk ? [old, hk] : [hk];
+      for(var key of keys){
+        if(typeof RP_STORE !== "undefined" && RP_STORE.removeItemAsync) await RP_STORE.removeItemAsync(key);
+        localStorage.removeItem(key);
+        if(localStorage.getItem(key) != null) throw new Error("聊天记录删除未生效");
+      }
+      if(CHAT.mode === "single"){
+        if(typeof RP_MEM === "undefined" || !RP_MEM.clear(CHAT.runId, CHAT.name)) throw new Error("记忆清空失败");
+        if(typeof AGENT_RELATIONS === "undefined" || !AGENT_RELATIONS.setDyn(CHAT.runId, CHAT.name, [])) throw new Error("动态关系清空失败");
+        if(AGENT_RELATIONS.getDyn(CHAT.runId, CHAT.name).length) throw new Error("动态关系回读不为空");
+      }
+      if((getHist(hk) || []).length) throw new Error("聊天记录回读不为空");
+    }catch(e){ return "执行失败：" + (e.message || e) + "；可能部分已清除，请核对后重试。"; }
     try{ if(typeof renderChat === "function") renderChat(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-    var left = null; try{ left = (getHist(hk) || []).length; }catch(e){ left = null; }
-    return "已清空" + (CHAT.mode === "group" ? "这个群聊" : "与「" + CHAT.name + "」") + "的聊天记录（原 " + n + " 条" +
-      (left === 0 ? "，已回读确认为空" : "") + "），记忆与动态关系一并清掉。";
+    return "已清空" + (CHAT.mode === "group" ? "这个群聊" : "与「" + CHAT.name + "」") + "的聊天记录（原 " + n + " 条，已回读确认为空）" +
+      (CHAT.mode === "single" ? "，记忆与动态关系一并清掉。" : "。");
   },
   summary: function(){ return "清空当前聊天记录（含记忆与关系，不可撤销）"; }});
 reg({id: "tts_speak", cat: "chat", perm: "write",
@@ -493,7 +504,8 @@ reg({id: "memory_get", cat: "memory", perm: "read",
   run: function(a, ctx){
     if(typeof RP_MEM === "undefined") return "记忆模块不可用。";
     var p = memPair(a, ctx); if(p.err) return p.err;
-    var st = null; try{ st = RP_MEM.get(p.runId, p.name) || {}; }catch(e){ st = {}; }
+    var st = null;
+    try{ st = RP_MEM.readForUpdate(p.runId, p.name) || {}; }catch(e){ return "执行失败：记忆读取异常，未按空记忆汇报。"; }
     var L = ["【" + p.name + " 的记忆】"];
     var sh = st.short || [];
     L.push("短期记忆 " + sh.length + "/" + (RP_MEM.SHORT_MAX || 30) + " 条" + (sh.length ? "：" : "（空）"));
@@ -509,7 +521,15 @@ reg({id: "memory_get", cat: "memory", perm: "read",
         L.push("  · id=" + f.id + " [" + (f.cat || "未分类") + "] " + cut(f.text || "", 80) + (f.pin ? " 📌" : ""));
       });
     }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-    if(st.event3 && st.event3.length) L.push("永久事件：" + st.event3.length + " 条");
+    var events = Array.isArray(st.event3) ? st.event3 : [];
+    if(typeof RP_APEX !== "undefined" && RP_APEX.latestOf) events = RP_APEX.latestOf(events);
+    else {
+      var latest = new Map();
+      events.forEach(function(e, i){ if(e) latest.set(e.id == null ? "row:" + i : "id:" + e.id, e); });
+      events = Array.from(latest.values());
+    }
+    var permanent = events.filter(function(e){ return e && e.perm && !e.void; }).length;
+    L.push("永久事件：" + permanent + " 条");
     if(st.long) L.push("长期印象：" + cut(st.long, 160));
     try{ L.push("记忆采集：" + (RP_MEM.collectPaused() ? "已暂停" : "进行中")); }catch(e){ /* 无接口 */ }
     return L.join("\n");
@@ -523,10 +543,12 @@ reg({id: "memory_add_fact", cat: "memory", perm: "write",
     var p = memPair(a, ctx); if(p.err) return p.err;
     /* 还没有记忆状态的角色（刚开聊、从未采集）：先按 RP_MEM.seedStores 起一份空状态，
      * 否则 addFact 在 null 上取 profile3 直接抛。与事件簿页"先有状态再增删"同口径。 */
-    if(!RP_MEM.get(p.runId, p.name)){
+    var st;
+    try{ st = RP_MEM.readForUpdate(p.runId, p.name); }catch(e){ return "执行失败：记忆读取异常，未写入。"; }
+    if(!st){
       var seed = null;
       try{ seed = RP_MEM.seedStores ? RP_MEM.seedStores({}) : {short: [], long: "", profile3: [], event3: [], record3: []}; }catch(e){ seed = null; }
-      if(seed) RP_MEM.save(p.runId, p.name, seed);
+      if(!seed || !RP_MEM.save(p.runId, p.name, seed, true)) return "执行失败：记忆初始化未保存。";
     }
     var r = RP_MEM.addFact(p.runId, p.name, {text: String(a.text || ""), cat: a.cat ? String(a.cat) : undefined});
     if(!r || r.ok === false) return (r && r.err === "over") ? "事实总字数已达上限，先删或缩短一条。" : "加事实失败，请重试。";
@@ -541,6 +563,7 @@ reg({id: "memory_toggle_pin", cat: "memory", perm: "write",
     if(typeof RP_MEM === "undefined" || typeof RP_MEM.togglePin !== "function") return "记忆模块不可用。";
     var p = memPair(a, ctx); if(p.err) return p.err;
     var cur = RP_MEM.togglePin(p.runId, p.name, a.id);
+    if(cur === null || cur === undefined) return "执行失败：记忆 id=" + a.id + " 不存在或置顶状态未保存。";
     return "已" + (cur ? "置顶" : "取消置顶") + "「" + p.name + "」的记忆 id=" + a.id + "。";
   },
   summary: function(a){ return "切换记忆 id=" + a.id + " 的置顶状态"; }});

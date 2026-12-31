@@ -13,8 +13,38 @@ var RP_RELATION_WIRE = (function(){
       if(!(Number(localStorage.getItem(k))>=now)) localStorage.setItem(k,String(now));
     });
   }
+  const pendingKey = (run,name)=>'rp_relation_pending_v1:'+JSON.stringify([run,name]);
+  const pendingMemory = new Map();
+  function pending(run,name){
+    const k=pendingKey(run,name);
+    if(pendingMemory.has(k)) return pendingMemory.get(k);
+    const raw=localStorage.getItem(k), list=raw==null?[]:JSON.parse(raw);
+    if(!Array.isArray(list)) throw Error('关系补算队列读取失败');
+    pendingMemory.set(k,list); return list;
+  }
+  function savePending(run,name,list){
+    pendingMemory.set(pendingKey(run,name),list);
+    localStorage.setItem(pendingKey(run,name),JSON.stringify(list));
+  }
+  function pendingCount(run,name){
+    try{ return pending(run,name).length; }catch(e){ return -1; }
+  }
+  function notify(e){
+    console.warn('relation wire',e.message);
+    if(typeof rpToast==='function') rpToast('关系结算未保存，将在下次进入聊天或回复时补算');
+  }
+  function flush(run,name){
+    let list=pending(run,name);
+    while(list.length){
+      const item=list[0];
+      advance(run,name,item.id,item.user,item.reply);
+      list=list.slice(1); savePending(run,name,list);
+      touch(run,name);
+    }
+  }
   function enter(run,name,history){
     if(!run || !name) return;
+    try{ flush(run,name); }catch(e){ notify(e); return; }
     safely(()=>{
       const now=Date.now(), seen=Number(localStorage.getItem(key(run,name)));
       let from=Number.isFinite(seen)?seen:0;
@@ -84,11 +114,17 @@ var RP_RELATION_WIRE = (function(){
     if(!run || !name || user?.role!=='user' || !reply?.content || !user.content) return;
     const mid=reply.mid || reply.id || reply.ts;
     if(!mid) return;
-    touch(run,name);
-    safely(()=>advance(run,name,'chat:'+mid,user,reply));
+    try{
+      const id='chat:'+mid, list=pending(run,name);
+      if(!list.some(item=>item.id===id)){
+        // Persist intent before settlement; keep the in-memory copy if quota blocks the queue too.
+        savePending(run,name,list.concat([{id,user:JSON.parse(JSON.stringify(user)),reply:JSON.parse(JSON.stringify(reply))}]));
+      }
+      flush(run,name);
+    }catch(e){ notify(e); }
   }
   function node(run,plot,nodeId,names){
     for(const name of new Set(names || [])) safely(()=>advance(run,name,'plot:'+JSON.stringify([plot,nodeId])));
   }
-  return {enter,touch,turn,node};
+  return {enter,touch,turn,node,pendingCount};
 })();

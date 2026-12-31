@@ -1573,6 +1573,16 @@ function read(cur, legacy){
   try{ return JSON.parse(raw || "[]") || []; }catch(e){ return []; }
 }
 
+/* Mutation reads distinguish missing keys from inaccessible/corrupt snapshots. */
+function readStrict(cur, legacy){
+  var raw = localStorage.getItem(cur);
+  if(raw == null && legacy && legacy !== cur) raw = localStorage.getItem(legacy);
+  if(raw == null) return [];
+  var value = JSON.parse(raw);
+  if(!Array.isArray(value)) throw new Error("invalid scoped snapshot");
+  return value;
+}
+
 /* 写: 只写新键 */
 function write(cur, arr){ localStorage.setItem(cur, JSON.stringify(arr)); }
 
@@ -1581,7 +1591,7 @@ function readKeyed(prefix, runId, name){ return read(key(prefix, runId, name), l
 function writeKeyed(prefix, runId, name, arr){ write(key(prefix, runId, name), arr); }
 
 return {suffix: suffix, key: key, legacyKey: legacyKey,
-        read: read, write: write, readKeyed: readKeyed, writeKeyed: writeKeyed};
+        read: read, readStrict: readStrict, write: write, readKeyed: readKeyed, writeKeyed: writeKeyed};
 })();
 ;
 
@@ -8135,7 +8145,13 @@ return false;
 }
 }
 function clear(runId, name){
-try { localStorage.removeItem(memKey(runId, name));} catch(e){ console.warn('[fusheng]', e && e.message || e); }
+try {
+  var key = memKey(runId, name);
+  localStorage.removeItem(key);
+  if(localStorage.getItem(key) != null) return false;
+  if(get.__key === key){ get.__key = null; get.__raw = null; get.__data = null; }
+  return true;
+} catch(e){ console.warn('[fusheng]', e && e.message || e); return false; }
 }
 function cycle(){
 try {
@@ -10036,7 +10052,7 @@ profileN: cntP, event3N: cntE, recordN: cntR,
 lean: leanmemOn() && !!(st && st.migrated3), apex: apexS && !!(st && st.apexMigrated)};
 }
 
-return {get: get, save: save, clear: clear, renderPrompt: renderPrompt,
+return {get: get, readForUpdate: readForUpdate, save: save, clear: clear, renderPrompt: renderPrompt,
 renderBudgeted: renderBudgeted, memPoolRatio: memPoolRatio,
 ironKey: ironKey, getIronLaw: getIronLaw, saveIronLaw: saveIronLaw,
 IRONLAW_MAX: IRONLAW_MAX, estTokens: estTokens,
@@ -39911,7 +39927,7 @@ function legacyKeyOf(runId, cardName){
 }
 
 function getDyn(runId, cardName){
-  return RP_SCOPE.read(keyOf(runId, cardName), legacyKeyOf(runId, cardName));
+  return RP_SCOPE.readStrict(keyOf(runId, cardName), legacyKeyOf(runId, cardName));
 }
 function setDyn(runId, cardName, arr){
   try{ return RP_SCOPE.write(keyOf(runId, cardName), arr) !== false; }catch(e){ console.warn('[fusheng]', e && e.message || e); return false; }
@@ -39932,6 +39948,11 @@ function merged(runId, staticRels, cardName, history){
   });
   dyn.forEach(function(d){
     var k = relKey(d.a, d.b);
+    /* A lock-only row is metadata, not a replacement relationship. */
+    if(d.lockOnly || (d.summary === "" && !d.evidence && !d.eventId && !d.history)){
+      if(map[k]) map[k] = Object.assign({}, map[k], {_locked: !!d.locked});
+      return;
+    }
     map[k] = {
       source_character: d.a,
       target_character: d.b,
@@ -40062,14 +40083,15 @@ async function detectChanges(runId, name, history, callChat, cfg){
 }
 /* 用户锁定/解锁 */
 function setLock(runId, a, b, locked, cardName){
-  var dyn = getDyn(runId, cardName);
+  var dyn;
+  try{ dyn = getDyn(runId, cardName); }catch(e){ return false; }
   var k = relKey(a, b);
   var ex = dyn.find(function(d){ return relKey(d.a, d.b) === k; });
   if(ex){ ex.locked = !!locked; }
   else if(locked){
-    dyn.push({a: a, b: b, summary: "", type: "neutral", locked: true, updated: Date.now()});
+    dyn.push({a: a, b: b, lockOnly: true, locked: true, updated: Date.now()});
   }
-  setDyn(runId, cardName, dyn);
+  return setDyn(runId, cardName, dyn);
 }
 function isLocked(runId, a, b, cardName){
   var dyn = getDyn(runId, cardName);
@@ -40123,7 +40145,8 @@ function proposeChange(runId, cardName, proposal, opts){
     return { ok: false, reason: reason, detail: detail || reason, auditEntry: rec };
   }
   if(!a || !b || !summary) return reject("invalid-proposal", "缺少关系双方或摘要", "restricted-write", null, proposal);
-  var dyn = getDyn(runId, cardName);
+  var dyn;
+  try{ dyn = getDyn(runId, cardName); }catch(e){ return reject("read_failed", "动态关系读取失败，未写入"); }
   var k = relKey(a, b);
   var existing = dyn.find(function(d){ return relKey(d.a, d.b) === k; });
   if(existing && existing.locked){
@@ -40174,6 +40197,7 @@ function proposeChange(runId, cardName, proposal, opts){
   }
   if(existing){
     existing.history = (Array.isArray(existing.history) ? existing.history : []).concat([relationSnapshot(existing)]).slice(-10);
+    delete existing.lockOnly;
     existing.summary = summary;
     existing.type = proposal.type || existing.type;
     existing.evidence = evidence;
@@ -42967,8 +42991,38 @@ var RP_RELATION_WIRE = (function(){
       if(!(Number(localStorage.getItem(k))>=now)) localStorage.setItem(k,String(now));
     });
   }
+  const pendingKey = (run,name)=>'rp_relation_pending_v1:'+JSON.stringify([run,name]);
+  const pendingMemory = new Map();
+  function pending(run,name){
+    const k=pendingKey(run,name);
+    if(pendingMemory.has(k)) return pendingMemory.get(k);
+    const raw=localStorage.getItem(k), list=raw==null?[]:JSON.parse(raw);
+    if(!Array.isArray(list)) throw Error('关系补算队列读取失败');
+    pendingMemory.set(k,list); return list;
+  }
+  function savePending(run,name,list){
+    pendingMemory.set(pendingKey(run,name),list);
+    localStorage.setItem(pendingKey(run,name),JSON.stringify(list));
+  }
+  function pendingCount(run,name){
+    try{ return pending(run,name).length; }catch(e){ return -1; }
+  }
+  function notify(e){
+    console.warn('relation wire',e.message);
+    if(typeof rpToast==='function') rpToast('关系结算未保存，将在下次进入聊天或回复时补算');
+  }
+  function flush(run,name){
+    let list=pending(run,name);
+    while(list.length){
+      const item=list[0];
+      advance(run,name,item.id,item.user,item.reply);
+      list=list.slice(1); savePending(run,name,list);
+      touch(run,name);
+    }
+  }
   function enter(run,name,history){
     if(!run || !name) return;
+    try{ flush(run,name); }catch(e){ notify(e); return; }
     safely(()=>{
       const now=Date.now(), seen=Number(localStorage.getItem(key(run,name)));
       let from=Number.isFinite(seen)?seen:0;
@@ -43038,13 +43092,19 @@ var RP_RELATION_WIRE = (function(){
     if(!run || !name || user?.role!=='user' || !reply?.content || !user.content) return;
     const mid=reply.mid || reply.id || reply.ts;
     if(!mid) return;
-    touch(run,name);
-    safely(()=>advance(run,name,'chat:'+mid,user,reply));
+    try{
+      const id='chat:'+mid, list=pending(run,name);
+      if(!list.some(item=>item.id===id)){
+        // Persist intent before settlement; keep the in-memory copy if quota blocks the queue too.
+        savePending(run,name,list.concat([{id,user:JSON.parse(JSON.stringify(user)),reply:JSON.parse(JSON.stringify(reply))}]));
+      }
+      flush(run,name);
+    }catch(e){ notify(e); }
   }
   function node(run,plot,nodeId,names){
     for(const name of new Set(names || [])) safely(()=>advance(run,name,'plot:'+JSON.stringify([plot,nodeId])));
   }
-  return {enter,touch,turn,node};
+  return {enter,touch,turn,node,pendingCount};
 })();
 
 ;

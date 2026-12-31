@@ -6900,7 +6900,7 @@ renderDetail();
         <div><b>${esc(other)}</b>${dyn}<br>
         <span style="font-size:calc(13px * var(--fs));color:var(--ink-faint)">${esc(r.relationship_summary || r.type || "")}</span></div>
         <button class="btn${locked ? " primary" : ""}" style="font-size:calc(12px * var(--fs));padding:4px 10px"
-          onclick="AGENT_RELATIONS.setLock('${jq(runId)}','${jq(name)}','${jq(other)}',${!locked},'${jq(name)}');showRelManager();">
+          onclick="if(!AGENT_RELATIONS.setLock('${jq(runId)}','${jq(r.source_character)}','${jq(r.target_character)}',${!locked},'${jq(name)}'))rpToast('关系锁定失败：未保存');showRelManager();">
           ${locked ? "🔒 已锁定" : "🔓 锁定"}</button>
       </div></div>`;
   });

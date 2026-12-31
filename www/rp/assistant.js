@@ -1253,19 +1253,19 @@ var VERIFIES = {
 /* ================= 存储助手（nd_asst_ 真搬家，口径同 distill_package._store*） =================
  * nd_asst_ 键族已入 RP_STORE 真搬家名单：写入先落 LS 再 syncBig 搬进 IDB 并删副本，
  * 同步读先问 MEM 镜像（warmCache 预热）、未命中回落 LS。无 RP_STORE 时纯 LS。 */
-function asstStoreGet(k){
+function asstStoreGet(k, strict){
   /* localStorage 副本由 asstStoreSet 先写；存在时它不会旧于 RP_STORE 的内存镜像
    * （真搬家完成后 LS 副本才被删，之后才只能靠 getSync 读 MEM）。优先读 LS，
    * 避免缓存落后时把已忘掉的记忆又读回来。 */
   var lv = null;
-  try{ lv = localStorage.getItem(k); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{ lv = localStorage.getItem(k); }catch(e){ if(strict) throw e; console.warn('[fusheng]', e && e.message || e); }
   if(lv != null) return lv;
   var s = null;
-  try{ if(typeof RP_STORE !== "undefined") s = RP_STORE.getSync(k); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{ if(typeof RP_STORE !== "undefined") s = RP_STORE.getSync(k); }catch(e){ if(strict) throw e; console.warn('[fusheng]', e && e.message || e); }
   return s;
 }
 function asstStoreSet(k, v){
-  try{ localStorage.setItem(k, v); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  localStorage.setItem(k, v);
   try{ if(typeof RP_STORE !== "undefined"){ RP_STORE.cacheSet(k, v); RP_STORE.syncBig(k, v); } }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 function asstStoreDel(k){
@@ -1364,7 +1364,10 @@ function restoreSnap(snap){
     }
     RP_WRITER.saveCustomChars(list);
   }else if(snap.kind === "asstmem"){
-    if(snap.key) memSaveKey(snap.key, snap.prev); else memSave(snap.prev);
+    var key = snap.key || MEM_KEY;
+    memSaveKey(key, snap.prev);
+    var back = asstStoreGet(key, true);
+    if(back !== JSON.stringify((snap.prev || []).slice(-50))) throw new Error("助手记忆撤销保存复核失败");
   }else if(snap.kind === "plotplan"){
     var saved = snap.prev == null ? RP_PLOTPLAN.clear(snap.id) : RP_PLOTPLAN.set(snap.id, snap.prev);
     if(!saved) throw Error('计划恢复写入失败');
@@ -1496,8 +1499,11 @@ function memKeyOf(ctx){
 }
 function memLoad(ctx){
   var key = memKeyOf(ctx);
-  try{ var m = JSON.parse(asstStoreGet(key) || "[]"); return Array.isArray(m) ? m : []; }
-  catch(e){ return []; }
+  var raw = asstStoreGet(key, true);
+  if(raw == null) return [];
+  var m = JSON.parse(raw);
+  if(!Array.isArray(m) || m.some(function(x){ return typeof x !== "string"; })) throw new Error("助手记忆读取失败：存档格式异常");
+  return m;
 }
 function memSaveKey(key, m){
   asstStoreSet(key || MEM_KEY, JSON.stringify((m || []).slice(-50)));
@@ -1513,6 +1519,7 @@ function wRemember(a, ctx){
 }
 function wForgetMemory(a, ctx){
   var t = String((a && a.text) || "").trim();
+  if(!t) return "执行失败：请给出要忘掉的具体关键词。";
   var m = memLoad(ctx);
   var n = m.filter(function(x){ return x.indexOf(t) < 0; });
   var removed = m.length - n.length;
@@ -2006,8 +2013,13 @@ var RESULT_CAPS = { get_outline: 6200, get_chat_transcript: 4200, tools_list: 20
 function toolOutText(out){
   if(out == null) return "";
   if(typeof out === "string") return out;
+  if(typeof out === "object" && out.ok === false) return "【失败】" + String(out.err || out.error || out.message || "工具未执行");
   if(typeof out === "object" && out.err != null) return "【失败】" + String(out.err);
   try{ return JSON.stringify(out); }catch(e){ return String(out); }
+}
+function toolFailed(out){
+  return /^\s*(?:【失败】|【参数错误】|执行失败|工具出错|[^\n。]{0,80}失败[：:，,]|这一幕是原著幕，不能删)/.test(String(out)) ||
+    /已达上限|模块不可用|接口不可用|没有 id=|无处(?:武装|落)/.test(String(out));
 }
 /* 本轮工具结果留痕（二档答复自检的核对材料）；chat/execPending 入口处重置 */
 var turnRes = [];
@@ -2202,7 +2214,10 @@ async function runLoop(cfg, callChat, ctx, hooks, userText){
       var ptool = TOOLS[preNames[pi]];
       if(!ptool || !ptool.ro || !ptool.run) continue;
       try{
-        var pout = toolOutText(await runToolChecked(preNames[pi], ptool, {}, tctx));
+        var pv = toolValidate(preNames[pi], {});
+        if(!pv.ok) continue;
+        var pout = toolOutText(await runToolChecked(preNames[pi], ptool, pv.args, tctx));
+        if(toolFailed(pout)){ pushResult(preNames[pi], pout, true); continue; }
         readDone[preNames[pi]] = 1;
         readCache[preNames[pi] + "|{}"] = String(pout == null ? "" : pout);
         pushResult(preNames[pi], pout, true);
@@ -2369,7 +2384,6 @@ async function runLoop(cfg, callChat, ctx, hooks, userText){
         pushResult(call.name, "【重复查询】这一条本轮已经查过、结果没有变化，不要再重复调用同一个工具——直接用已查到的结果继续分析或回答。\n（上次结果）\n" + readCache[rkey]);
         continue;
       }
-      readDone[call.name] = 1;
       if(hooks && hooks.onTool) hooks.onTool(call.name, tool.summary ? tool.summary(call.args || {}) : call.name);
       var out, vres2 = toolValidate(call.name, call.args || {});
       if(!vres2.ok){
@@ -2378,8 +2392,11 @@ async function runLoop(cfg, callChat, ctx, hooks, userText){
       }else{
         try{
           out = toolOutText(await runToolChecked(call.name, tool, vres2.args, tctx));
-          readCache[rkey] = String(out == null ? "" : out);
-          _emit("tool_result", { name: call.name, ok: true, out: S(readCache[rkey], 300) }, ctx);
+          if(!toolFailed(out)){
+            readDone[call.name] = 1;
+            readCache[rkey] = String(out == null ? "" : out);
+          }
+          _emit("tool_result", { name: call.name, ok: !toolFailed(out), out: S(String(out), 300) }, ctx);
         }
         catch(e){
           if(e === TOOL_STOPPED) return {text: STOPPED_TEXT, stopped: 1};
@@ -2483,7 +2500,7 @@ async function execPending(cfg, callChat, ctx, hooks, opts){
     if(e === TOOL_STOPPED) return {text: STOPPED_TEXT, stopped: 1};
     out = "执行失败：" + (e && e.message || e);
   }
-  var execFailed = /^\s*(?:【失败】|执行失败|[^\n。]{0,80}失败[：:]|这一幕是原著幕，不能删)/.test(String(out));
+  var execFailed = toolFailed(out);
   var undoLabel = null;
   if(!execFailed && (VERIFIES[p.name] || tool.verify)){
     var vf;

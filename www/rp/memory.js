@@ -89,7 +89,13 @@ return false;
 }
 }
 function clear(runId, name){
-try { localStorage.removeItem(memKey(runId, name));} catch(e){ console.warn('[fusheng]', e && e.message || e); }
+try {
+  var key = memKey(runId, name);
+  localStorage.removeItem(key);
+  if(localStorage.getItem(key) != null) return false;
+  if(get.__key === key){ get.__key = null; get.__raw = null; get.__data = null; }
+  return true;
+} catch(e){ console.warn('[fusheng]', e && e.message || e); return false; }
 }
 function cycle(){
 try {
@@ -1990,7 +1996,7 @@ profileN: cntP, event3N: cntE, recordN: cntR,
 lean: leanmemOn() && !!(st && st.migrated3), apex: apexS && !!(st && st.apexMigrated)};
 }
 
-return {get: get, save: save, clear: clear, renderPrompt: renderPrompt,
+return {get: get, readForUpdate: readForUpdate, save: save, clear: clear, renderPrompt: renderPrompt,
 renderBudgeted: renderBudgeted, memPoolRatio: memPoolRatio,
 ironKey: ironKey, getIronLaw: getIronLaw, saveIronLaw: saveIronLaw,
 IRONLAW_MAX: IRONLAW_MAX, estTokens: estTokens,

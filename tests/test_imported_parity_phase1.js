@@ -133,8 +133,8 @@ await sec("B2/B3 按卡隔离", async()=>{
   t("B3 不再写旧的共享池 nd_rel_dyn_imported", c.__store["nd_rel_dyn_imported"] === undefined);
   t("B3 A 卡读回自己的动态关系", AR.getDyn("imported", "沈砚").length === 1);
   t("B3 B 卡的动态关系池为空(不串味)", AR.getDyn("imported", "白薇").length === 0);
-  t("B3 merged 也按卡隔离", AR.merged("imported", [], "白薇").length === 0 &&
-    AR.merged("imported", [], "沈砚").length === 1);
+  t("B3 merged 不把纯锁元数据当关系，且按卡隔离", AR.merged("imported", [], "白薇").length === 0 &&
+    AR.merged("imported", [], "沈砚").length === 0 && AR.isLocked("imported", "沈砚", "掌柜夫人", "沈砚"));
 
   /* --- prompt 侧: userLore 走同一套键 --- */
   c.__cap = null;

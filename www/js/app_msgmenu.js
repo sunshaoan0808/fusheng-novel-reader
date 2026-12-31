@@ -29,7 +29,9 @@ window.pinChatMsg = (idx)=>{
 if(CHAT.mode !== "single") return;
 /* M3: 记忆数据坏形态（short 非数组）时 canPinChatMsg 会在 memory.js 里 forEach 抛错——
  * 本模块先守卫：不崩、不谎报，也不覆盖原坏数据（留待记忆面板自行处理） */
-const stGuard = RP_MEM.get(CHAT.runId, CHAT.name);
+let stGuard;
+try{ stGuard = RP_MEM.readForUpdate(CHAT.runId, CHAT.name); }
+catch(e){ msgSheet(false); rpToast("Pin 失败：记忆读取异常，未写入"); return; }
 if(stGuard && stGuard.short != null && !Array.isArray(stGuard.short)){
 msgSheet(false);
 rpToast("Pin 失败：记忆数据异常");
@@ -40,7 +42,7 @@ if(!RP_MEM.canPinChatMsg(CHAT.runId, CHAT.name)){ msgSheet(false); rpToast(RP_ME
 const h = getHistSafe(chatHistKey());
 const m = h[idx]; if(!m) return;
 const who = m.role === "user" ? "我" : (CHAT.name || "TA");
-const st = RP_MEM.get(CHAT.runId, CHAT.name) || {};
+const st = stGuard || {};
 st.short = st.short || [];
 let nid = 1;
 /* M8: 短条目可能带 LLM 原样写入的字符串 id (memory.js:963), 直接 x.id+1 会变字符串拼接("9"+1="91");
@@ -51,7 +53,7 @@ fact: (who + "：" + String(m.content).replace(/<[^>]*>/g, "").slice(0, 120)),
 view: "", pin: true});
 st.updatedAt = Date.now();
 /* M4: RP_MEM.save 返回 false = 配额满且瘦身重试仍败，绝不谎报成功/解锁成就 */
-const pinnedOk = RP_MEM.save(CHAT.runId, CHAT.name, st);
+const pinnedOk = RP_MEM.save(CHAT.runId, CHAT.name, st, true);
 msgSheet(false);
 if(!pinnedOk){
 rpToast("Pin 失败：存储空间不足，记忆未保存");

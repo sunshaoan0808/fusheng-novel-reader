@@ -24,7 +24,7 @@ function legacyKeyOf(runId, cardName){
 }
 
 function getDyn(runId, cardName){
-  return RP_SCOPE.read(keyOf(runId, cardName), legacyKeyOf(runId, cardName));
+  return RP_SCOPE.readStrict(keyOf(runId, cardName), legacyKeyOf(runId, cardName));
 }
 function setDyn(runId, cardName, arr){
   try{ return RP_SCOPE.write(keyOf(runId, cardName), arr) !== false; }catch(e){ console.warn('[fusheng]', e && e.message || e); return false; }
@@ -45,6 +45,11 @@ function merged(runId, staticRels, cardName, history){
   });
   dyn.forEach(function(d){
     var k = relKey(d.a, d.b);
+    /* A lock-only row is metadata, not a replacement relationship. */
+    if(d.lockOnly || (d.summary === "" && !d.evidence && !d.eventId && !d.history)){
+      if(map[k]) map[k] = Object.assign({}, map[k], {_locked: !!d.locked});
+      return;
+    }
     map[k] = {
       source_character: d.a,
       target_character: d.b,
@@ -175,14 +180,15 @@ async function detectChanges(runId, name, history, callChat, cfg){
 }
 /* 用户锁定/解锁 */
 function setLock(runId, a, b, locked, cardName){
-  var dyn = getDyn(runId, cardName);
+  var dyn;
+  try{ dyn = getDyn(runId, cardName); }catch(e){ return false; }
   var k = relKey(a, b);
   var ex = dyn.find(function(d){ return relKey(d.a, d.b) === k; });
   if(ex){ ex.locked = !!locked; }
   else if(locked){
-    dyn.push({a: a, b: b, summary: "", type: "neutral", locked: true, updated: Date.now()});
+    dyn.push({a: a, b: b, lockOnly: true, locked: true, updated: Date.now()});
   }
-  setDyn(runId, cardName, dyn);
+  return setDyn(runId, cardName, dyn);
 }
 function isLocked(runId, a, b, cardName){
   var dyn = getDyn(runId, cardName);
@@ -236,7 +242,8 @@ function proposeChange(runId, cardName, proposal, opts){
     return { ok: false, reason: reason, detail: detail || reason, auditEntry: rec };
   }
   if(!a || !b || !summary) return reject("invalid-proposal", "缺少关系双方或摘要", "restricted-write", null, proposal);
-  var dyn = getDyn(runId, cardName);
+  var dyn;
+  try{ dyn = getDyn(runId, cardName); }catch(e){ return reject("read_failed", "动态关系读取失败，未写入"); }
   var k = relKey(a, b);
   var existing = dyn.find(function(d){ return relKey(d.a, d.b) === k; });
   if(existing && existing.locked){
@@ -287,6 +294,7 @@ function proposeChange(runId, cardName, proposal, opts){
   }
   if(existing){
     existing.history = (Array.isArray(existing.history) ? existing.history : []).concat([relationSnapshot(existing)]).slice(-10);
+    delete existing.lockOnly;
     existing.summary = summary;
     existing.type = proposal.type || existing.type;
     existing.evidence = evidence;

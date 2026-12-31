@@ -132,7 +132,7 @@ RP_TOOLREG.define({
 | `list_books` | `{}` | 只读 | 无需确认 | 列出书架所有书与 runId |
 | `list_characters` | `{runId?:str}` | 只读 | 无需确认 | 列出某本书的全部角色名（含自创角色卡）；不带 runId 用当前书 |
 | `read_original` | `{chapter:num, runId?:str}` | 只读 | 无需确认 | 按章读原著原文（chapter 从 1 起）；正演这本书时超出已演进度的章会被防剧透挡住 |
-| `relations_lock` | `{a:str, b:str, locked:bool}` | 写 | 改动单一次确认 | 锁定或解锁一条人物关系：锁定后 AI 聊天中不再改动这条关系（a/b 用角色名，顺序无关） |
+| `relations_lock` | `{a:str, b:str, locked:bool}` | 写 | 改动单一次确认 | 锁定或解锁一条人物关系：锁定后 AI 聊天中不再改动这条关系（a/b 用角色名，区分方向：a 对 b 的关系） |
 | `search_original` | `{keyword:str, runId?:str}` | 只读 | 无需确认 | 在原著全文里按关键词定位，返回命中段落与章回（引原文实证用这个） |
 
 ### 剧情（16）

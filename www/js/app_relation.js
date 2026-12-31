@@ -76,7 +76,13 @@ function relPlayerFeedback(runId, name, archive){
   var advice = row && row.attribution.refusal && (row.attribution.refusal.repair_conditions || []).map(function(c){return c.description;}).filter(Boolean);
   var next = advice && advice.length ? advice.join("；") : "尊重当前边界，先兑现一个已有约定，再以持续一致的行动建立信任。";
   var debug = r ? JSON.stringify(r, null, 2) : favor ? JSON.stringify({legacy_favor:favor.value}, null, 2) : "暂无精确状态";
-  return `<h2 class="sec">好感 · 关系反馈</h2><div class="card rel-player-feedback" role="status">`
+  var backlog = "";
+  try{
+    var count = typeof RP_RELATION_WIRE !== "undefined" ? RP_RELATION_WIRE.pendingCount(runId, name) :
+      JSON.parse(localStorage.getItem("rp_relation_pending_v1:" + JSON.stringify([runId, name])) || "[]").length;
+    if(count) backlog = `<div class="hint" role="status">${count < 0 ? "关系补算队列读取失败" : "有 " + count + " 轮关系变化尚未落账"}；下次进入聊天或回复时重试。</div>`;
+  }catch(e){ backlog = '<div role="status">关系补算队列读取失败，请检查存档。</div>'; }
+  return `<h2 class="sec">好感 · 关系反馈</h2>${backlog}<div class="card rel-player-feedback" role="status">`
     + `<div class="kvline"><b>阶段：${esc(stage)}</b> · ${esc(mode)}</div>`
     + `<div class="kvline">趋势：${esc(trend)}</div><div class="kvline">变化原因：${esc(reason)}</div>`
     + `<div class="kvline">下一步建议：${esc(next)}</div>`
