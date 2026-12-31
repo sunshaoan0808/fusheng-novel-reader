@@ -649,8 +649,8 @@ function get(){
 }
 function apply(id, persist){
   var d = def(id);
+  if(persist){ try{ localStorage.setItem(KEY, d.id); }catch(e){ console.warn('[fusheng]', e && e.message || e); return null; } }
   try{ document.documentElement.setAttribute("data-tshadow", d.id); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  if(persist){ try{ localStorage.setItem(KEY, d.id); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
   return d.id;
 }
 try{ apply(get(), false); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -676,8 +676,8 @@ function get(){
 }
 function apply(id, persist){
   var d = def(id);
+  if(persist){ try{ localStorage.setItem(KEY, d.id); }catch(e){ console.warn('[fusheng]', e && e.message || e); return null; } }
   try{ document.documentElement.setAttribute("data-msgstyle", d.id); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  if(persist){ try{ localStorage.setItem(KEY, d.id); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
   return d.id;
 }
 try{ apply(get(), false); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
