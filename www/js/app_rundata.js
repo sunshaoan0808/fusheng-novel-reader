@@ -777,7 +777,10 @@ if(styleSel){
     styleSel.value = (RP_SCENEIMG.selectedStyle ? RP_SCENEIMG.selectedStyle("scene") : "auto");
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   styleSel.addEventListener("change", ()=>{
-    try{ if(RP_SCENEIMG.saveSelectedStyle) RP_SCENEIMG.saveSelectedStyle("scene", styleSel.value); }catch(e){}
+    if(RP_SCENEIMG.saveSelectedStyle && RP_SCENEIMG.saveSelectedStyle("scene", styleSel.value) !== true){
+      styleSel.value = RP_SCENEIMG.selectedStyle ? RP_SCENEIMG.selectedStyle("scene") : "auto";
+      rpToast("画风保存失败，未修改提示词"); return;
+    }
     const next = RP_SCENEIMG.buildPrompt(promptScene, {runId: __sceneRunId(), appearance, excerpt: m.content || "", exclusions, styleKey: names[0] || "", classic: __sceneClassicStyle(__sceneRunId()), style: styleSel.value});
     ta.value = next; lastAutoPrompt = next;
     const lh = ov.querySelector("#v_look_hint"); if(lh) lh.textContent = "已按所选画风重算提示词";
@@ -808,7 +811,7 @@ if(lookHint) lookHint.textContent = "";
 }else if(lookHint){
 lookHint.textContent = "提示词已手动修改，本次不覆盖；新的「以后不画」设置将在下次重算/重开浮层时生效";
 }
-}catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}catch(e){ cb.checked = !cb.checked; if(lookHint) lookHint.textContent = "排除设置保存失败，未生效"; rpToast("排除设置保存失败"); console.warn('[fusheng]', e && e.message || e); }
 });
 }
 /* 免费通道出图用英文 prompt（sana 读不懂中文）：先把实际要发的英文填进框里，所见即所发 */

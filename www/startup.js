@@ -10972,12 +10972,13 @@ try{
 }
 function saveSelectedStyle(kind, id){
 try{
-  if(typeof localStorage === "undefined" || !localStorage) return;
-  var raw = {};
-  try{ raw = JSON.parse(localStorage.getItem(STYLE_KEY) || "{}") || {}; }catch(e){ raw = {}; }
+  if(typeof localStorage === "undefined" || !localStorage) return false;
+  var raw = JSON.parse(localStorage.getItem(STYLE_KEY) || "{}");
+  if(!raw || typeof raw !== "object" || Array.isArray(raw)) return false;
   raw[kind || "scene"] = String(id || "auto");
   localStorage.setItem(STYLE_KEY, JSON.stringify(raw));
-}catch(e){}
+  return true;
+}catch(e){ return false; }
 }
 function styleFor(kind, classic, key, styleId){
 var arr = _styleArr(kind, classic);

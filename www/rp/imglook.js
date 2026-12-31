@@ -310,18 +310,21 @@
       if (!raw) return emptyState();
       return normalizeState(JSON.parse(raw));
     } catch (e) {
-      return emptyState();
+      var failed = emptyState();
+      failed.readFailed = true;
+      return failed;
     }
   }
 
   function saveExcl(chatKey, state) {
+    if(state && state.readFailed) throw Error('排除设置读取失败，未覆盖原数据');
+    /* 保存前再核验底层，避免 toggle/normalize 丢失失败标记后覆盖坏串。 */
+    if(typeof localStorage === 'undefined' || !localStorage) throw Error('排除设置存储不可用');
+    var previous = localStorage.getItem(exclKey(chatKey));
+    if(previous) JSON.parse(previous);
     var clean = normalizeState(state);
     clean.updatedAt = new Date().toISOString();
-    try {
-      if (typeof localStorage !== "undefined" && localStorage) {
-        localStorage.setItem(exclKey(chatKey), JSON.stringify(clean));
-      }
-    } catch (e) { /* 静默降级 */ }
+    localStorage.setItem(exclKey(chatKey), JSON.stringify(clean));
     return clean;
   }
 
