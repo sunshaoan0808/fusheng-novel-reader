@@ -19,6 +19,116 @@ const SESSION_DIR = process.env.MUSIC_SESSION_DIR || path.join(__dirname, '.sess
 const SESSION_FILE = path.join(SESSION_DIR, 'session.json');
 const VERSION = '1.0.0';
 const hits = new Map();
+const TRACK_URL_PREFIX = '/__music/tracks/';
+const TRACK_MIME = {
+  '.mp3': 'audio/mpeg',
+  '.ogg': 'audio/ogg',
+  '.wav': 'audio/wav',
+};
+
+function publicTracksDir() {
+  return process.env.MUSIC_PUBLIC_DIR || path.join(__dirname, 'public-tracks');
+}
+
+/* 只允许 public-tracks 下的安全 basename：拒绝路径分隔符、.. 与编码穿越。 */
+function safeTrackFile(raw) {
+  const s = String(raw == null ? '' : raw).trim();
+  if (!s || s.length > 160) return '';
+  let decoded;
+  try { decoded = decodeURIComponent(s); } catch { return ''; }
+  if (!decoded || decoded.includes('\0')) return '';
+  if (decoded.includes('/') || decoded.includes('\\') || decoded.includes('..')) return '';
+  if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}\.(mp3|ogg|wav)$/i.test(decoded)) return '';
+  return decoded;
+}
+function contentTypeForTrack(file) {
+  const m = /\.([A-Za-z0-9]+)$/.exec(String(file || ''));
+  if (!m) return '';
+  return TRACK_MIME['.' + m[1].toLowerCase()] || '';
+}
+function parseByteRange(header, size) {
+  if (header == null || String(header).trim() === '') return null;
+  const n = Number(size);
+  if (!Number.isFinite(n) || n <= 0) return { invalid: true };
+  const m = /^bytes=(\d*)-(\d*)$/.exec(String(header).trim());
+  if (!m) return { invalid: true };
+  const startS = m[1];
+  const endS = m[2];
+  if (!startS && !endS) return { invalid: true };
+  let start;
+  let end;
+  if (!startS) {
+    const suffix = Number(endS);
+    if (!Number.isFinite(suffix) || suffix <= 0) return { invalid: true };
+    start = suffix >= n ? 0 : n - suffix;
+    end = n - 1;
+  } else {
+    start = Number(startS);
+    if (!Number.isFinite(start) || start < 0 || start >= n) return { invalid: true };
+    if (endS) {
+      end = Number(endS);
+      if (!Number.isFinite(end) || end < start) return { invalid: true };
+      if (end >= n) end = n - 1;
+    } else {
+      end = n - 1;
+    }
+  }
+  return { start, end };
+}
+function trackFileFromManifest(item) {
+  if (!item || typeof item !== 'object' || Array.isArray(item)) return '';
+  const direct = item.file != null ? item.file : (item.filename != null ? item.filename : '');
+  if (direct !== '' && direct != null) return safeTrackFile(direct);
+  let u = item.url != null ? String(item.url).trim() : '';
+  if (!u) return '';
+  if (/^\/(?:__music\/)?tracks\//.test(u)) u = u.replace(/^\/(?:__music\/)?tracks\//, '');
+  else if (u.includes('/') || u.includes('\\')) return '';
+  return safeTrackFile(u);
+}
+function normalizeFallbackManifest(raw) {
+  let list = [];
+  if (Array.isArray(raw)) list = raw;
+  else if (raw && typeof raw === 'object' && Array.isArray(raw.tracks)) list = raw.tracks;
+  else return [];
+  const out = [];
+  const seen = {};
+  for (const item of list) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+    const file = trackFileFromManifest(item);
+    if (!file) continue;
+    let id = cleanText(item.id != null ? item.id : '', 120).trim();
+    if (!id) id = file.replace(/\.[^.]+$/, '').slice(0, 120);
+    if (!id || seen[id]) continue;
+    const lic = item.license == null ? '' : String(item.license).trim().toUpperCase();
+    if (lic && lic !== 'CC0') continue;
+    seen[id] = 1;
+    out.push({
+      id,
+      title: cleanText(item.title != null ? item.title : id, 240).trim() || id,
+      artist: cleanText(item.artist != null ? item.artist : '', 240).trim(),
+      mood: cleanText(item.mood != null ? item.mood : (item.category != null ? item.category : ''), 60).trim(),
+      url: TRACK_URL_PREFIX + file,
+      license: 'CC0',
+    });
+  }
+  return out;
+}
+async function loadFallbackTracks(dir) {
+  try {
+    const raw = await fsp.readFile(path.join(dir || publicTracksDir(), 'manifest.json'), 'utf8');
+    return normalizeFallbackManifest(JSON.parse(raw));
+  } catch {
+    return [];
+  }
+}
+function resolveTrackPath(publicDir, rawFile) {
+  const file = safeTrackFile(rawFile);
+  if (!file) return '';
+  const base = path.resolve(publicDir || publicTracksDir());
+  const full = path.resolve(base, file);
+  if (path.dirname(full) !== base) return '';
+  return full;
+}
 
 function cors(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -195,6 +305,76 @@ async function handle(req, res, url) {
     let ready = false;
     try { await upstream('/login/status', {}, { timeout: 4000 }); ready = true; } catch { ready = false; }
     return send(res, ready ? 200 : 503, { ok: true, ready, version: VERSION, auth: !!TOKEN, login: !!(await loadSession()).cookie });
+  }
+
+  /* CC0 fallback library: public read (no token), still subject to the per-IP limiter. */
+  if (p === '/fallback' && method === 'GET') {
+    const tracks = await loadFallbackTracks();
+    return send(res, 200, { ok: true, tracks });
+  }
+
+  if (p.startsWith('/tracks/') && (method === 'GET' || method === 'HEAD')) {
+    const file = safeTrackFile(p.slice('/tracks/'.length));
+    const full = file ? resolveTrackPath(publicTracksDir(), file) : '';
+    if (!file || !full) return fail(res, 404, 'NOT_FOUND', '曲目不存在');
+    let st;
+    try { st = await fsp.stat(full); } catch { return fail(res, 404, 'NOT_FOUND', '曲目不存在'); }
+    if (!st.isFile()) return fail(res, 404, 'NOT_FOUND', '曲目不存在');
+    const size = st.size;
+    const type = contentTypeForTrack(file);
+    let range = null;
+    if (req.headers.range != null && String(req.headers.range).trim() !== '') {
+      range = parseByteRange(req.headers.range, size);
+      if (range && range.invalid) {
+        res.writeHead(416, {
+          'Content-Type': 'text/plain; charset=utf-8',
+          'Content-Range': 'bytes */' + size,
+          'Accept-Ranges': 'bytes',
+          'Cache-Control': 'public, max-age=86400',
+          'X-Content-Type-Options': 'nosniff',
+        });
+        res.end();
+        return;
+      }
+    }
+    const headers = {
+      'Content-Type': type || 'application/octet-stream',
+      'Cache-Control': 'public, max-age=86400',
+      'Accept-Ranges': 'bytes',
+      'X-Content-Type-Options': 'nosniff',
+    };
+    let start = 0;
+    let end = size > 0 ? size - 1 : 0;
+    let status = 200;
+    if (range && !range.invalid) {
+      start = range.start;
+      end = range.end;
+      status = 206;
+      headers['Content-Range'] = 'bytes ' + start + '-' + end + '/' + size;
+      headers['Content-Length'] = String(end - start + 1);
+    } else {
+      headers['Content-Length'] = String(size);
+    }
+    res.writeHead(status, headers);
+    if (method === 'HEAD' || size <= 0) { res.end(); return; }
+    await new Promise(resolve => {
+      const stream = fs.createReadStream(full, { start, end });
+      let done = false;
+      const finish = () => {
+        if (done) return;
+        done = true;
+        resolve();
+      };
+      stream.on('error', () => {
+        /* 不打印内部路径；响应已开始则直接收尾。 */
+        try { if (!res.writableEnded) res.end(); } catch {}
+        finish();
+      });
+      res.on('close', finish);
+      stream.on('end', finish);
+      stream.pipe(res);
+    });
+    return;
   }
 
   // Token: public read by default; logout/account refresh require token if configured.
@@ -395,7 +575,20 @@ const server = http.createServer(async (req, res) => {
 });
 server.headersTimeout = 20000;
 server.requestTimeout = 30000;
-server.listen(PORT, HOST, () => {
-  try { fs.mkdirSync(SESSION_DIR, { recursive: true, mode: 0o700 }); } catch {}
-  console.log(`[music] listening ${HOST}:${PORT} upstream=${UPSTREAM} auth=${TOKEN ? 'token' : 'public-read'}`);
-});
+if (require.main === module) {
+  server.listen(PORT, HOST, () => {
+    try { fs.mkdirSync(SESSION_DIR, { recursive: true, mode: 0o700 }); } catch {}
+    console.log(`[music] listening ${HOST}:${PORT} upstream=${UPSTREAM} auth=${TOKEN ? 'token' : 'public-read'}`);
+  });
+}
+module.exports = {
+  safeTrackFile,
+  contentTypeForTrack,
+  parseByteRange,
+  trackFileFromManifest,
+  normalizeFallbackManifest,
+  loadFallbackTracks,
+  resolveTrackPath,
+  handle,
+  server,
+};

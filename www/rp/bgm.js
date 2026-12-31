@@ -115,7 +115,7 @@
     var rawCover = t.cover != null ? t.cover : (t.coverUrl != null ? t.coverUrl : "");
     var dur = Number(t.duration);
     if(!isFinite(dur) || dur < 0) dur = 0;
-    return {
+    var out = {
       id: id,
       title: _trim(rawTitle),
       artist: artist,
@@ -123,6 +123,13 @@
       cover: _trim(rawCover),
       duration: dur
     };
+    var rawUrl = _trim(t.url != null ? t.url : (t.playUrl != null ? t.playUrl : ""));
+    if(rawUrl) out.url = rawUrl;
+    var rawLicense = _trim(t.license);
+    if(rawLicense) out.license = rawLicense;
+    var rawMood = _trim(t.mood != null ? t.mood : (t.category != null ? t.category : ""));
+    if(rawMood) out.mood = rawMood;
+    return out;
   }
   function _normalizePlaylistRef(p){
     if(!p || typeof p !== "object" || Array.isArray(p)) return null;
@@ -286,7 +293,11 @@
     var st = normalizeState(state);
     if(st.index < 0 || st.index >= st.queue.length) return null;
     var t = st.queue[st.index];
-    return {id: t.id, title: t.title, artist: t.artist, album: t.album, cover: t.cover, duration: t.duration};
+    var out = {id: t.id, title: t.title, artist: t.artist, album: t.album, cover: t.cover, duration: t.duration};
+    if(t.url) out.url = t.url;
+    if(t.license) out.license = t.license;
+    if(t.mood) out.mood = t.mood;
+    return out;
   }
 
   /* ================= MediaSession 适配（纯函数 / 无环境静默 no-op） ================= */
@@ -663,6 +674,126 @@
     return api("/logout", {method: "POST"}).then(function(){ return {ok: true}; });
   }
 
+  /* ================= CC0 兜底曲库 ================= */
+  function _cleanFallbackField(v, max){
+    if(v == null) return "";
+    if(typeof v !== "string" && typeof v !== "number") return "";
+    var s = _str(v).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "").trim();
+    if(max && s.length > max) s = s.slice(0, max).trim();
+    return s;
+  }
+  function _resolveFallbackUrl(raw, base){
+    var s = _trim(raw);
+    if(!s || s.length > 2048) return "";
+    if(/[\u0000-\u001f\u007f\s]/.test(s)) return "";
+    if(/^https?:\/\//i.test(s)){
+      try{
+        var u = new URL(s);
+        if((u.protocol !== "http:" && u.protocol !== "https:") || u.username || u.password) return "";
+        return u.href;
+      }catch(e){ return ""; }
+    }
+    var cfgBase = _trim(base) || DEFAULT_BASE;
+    var baseUrl;
+    try{ baseUrl = new URL(cfgBase); }catch(e){ return ""; }
+    if(baseUrl.protocol !== "http:" && baseUrl.protocol !== "https:") return "";
+    if(s.indexOf("//") === 0) return "";
+    try{
+      if(s.charAt(0) === "/"){
+        var u2 = new URL(s, baseUrl.origin);
+        if((u2.protocol !== "http:" && u2.protocol !== "https:") || u2.username || u2.password) return "";
+        return u2.href;
+      }
+      if(!/^[A-Za-z0-9._~\/-]+$/.test(s) || /(^|\/)\.\.(\/|$)/.test(s)) return "";
+      var basePath = baseUrl.pathname.replace(/\/+$/, "");
+      var rel = s.replace(/^\.?\//, "");
+      var u3 = new URL((basePath || "") + "/" + rel, baseUrl.origin);
+      if((u3.protocol !== "http:" && u3.protocol !== "https:") || u3.username || u3.password) return "";
+      return u3.href;
+    }catch(e){ return ""; }
+  }
+  function _fallbackMoodGroup(s){
+    var m = _str(s).toLowerCase();
+    if(!m) return "";
+    if(/雨|rain/.test(m)) return "雨夜";
+    if(/古风|国风|江湖|仙侠|古韵|classical|chinese/.test(m)) return "古风";
+    if(/悬疑|紧张|危险|恐怖|惊悚|mystery|suspense|tense/.test(m)) return "悬疑";
+    if(/温馨|温暖|治愈|轻松|甜|阳光|清晨|warm|cozy|sunny|gentle/.test(m)) return "温馨";
+    return "";
+  }
+  function normalizeFallbackTrack(raw, base){
+    if(!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+    var id = _cleanFallbackField(raw.id, 120);
+    if(!id) return null;
+    var title = _cleanFallbackField(raw.title != null ? raw.title : raw.name, 240);
+    if(!title) return null;
+    var license = _cleanFallbackField(raw.license, 40);
+    if(license && license.toUpperCase() !== "CC0") return null;
+    var url = _resolveFallbackUrl(raw.url, base || loadCfg().base || DEFAULT_BASE);
+    if(!url) return null;
+    return {
+      id: id,
+      title: title,
+      artist: _cleanFallbackField(raw.artist, 240),
+      mood: _cleanFallbackField(raw.mood != null ? raw.mood : raw.category, 120),
+      url: url,
+      license: "CC0"
+    };
+  }
+  function fetchFallback(){
+    return api("/fallback").then(function(data){
+      var raw = [];
+      if(Array.isArray(data)) raw = data;
+      else if(data && typeof data === "object" && !Array.isArray(data)){
+        if(Array.isArray(data.tracks)) raw = data.tracks;
+        else if(Array.isArray(data.items)) raw = data.items;
+        else if(Array.isArray(data.data)) raw = data.data;
+      }
+      var base = loadCfg().base || DEFAULT_BASE;
+      var out = [];
+      var seen = {};
+      for(var i = 0; i < raw.length; i++){
+        var tr = normalizeFallbackTrack(raw[i], base);
+        if(!tr || seen[tr.id]) continue;
+        seen[tr.id] = 1;
+        out.push(tr);
+      }
+      return _withItems(out);
+    }).catch(function(){ return _withItems([]); });
+  }
+  async function fallbackForMood(mood, opts){
+    opts = opts || {};
+    var rawList = null;
+    if(Array.isArray(opts.tracks)) rawList = opts.tracks;
+    else if(Array.isArray(opts.list)) rawList = opts.list;
+    else rawList = await fetchFallback();
+    var base = loadCfg().base || DEFAULT_BASE;
+    var items = [];
+    var seen = {};
+    for(var i = 0; i < rawList.length; i++){
+      var tr = normalizeFallbackTrack(rawList[i], base);
+      if(!tr || seen[tr.id]) continue;
+      seen[tr.id] = 1;
+      items.push(tr);
+    }
+    if(!items.length) return null;
+    var q = _cleanFallbackField(mood, 120).toLowerCase().replace(/\s+/g, "");
+    if(q){
+      for(var a = 0; a < items.length; a++){
+        var ma = _str(items[a].mood).toLowerCase().replace(/\s+/g, "");
+        if(ma && ma === q) return items[a];
+      }
+      var qGroup = _fallbackMoodGroup(q);
+      for(var b = 0; b < items.length; b++){
+        var m = _str(items[b].mood).toLowerCase().replace(/\s+/g, "");
+        if(!m) continue;
+        if(qGroup && _fallbackMoodGroup(m) === qGroup) return items[b];
+        if(m.indexOf(q) >= 0 || q.indexOf(m) >= 0) return items[b];
+      }
+    }
+    return items[0];
+  }
+
   /* ================= 播放器 ================= */
   var audioEl = null;
   var audioOverride = null;
@@ -871,20 +1002,26 @@
     /* 1) URL 过期/加载失败：重新 /song 取一次新 URL 重试 */
     if(player.retryCount < 1){
       player.retryCount = 1;
-      var sd = null;
-      try{ sd = await song(track.id); }
-      catch(e){ errMsg = _errMsg(e) || errMsg; }
-      if(sd && sd.playable !== false && _validMediaUrl(sd.url)){
+      var nextUrl = _validMediaUrl(track.url) ? _trim(track.url) : "";
+      if(!nextUrl){
+        var sd = null;
+        try{ sd = await song(track.id); }
+        catch(e){ errMsg = _errMsg(e) || errMsg; }
+        if(sd && sd.playable !== false && _validMediaUrl(sd.url)){
+          nextUrl = _trim(sd.url);
+        } else if(sd && sd.reason){
+          errMsg = _str(sd.reason) || errMsg;
+        }
+      }
+      if(nextUrl){
         player.index = idx;
         try{
-          var r = await _startAudio(sd.url, st, idx);
+          var r = await _startAudio(nextUrl, st, idx);
           if(r && r.needsGesture) return r;
           return {ok: true, retried: true, index: idx, track: track, playing: true, needsGesture: false};
         }catch(e2){
           errMsg = _errMsg(e2) || errMsg;
         }
-      } else if(sd && sd.reason){
-        errMsg = _str(sd.reason) || errMsg;
       }
     }
     /* 2) 仍失败：跳过下一首（最多一次重试，队列全部失败则停） */
@@ -918,6 +1055,16 @@
     player.retryCount = 0;
     player.needsGesture = false;
     if(!opts._fromError) player.failStreak = 0;
+    /* CC0 兜底曲目自带直链，直接播放，不走网易云 /song。 */
+    var directUrl = _validMediaUrl(track.url) ? _trim(track.url) : "";
+    if(directUrl){
+      player.duration = _num(track.duration) || 0;
+      try{
+        return await _startAudio(directUrl, st, idx);
+      }catch(err){
+        return _recoverFromAudioError(idx, _errMsg(err) || "播放失败", opts);
+      }
+    }
     var data;
     try{
       data = await song(track.id);
@@ -1201,6 +1348,9 @@
     qrLogin: loginQr,
     checkLogin: loginCheck,
     logout: logout,
+    normalizeFallbackTrack: normalizeFallbackTrack,
+    fetchFallback: fetchFallback,
+    fallbackForMood: fallbackForMood,
     ensureAudio: ensureAudio,
     _setAudio: _setAudio,
     _resetAudio: _resetAudio,
