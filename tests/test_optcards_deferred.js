@@ -35,12 +35,29 @@ ctx.window = ctx; ctx.globalThis = ctx;
 ctx.RP_PLOTRUN = { decisionNode: (travId) => (travId === "t-dec" ? { id: "n-dec" } : null) };
 vm.createContext(ctx);
 vm.runInContext(extract(plotSrc, "shouldAutoOptCards"), ctx);
-const want = (trav, id, scene) => vm.runInContext(`shouldAutoOptCards(${JSON.stringify(!!trav)}, ${JSON.stringify(id || "")}, ${JSON.stringify(!!scene)})`, ctx);
+vm.runInContext(extract(plotSrc, "resolveOptMode"), ctx);
+const want = (trav, id, scene, mode) => vm.runInContext(`shouldAutoOptCards(${JSON.stringify(!!trav)}, ${JSON.stringify(id || "")}, ${JSON.stringify(!!scene)}, ${JSON.stringify(mode || "auto")})`, ctx);
+const rmode = (cfg) => vm.runInContext(`resolveOptMode(${JSON.stringify(cfg || {})})`, ctx);
 
 t("纯函数: 原著线决策点 -> 自动补选项", want(true, "t-dec", false) === true);
 t("纯函数: 原著线非决策点 -> 不补", want(true, "t-other", false) === false);
 t("纯函数: 自由聊天 -> 不补", want(false, "t-dec", false) === false);
 t("纯函数: 入戏模式显式开启 -> 补", want(false, "", true) === true);
+t("模式 off 关闭（即使决策点/入戏）", want(true, "t-dec", true, "off") === false);
+t("模式 always 每轮都补（自由聊天/非决策）", want(false, "t-dec", false, "always") === true && want(true, "t-other", false, "always") === true);
+t("模式 auto 仍只看决策点/入戏", want(true, "t-other", false, "auto") === false && want(true, "t-dec", false, "auto") === true);
+t("旧配置 optCards=false 无 optMode -> off（保留用户主动关闭）", rmode({optCards: false}) === "off");
+t("旧配置 optCards=true 无 optMode -> auto（自由聊天不自动塞选项）", rmode({optCards: true}) === "auto");
+t("显式 optMode 优先于旧 optCards", rmode({optMode: "always", optCards: false}) === "always" && rmode({optMode: "off", optCards: true}) === "off");
+t("UI: 设置提供 off/auto/always 三态下拉（无旧 r_optcards 复选框依赖）", (() => {
+  const appSrc = fs.readFileSync(require("path").join(ROOT, "www", "app.js"), "utf8");
+  return /id="r_optmode"/.test(appSrc) && /value="off"/.test(appSrc) && /value="auto"/.test(appSrc) && /value="always"/.test(appSrc)
+    && /optMode:\(\(\$\("#r_optmode"\)/.test(appSrc) && !/document\.getElementById\("r_optcards"\)\.checked/.test(appSrc);
+})());
+t("UI 保存写入 optMode 且关闭时 optCards=false", (() => {
+  const appSrc = fs.readFileSync(require("path").join(ROOT, "www", "app.js"), "utf8");
+  return /optCards:\(\(\$\("#r_optmode"\)\?[^;]+!=="off"\), optMode:/.test(appSrc);
+})());
 t("纯函数: 决策点异常/缺模块不抛", (() => {
   const c = { console, RP_PLOTRUN: { decisionNode: () => { throw new Error("boom"); } } };
   c.window = c; c.globalThis = c;

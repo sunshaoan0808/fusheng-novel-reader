@@ -1033,7 +1033,18 @@ function optShuffleMessages(reply, count, mood, prevOptions, pack, evilAdult){
 }
 /* 2026-12-31：选项后置生成。主请求只写正文，不再注入 optCardsInstr；
  * 只有原著线前台决策点或入戏模式（ScenePlay）在回复后单独补选项，自由聊天默认不出选项。 */
-function shouldAutoOptCards(isTrav, travId, scenePlayOn){
+function resolveOptMode(rcfg){
+  try{
+    const m = rcfg && rcfg.optMode;
+    if(m === "off" || m === "auto" || m === "always") return m;
+    if(rcfg && rcfg.optCards === false) return "off";
+  }catch(e){}
+  return "auto";
+}
+function shouldAutoOptCards(isTrav, travId, scenePlayOn, optMode){
+  const mode = (optMode === "off" || optMode === "always" || optMode === "auto") ? optMode : "auto";
+  if(mode === "off") return false;
+  if(mode === "always") return true;
   try{
     if(isTrav && travId && typeof RP_PLOTRUN !== "undefined" && RP_PLOTRUN.decisionNode(travId)) return true;
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -1299,16 +1310,20 @@ onAligning: (on, finalText)=>{
 /* 选项后置：只因「当前是原著线决策点」或显式「入戏模式」在回复后补选项。
  * 自由聊天即使 rcfg.optCards=true，也不把选项塞进主叙事调用。 */
 let __wantOpts = false;
+const __optMode = (typeof resolveOptMode === "function") ? resolveOptMode(rcfg) : "auto";
+let __isPlotDecision = false;
 try{
-  if(shouldAutoOptCards(isTrav, CHAT && CHAT.travId, false)){
-    __wantOpts = true; sendOpts.optCount = 3;
+  __isPlotDecision = !!(isTrav && CHAT && CHAT.travId && typeof RP_PLOTRUN !== "undefined" && RP_PLOTRUN.decisionNode(CHAT.travId));
+  if(shouldAutoOptCards(isTrav, CHAT && CHAT.travId, false, __optMode)){
+    __wantOpts = true;
+    if(__isPlotDecision) sendOpts.optCount = 3;
   }
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 /* 入戏模式（2026-11-25 ScenePlay 打包）：单聊开启时强制每轮 3 个推进选项 */
 /* 编排层（2026-12-01 走剧本整改五）：场景状态机 tick, 编排段随发注入 */
 try{
   if(!isGroup && !isTrav && typeof RP_SCENEPLAY !== "undefined" && RP_SCENEPLAY.isOn(CHAT.runId, CHAT.name)){
-    __wantOpts = true; sendOpts.optCount = 3;
+    if(__optMode !== "off"){ __wantOpts = true; sendOpts.optCount = 3; }
     try{
       const snap = {place: "", placeMood: "", present: [], timeText: "", sectionTitle: ""};
       if(typeof RP_WORLDSIM !== "undefined" && RP_WORLDSIM.enabled()){
@@ -1560,7 +1575,7 @@ let __optStillWaiting = __wantOpts;
 try{
   if(__decNodeId && isTrav && CHAT && CHAT.travId && typeof RP_PLOTRUN !== "undefined"){
     const _dnNow = RP_PLOTRUN.decisionNode(CHAT.travId);
-    __optStillWaiting = !!(__wantOpts && _dnNow && _dnNow.id === __decNodeId);
+    __optStillWaiting = !!(__wantOpts && (__optMode === "always" || (_dnNow && _dnNow.id === __decNodeId)));
   }
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 /* 2026-12-17 roleplay 选项质量兜底：主正文不再写选项；选项只在允许的位置（决策点 /
