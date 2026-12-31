@@ -40,11 +40,15 @@ function mkLS(init){
   return ls;
 }
 
-const ls = mkLS({nd_chat_r1_a: "[]", nd_api_cfg_v1: "{}", other_key: "keep"});
-let wiped = 0;
+const ls = mkLS({nd_chat_r1_a: "[]", nd_api_cfg_v1: "{}", nd_theme_v1: "songyan", nd_custom_themes_v1: "[]", other_key: "keep"});
+let wiped = 0, removed = [];
 const ctx = {console, localStorage: ls, location: {reload(){ ctx.__reloaded = true; }}};
 ctx.window = ctx; ctx.globalThis = ctx;
-ctx.RP_STORE = {wipeAll: () => { wiped++; return Promise.resolve(); }};
+ctx.RP_STORE = {
+  wipeAll: () => { wiped++; return Promise.resolve(true); },
+  removeItemAsync: k => { removed.push(k); ls.removeItem(k); return Promise.resolve(); },
+  getItemAsync: k => Promise.resolve(ls.getItem(k))
+};
 vm.createContext(ctx);
 vm.runInContext(extractWipe(), ctx);
 
@@ -53,8 +57,10 @@ t("提取到可执行函数", typeof fn === "function");
 
 fn({clearAll: false, after: ()=>{ ctx.__after = true; }});
 setTimeout(()=>{
-  t("调用了存储层 wipeAll", wiped === 1);
-  t("只清 nd_ 业务键时保留其他键", ls.other_key === "keep" && !("nd_chat_r1_a" in ls));
+  t("设置页清理不调用整库 wipeAll", wiped === 0);
+  t("只清任务/聊天/配置并保留外观", ls.other_key === "keep" && !("nd_chat_r1_a" in ls)
+    && !("nd_api_cfg_v1" in ls) && ls.nd_theme_v1 === "songyan" && ("nd_custom_themes_v1" in ls)
+    && removed.includes("nd_chat_r1_a") && removed.includes("nd_api_cfg_v1"));
   t("after 回调执行", ctx.__after === true);
 
   /* 无 after / reload 时不应擅自动手 */
