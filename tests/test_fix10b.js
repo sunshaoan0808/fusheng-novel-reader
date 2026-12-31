@@ -55,6 +55,8 @@ cases[4]=async()=>{
   assert.match(E.REG.get('relations_lock').desc,/方向/);
   const src=fs.readFileSync('www/js/app_character.js','utf8');
   assert(src.includes("jq(r.source_character)")); assert(src.includes("jq(r.target_character)"));
+  const legacy=env(); legacy.ctx.AGENT_RELATIONS.setDyn('r1','甲',[{a:'乙',b:'甲',summary:'',type:'neutral',locked:true}]);
+  assert.equal(legacy.ctx.AGENT_RELATIONS.merged('r1',stat,'甲')[0].relationship_summary,'青梅竹马','legacy lock placeholder');
   E.ctx.localStorage.setItem=()=>{throw Error('QuotaExceededError');};
   assert.match(await E.ASST._tools.relations_lock.run({a:'乙',b:'甲',locked:false},pair),/失败/);
 };

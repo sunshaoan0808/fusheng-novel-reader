@@ -46,7 +46,7 @@ function merged(runId, staticRels, cardName, history){
   dyn.forEach(function(d){
     var k = relKey(d.a, d.b);
     /* A lock-only row is metadata, not a replacement relationship. */
-    if(d.lockOnly){
+    if(d.lockOnly || (d.summary === "" && !d.evidence && !d.eventId && !d.history)){
       if(map[k]) map[k] = Object.assign({}, map[k], {_locked: !!d.locked});
       return;
     }
