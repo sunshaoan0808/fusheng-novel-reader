@@ -1,3 +1,134 @@
 {
-  "tracks": []
+  "version": 1,
+  "license": "CC0-1.0",
+  "tracks": [
+    {
+      "id": "guofeng-01",
+      "title": "松风入弦",
+      "artist": "浮生合成氛围",
+      "mood": "guofeng",
+      "file": "guofeng-01.mp3",
+      "license": "CC0"
+    },
+    {
+      "id": "guofeng-02",
+      "title": "竹影清商",
+      "artist": "浮生合成氛围",
+      "mood": "guofeng",
+      "file": "guofeng-02.mp3",
+      "license": "CC0"
+    },
+    {
+      "id": "guofeng-03",
+      "title": "山月古意",
+      "artist": "浮生合成氛围",
+      "mood": "guofeng",
+      "file": "guofeng-03.mp3",
+      "license": "CC0"
+    },
+    {
+      "id": "guofeng-04",
+      "title": "云水禅心",
+      "artist": "浮生合成氛围",
+      "mood": "guofeng",
+      "file": "guofeng-04.mp3",
+      "license": "CC0"
+    },
+    {
+      "id": "rain-05",
+      "title": "檐下微雨",
+      "artist": "浮生合成氛围",
+      "mood": "rain",
+      "file": "rain-05.mp3",
+      "license": "CC0"
+    },
+    {
+      "id": "rain-06",
+      "title": "窗边夜雨",
+      "artist": "浮生合成氛围",
+      "mood": "rain",
+      "file": "rain-06.mp3",
+      "license": "CC0"
+    },
+    {
+      "id": "rain-07",
+      "title": "远山薄雾",
+      "artist": "浮生合成氛围",
+      "mood": "rain",
+      "file": "rain-07.mp3",
+      "license": "CC0"
+    },
+    {
+      "id": "rain-08",
+      "title": "雨落长街",
+      "artist": "浮生合成氛围",
+      "mood": "rain",
+      "file": "rain-08.mp3",
+      "license": "CC0"
+    },
+    {
+      "id": "warm-09",
+      "title": "灯下晚风",
+      "artist": "浮生合成氛围",
+      "mood": "warm",
+      "file": "warm-09.mp3",
+      "license": "CC0"
+    },
+    {
+      "id": "warm-10",
+      "title": "旧书与茶",
+      "artist": "浮生合成氛围",
+      "mood": "warm",
+      "file": "warm-10.mp3",
+      "license": "CC0"
+    },
+    {
+      "id": "warm-11",
+      "title": "午后暖光",
+      "artist": "浮生合成氛围",
+      "mood": "warm",
+      "file": "warm-11.mp3",
+      "license": "CC0"
+    },
+    {
+      "id": "warm-12",
+      "title": "归途微光",
+      "artist": "浮生合成氛围",
+      "mood": "warm",
+      "file": "warm-12.mp3",
+      "license": "CC0"
+    },
+    {
+      "id": "suspense-13",
+      "title": "暗门回响",
+      "artist": "浮生合成氛围",
+      "mood": "suspense",
+      "file": "suspense-13.mp3",
+      "license": "CC0"
+    },
+    {
+      "id": "suspense-14",
+      "title": "雾中脚步",
+      "artist": "浮生合成氛围",
+      "mood": "suspense",
+      "file": "suspense-14.mp3",
+      "license": "CC0"
+    },
+    {
+      "id": "suspense-15",
+      "title": "未读来信",
+      "artist": "浮生合成氛围",
+      "mood": "suspense",
+      "file": "suspense-15.mp3",
+      "license": "CC0"
+    },
+    {
+      "id": "suspense-16",
+      "title": "深夜来电",
+      "artist": "浮生合成氛围",
+      "mood": "suspense",
+      "file": "suspense-16.mp3",
+      "license": "CC0"
+    }
+  ]
 }
