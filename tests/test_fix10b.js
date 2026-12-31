@@ -58,4 +58,14 @@ cases[4]=async()=>{
   E.ctx.localStorage.setItem=()=>{throw Error('QuotaExceededError');};
   assert.match(await E.ASST._tools.relations_lock.run({a:'乙',b:'甲',locked:false},pair),/失败/);
 };
+cases[5]=async()=>{
+  const E=env(), tool=E.ASST._tools.memory_toggle_pin;
+  assert.match(await tool.run({id:'999'},pair),/失败/);
+  E.store['nd_mem2_r1_甲']=JSON.stringify({short:[{id:1,pin:true}]});
+  E.ctx.localStorage.setItem=()=>{throw Error('QuotaExceededError');};
+  assert.match(await tool.run({id:'1'},pair),/失败/);
+  assert.equal(JSON.parse(E.store['nd_mem2_r1_甲']).short[0].pin,true);
+  E.ctx.localStorage.setItem=(k,v)=>{E.store[k]=String(v);};
+  assert.match(await tool.run({id:'1'},pair),/已取消置顶/);
+};
 (async()=>{ const ids=process.argv.slice(2).length?process.argv.slice(2):Object.keys(cases); for(const id of ids){await cases[id](); console.log('PASS audit9b #'+id);} })().catch(e=>{console.error(e);process.exitCode=1;});

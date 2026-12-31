@@ -544,6 +544,7 @@ reg({id: "memory_toggle_pin", cat: "memory", perm: "write",
     if(typeof RP_MEM === "undefined" || typeof RP_MEM.togglePin !== "function") return "记忆模块不可用。";
     var p = memPair(a, ctx); if(p.err) return p.err;
     var cur = RP_MEM.togglePin(p.runId, p.name, a.id);
+    if(cur === null || cur === undefined) return "执行失败：记忆 id=" + a.id + " 不存在或置顶状态未保存。";
     return "已" + (cur ? "置顶" : "取消置顶") + "「" + p.name + "」的记忆 id=" + a.id + "。";
   },
   summary: function(a){ return "切换记忆 id=" + a.id + " 的置顶状态"; }});
