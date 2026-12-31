@@ -99,12 +99,12 @@ function setRole(role, pid, model){
   }
   if(role === "chat"){
     var cp = providerById(pid);
-    if(cp && !addJsonMirror("nd_api_cfg_v1", "__chat_role_unused__", "")) return false;
     if(cp){
-      var chatChange = changes.pop(), chatObj = parseRaw(chatChange.value, null);
+      var chatRaw = lsRead("nd_api_cfg_v1"); if(!chatRaw.ok) return false;
+      var chatObj = chatRaw.value == null ? {} : parseRaw(chatRaw.value, null);
       if(!chatObj || typeof chatObj !== "object" || Array.isArray(chatObj)) return false;
       chatObj.base = cp.base; chatObj.key = cp.key; chatObj.model = modelName;
-      changes.push({key:chatChange.key, old:chatChange.old, value:JSON.stringify(chatObj)});
+      changes.push({key:"nd_api_cfg_v1", old:chatRaw.value, value:JSON.stringify(chatObj)});
     }
   }
   var map={assist:["nd_api_cfg_v1","asstModel"],assistBackup:["nd_api_cfg_v1","asstBackup"],summary:["nd_rp_cfg_v1","summaryModel"],director:["nd_rp_cfg_v1","directorModel"],ppa:["nd_rp_cfg_v1","ppaModel"],heartbeat:["nd_hb_cfg","model"]};
