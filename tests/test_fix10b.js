@@ -123,4 +123,14 @@ cases[9]=async()=>{
   assert.equal(E.store.nd_asst_memory_v1,'["茶","伞","书"]'); assert.match(out,/失败|关键词/);
   assert.equal(E.REG.validate('forget_memory',{text:'   '}).ok,false);
 };
+cases[10]=async()=>{
+  for(const mode of ['invalid','throw','failed','ok']){
+    const E=env(); E.ASST._tools.get_character.run=()=>{if(mode==='throw') throw Error('read'); return mode==='failed'?{ok:false,message:'读失败'}:'角色卡';};
+    let calls=0;
+    const r=await E.ASST.chat('改卡',{key:'k'},async()=>calls++===0?
+      '<tool>'+JSON.stringify({name:'get_character',args:mode==='invalid'?{}:{name:'甲'}})+'</tool><tool>'+JSON.stringify({name:'edit_card_field',args:{name:'甲',field:'description',value:'新'}})+'</tool>':'结束',pair,{shouldStop:()=>false});
+    assert.equal(!!r.pending,mode==='ok',mode+' read gate');
+    if(mode!=='ok') assert(E.ASST.getHistory().some(m=>/纪律拦截/.test(m.content)));
+  }
+};
 (async()=>{ const ids=process.argv.slice(2).length?process.argv.slice(2):Object.keys(cases); for(const id of ids){await cases[id](); console.log('PASS audit9b #'+id);} })().catch(e=>{console.error(e);process.exitCode=1;});

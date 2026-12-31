@@ -2378,7 +2378,6 @@ async function runLoop(cfg, callChat, ctx, hooks, userText){
         pushResult(call.name, "【重复查询】这一条本轮已经查过、结果没有变化，不要再重复调用同一个工具——直接用已查到的结果继续分析或回答。\n（上次结果）\n" + readCache[rkey]);
         continue;
       }
-      readDone[call.name] = 1;
       if(hooks && hooks.onTool) hooks.onTool(call.name, tool.summary ? tool.summary(call.args || {}) : call.name);
       var out, vres2 = toolValidate(call.name, call.args || {});
       if(!vres2.ok){
@@ -2387,8 +2386,11 @@ async function runLoop(cfg, callChat, ctx, hooks, userText){
       }else{
         try{
           out = toolOutText(await runToolChecked(call.name, tool, vres2.args, tctx));
-          readCache[rkey] = String(out == null ? "" : out);
-          _emit("tool_result", { name: call.name, ok: true, out: S(readCache[rkey], 300) }, ctx);
+          if(!toolFailed(out)){
+            readDone[call.name] = 1;
+            readCache[rkey] = String(out == null ? "" : out);
+          }
+          _emit("tool_result", { name: call.name, ok: !toolFailed(out), out: S(String(out), 300) }, ctx);
         }
         catch(e){
           if(e === TOOL_STOPPED) return {text: STOPPED_TEXT, stopped: 1};
