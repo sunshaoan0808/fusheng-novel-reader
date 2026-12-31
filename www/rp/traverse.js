@@ -3365,6 +3365,7 @@ function runPlotBranchAutoJudge(travRef, st, node, playerText, replyText, opts){
     return Promise.resolve().then(function(){
       return inv.call(inv.cfg, msgs, 0.1);
     }).then(function(raw){
+      if(opts.isCurrent && !opts.isCurrent()) return {ok:false,reason:'stale'};
       done();
       var parsed = RP_PLOTBRANCH.parseBreakJudgeReply(raw);
       var breaks = (parsed && Array.isArray(parsed.breaks)) ? parsed.breaks : [];
@@ -3508,6 +3509,7 @@ function runPlotBranchAutoJudge(travRef, st, node, playerText, replyText, opts){
       catch(e){ console.warn('[fusheng]', e && e.message || e); }
       return out;
     }).catch(function(e){
+      if(opts.isCurrent && !opts.isCurrent()) return {ok:false,reason:'stale'};
       done();
       if(!textFallback){
         baseOut.auto = "judge_failed";

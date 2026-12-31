@@ -3944,12 +3944,23 @@ async function sendTraverse(travId, text, opts){
   /* P1-e：无隐藏块时由统一入口自动判定（同步兜底先执行 + 轻判定异步补充）；异步结果
    * 直接落到 h 并补分支提示，不阻塞正文落盘/渲染。判定请求不带事件派发。
    * P1-n：_knowApplied 避免统一入口重复写本轮 plknow。 */
+  var branchTurn = JSON.stringify(h.map(function(m){return [m.mid,m.role,m.content];}));
+  function currentBranchHistory(){
+    try{
+      if(CHAT.travId!==travId || RP_TRAVERSE.get(travId).plotrunId!==trav.plotrunId) return null;
+      var rows=getHist('nd_travchat_'+travId);
+      return JSON.stringify(rows.map(function(m){return [m.mid,m.role,m.content];}))===branchTurn ? rows.slice() : null;
+    }catch(e){return null;}
+  }
   var __pbOpts = {
+    isCurrent:function(){return !!currentBranchHistory();},
     playerText: text,
     textFallback: true,
     _knowApplied: true,
-    onAsyncResult: function(res){
+    onAsyncResult: async function(res){
       try{
+        var h=currentBranchHistory();
+        if(!h) return;
         var __asyncDid = false;
         if(res && res.branchBecameActive){
           __asyncDid = true;
@@ -3972,7 +3983,8 @@ async function sendTraverse(travId, text, opts){
               }
             }
             if(idx < 0) h.push(notice); else h.splice(idx, 0, notice);
-            try{ if(typeof saveHist === "function") saveHist("nd_travchat_" + travId, h); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+            var saved=saveHist('nd_travchat_'+travId,h);
+            if(!saved.ok && await saved.pending!==true){ if(typeof rpToast==='function') rpToast('分支提示未保存'); return; }
             try{
               if(typeof renderChat === "function" && typeof CHAT !== "undefined" && CHAT &&
                  CHAT.mode === "traverse" && CHAT.travId === travId) renderChat();

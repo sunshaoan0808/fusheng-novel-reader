@@ -12,6 +12,11 @@ test('F4 branch refuses save=false',()=>{
  const c=env({RP_PLOTRUN:{save:()=>false},st:{}});
  assert.equal(c.run(`(()=>{${s.slice(s.lastIndexOf('      ',s.indexOf('RP_PLOTRUN.save')-1))}return {ok:true}})()`).ok,false);
 });
+test('F5 delayed branch cannot resurrect truncated reply',async()=>{
+ const s=src('rp/chat'), c=session();Object.assign(c,{travId:'t',trav:{},text:'x',h:[{mid:'m',content:'old'}],amT:{mid:'m'},regenLast:null,saveHist:()=>c.writes++});
+ c.run(s.slice(s.lastIndexOf('  /* P1-e：',s.indexOf('var __pbOpts =')),s.indexOf('    onAsyncResult:'))+s.slice(s.indexOf('    onAsyncResult:'),s.indexOf('\n  };',s.indexOf('    onAsyncResult:'))+5));
+ await Promise.resolve();await c.__pbOpts.onAsyncResult({branchBecameActive:true});assert.equal(c.writes,0);
+});
 // next
 function env(extra={}){
  const db={}, c={console, localStorage:{getItem:k=>db[k]??null,setItem:(k,v)=>db[k]=v},db,...extra};
