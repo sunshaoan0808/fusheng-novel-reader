@@ -73,13 +73,23 @@ function rdProg(){
     return (p && typeof p === "object" && !Array.isArray(p)) ? p : {};
   }catch(e){ return null; } /* 未能读取原表，不等于首次使用 */
 }
-function rdSaveProg(){
-  if(!RD.bookId || !RD.data || RD.pendingRatio) return;
-  const all = rdProg();
-  if(!all) return;
+function rdPosition(){
   const max = Math.max(1, document.documentElement.scrollHeight - innerHeight);
-  all[RD.bookId] = {ch: RD.ch, ratio: Math.min(1, Math.max(0, scrollY / max))};
-  try{ localStorage.setItem("nd_read_prog_v1", JSON.stringify(all)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return {ch: RD.ch, ratio: RD.pendingRatio || Math.min(1, Math.max(0, scrollY / max))};
+}
+function rdSaveProg(position = rdPosition()){
+  if(!RD.bookId || !RD.data || RD.pendingRatio) return false;
+  const all = rdProg();
+  if(all){
+    all[RD.bookId] = position;
+    try{ localStorage.setItem("nd_read_prog_v1", JSON.stringify(all)); return true; }
+    catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  }
+  if(!RD.saveWarned){
+    RD.saveWarned = true;
+    if(typeof rpToast === "function") rpToast("阅读进度未保存，请检查本地存储");
+  }
+  return false;
 }
 function rdFs(){
   const v = parseInt(localStorage.getItem("nd_read_fs") || "18", 10);
@@ -222,6 +232,7 @@ function rdLand(ratio){
 function rdRenderChapter(ratio){
   const data = RD.data, ch = data.chapters[RD.ch];
   if(!ch) return;
+  RD.listPosition = null;
   titleEl.textContent = RD.title || "原著";
   subEl.textContent = `第 ${RD.ch + 1} / ${data.chapters.length} 章`;
   const paras = String(ch.x || "").split("\n").map(s=>s.trim()).filter(Boolean)
@@ -309,15 +320,16 @@ window.rdGo = (i)=>{
  * 落点前逐字段清洗（与 openReader 同一钩位规则）：持久化进度可能被旧版/
  * 篡改写成非数值或越界，直接透传会 scrollTo(0, NaN) 或甩出可滚范围。 */
 function rdBackToText(){
-  const p = RD.bookId ? (rdProg() || {})[RD.bookId] : null;
+  const p = RD.listPosition || (RD.bookId ? (rdProg() || {})[RD.bookId] : null);
   let r = 0;
   if(p && typeof p.ratio === "number" && Number.isFinite(p.ratio)) r = Math.min(1, Math.max(0, p.ratio));
   rdRenderChapter(p && p.ch === RD.ch ? r : 0);
 }
 window.rdBackToText = rdBackToText;
 window.rdChapterList = ()=>{
-  if(!RD.data) return;
-  rdSaveProg(); /* 进目录前先把当前章位置落盘，返回时按它恢复 */
+  if(!RD.data || !document.getElementById("rd_body")) return;
+  RD.listPosition = rdPosition(); /* 快照只属于本次开卷，不依赖持久化成功 */
+  rdSaveProg(RD.listPosition);
   __rdLandSeq++;
   __backAction = ()=>rdBackToText();
   titleEl.textContent = RD.title || "原著";

@@ -530,6 +530,25 @@ t("A2 落点后主动回顶允许存零", async () => {
   assert.equal(JSON.parse(e.ls[progKey]).B.ratio, 0);
 });
 
+t("A3 拒写后目录返回用本次位置，恢复后能保存", async () => {
+  const e = await openSaved(); land(e); e.setScroll(800);
+  const { setItem } = e.localStorage;
+  e.localStorage.setItem = () => { throw Error("blocked"); };
+  e.fireScroll(); e.flush(400); e.api.rdChapterList(); e.api.rdBackToText(); land(e);
+  assert.equal(JSON.parse(e.ls[progKey]).B.ratio, .75);
+  assert.equal(e.scrollPos, 800);
+  assert.equal(e.toasts.length, 1);
+  e.localStorage.setItem = setItem; e.api.rdExit();
+  assert.equal(JSON.parse(e.ls[progKey]).B.ratio, .25);
+});
+t("A3 目录快照不跨章或开卷", async () => {
+  const e = await openSaved(); land(e); e.setScroll(800);
+  e.localStorage.setItem = () => { throw Error("blocked"); };
+  e.api.rdChapterList(); e.api.rdGo(2); land(e); assert.equal(e.scrollPos, 0);
+  e.api.openReader("B"); e.RP_ORIG.calls[1].d.resolve(chapters(3)); await e.tick();
+  land(e); assert.equal(e.scrollPos, 2400);
+});
+
 (async () => {
   for (const [name, fn] of tests) {
     try { await fn(); pass++; console.log("ok  " + name); }
