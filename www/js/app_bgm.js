@@ -282,6 +282,7 @@
       return;
     }
     if(playRes && playRes.needsGesture){
+      try{ syncMediaSessionNow(false, playRes); }catch(e){}
       setAutoPending(track);
       ui.autoMsg = "";
       setNotice("▶ 角色选曲：" + (track.title || title) + "（点迷你条播放）");
@@ -290,11 +291,13 @@
       return;
     }
     if(playRes && playRes.ok === false){
+      try{ syncMediaSessionNow(true, playRes); }catch(e){}
       ui.autoMsg = "角色选曲播放失败";
       setNotice(ui.autoMsg);
       try{ syncMiniBar(); }catch(e){}
       return;
     }
+    try{ syncMediaSessionNow(false, playRes); }catch(e){}
     setAutoPending(null);
     ui.autoMsg = "";
     markLastSwitch(track, now);
@@ -325,6 +328,7 @@
       applyPlayResult(res);
       return;
     }
+    try{ syncMediaSessionNow(false, res); }catch(e){}
     ui.autoPending = null;
     ui.autoMsg = "";
     markLastSwitch(track, Date.now());
@@ -1020,7 +1024,40 @@
       return m;
     }).catch(function(){ return m; });
   }
-  function applyPlayResult(res){
+  /* MediaSession：元数据/播放态同步与系统媒体键注册；无 mediaSession 环境全部静默 no-op。 */
+  function syncMediaSessionNow(stopped, info){
+    var B = getBgm();
+    if(!B) return;
+    var tr = null;
+    try{ tr = B.currentTrack(B.loadState()); }catch(e){ tr = null; }
+    try{
+      if(typeof B.setMediaSessionMetadata === "function") B.setMediaSessionMetadata(tr);
+    }catch(e){}
+    var cur = info;
+    if(!cur){ try{ cur = B.getPlaybackInfo(); }catch(e){ cur = null; } }
+    var state = (cur && cur.playing) ? "playing" : (stopped ? "none" : "paused");
+    try{
+      if(typeof B.setMediaSessionPlaybackState === "function") B.setMediaSessionPlaybackState(state);
+    }catch(e){}
+  }
+  function setupMediaSessionActions(){
+    var B = getBgm();
+    if(!B || typeof B.bindMediaSessionActions !== "function") return;
+    var handlers = {};
+    var wrap = function(fn){
+      return function(){
+        userTouch();
+        return runPlayer(fn);
+      };
+    };
+    if(typeof B.resume === "function") handlers.play = wrap(function(){ return B.resume(); });
+    if(typeof B.pause === "function") handlers.pause = wrap(function(){ return B.pause(); });
+    if(typeof B.next === "function") handlers.nexttrack = wrap(function(){ return B.next(); });
+    if(typeof B.prev === "function") handlers.previoustrack = wrap(function(){ return B.prev(); });
+    if(!Object.keys(handlers).length) return;
+    try{ B.bindMediaSessionActions(handlers); }catch(e){}
+  }
+  function applyPlayResult(res, stopped){
     if(!res) return;
     if(res.needsGesture){
       setNotice("自动播放被系统拦截，点一下播放继续。");
@@ -1029,6 +1066,8 @@
     } else {
       setNotice("");
     }
+    var stopState = !!stopped || !!(res && (res.stopped || res.error || res.ok === false));
+    try{ syncMediaSessionNow(stopState, res); }catch(e){}
     renderNow();
     renderQueue();
     syncMiniBar();
@@ -1182,7 +1221,7 @@
     if(act === "stop"){
       userTouch();
       var info0 = RP_BGM.stop();
-      applyPlayResult(info0);
+      applyPlayResult(info0, true);
       return;
     }
     if(act === "mode"){
@@ -1205,7 +1244,12 @@
       var wasCur = !!(cur && cur.id === id);
       var info1 = RP_BGM.getPlaybackInfo();
       RP_BGM.saveState(RP_BGM.removeTrack(RP_BGM.loadState(), id));
-      if(wasCur && info1.playing) RP_BGM.stop();
+      if(wasCur && info1.playing){
+        RP_BGM.stop();
+        try{ syncMediaSessionNow(true); }catch(e){}
+      } else if(wasCur){
+        try{ syncMediaSessionNow(false); }catch(e){}
+      }
       renderQueue();
       renderNow();
       syncMiniBar();
@@ -1215,6 +1259,7 @@
       userTouch();
       RP_BGM.stop();
       RP_BGM.saveState(RP_BGM.clearQueue(RP_BGM.loadState()));
+      try{ syncMediaSessionNow(true); }catch(e){}
       renderQueue();
       renderNow();
       syncMiniBar();
@@ -1501,6 +1546,15 @@
     if(B0 && typeof RP_BGM.onStateChange === "function"){
       RP_BGM.onStateChange(function(info){
         var sig = (info && info.playing ? "1" : "0") + ":" + (info ? info.index : -1) + ":" + (info && info.needsGesture ? "1" : "0");
+        try{
+          var Bm = getBgm();
+          if(Bm && typeof Bm.setMediaSessionMetadata === "function"){
+            Bm.setMediaSessionMetadata(Bm.currentTrack(Bm.loadState()));
+          }
+          if(info && info.playing && Bm && typeof Bm.setMediaSessionPlaybackState === "function"){
+            Bm.setMediaSessionPlaybackState("playing");
+          }
+        }catch(e){}
         if(sig !== ui.lastSig){
           ui.lastSig = sig;
           try{ if(ui.open){ renderNow(); renderQueue(); } }catch(e){}
@@ -1509,6 +1563,14 @@
           try{ if(ui.open) updateNowTime(info || {}); }catch(e){}
         }
       });
+    }
+  }catch(e){}
+  try{ setupMediaSessionActions(); }catch(e){}
+  try{
+    var Bm0 = getBgm();
+    if(Bm0 && typeof Bm0.setMediaSessionMetadata === "function"){
+      var trm0 = Bm0.currentTrack(Bm0.loadState());
+      if(trm0) Bm0.setMediaSessionMetadata(trm0);
     }
   }catch(e){}
   /* 只监听内部模型选曲事件；detail 里的 title/artist 只走 resolveSelection 搜索与 textContent 展示。 */
