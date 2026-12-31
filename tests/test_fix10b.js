@@ -35,4 +35,13 @@ cases[2]=async()=>{
     E.ctx.pinChatMsg(0); assert.match(E.toast,/失败/); assert.equal(E.store[k],'{broken');
   }
 };
+cases[3]=async()=>{
+  for(const raw of ['{broken','{}','[1]']){
+    const E=env(); E.store.nd_asst_memory_v1=raw;
+    assert.throws(()=>E.ASST._tools.remember.run({text:'带伞'},{}));
+    assert.equal(E.store.nd_asst_memory_v1,raw);
+  }
+  const E=env(); E.ctx.localStorage.getItem=()=>{throw Error('SecurityError');};
+  assert.throws(()=>E.ASST._tools.remember.run({text:'带伞'},{}));
+};
 (async()=>{ const ids=process.argv.slice(2).length?process.argv.slice(2):Object.keys(cases); for(const id of ids){await cases[id](); console.log('PASS audit9b #'+id);} })().catch(e=>{console.error(e);process.exitCode=1;});

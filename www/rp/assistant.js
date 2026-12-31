@@ -1253,15 +1253,15 @@ var VERIFIES = {
 /* ================= 存储助手（nd_asst_ 真搬家，口径同 distill_package._store*） =================
  * nd_asst_ 键族已入 RP_STORE 真搬家名单：写入先落 LS 再 syncBig 搬进 IDB 并删副本，
  * 同步读先问 MEM 镜像（warmCache 预热）、未命中回落 LS。无 RP_STORE 时纯 LS。 */
-function asstStoreGet(k){
+function asstStoreGet(k, strict){
   /* localStorage 副本由 asstStoreSet 先写；存在时它不会旧于 RP_STORE 的内存镜像
    * （真搬家完成后 LS 副本才被删，之后才只能靠 getSync 读 MEM）。优先读 LS，
    * 避免缓存落后时把已忘掉的记忆又读回来。 */
   var lv = null;
-  try{ lv = localStorage.getItem(k); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{ lv = localStorage.getItem(k); }catch(e){ if(strict) throw e; console.warn('[fusheng]', e && e.message || e); }
   if(lv != null) return lv;
   var s = null;
-  try{ if(typeof RP_STORE !== "undefined") s = RP_STORE.getSync(k); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{ if(typeof RP_STORE !== "undefined") s = RP_STORE.getSync(k); }catch(e){ if(strict) throw e; console.warn('[fusheng]', e && e.message || e); }
   return s;
 }
 function asstStoreSet(k, v){
@@ -1496,8 +1496,11 @@ function memKeyOf(ctx){
 }
 function memLoad(ctx){
   var key = memKeyOf(ctx);
-  try{ var m = JSON.parse(asstStoreGet(key) || "[]"); return Array.isArray(m) ? m : []; }
-  catch(e){ return []; }
+  var raw = asstStoreGet(key, true);
+  if(raw == null) return [];
+  var m = JSON.parse(raw);
+  if(!Array.isArray(m) || m.some(function(x){ return typeof x !== "string"; })) throw new Error("助手记忆读取失败：存档格式异常");
+  return m;
 }
 function memSaveKey(key, m){
   asstStoreSet(key || MEM_KEY, JSON.stringify((m || []).slice(-50)));
