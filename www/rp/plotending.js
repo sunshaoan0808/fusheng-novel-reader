@@ -76,9 +76,10 @@ function safeText(v, max){
   return clampLen(s, max);
 }
 function safeId(v){
+  if(typeof v !== "string" && typeof v !== "number") return "";
   var s = cleanStr(v);
   if(s.length > 120) s = s.slice(0, 120);
-  s = s.replace(/[<>]/g, "");
+  if(/[<>]/.test(s)) return "";
   if(!s || DANGEROUS[s]) return "";
   return s;
 }
@@ -461,8 +462,7 @@ function buildContext(run, state, branchArg, worldTickArg, opts){
   }
   var selectedIds = Object.keys(selectedStatus).sort();
   var active = branch.active === true || branch.state === "branch" ||
-    branch.brokenAnchors.length > 0 || branch.invalidatedEventIds.length > 0 ||
-    selectedIds.length > 0;
+    branch.brokenAnchors.length > 0 || branch.invalidatedEventIds.length > 0;
   var day = 0;
   if(isObj(wt)){
     var clock = ownGet(wt, "clock");
