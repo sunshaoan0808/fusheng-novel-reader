@@ -876,9 +876,18 @@ const rd = new FileReader();
 rd.onload = ()=>{
 try{
 const d = JSON.parse(rd.result);
-const rc = stPresetToCfg(d, getRpCfg());
+let old;
+try{
+  const raw = localStorage.getItem("nd_rp_cfg_v1");
+  if(raw == null || raw === "") old = getRpCfg();
+  else {
+    old = JSON.parse(raw);
+    if(!old || typeof old !== "object" || Array.isArray(old)) throw new Error("RP 配置格式损坏");
+  }
+}catch(e){ rpToast("读取 RP 设置失败，未导入"); return; }
+const rc = stPresetToCfg(d, old);
 if(!rc){ rpToast("解析失败: 不是 ST 文本预设"); return; }
-saveRpCfg(rc);
+if(!saveRpCfg(rc)) return;
 document.getElementById("r_temp").value = rc.temperature;
 document.getElementById("r_topp").value = rc.topP;
 document.getElementById("r_resp").value = rc.respTokens;
