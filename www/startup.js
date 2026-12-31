@@ -44307,8 +44307,8 @@ function _appendNarrativeVerdict(state, node, verdict, history){
     var rows = Array.isArray(history) ? history : [], entries = [];
     rows.forEach(function(m, i){
       if(!m || (m.role !== "user" && m.role !== "assistant") || typeof m.content !== "string" || !m.content.trim()) return;
-      entries.push({id:String(m.id || ("plotrun:" + state.id + ":" + i)), content:m.content, role:m.role,
-        providedId:m.id != null && String(m.id) !== ""});
+      entries.push({id:String(m.mid || m.id || ("plotrun:" + state.id + ":" + i)), content:m.content, role:m.role,
+        providedId:!!m.mid || (m.id != null && String(m.id) !== "")});
     });
     if(!entries.length) entries.push({id:"plotrun:" + state.id + ":empty",content:"（无本轮原文）",role:"system",providedId:false});
     var targetId = String(node && node.id || state.currentNodeId || "unknown");
@@ -44618,7 +44618,26 @@ function completeNode(state, nodeId, choice, strict, mid){
   return committed;
 }
 /* 后悔药：弹出最后一次 completeNode 的效果（决策点重新选择用） */
+function invalidateTurns(state,ids){
+  if(!state || state.endingCommit || state.ending?.status==='settled') return false;
+  var draft=_cloneTrackValue(state), removed=new Set(ids.filter(Boolean).map(String));
+  var choices=draft.choices||[], first=choices.findIndex(c=>removed.has(String(c.mid)));
+  if(first>=0){
+    var ch=choices[first], at=draft.completedNodeIds.indexOf(ch.nodeId);
+    if(at<0) return false;
+    draft.completedNodeIds.splice(at);
+    draft.stageId=ch.stageId; draft.currentNodeId=ch.nodeId;
+    choices.splice(first).forEach(c=>removed.add(String(c.mid)));
+  }
+  var ledger=draft.narrativeLedger;
+  if(ledger?.events) ledger.events=ledger.events.filter(e=>!(e.evidence_spans||[]).some(span=>removed.has(String(span.message_id))) && !(e.message_ids||[]).some(id=>removed.has(String(id))));
+  if(JSON.stringify(draft)===JSON.stringify(state)) return true;
+  if(!save(draft,{expected:revisions.get(state)})) return false;
+  publishDraft(state,draft);
+  return true;
+}
 function revertLast(state,mid){
+  if(mid) return state?.choices?.slice(-1)[0]?.mid===mid && invalidateTurns(state,[mid]);
   if(!state || state.endingCommit || state.ending?.status==='settled') return false;
   var original=state;
   state=_cloneTrackValue(original);
@@ -45046,7 +45065,7 @@ function hudHTML(state){
 var api = {
   start:start, load:load, save:save, reset:reset, syncBranch:syncBranch,
   directorMode:directorMode, setDirectorMode:setDirectorMode,
-  nextNode:nextNode, completeNode:completeNode, revertLast:revertLast, progress:progress, isFinished:isFinished,
+  nextNode:nextNode, completeNode:completeNode, invalidateTurns:invalidateTurns, revertLast:revertLast, progress:progress, isFinished:isFinished,
   canAdvance:canAdvance, judgeAdvance:judgeAdvance, hasPlayerChoice:hasPlayerChoice, explainAdvance:explainAdvance, nodeMatch:nodeMatch, ADVANCE_MAX_WAIT:ADVANCE_MAX_WAIT,
   currentNode:currentNode, stageOf:stageOf,
   directorBlock:directorBlock, sealedFutureStages:sealedFutureStages, choicesFor:choicesFor, bansFor:bansFor,

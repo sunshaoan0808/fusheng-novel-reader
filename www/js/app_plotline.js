@@ -573,6 +573,26 @@ async function replaceSingle(text,prefix,current,user,label,reuseUser=false){
   }
   return ok;
 }
+/* 先按受影响消息撤回剧情；同步写聊天失败时用版本守卫恢复进度。 */
+function saveChangedTurns(k,rows,affected){
+  let st,before;
+  if(CHAT?.mode==='traverse'){
+    const trav=RP_TRAVERSE.get(CHAT.travId);
+    if(!trav) return false;
+    if(trav.plotrunId){
+      st=RP_PLOTRUN.load(trav.plotrunId);
+      if(!st) return false;
+      before=JSON.parse(JSON.stringify(st));
+      if(!RP_PLOTRUN.invalidateTurns(st,affected.map(m=>m.mid||m.id))) return false;
+    }
+  }
+  const restore=()=>!st || RP_PLOTRUN.saveCurrent(Object.assign(st,before));
+  if(!saveHist(k,rows,true)?.ok){
+    if(!restore()) rpToast('进度恢复失败');
+    return false;
+  }
+  return restore;
+}
 window.regenMsgAt = async (idx)=>{
 if(STREAMING || document.getElementById("live")){ rpToast("正在生成中，等这条回复完成再重生"); return; }
 const k = chatHistKey();
@@ -640,12 +660,13 @@ if(CHAT.mode==='single') return replaceSingle(um.content,h.slice(0,uidx),current
 /* U2 残留（P1-5）: 截断前留内存快照；重发失败（返回 false / 抛错）恢复原历史，不丢剧情。 */
 const snapshot = h.slice();
 const rollback = ()=>{
-saveHist(k, snapshot);
+if(!restore() || !saveHist(k,snapshot,true)?.ok) return rpToast('重发回滚失败');
 try{ if(typeof syncVarReplayForChat === "function") syncVarReplayForChat(k); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 renderChat(false, {noAnim:true});
 rpToast("重发失败，已恢复重发前的聊天记录");
 };
-saveHist(k, h.slice(0, uidx));
+const restore=saveChangedTurns(k,h.slice(0,uidx),h.slice(uidx));
+if(!restore) return rpToast('重发前保存失败');
 try{ if(typeof syncVarReplayForChat === "function") syncVarReplayForChat(k); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 renderChat();
 const keepNarr = CHAT.narrMode, keepSpk = CHAT.asSpeaker;

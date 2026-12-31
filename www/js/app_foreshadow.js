@@ -495,7 +495,7 @@ if(!Number.isInteger(i2) || i2 < 0 || i2 >= h.length || !h[i2]){
 }
 const removed=h[i2];
 h.splice(i2, 1);
-if(!saveHist(k,h,true).durableSaved) return false;
+if(!saveChangedTurns(k,h,[removed,...h.slice(i2)])) return false;
 revertMessageFavor(removed);
 try{ if(typeof syncVarReplayForChat === "function") syncVarReplayForChat(k); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 renderChat();

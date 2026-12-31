@@ -27,6 +27,7 @@ test('F8 soul manual ending',()=>{const c=session();c.RP_TRAVERSE.get=()=>({mode
 test('F9 settled freezes progress',async()=>{const {p,s}=plot();s.ending={status:'settled'};p.save(s);assert.equal((await p.judgeAdvance(s,'a',[])).ok,false);assert.equal(p.completeNode(s,'a','x',true).ok,false)});
 test('F10 corrupt storage preserved',()=>{const {c,p}=plot();c.run(src('rp/ending_flow'));for(const bad of ['{}','{','null','']){c.db.nd_ending_gallery_v1=bad;c.db.nd_ngplus_r=bad;assert.throws(()=>c.run('RP_ENDING_FLOW.album()'),/损坏/);assert.throws(()=>p.recordNgPlus('r',{},'n'),/损坏/);assert.equal(c.db.nd_ngplus_r,bad)}});
 test('F11 reject wrong mid and failed undo',()=>{const {c,p,s}=plot();p.completeNode(s,'a','x',true,'m');assert.ok(!p.revertLast(s,'other'));c.localStorage.setItem=()=>{throw Error('quota')};assert.ok(!p.revertLast(s,'m'));assert.equal(s.choices.length,1)});
+test('F12 removed mid invalidates evidence and progression',()=>{const {p,s}=plot();p.completeNode(s,'a','x',true,'m');s.narrativeLedger={events:[{status:'achieved',evidence_spans:[{message_id:'m',quote:'old'}]}]};p.save(s);p.invalidateTurns?.(s,['m']);assert.equal(s.narrativeLedger.events.length,0);assert.equal(s.currentNodeId,'a');assert.equal(s.choices.length,0)});
 // next
 function env(extra={}){
  const db={}, c={console, localStorage:{getItem:k=>db[k]??null,setItem:(k,v)=>db[k]=v},db,...extra};
