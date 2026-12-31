@@ -7,6 +7,11 @@ test('F2 non-host aborts on failed durable commit',async()=>{
  assert.equal(await c.run(`(async()=>{${s}return true})()`),false);
 });
 test('F3 failed binding stops opening',async()=>{const c=session();c.RP_TRAVERSE.save=()=>false;c.saveHist=()=>{c.writes++};await stage(c);assert.equal(c.writes,0)});
+test('F4 branch refuses save=false',()=>{
+ const s=src('rp/traverse').split('function recordBranchBreak(')[1].split('cur = st;\n    } else if(!errs.length)')[0];
+ const c=env({RP_PLOTRUN:{save:()=>false},st:{}});
+ assert.equal(c.run(`(()=>{${s.slice(s.lastIndexOf('      ',s.indexOf('RP_PLOTRUN.save')-1))}return {ok:true}})()`).ok,false);
+});
 // next
 function env(extra={}){
  const db={}, c={console, localStorage:{getItem:k=>db[k]??null,setItem:(k,v)=>db[k]=v},db,...extra};

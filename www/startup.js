@@ -34526,7 +34526,7 @@ function recordBranchBreak(travRef, payload, opts){
         /* P1-g：旧手动路径同步世界状态（事件 invalidated + 全图传播）。 */
         try{ _syncWorldInvalidatedFromBranch(st); }catch(e){}
       }
-      try{ if(typeof RP_PLOTRUN.save === "function") RP_PLOTRUN.save(st); }catch(e){}
+      if(RP_PLOTRUN.save(st)===false) return {ok:false, reason:'save_failed', errors:['改写保存失败'], recorded:0, branchBecameActive:false};
       cur = st;
     } else if(!errs.length){
       errs.push("没有可记录的断点");
