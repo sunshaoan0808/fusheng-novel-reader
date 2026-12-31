@@ -1181,13 +1181,10 @@ try{ if(typeof cancelInFlightForMutation === "function") cancelInFlightForMutati
 if(typeof chatHistKey === "function" && chatHistKey() !== k){ rpToast("当前聊天已切换，回溯已取消"); return; }
 try{ h = getHist(k); }catch(e){ rpToast("聊天记录读取失败"); return; }
 if(!Array.isArray(h) || !h[idx]){ rpToast("消息已变化，请重新选择要回溯的位置"); return; }
-const tail = h.slice(idx + 1);
+/* 移入分支的是完整历史资产，不是失效的新回复链。
+ * 分离消息对象，分支构造/失败路径都不得污染 getHist 的共享缓存。 */
+const tail = JSON.parse(JSON.stringify(h.slice(idx + 1)));
 if(!tail.length){ rpToast("这条已经是最后一条消息，没有可回溯的内容。"); return; }
-/* 回溯会改变当前回复链：被保留的锚点之后不再代表当前场景，旧图统一标失效。 */
-try{
-  if(typeof RP_SCENEIMG !== "undefined" && RP_SCENEIMG.invalidateMessageImages)
-    tail.forEach(function(x){ RP_SCENEIMG.invalidateMessageImages(x, "rewound"); });
-}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 const sk = savesKey(), original = readSavesForUpdate(sk);
 if(!original.ok) return savesBrokenRefuse();
 const ss = original.list;
