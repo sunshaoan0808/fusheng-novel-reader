@@ -96,4 +96,25 @@ cases[7]=async()=>{
   assert.equal(E.ctx.RP_RELATION_WIRE.pendingCount('r1','甲'),0);
   E.ctx.RP_RELATION_WIRE.turn('r1','甲',h('2')); assert.equal(JSON.parse(E.store[stateKey]).story_clock,2);
 };
+async function execute(E,id,args,ctx){
+  ctx=ctx||pair; let calls=0;
+  const read=E.ASST._tools[id].readReq || ({push_story:['get_plot_progress'],director_inject:['get_chat_transcript']})[id];
+  if(read) E.ASST._tools[read[0]].run=()=> '已读取现状';
+  // Exercise real read-first/pending/confirmation/UI path.
+  const tools=(read && read.length ? [{name:read[0],args:{name:'甲',runId:'r1'}}]:[]).concat([{name:id,args}]);
+  const r=await E.ASST.chat('执行工具',{key:'k'},async()=>calls++===0?tools.map(t=>'<tool>'+JSON.stringify(t)+'</tool>').join(''):'继续',ctx,{shouldStop:()=>false});
+  assert(r.pending,'must create pending for '+id);
+  const labels=[];
+  const out=await E.ASST.execPending({},null,ctx,{onTool:(n,t)=>labels.push(t),onToolFail:(n,t)=>labels.push(t)},{double:true});
+  return {out,labels};
+}
+cases[8]=async()=>{
+  const rows=[['push_story',{}],['director_inject',{text:'新事件'}],['memory_delete_item',{id:'999'}],['memory_delete_fact',{id:'999'}],['memory_add_fact',{text:'茶'}]];
+  for(const [id,args] of rows){
+    const E=env();
+    E.ASST._tools.memory_get.run=()=> '已读记忆';
+    if(id==='memory_add_fact') vm.runInContext("RP_MEM.addFact=()=>({ok:false,err:'over'})",E.ctx);
+    const r=await execute(E,id,args); assert(r.labels.some(t=>/执行失败/.test(t)),id+' must report failure'); assert(!r.labels.some(t=>/已执行/.test(t)));
+  }
+};
 (async()=>{ const ids=process.argv.slice(2).length?process.argv.slice(2):Object.keys(cases); for(const id of ids){await cases[id](); console.log('PASS audit9b #'+id);} })().catch(e=>{console.error(e);process.exitCode=1;});

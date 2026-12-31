@@ -2009,8 +2009,13 @@ var RESULT_CAPS = { get_outline: 6200, get_chat_transcript: 4200, tools_list: 20
 function toolOutText(out){
   if(out == null) return "";
   if(typeof out === "string") return out;
+  if(typeof out === "object" && out.ok === false) return "【失败】" + String(out.err || out.error || out.message || "工具未执行");
   if(typeof out === "object" && out.err != null) return "【失败】" + String(out.err);
   try{ return JSON.stringify(out); }catch(e){ return String(out); }
+}
+function toolFailed(out){
+  return /^\s*(?:【失败】|【参数错误】|执行失败|工具出错|[^\n。]{0,80}失败[：:，,]|这一幕是原著幕，不能删)/.test(String(out)) ||
+    /已达上限|模块不可用|接口不可用|没有 id=|无处(?:武装|落)/.test(String(out));
 }
 /* 本轮工具结果留痕（二档答复自检的核对材料）；chat/execPending 入口处重置 */
 var turnRes = [];
@@ -2486,7 +2491,7 @@ async function execPending(cfg, callChat, ctx, hooks, opts){
     if(e === TOOL_STOPPED) return {text: STOPPED_TEXT, stopped: 1};
     out = "执行失败：" + (e && e.message || e);
   }
-  var execFailed = /^\s*(?:【失败】|执行失败|[^\n。]{0,80}失败[：:]|这一幕是原著幕，不能删)/.test(String(out));
+  var execFailed = toolFailed(out);
   var undoLabel = null;
   if(!execFailed && (VERIFIES[p.name] || tool.verify)){
     var vf;
