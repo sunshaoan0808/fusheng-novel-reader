@@ -132,6 +132,11 @@ cases[10]=async()=>{
     assert.equal(!!r.pending,mode==='ok',mode+' read gate');
     if(mode!=='ok') assert(E.ASST.getHistory().some(m=>/纪律拦截/.test(m.content)));
   }
+  const E=env(); E.ASST._tools.get_plot_progress.run=()=>({ok:false,message:'读失败'});
+  E.ASST._tools.get_current_scene.run=()=> '场景';
+  let calls=0;
+  const r=await E.ASST.chat('看进度后推故事',{key:'k'},async()=>calls++===0?'<tool>{"name":"push_story","args":{}}</tool>':'结束',pair,{shouldStop:()=>false});
+  assert(!r.pending,'failed prefetch must not unlock write');
 };
 cases[11]=async()=>{
   const E=env(); E.store.nd_asst_memory_v1='["茶"]';

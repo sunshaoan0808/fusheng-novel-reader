@@ -2214,7 +2214,10 @@ async function runLoop(cfg, callChat, ctx, hooks, userText){
       var ptool = TOOLS[preNames[pi]];
       if(!ptool || !ptool.ro || !ptool.run) continue;
       try{
-        var pout = toolOutText(await runToolChecked(preNames[pi], ptool, {}, tctx));
+        var pv = toolValidate(preNames[pi], {});
+        if(!pv.ok) continue;
+        var pout = toolOutText(await runToolChecked(preNames[pi], ptool, pv.args, tctx));
+        if(toolFailed(pout)){ pushResult(preNames[pi], pout, true); continue; }
         readDone[preNames[pi]] = 1;
         readCache[preNames[pi] + "|{}"] = String(pout == null ? "" : pout);
         pushResult(preNames[pi], pout, true);
