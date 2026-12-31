@@ -1,0 +1,36 @@
+const assert = require('node:assert/strict');
+const vm = require('node:vm');
+const test = require('node:test');
+const src = file => require('fs').readFileSync(`${__dirname}/../www/${file}.js`, 'utf8');
+function env(){
+  const data = {}, notices = [];
+  const notify = text => notices.push(text);
+  const ctx = vm.createContext({data, notices, console, rpToast:notify, rpToastOnce:notify,
+    uiConfirm:async()=>true, renderLoreList(){}, esc:String,
+    localStorage:{getItem:k=>data[k]??null,setItem:(k,v)=>data[k]=v,removeItem:k=>delete data[k]}});
+  ctx.window = ctx;
+  ctx.run = code => vm.runInContext(code,ctx);
+  ctx.load = (...files)=>files.forEach(file=>ctx.run(src('rp/'+file)));
+  ctx.handler = (file,name)=>{
+    const code = src(file), start = code.indexOf('window.'+name+' =');
+    assert(start>=0);
+    ctx.run(code.slice(start,code.indexOf('\n};',start)+3));
+  };
+  return ctx;
+}
+function editor(){
+  const c = env();
+  c.load('scope','lorebook');
+  c.run(src('js/app_lore'));
+  c.renderLoreList = ()=>{};
+  return c;
+}
+test('1 damaged lore snapshot blocks delete',async()=>{
+  const c = editor();
+  for(const bad of ['{','{}','null']){
+    c.data.nd_lore_r = bad;
+    await c.loreDel('r',0);
+    assert.equal(c.data.nd_lore_r,bad);
+    assert.match(c.notices.pop(),/读取失败/);
+  }
+});

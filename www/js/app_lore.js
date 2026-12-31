@@ -32,6 +32,10 @@ const getLore = (runId, name)=>{
   }
   catch(e){ return []; }
 };
+const loreForWrite = runId=>{
+  try{ return RP_SCOPE.readStrict(loreKey(runId), RP_SCOPE.legacyKey("nd_lore_", runId)); }
+  catch(e){ rpToastOnce("世界书读取失败，已取消修改"); return null; }
+};
 const saveLore = (runId, arr, name)=>{
   /* P1-8: 世界书增删改在 inline onclick 里调 saveLore，原先裸抛无提示且中断 renderLoreList */
   /* 返回写入是否成功；显式卡名使延迟操作与读侧使用同一存储键。 */
@@ -168,7 +172,7 @@ __scrollKeepEnd(__kp);
 }
 /* 上移/下移: 交换位置后重算 priority=index+1 (Janitor: priority 由排序派生, 无数字输入框) */
 window.loreMove = (runId, i, dir)=>{
-const a = getLore(runId);
+const a = loreForWrite(runId); if(!a) return;
 const j = i + dir;
 if(j < 0 || j >= a.length) return;
 const t = a[i]; a[i] = a[j]; a[j] = t;
@@ -176,9 +180,10 @@ a.forEach((e, k)=>{ if(e) e.priority = k + 1; }); /* null 脏条目不崩 */
 saveLore(runId, a); renderLoreList(runId);
 };
 window.loreGoBack = ()=>{ loreBack.to==="chat" ? showChat() : setTab("more"); };
-window.loreToggle = (runId, i)=>{ const a = getLore(runId); const it = a[i]; if(!it) return; it.enabled = it.enabled===false ? true : false; saveLore(runId, a); renderLoreList(runId); };
+window.loreToggle = (runId, i)=>{ const a = loreForWrite(runId); if(!a) return; const it = a[i]; if(!it) return; it.enabled = it.enabled===false ? true : false; saveLore(runId, a); renderLoreList(runId); };
 window.loreRestoreLower = (runId, lowerId)=>{
-  const a = getLore(runId), next = window.ND_LORE_LAYERS.restore(a, lowerId, lowerLoreFor(runId));
+  const a = loreForWrite(runId); if(!a) return;
+  const next = window.ND_LORE_LAYERS.restore(a, lowerId, lowerLoreFor(runId));
   if(next.length === a.length){ rpToast("这条下层没有个人覆盖"); return; }
   if(!saveLore(runId, next)) return;
   renderLoreList(runId); rpToast("已撤销个人覆盖，下层条目恢复");
@@ -227,7 +232,7 @@ const d = JSON.parse(rd.result);
 const converted = convertStLoreWithReport(d);
 const es = converted.imported;
 if(!es || !es.length){ rpToast("解析失败: 不是 ST 世界书格式；已跳过 " + converted.report.skipped.length + " 条"); return; }
-let a = getLore(runId); es.forEach(function(e){ a.push(e); });
+let a = loreForWrite(runId); if(!a) return; es.forEach(function(e){ a.push(e); });
 if(typeof RP_LOREBOOK !== "undefined") a = RP_LOREBOOK.normalizeAll(a);
 if(!saveLore(runId, a)) return; /* 写失败(配额等)不当报成功, saveLore 已弹失败提示 */
 loreImportReportCache[runId] = converted.report;
@@ -246,7 +251,7 @@ if(!a.length){ rpToast("没有可导出的正则规则"); return; }
 downloadJson("regex_st.json", a.map(stRuleToScript));
 rpToast(`已导出 ${a.length} 条正则 (ST 格式)`);
 };
-window.loreDel = async (runId, i)=>{ if(!(await uiConfirm("删除世界书", "删除这条世界书？", "删除"))) return; const a = getLore(runId); a.splice(i,1); saveLore(runId, a); renderLoreList(runId); };
+window.loreDel = async (runId, i)=>{ if(!(await uiConfirm("删除世界书", "删除这条世界书？", "删除"))) return; const a = loreForWrite(runId); if(!a) return; a.splice(i,1); if(saveLore(runId, a)) renderLoreList(runId); };
 /* ST 世界书导出(JSON): RP_LOREBOOK.exportST 的逆操作, 可导回 ST */
 window.exportStLore = (runId)=>{
 if(typeof RP_LOREBOOK === "undefined" || !RP_LOREBOOK.exportST){ rpToast("世界书模块未加载"); return; }
@@ -450,7 +455,7 @@ let prob = parseInt($("#l_prob").value); if(!isFinite(prob)) prob = 100; prob = 
 let minmsg = parseInt($("#l_minmsg").value); if(!isFinite(minmsg) || minmsg < 0) minmsg = 0;
 let gw = parseInt($("#l_gweight").value); if(!isFinite(gw) || gw < 1) gw = 100;
 let depth = parseInt($("#l_depth").value); if(!isFinite(depth)) depth = null; else depth = Math.min(10, Math.max(1, depth));
-const a = getLore(runId);
+const a = loreForWrite(runId); if(!a) return;
 /* 越界陈旧索引(列表被其他入口改过)按新增处理: 与 loreForm 的 _isNew 口径一致,
    不再 a[i]=e 写出洞数组(JSON 化后变一串 null 脏条目) */
 const _ix = (i == null || i < 0 || i >= a.length) ? null : i;
