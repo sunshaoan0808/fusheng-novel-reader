@@ -42,6 +42,16 @@ function read(cur, legacy){
   try{ return JSON.parse(raw || "[]") || []; }catch(e){ return []; }
 }
 
+/* Mutation reads distinguish missing keys from inaccessible/corrupt snapshots. */
+function readStrict(cur, legacy){
+  var raw = localStorage.getItem(cur);
+  if(raw == null && legacy && legacy !== cur) raw = localStorage.getItem(legacy);
+  if(raw == null) return [];
+  var value = JSON.parse(raw);
+  if(!Array.isArray(value)) throw new Error("invalid scoped snapshot");
+  return value;
+}
+
 /* 写: 只写新键 */
 function write(cur, arr){ localStorage.setItem(cur, JSON.stringify(arr)); }
 
@@ -50,5 +60,5 @@ function readKeyed(prefix, runId, name){ return read(key(prefix, runId, name), l
 function writeKeyed(prefix, runId, name, arr){ write(key(prefix, runId, name), arr); }
 
 return {suffix: suffix, key: key, legacyKey: legacyKey,
-        read: read, write: write, readKeyed: readKeyed, writeKeyed: writeKeyed};
+        read: read, readStrict: readStrict, write: write, readKeyed: readKeyed, writeKeyed: writeKeyed};
 })();
