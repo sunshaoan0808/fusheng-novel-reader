@@ -38,8 +38,17 @@ function pacingOk(p){ return p === "continue" || p === "escalate" || p === "brea
 
 /* ---------- 存储 ---------- */
 function keyOf(chatId){ return "nd_director_" + chatId;}
-function lsGet(k){ try{ var v = localStorage.getItem(k); return v? JSON.parse(v): null;}catch(e){ return null;}}
-function lsSet(k, v){ try{ localStorage.setItem(k, JSON.stringify(v));}catch(e){ console.warn('[fusheng]', e && e.message || e); }}
+function warnStorage(e){ if(typeof RP_WARN!=='undefined') RP_WARN.saveFail('导演排程读写失败',e); else console.warn('[director]',e.message); }
+function lsGet(k){
+  try{
+    var raw=localStorage.getItem(k);
+    if(raw==null) return null;
+    var v=JSON.parse(raw);
+    if(!v || v.v!==1 || !Array.isArray(v.delayed)) throw Error('导演排程损坏');
+    return v;
+  }catch(e){ warnStorage(e); return false; }
+}
+function lsSet(k,v){ try{localStorage.setItem(k,JSON.stringify(v));return true;}catch(e){warnStorage(e);return false;} }
 
 /* 全局配置（读 app.js 的 getRpCfg，测试环境无则用默认） */
 function gcfg(){
@@ -56,15 +65,11 @@ return m || (cfg && cfg.model) || "";
 
 function ensure(chatId){
 var st = lsGet(keyOf(chatId));
-if(st && st.v === 1){
-if(!Array.isArray(st.delayed)) st.delayed = [];
-return st;
-}
+if(st!==null) return st;
 st = {v: 1, msgCount: 0, roundsSinceEvent: 0, lastBeat: "", lastPacing: "", delayed: []};
-lsSet(keyOf(chatId), st);
-return st;
+return lsSet(keyOf(chatId),st) ? st : false;
 }
-function save(chatId, st){ lsSet(keyOf(chatId), st);}
+function save(chatId, st){ return lsSet(keyOf(chatId), st);}
 function get(chatId){ return lsGet(keyOf(chatId));}
 /* 本轮导演点名的配角 (供 chat.js 注入 NPC 卡); 无则空数组 */
 function getNpc(chatId){
@@ -231,9 +236,9 @@ var s = _intentText(text), title = _intentText(node && node.title);
 if(!s) return {kind:"none", counted:false, evidence:""};
 var branch = /改命|分岔|分支|另走一条线|另走一条路|不按原著|改变命运|确认分岔|走自己的线|不走主线/.test(s);
 if(branch) return {kind:"branch", counted:false, evidence:String(text).trim().slice(0, 240), reason:"explicit_branch_intent"};
-var ret = /回归主线|回到主线|继续主线|拉回主线|回归当前剧情/.test(s);
+var ret = /^回主线[。！!]?$/ .test(s) || /回归主线|回到主线|继续主线|拉回主线|回归当前剧情/.test(s);
 if(ret) return {kind:"return_main", counted:false, evidence:String(text).trim().slice(0, 240), reason:"explicit_return_main"};
-var aside = /暂离主线|离开主线|闲逛|逛逛|日常|支线探索|先做别的|先不推进|不推进主线|歇一会|休息一下/.test(s);
+var aside = /暂离主线|离开主线|闲逛|支线探索|先做别的|先不推进|不推进主线/.test(s);
 if(aside) return {kind:"aside", counted:false, evidence:String(text).trim().slice(0, 240), reason:"explicit_aside"};
 return {kind:"scene", counted:true, evidence:"", title:title};
 }
@@ -459,6 +464,7 @@ if(!enabled()) return "";
 var cfg = o.cfg || {};
 if(!cfg.base ||!cfg.key) return ""; /* 未配 API：静默跳过 */
 var st = ensure(chatId);
+if(!st) return '';
 st.msgCount++;
 st.lastNpc = []; /* 每轮清空: 只有本轮导演真点名才留下 */
 var out = [];
@@ -498,7 +504,7 @@ if(!fired.length) st.roundsSinceEvent++;
 }else if(!fired.length){
 st.roundsSinceEvent++;
 }
-save(chatId, st);
+if(!save(chatId, st)) return '';
 return out.join("\n\n");
 }
 

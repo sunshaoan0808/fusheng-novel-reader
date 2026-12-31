@@ -149,7 +149,7 @@ edited.content = nv;
 edited.candidates = Array.isArray(edited.candidates) ? edited.candidates : [nv];
 edited.ci = Math.max(0, Math.min(edited.candidates.length - 1, Number(edited.ci) || 0));
 edited.candidates[edited.ci] = nv;
-if(!saveHist(k,h,true).durableSaved) return;
+if(!saveChangedTurns(k,h,[original,...h.slice(idx+1)])) return rpToast('编辑保存失败');
 revertMessageFavor(original);
 achvUnlock('edit_1');
 try{ if(typeof syncVarReplayForChat === "function") syncVarReplayForChat(k); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -171,14 +171,15 @@ if(CHAT.mode==='single'){
 /* U2: 快照只留在本轮内存中，不建立任何存档键；失败时恢复截断前的完整历史。 */
 const snapshot = h.slice();
 const rollback = ()=>{
-saveHist(k, snapshot);
+if(!restore() || !saveHist(k,snapshot,true)?.ok) return rpToast('编辑回滚失败');
 try{ if(typeof syncVarReplayForChat === "function") syncVarReplayForChat(k); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 renderChat(false, {noAnim:true});
 rpToast("生成失败，已恢复编辑前的聊天记录");
 };
 const um = h[idx];
 try{ if(typeof RP_SCENEIMG !== "undefined" && RP_SCENEIMG.reviseMessage) RP_SCENEIMG.reviseMessage(um, "message-edited"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-saveHist(k, h.slice(0, idx));
+const restore=saveChangedTurns(k,h.slice(0,idx),h.slice(idx));
+if(!restore) return rpToast('编辑保存失败');
 try{ if(typeof syncVarReplayForChat === "function") syncVarReplayForChat(k); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 // 保留原消息的旁白/代发言身份
 const keepNarr = CHAT.narrMode, keepSpk = CHAT.asSpeaker;

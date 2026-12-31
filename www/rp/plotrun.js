@@ -158,8 +158,7 @@ function start(runId, stageId){
   _ensureBranchInMemory(st);
   var first = nextNode(st);
   st.currentNodeId = first ? first.id : null;
-  save(st);
-  return st;
+  return save(st) ? st : null;
 }
 function load(id){
   var st = readRun(id).state;
@@ -615,7 +614,7 @@ function _enterAside(state, node, evidence){
   if(tr.mode !== "aside"){
     tr.mode = "aside";
     tr.mainSnapshot = {worldTick:_cloneTrackValue(state.worldTick), branch:_cloneTrackValue(state.branch),
-      nodeId:state.currentNodeId, stageId:state.stageId, at:Date.now()};
+      nodeId:state.currentNodeId, stageId:state.stageId, completed:(state.completedNodeIds||[]).slice(), at:Date.now()};
   }
   tr.sideLedger = Array.isArray(tr.sideLedger) ? tr.sideLedger : [];
   tr.sideLedger.push({type:"aside", nodeId:node && node.id || state.currentNodeId || "", evidence:String(evidence || "").slice(0,240), at:Date.now()});
@@ -646,6 +645,8 @@ function _returnFromAside(state, node, evidence){
   tr.mode = "main";
   tr.sideLedger = (tr.sideLedger || []).concat([{type:"return_main", nodeId:node && node.id || state.currentNodeId || "",
     evidence:String(evidence || "").slice(0,240), at:Date.now()}]).slice(-20);
+  state.currentNodeId=snap.nodeId; state.stageId=snap.stageId;
+  if(snap.completed) state.completedNodeIds=snap.completed.slice();
   tr.mainSnapshot = null;
   return {merged:true, sideLedger:tr.sideLedger.slice(-20)};
 }
@@ -718,8 +719,8 @@ function _appendNarrativeVerdict(state, node, verdict, history){
     var rows = Array.isArray(history) ? history : [], entries = [];
     rows.forEach(function(m, i){
       if(!m || (m.role !== "user" && m.role !== "assistant") || typeof m.content !== "string" || !m.content.trim()) return;
-      entries.push({id:String(m.id || ("plotrun:" + state.id + ":" + i)), content:m.content, role:m.role,
-        providedId:m.id != null && String(m.id) !== ""});
+      entries.push({id:String(m.mid || m.id || ("plotrun:" + state.id + ":" + i)), content:m.content, role:m.role,
+        providedId:!!m.mid || (m.id != null && String(m.id) !== "")});
     });
     if(!entries.length) entries.push({id:"plotrun:" + state.id + ":empty",content:"（无本轮原文）",role:"system",providedId:false});
     var targetId = String(node && node.id || state.currentNodeId || "unknown");
@@ -803,6 +804,7 @@ async function judgeAdvance(state, nodeId, history, opts){
   }
   var invalid = checkRevision(state, expected, opts.isCurrent);
   if(invalid || state.currentNodeId !== nodeId) return rejected(invalid || "stale");
+  if(state.ending?.status==='settled') return rejected('settled');
   if(state.endingCommit) return rejected("ending-pending");
   state = JSON.parse(before);
   function commit(result, verdict){
@@ -812,7 +814,8 @@ async function judgeAdvance(state, nodeId, history, opts){
     _noteAdvance(original, nodeId, result);
     return result;
   }
-  var candidateCheck = _candidateGate(state, node);
+  var paused=state.directorTrack && state.directorTrack.mode==='aside';
+  var candidateCheck = !paused && _candidateGate(state, node);
   if(candidateCheck && !candidateCheck.ok){
     var blockedCandidate = _res(ruleId, false, {reason:"candidate_blocked", status:"candidate_blocked", counted:true,
       missing:candidateCheck.reasonCodes || [], retry:"repair_candidate", evidence:Object.assign({}, base,
@@ -823,14 +826,14 @@ async function judgeAdvance(state, nodeId, history, opts){
   /* 改命后的原著事件已经从因果图移除：直接交给 completeNode 做分支跳转，
    * 不调用导演、不累计 waitRounds，也不靠 ADVANCE_MAX_WAIT 强行放行原事件。 */
   var unavailableReason = _nodeUnavailableReason(state, node);
-  if(unavailableReason){
+  if(!paused && unavailableReason){
     var redirected = _res(ruleId, true, {reason:unavailableReason, status:"redirected",
       evidence:Object.assign({}, base, {source:"branch", skipped:true, unavailable:unavailableReason,
         nextNodeId:(nextNode(state) && nextNode(state).id) || null})});
     if(state.waitRounds) delete state.waitRounds[nodeId];
     return commit(redirected, null);
   }
-  if(node.execution !== "foreground"){
+  if(!paused && node.execution !== "foreground"){
     var bg = _res(ruleId, true, {reason:"background", status:"allowed", evidence:base});
     return commit(bg, null);
   }
@@ -842,11 +845,15 @@ async function judgeAdvance(state, nodeId, history, opts){
     commitments:(state.worldTick && state.worldTick.commitments) || (state.directorContext && state.directorContext.commitments) || []});
   invalid = checkRevision(original, expected, opts.isCurrent);
   if(invalid || JSON.stringify(original) !== before) return rejected(invalid || "stale");
-  _appendNarrativeVerdict(state, node, verdict, history);
+  if(!paused) _appendNarrativeVerdict(state, node, verdict, history);
   var quote = verdict && String(verdict.evidence || "").trim();
   var verdictStatus = verdict && verdict.status || (verdict && verdict.achieved ? "achieved" : "not_achieved");
   var reason = "director";
   /* 明示暂离：保留锚点，不累计偏离，也不强拉；支线状态另轨记账。 */
+  if(paused && verdictStatus!=='return_main' && !verdict.returnMain){
+    _enterAside(state,node,quote || (history||[]).slice(-2).map(function(m){return m.content;}).join(' '));
+    return commit(_res(ruleId,false,{reason:'aside',status:'aside',counted:false}),null);
+  }
   if(verdictStatus === "aside" || verdict.aside){
     _enterAside(state, node, quote);
     var asideResult = _res(ruleId, false, {reason:"explicit_aside", status:"aside", counted:false,
@@ -951,12 +958,14 @@ function progressionRevision(state){
   ['updatedAt','worldTick','lastTickKey','lastTickReason','backgroundTickKeys'].forEach(function(k){ delete copy[k]; });
   return JSON.stringify(copy);
 }
-function completeNode(state, nodeId, choice, strict){
+function completeNode(state, nodeId, choice, strict, mid){
   if(!state || !nodeId || !nodeById(state.runId, nodeId) || (state.completedNodeIds || []).indexOf(nodeId) >= 0)
     return {ok:false, reason:"not-pending"};
   var original = state, expected = revisions.get(state);
   var current = readRun(state.id);
   if(current.reason) return {ok:false, reason:current.reason};
+  if(current.state.directorTrack && current.state.directorTrack.mode==='aside') return {ok:false,reason:'aside'};
+  if(current.state.ending?.status==='settled') return {ok:false,reason:'settled'};
   if(current.state.endingCommit) return {ok:false, reason:"ending-pending"};
   if(current.raw !== expected){
     // Legacy callers can hold the snapshot across a synchronous world-clock sync.
@@ -988,7 +997,7 @@ function completeNode(state, nodeId, choice, strict){
   cids.push(nodeId);
   if(state.waitRounds) delete state.waitRounds[nodeId];
   if(choice !== undefined && choice !== null && String(choice) !== ""){
-    state.choices.push({ nodeId:nodeId, choice:cut(choice, 200), ts:Date.now() });
+    state.choices.push({ nodeId:nodeId, stageId:state.stageId, mid:mid, choice:cut(choice, 200), ts:Date.now() });
   }
   var nxt = nextNode(state);
   var stageDone = !nxt;
@@ -1021,18 +1030,42 @@ function completeNode(state, nodeId, choice, strict){
   return committed;
 }
 /* 后悔药：弹出最后一次 completeNode 的效果（决策点重新选择用） */
-function revertLast(state){
-  if(!state) return state;
+function invalidateTurns(state,ids){
+  if(!state || state.endingCommit || state.ending?.status==='settled') return false;
+  var draft=_cloneTrackValue(state), removed=new Set(ids.filter(Boolean).map(String));
+  var choices=draft.choices||[], first=choices.findIndex(c=>removed.has(String(c.mid)));
+  if(first>=0){
+    var ch=choices[first], at=draft.completedNodeIds.indexOf(ch.nodeId);
+    if(at<0) return false;
+    draft.completedNodeIds.splice(at);
+    draft.stageId=ch.stageId; draft.currentNodeId=ch.nodeId;
+    choices.splice(first).forEach(c=>removed.add(String(c.mid)));
+  }
+  var ledger=draft.narrativeLedger;
+  if(ledger?.events) ledger.events=ledger.events.filter(e=>!(e.evidence_spans||[]).some(span=>removed.has(String(span.message_id))) && !(e.message_ids||[]).some(id=>removed.has(String(id))));
+  if(JSON.stringify(draft)===JSON.stringify(state)) return true;
+  if(!save(draft,{expected:revisions.get(state)})) return false;
+  publishDraft(state,draft);
+  return true;
+}
+function revertLast(state,mid){
+  if(mid) return state?.choices?.slice(-1)[0]?.mid===mid && invalidateTurns(state,[mid]);
+  if(!state || state.endingCommit || state.ending?.status==='settled') return false;
+  var original=state;
+  state=_cloneTrackValue(original);
   var chs = state.choices || [];
   var ch = chs.pop();
+  if(!ch || (mid && ch.mid!==mid)) return false;
   if(ch && ch.nodeId){
     var cids = state.completedNodeIds || [];
     var i = cids.lastIndexOf(ch.nodeId);
     if(i >= 0) cids.splice(i, 1);
     state.currentNodeId = ch.nodeId;
+    state.stageId=ch.stageId || state.stageId;
   }
-  save(state);
-  return state;
+  if(!save(state,{expected:revisions.get(original)})) return false;
+  publishDraft(original,state);
+  return original;
 }
 /* 当前节点对象（行囊页等只读展示用）：无当前节点（未开/已走完）返回 null */
 function currentNode(state){
@@ -1376,11 +1409,16 @@ function bookEnding(runId, playthrough){
 /* NG+ 记录：走完一本书就留一世记忆，重开同书时注入 */
 function ngPlusKey(runId){ return "nd_ngplus_" + runId; }
 function ngPlusFor(runId){ var v = lsGet(ngPlusKey(runId)); return (v && v.cycle) ? v : null; }
+function checkedNgPlus(runId){
+  var raw=localStorage.getItem(ngPlusKey(runId)), prev;
+  if(raw==null) return null;
+  try{prev=JSON.parse(raw);}catch(e){}
+  if(!prev || !Number.isInteger(prev.cycle) || prev.cycle<1 || (prev.commits!=null && !Array.isArray(prev.commits))) throw Error('二周目记录损坏，请备份后修复或恢复存档');
+  return prev;
+}
 function recordNgPlus(runId, ending, novelTitle, commitId){
   if(!ending) return null;
-  var prev;
-  try{ prev = JSON.parse(localStorage.getItem(ngPlusKey(runId)) || 'null'); }
-  catch(e){ return null; }
+  var prev=checkedNgPlus(runId);
   var commits = (prev && prev.commits) || [];
   if(commitId && commits.indexOf(commitId) >= 0) return prev;
   var rec = { cycle: (prev ? prev.cycle : 0) + 1, ts: Date.now(),
@@ -1406,8 +1444,9 @@ function listStages(runId){
     if(!s || !s.id) continue;
     var total = stageNodes(runId, s.id).length;
     var st = latestFor(runId, s.id);
+    if(!st) st=allStates().filter(x=>x.runId===runId && _doneInStage(x,s.id)>0).sort((a,b)=>b.updatedAt-a.updatedAt)[0];
     var done = st ? _doneInStage(st, s.id) : 0;
-    var fin = !!st && isFinished(st);
+    var fin = !!st && (st.stageId!==s.id || isFinished(st));
     out.push({ id:s.id, title:s.title, description:s.description,
       total:total, done:done, pct: total ? Math.round(done / total * 100) : 0,
       resumable: !!st && !fin, finished: fin, plotrunId: st ? st.id : null });
@@ -1439,7 +1478,7 @@ function hudHTML(state){
 var api = {
   start:start, load:load, save:save, reset:reset, syncBranch:syncBranch,
   directorMode:directorMode, setDirectorMode:setDirectorMode,
-  nextNode:nextNode, completeNode:completeNode, revertLast:revertLast, progress:progress, isFinished:isFinished,
+  nextNode:nextNode, completeNode:completeNode, invalidateTurns:invalidateTurns, revertLast:revertLast, progress:progress, isFinished:isFinished,
   canAdvance:canAdvance, judgeAdvance:judgeAdvance, hasPlayerChoice:hasPlayerChoice, explainAdvance:explainAdvance, nodeMatch:nodeMatch, ADVANCE_MAX_WAIT:ADVANCE_MAX_WAIT,
   currentNode:currentNode, stageOf:stageOf,
   directorBlock:directorBlock, sealedFutureStages:sealedFutureStages, choicesFor:choicesFor, bansFor:bansFor,
@@ -1452,7 +1491,7 @@ var api = {
   stageOpening:stageOpening, stageBrief:stageBrief,
   absenceOf: absenceOf, absenceNames: absenceNames, stageActorsOf: stageActorsOf,
   settlementFor:settlementFor, transitionFor:transitionFor,
-  bookEnding:bookEnding, saveCurrent:saveCurrent, ngPlusFor:ngPlusFor, recordNgPlus:recordNgPlus, ngPlusBlock:ngPlusBlock,
+  bookEnding:bookEnding, saveCurrent:saveCurrent, ngPlusFor:ngPlusFor, checkedNgPlus:checkedNgPlus, recordNgPlus:recordNgPlus, ngPlusBlock:ngPlusBlock,
   rebuildSeverity:_k5RebuildSeverity,
   _cut:cut
 };

@@ -71,8 +71,9 @@ function showEndingDetail(e){
   });
 }
 function showEndingAlbum(){
+  let rows;
+  try{ rows=RP_ENDING_FLOW.album(); }catch(e){ return rpToast(e.message); }
   const d=endingDialog('结局图鉴');
-  const rows=RP_ENDING_FLOW.album();
   if(!rows.length) endingText(d,'还没有收束过故事。');
   for(const e of rows) endingButton(d,`${e.book} · ${e.title} × ${e.count} ›`,()=>showEndingDetail(e));
 }
@@ -85,7 +86,7 @@ function setPlotMode(m){
 }
 function manualPlotEnding(){
   const t=RP_TRAVERSE.get(CHAT.travId), k=chatHistKey();
-  if(t?.mode!=='plotline' || !t.plotrunId || (typeof STREAMING!=='undefined' && STREAMING)) return;
+  if(!t?.plotrunId || (typeof STREAMING!=='undefined' && STREAMING)) return;
   if(RP_PLOTRUN.load(t.plotrunId)?.ending?.status==='settled') return rpToast('本线已收束');
   return offerPlotEnding(t.plotrunId,k,getHist(k),true);
 }
@@ -144,6 +145,7 @@ async function offerPlotEnding(id,k,history,manual=false,fork=null){
         const book=(window.__DATA__?.index || []).find(x=>x.run_id===live.runId);
         intent=RP_ENDING_FLOW.prepare(live,summary,book?.novel || '');
         if(!intent) return;
+        if(summary) RP_PLOTRUN.checkedNgPlus(live.runId);
         live.endingCommit=intent;
         if(!RP_PLOTRUN.saveCurrent(live)) return failed();
         cardVersion=JSON.stringify(live);
@@ -162,8 +164,9 @@ async function offerPlotEnding(id,k,history,manual=false,fork=null){
       if(!RP_PLOTRUN.saveCurrent(live)) return failed();
       d.close();
       if(intent.summary){ achvUnlock('plotline_all'); renderChat(); }
+      else rpToast('本线已收束并收入图鉴，主线停止推进');
       showEndingDetail(entry);
-    }catch(_){ failed(); }
+    }catch(e){ if(/损坏/.test(e.message)) endingText(d,e.message); else failed(); }
   };
   endingButton(d,'收束',()=>decide('confirm'));
   endingButton(d,'再演一段',()=>decide('continue'));
@@ -188,7 +191,7 @@ function stageEndHTML(s){
       + (s.next.firstTitle ? `<div class="stageend-nmeta">开场事件：${esc(s.next.firstTitle)}${s.next.actors && s.next.actors.length ? ` · 在场：${esc(s.next.actors.join("、"))}` : ""}</div>` : "")
       + `<button class="btn stageend-go" onclick="plotlineNextStage('${jq(s.runId)}','${jq(s.next.id)}')">确认进入下一幕 ›</button></div>`;
   }else{
-    nx = `<div class="stageend-next"><div class="stageend-ntitle">全书终幕已走完</div><div class="stageend-nmeta">节点已走完，仍可再演或选择收束。</div></div>`;
+    nx = `<div class="stageend-next"><div class="stageend-ntitle">全书终幕已走完</div><div class="stageend-nmeta">节点已走完，仍可再演或选择收束。</div><button onclick="manualPlotEnding()">收束当前线</button></div>`;
   }
   return `<div class="stageend"><div class="stageend-head">${icon("clapperboard",16)} 本幕走完 · 《${esc(s.stageTitle)}》</div>`
     + `<div class="stageend-meta">第 ${s.stageNo}/${s.totalStages} 幕 · 完成 ${s.done}/${s.total} 个事件</div>`
@@ -406,7 +409,9 @@ function repickInfo(){
     const oc = (typeof parseAnyOptCard === "function") ? parseAnyOptCard(decMsg.content) : parseOptCard(decMsg.content); if(!oc) return null;
     const t = String(userPick.content||"").trim();
     if(!oc.options.some(o=>String(o).trim()===t)) return null;
-    return { decIdx: h.length-3 };
+    const st=RP_PLOTRUN.load(RP_TRAVERSE.get(CHAT.travId).plotrunId);
+    if(!aiReply.mid || st?.choices?.slice(-1)[0]?.mid!==aiReply.mid) return null;
+    return { decIdx: h.length-3, mid:aiReply.mid, st };
   }catch(e){ return null; }
 }
 window.repickOption = async ()=>{
@@ -416,15 +421,13 @@ window.repickOption = async ()=>{
   const k = chatHistKey();
   let h = null;
   try{ h = getHist(k); }catch(e){ rpToast("聊天记录读取失败"); return; }
-  const saved = saveHist(k, h.slice(0, -2)); /* 去掉你的选择和 AI 回复，保留原历史 */
-  if(!saved || !saved.ok){ rpToast("聊天记录保存失败，未回退"); return; }
-  try{
-    const ts = (typeof RP_TRAVERSE!=="undefined") ? RP_TRAVERSE.get(CHAT.travId) : null;
-    if(ts && ts.plotrunId && typeof RP_PLOTRUN!=="undefined"){
-      const st = RP_PLOTRUN.load(ts.plotrunId);
-      if(st) RP_PLOTRUN.revertLast(st);
-    }
-  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  if(h[h.length-1]?.mid!==info.mid) return rpToast('消息已变化');
+  const before=JSON.parse(JSON.stringify(info.st));
+  if(!RP_PLOTRUN.revertLast(info.st,info.mid)) return rpToast('进度未回退');
+  if(!saveHist(k,h.slice(0,-2),true)?.ok){
+    Object.assign(info.st,before);
+    return rpToast(RP_PLOTRUN.saveCurrent(info.st)?'聊天记录保存失败，未回退':'进度恢复失败');
+  }
   renderChat(true);
   rpToast("已回到决策点，重新选吧");
 };
@@ -570,6 +573,26 @@ async function replaceSingle(text,prefix,current,user,label,reuseUser=false){
   }
   return ok;
 }
+/* 先按受影响消息撤回剧情；同步写聊天失败时用版本守卫恢复进度。 */
+function saveChangedTurns(k,rows,affected){
+  let st,before;
+  if(CHAT?.mode==='traverse'){
+    const trav=RP_TRAVERSE.get(CHAT.travId);
+    if(!trav) return false;
+    if(trav.plotrunId){
+      st=RP_PLOTRUN.load(trav.plotrunId);
+      if(!st) return false;
+      before=JSON.parse(JSON.stringify(st));
+      if(!RP_PLOTRUN.invalidateTurns(st,affected.map(m=>m.mid||m.id))) return false;
+    }
+  }
+  const restore=()=>!st || RP_PLOTRUN.saveCurrent(Object.assign(st,before));
+  if(!saveHist(k,rows,true)?.ok){
+    if(!restore()) rpToast('进度恢复失败');
+    return false;
+  }
+  return restore;
+}
 window.regenMsgAt = async (idx)=>{
 if(STREAMING || document.getElementById("live")){ rpToast("正在生成中，等这条回复完成再重生"); return; }
 const k = chatHistKey();
@@ -597,12 +620,13 @@ if(CHAT.mode==='single') return replaceSingle(userText,h.slice(0,idx),current,h[
 /* U2: 非末尾重生先留内存快照；请求失败时撤销截断，不把 ghost 当作新剧情。 */
 const snapshot = h.slice();
 const rollback = ()=>{
-saveHist(k, snapshot);
+if(!restore() || !saveHist(k,snapshot,true)?.ok) return rpToast('重生回滚失败');
 try{ if(typeof syncVarReplayForChat === "function") syncVarReplayForChat(k); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 renderChat(false, {noAnim:true});
 rpToast("重生失败，已恢复重生前的聊天记录");
 };
-saveHist(k, h.slice(0, idx));
+const restore=saveChangedTurns(k,h.slice(0,uidx),h.slice(uidx));
+if(!restore) return rpToast('重生前保存失败');
 try{ if(typeof syncVarReplayForChat === "function") syncVarReplayForChat(k); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 renderChat();
 try{
@@ -637,12 +661,13 @@ if(CHAT.mode==='single') return replaceSingle(um.content,h.slice(0,uidx),current
 /* U2 残留（P1-5）: 截断前留内存快照；重发失败（返回 false / 抛错）恢复原历史，不丢剧情。 */
 const snapshot = h.slice();
 const rollback = ()=>{
-saveHist(k, snapshot);
+if(!restore() || !saveHist(k,snapshot,true)?.ok) return rpToast('重发回滚失败');
 try{ if(typeof syncVarReplayForChat === "function") syncVarReplayForChat(k); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 renderChat(false, {noAnim:true});
 rpToast("重发失败，已恢复重发前的聊天记录");
 };
-saveHist(k, h.slice(0, uidx));
+const restore=saveChangedTurns(k,h.slice(0, uidx),h.slice(uidx));
+if(!restore) return rpToast('重发前保存失败');
 try{ if(typeof syncVarReplayForChat === "function") syncVarReplayForChat(k); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 renderChat();
 const keepNarr = CHAT.narrMode, keepSpk = CHAT.asSpeaker;
@@ -1622,7 +1647,7 @@ if(single){
     if(!replacement.current() || r.failed || tail?.role!=='assistant' || tail.ghost) return false;
   }
   if(!await commitSingle(r.history)) return false;
-}else if(!isGroupHost) saveHist(k, r.history);
+}else if(!isGroupHost && !await commitSingle(r.history)) return false;
 /* 主持取消/失败在提交边界结束，不能继续触发配图、心跳、成就、统计或其它轮后动作。 */
 if(isGroupHost && r.rollbackFailed) rpToast('消息未保存，主持记录回滚失败，请重试');
 if(isGroupHost && (r.aborted || r.stale || r.failed)) return false;
@@ -1630,8 +1655,7 @@ if(isGroupHost && (r.aborted || r.stale || r.failed)) return false;
  * 内部用传入的 r.history 标记 autoTried 并落盘。 */
 try{ if(typeof window.autoSceneImgsAfterSend === "function") window.autoSceneImgsAfterSend(k, r.history, __preLen); }
 catch(e){ console.warn('[fusheng]', e && e.message || e); }
-/* 主持单人提交已在 RP.sendGroupHost 内按 op/revision 写盘；旧回调不能再用自己的快照覆盖当前历史。 */
-if(!single && !isGroupHost) saveHist(k, r.history);
+
 /* v13：群聊活跃时登记到书包索引（历史搬去 IDB 后仍能按书找到它）。 */
 if(isGroup){
   try{ if(typeof ND_STUDY !== "undefined" && typeof ND_STUDY.registerGroupChat === "function") ND_STUDY.registerGroupChat(CHAT.runId, CHAT.members); }
@@ -1683,11 +1707,12 @@ try{
         const _adv = await RP_PLOTRUN.judgeAdvance(_st2, _st2.currentNodeId,
           (r && r.history) || h, {cfg:cfg, chatId:k, isCurrent:()=>__roundAlive() && plotMode()==='guide' &&
             CHAT && CHAT.travId === _ts2.id && RP_TRAVERSE.get(CHAT.travId)?.plotrunId === _st2.id});
+        if(_adv.recoveryCard && __roundAlive()) rpToast(_adv.recoveryCard.title+'：'+_adv.recoveryCard.options.join(' / '));
         progressFailed = _adv.reason === 'commit-failed' || _adv.reason === 'read-failed' || _adv.reason === 'missing' || _adv.reason === 'stale';
         if(_adv.ok && plotMode()==='guide' && __roundAlive()){
         const _wasFin = RP_PLOTRUN.isFinished(_st2);
         const _doneNodeId = _st2.currentNodeId;
-        const _commit = RP_PLOTRUN.completeNode(_st2, _st2.currentNodeId, text, true);
+        const _commit = RP_PLOTRUN.completeNode(_st2, _st2.currentNodeId, text, true, r.history?.slice(-1)[0]?.mid);
         progressFailed = !_commit.ok;
         if(_commit.ok){
         const _playerDriven = _commit.completed && typeof RP_PLOTRUN.hasPlayerChoice === "function" && RP_PLOTRUN.hasPlayerChoice(_adv);
@@ -1734,7 +1759,7 @@ try{
               if(_hh && !_hh.some(m=>m && m.stageEnd && m.stageEnd.stageId === _settle.stageId)){
                 _hh.push({role:"assistant", stageEnd:_settle, ts:Date.now(),
                   content:"【本幕结算】《" + _settle.stageTitle + "》走完（" + _settle.done + "/" + _settle.total + "）。"});
-                saveHist(k, _hh);
+                if(!await plotHistorySaved(k,_hh)) rpToast('幕末卡未保存');
               }
             }
           }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -1753,9 +1778,9 @@ try{
             ts:Date.now(), content:RP_FATE.cardText(_rec)});
           added = true;
         }
-        if(added) saveHist(k, _fh, true);
+        if(added && !await plotHistorySaved(k,_fh,true)) rpToast('命运提示未保存');
       }
-      if(!progressFailed && _st2 && __roundAlive() && _ts2.mode === 'plotline' && plotMode()!=='free'){
+      if(!progressFailed && _st2 && __roundAlive() && _ts2.plotrunId && plotMode()!=='free'){
         await offerPlotEnding(_st2.id,k,r.history || h,false,forkSaved?null:__plotFork);
       }
     }
@@ -1934,6 +1959,12 @@ if(typeof __curGen === "undefined" || __curGen === __ownGen){
 /* 幕间承接：进入下一幕时不重新选身份、不丢上一幕聊天记录。
  * 复用当前穿越会话（同一 travId / 同一历史 key），只把 plotrunId 指到新幕的 state，
  * 追加上一幕的分隔 + 新幕预生成开场白；魂穿保留 charName，走原著线保留 identityId。 */
+async function plotHistorySaved(k,rows,quiet){
+  try{
+    const s=saveHist(k,rows,quiet);
+    return !!s && (s.durableSaved===true || s.ok===true || await s.pending===true);
+  }catch(e){ return false; }
+}
 window.__plotlineNextStageImpl = async function(runId, stageId){
   let prev = null;
   try{ prev = (typeof CHAT !== "undefined" && CHAT && CHAT.travId) ? RP_TRAVERSE.get(CHAT.travId) : null; }catch(e){ prev = null; }
@@ -1943,8 +1974,8 @@ window.__plotlineNextStageImpl = async function(runId, stageId){
   }
   let st = null, title = stageId;
   try{ st = RP_PLOTRUN.start(runId, stageId); const s0 = RP_PLOTRUN.listStages(runId).find(x=>x.id===stageId); if(s0 && s0.title) title = s0.title; }catch(e){ console.warn('[fusheng]', e && e.message || e); return; }
+  if(!st) return rpToast('剧情进度保存失败');
   const tr = Object.assign({}, prev, {plotrunId: st.id, anchorTitle: title});
-  try{ RP_TRAVERSE.save(tr); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   const k = chatHistKey();
   let opening = "";
   try{
@@ -1954,12 +1985,18 @@ window.__plotlineNextStageImpl = async function(runId, stageId){
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   if(!opening) opening = RP_TRAVERSE.offlineOpening(tr);
   const parsed = RP_TRAVERSE.parseWsBlock(opening);
-  try{ if(parsed.patch) RP_TRAVERSE.saveState(tr.id, RP_TRAVERSE.mergeState(RP_TRAVERSE.getState(tr.id), parsed.patch)); }catch(e){}
-  let h; try{ h = getHistSafe(k); }catch(e){ h = []; }
-  if(!Array.isArray(h)) h = [];
+  if(CHAT?.travId!==prev.id || RP_TRAVERSE.get(prev.id)?.plotrunId!==prev.plotrunId) return;
+  let h; try{ h = getHist(k); }catch(e){}
+  if(!Array.isArray(h)) return rpToast('历史读取失败，无法承接下一幕');
   const div = (typeof plotlineDivMsg === "function") ? plotlineDivMsg(tr) : null;
   const msg = {mid:(typeof nextMsgId === "function" ? nextMsgId() : "m" + Date.now().toString(36)), role:"assistant", content: parsed.clean || opening, ts: Date.now()};
-  saveHist(k, h.concat(div ? [div, msg] : [msg]));
+  if(!RP_TRAVERSE.save(tr)) return rpToast('新幕绑定失败');
+  if(!await plotHistorySaved(k,h.concat(div ? [div, msg] : [msg]))){
+    if(RP_TRAVERSE.get(prev.id)?.plotrunId===st.id && !RP_TRAVERSE.save(prev)) return rpToast('开场保存和绑定回滚失败');
+    return rpToast('开场保存失败');
+  }
+  try{ if(parsed.patch) RP_TRAVERSE.saveState(tr.id, RP_TRAVERSE.mergeState(RP_TRAVERSE.getState(tr.id), parsed.patch)); }catch(e){}
+  if(CHAT?.travId!==prev.id) return;
   CHAT = {mode:"traverse", travId: tr.id};
   setNav("chat");
 };

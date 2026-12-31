@@ -187,23 +187,23 @@ vm.runInContext(takeWin(asrc,"ambientOnOpen"), actx3);
 (async()=>{
 for(const ok of [false,true]){
   const card={role:"assistant",content:"过桥还是绕行？"};
-  const original=[card,{role:"user",content:"过桥"},{role:"assistant",content:"你走上桥。"}];
+  const original=[card,{role:"user",content:"过桥"},{role:"assistant",mid:'reply',content:"你走上桥。"}];
   const before=JSON.stringify(original);
   const ctx=historyFixture(original,ok);
   Object.assign(ctx,{CHAT:{travId:"t"},uiConfirm:async()=>true,
     parseAnyOptCard:text=>text===card.content ? {options:["过桥","绕行"]} : null,
     RP_TRAVERSE:{get:()=>({plotrunId:"p"})},
-    RP_PLOTRUN:{load:()=>({}),revertLast:()=>ctx.events.push("revert")}});
+    RP_PLOTRUN:{load:()=>({choices:[{mid:'reply'}]}),revertLast:()=>ctx.events.push("revert"),saveCurrent:()=>ctx.events.push('restore')}});
   vm.runInContext(takeFn(asrc,"repickInfo"),ctx);
   vm.runInContext(takeWin(asrc,"repickOption"),ctx);
   await ctx.window.repickOption();
   if(!ok){
     t("重选写失败原历史不变",JSON.stringify(original)===before);
-    t("重选写失败不撤销不刷新",ctx.events.join()==="save");
+    t("重选写失败补偿进度不刷新",ctx.events.join()==="revert,save,restore");
     t("重选写失败不报成功",!ctx.notices.some(s=>s.includes("已回到决策点")));
   }else{
     t("重选成功仅留下决策卡",JSON.stringify(ctx.getHist())===JSON.stringify([card]));
-    t("重选保存后只撤销一次并刷新提示",ctx.events.join()==="save,revert,render" && ctx.notices.some(s=>s.includes("已回到决策点")));
+    t("重选先撤销一次再保存并刷新提示",ctx.events.join()==="revert,save,render" && ctx.notices.some(s=>s.includes("已回到决策点")));
   }
 }
 await EA("window.ambientOnOpen()");

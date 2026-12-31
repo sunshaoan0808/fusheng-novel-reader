@@ -30,7 +30,7 @@ ok("穿越走regenMsgAt", branchSnippet.indexOf("regenMsgAt") >= 0 && branchSnip
 ok("regenMsgAt定义", appSrc.indexOf("window.regenMsgAt = async (idx)=>") >= 0);
 const fnStart = appSrc.indexOf("window.regenMsgAt");
 const fnBody = appSrc.slice(fnStart, appSrc.indexOf("/* 2026-11-23", fnStart));
-ok("截断历史", fnBody.indexOf("saveHist(k, h.slice(0, idx))") >= 0);
+ok("截断历史", fnBody.indexOf("saveChangedTurns(k,h.slice(0,uidx),h.slice(uidx))") >= 0);
 ok("走sendChatText重发", fnBody.indexOf("await sendChatText(userText)") >= 0);
 ok("非末尾先确认", fnBody.indexOf("会删掉它后面的") >= 0);
 ok("流式互斥", fnBody.indexOf("正在生成中") >= 0);
@@ -41,7 +41,7 @@ function truncateForRetry(h, idx){
   let uidx = -1;
   for(let i = idx - 1; i >= 0; i--){ if(h[i].role === "user"){ uidx = i; break; } }
   if(uidx < 0) return null;
-  return { kept: h.slice(0, idx), resend: h[uidx].content, after: h.length - 1 - idx };
+  return { kept: h.slice(0, uidx), resend: h[uidx].content, after: h.length - 1 - idx };
 }
 const h = [
   {role:"user", content:"u1"},
@@ -52,11 +52,11 @@ const h = [
   {role:"assistant", content:"a3"},
 ];
 let r = truncateForRetry(h, 3); // 重生 a2
-ok("中间重生截断正确", r.kept.length === 3 && r.resend === "u2" && r.after === 2);
+ok("中间重生截断正确", r.kept.length === 2 && r.resend === "u2" && r.after === 2);
 r = truncateForRetry(h, 5); // 重生末尾 a3
-ok("末尾重生截断正确", r.kept.length === 5 && r.resend === "u3" && r.after === 0);
+ok("末尾重生截断正确", r.kept.length === 4 && r.resend === "u3" && r.after === 0);
 r = truncateForRetry(h, 1); // 重生 a1
-ok("首条重生截断正确", r.kept.length === 1 && r.resend === "u1" && r.after === 4);
+ok("首条重生截断正确", r.kept.length === 0 && r.resend === "u1" && r.after === 4);
 
 /* 5. U2 行为回归：真实 regenMsgAt 函数 + 可控发送桩，验证失败回滚而非只看源码。 */
 const regenFnSrc = appSrc.slice(appSrc.indexOf('async function replaceSingle'),fnStart)+fnBody;

@@ -7298,7 +7298,7 @@ window.travBranchSwitchRewrite = function(){
     var trav = (typeof CHAT !== "undefined" && CHAT && CHAT.travId && typeof RP_TRAVERSE !== "undefined") ? RP_TRAVERSE.get(CHAT.travId) : null;
     if(!trav) return;
     trav.directorMode = "rewrite";
-    try{ RP_TRAVERSE.save(trav); }catch(e){}
+    if(!RP_TRAVERSE.save(trav)) return rpToast('改命档保存失败');
     try{ if(typeof RP_TRAVERSE.syncPlotBranch === "function") RP_TRAVERSE.syncPlotBranch(trav); }catch(e){}
     window.travBranchReview("已切换到改命档：现在可以记录关键改写。");
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
