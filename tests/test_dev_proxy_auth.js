@@ -9,6 +9,7 @@ const http = require('http');
 
 const origEnvToken = process.env.DEV_PROXY_TOKEN;
 const origEnvFile = process.env.DEV_PROXY_TOKEN_FILE;
+const origTrustProxy = process.env.TRUST_PROXY;
 function makeTmpDir() {
   const candidates = [os.tmpdir(), '/tmp', path.join(__dirname, '..')];
   for (const base of candidates) {
@@ -29,6 +30,10 @@ function setEnvToken(v) {
 function setEnvFile(v) {
   if (v === undefined) delete process.env.DEV_PROXY_TOKEN_FILE;
   else process.env.DEV_PROXY_TOKEN_FILE = v;
+}
+function setTrustProxy(v) {
+  if (v === undefined) delete process.env.TRUST_PROXY;
+  else process.env.TRUST_PROXY = v;
 }
 
 setEnvToken(undefined);
@@ -256,10 +261,76 @@ try {
   } finally {
     http.request = origHttpRequest;
   }
+
+  /* ---- 6) clientIp: trust XFF only from loopback/private peers; TRUST_PROXY=0 ---- */
+  setTrustProxy(undefined);
+  t('clientIp: loopback socket trusts XFF',
+    devAuth.clientIp({ headers: { 'x-forwarded-for': '203.0.113.9' }, socket: { remoteAddress: '127.0.0.1' } }) === '203.0.113.9');
+  t('clientIp: private socket trusts XFF (10/8)',
+    devAuth.clientIp({ headers: { 'x-forwarded-for': '198.51.100.7' }, socket: { remoteAddress: '10.7.0.3' } }) === '198.51.100.7');
+  t('clientIp: private socket trusts XFF (172.16/12)',
+    devAuth.clientIp({ headers: { 'x-forwarded-for': '198.51.100.8' }, socket: { remoteAddress: '172.20.1.2' } }) === '198.51.100.8');
+  t('clientIp: private socket trusts XFF (192.168/16)',
+    devAuth.clientIp({ headers: { 'x-forwarded-for': '198.51.100.9' }, socket: { remoteAddress: '192.168.1.5' } }) === '198.51.100.9');
+  t('clientIp: ipv4-mapped loopback trusts XFF',
+    devAuth.clientIp({ headers: { 'x-forwarded-for': '203.0.113.10' }, socket: { remoteAddress: '::ffff:127.0.0.1' } }) === '203.0.113.10');
+  t('clientIp: ::1 loopback trusts XFF',
+    devAuth.clientIp({ headers: { 'x-forwarded-for': '203.0.113.11' }, socket: { remoteAddress: '::1' } }) === '203.0.113.11');
+  t('clientIp: public socket ignores XFF',
+    devAuth.clientIp({ headers: { 'x-forwarded-for': '1.2.3.4' }, socket: { remoteAddress: '203.0.113.9' } }) === '203.0.113.9');
+  t('clientIp: public socket without XFF uses socket',
+    devAuth.clientIp({ headers: {}, socket: { remoteAddress: '203.0.113.9' } }) === '203.0.113.9');
+  t('clientIp: XFF with multiple hops takes first when peer trusted',
+    devAuth.clientIp({ headers: { 'x-forwarded-for': '198.51.100.1, 10.0.0.1' }, socket: { remoteAddress: '127.0.0.1' } }) === '198.51.100.1');
+
+  setTrustProxy('0');
+  t('TRUST_PROXY=0 ignores XFF from loopback socket',
+    devAuth.clientIp({ headers: { 'x-forwarded-for': '1.2.3.4' }, socket: { remoteAddress: '127.0.0.1' } }) === '127.0.0.1');
+  t('TRUST_PROXY=0 ignores XFF from private socket',
+    devAuth.clientIp({ headers: { 'x-forwarded-for': '1.2.3.4' }, socket: { remoteAddress: '10.7.0.3' } }) === '10.7.0.3');
+  setTrustProxy(undefined);
+
+  /* ---- 7) rate-limit key cannot be bypassed with forged XFF from untrusted peer ---- */
+  function rlReq(sockIp, xff) {
+    return {
+      headers: xff ? { 'x-forwarded-for': xff } : {},
+      socket: { remoteAddress: sockIp },
+    };
+  }
+  const spoofLimiter = devAuth.createRateLimiter({ limit: 2, windowMs: 60000 });
+  const spoofA = spoofLimiter(rlReq('203.0.113.60', '198.51.100.101'));
+  const spoofB = spoofLimiter(rlReq('203.0.113.60', '198.51.100.102'));
+  const spoofC = spoofLimiter(rlReq('203.0.113.60', '198.51.100.103'));
+  t('rate limit: forged XFF from public socket shares socket bucket (third => 429)',
+    spoofA.ok && spoofB.ok && spoofC.ok === false && spoofC.status === 429);
+  t('rate limit: public socket bucket keyed by socket IP, not forged XFF',
+    spoofLimiter.buckets.has('203.0.113.60') &&
+    !spoofLimiter.buckets.has('198.51.100.101') &&
+    !spoofLimiter.buckets.has('198.51.100.102') &&
+    !spoofLimiter.buckets.has('198.51.100.103'));
+
+  setTrustProxy('0');
+  const noTrustLimiter = devAuth.createRateLimiter({ limit: 1, windowMs: 60000 });
+  const ntA = noTrustLimiter(rlReq('127.0.0.1', '198.51.100.201'));
+  const ntB = noTrustLimiter(rlReq('127.0.0.1', '198.51.100.202'));
+  t('rate limit: TRUST_PROXY=0 ignores changing XFF on loopback (second => 429)',
+    ntA.ok && ntB.ok === false && ntB.status === 429 &&
+    noTrustLimiter.buckets.has('127.0.0.1') &&
+    !noTrustLimiter.buckets.has('198.51.100.201') &&
+    !noTrustLimiter.buckets.has('198.51.100.202'));
+  setTrustProxy(undefined);
+
+  const trustLimiter = devAuth.createRateLimiter({ limit: 1, windowMs: 60000 });
+  const trA = trustLimiter(rlReq('127.0.0.1', '198.51.100.301'));
+  const trB = trustLimiter(rlReq('127.0.0.1', '198.51.100.302'));
+  const trC = trustLimiter(rlReq('127.0.0.1', '198.51.100.301'));
+  t('rate limit: trusted loopback proxy still buckets by XFF client IP',
+    trA.ok && trB.ok && trC.ok === false && trC.status === 429);
 } finally {
   try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch (e) {}
   setEnvToken(origEnvToken);
   setEnvFile(origEnvFile);
+  setTrustProxy(origTrustProxy);
 }
 
 console.log('dev_proxy_auth: ' + pass + ' pass, ' + fail + ' fail');
