@@ -80,6 +80,15 @@ test('8 ST placement around core, author and history',()=>{
   assert.match(text,/SLOT1[^]*AUTHOR[^]*SLOT2/);
   assert.match(text,/FIRST[^]*SLOT3[^]*LAST/);
 });
+test('9 ST classic positions and standard extension fields',()=>{
+  const L = editor().RP_LOREBOOK;
+  const e = Object.values(L.exportST([{content:'x',depth:5,probability:30,case_sensitive:true}]).entries)[0];
+  assert.equal(e.position,4);
+  assert.equal(e.extensions.depth,5);
+  assert.equal(e.extensions.probability,30);
+  assert.equal(e.extensions.case_sensitive,true);
+  assert.equal(e.extensions.group_override,false);
+});
 test('3 failed import commit stops achievement and gap fill',async()=>{
   const c = env(); let advanced = 0;
   c.RP_CARDIMPORT = {fromFile:()=>({name:'甲',fields:{}}),missingGapfillKeys:()=>['a','b']};

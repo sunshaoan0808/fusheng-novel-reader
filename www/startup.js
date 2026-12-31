@@ -2452,8 +2452,8 @@ function importST(d){
       prioritizeInclusion: [e.prioritizeInclusion, e.groupOverride, ext.prioritizeInclusion, ext.groupOverride]
         .filter(function(v){ return v != null && v !== ""; })[0],
       keyMatchPriority: e.keyMatchPriority,
-      placement: pos ? pos.placement : e.placement,
-      placementPosition: pos ? pos.placementPosition : e.placementPosition,
+      placement: e.placement || pos?.placement,
+      placementPosition: e.placementPosition || pos?.placementPosition,
       depth: firstVal(e.depth, ext.depth),
       category: e.category,
       stExtensionKeys: Object.keys(mergedExt),
@@ -2481,15 +2481,14 @@ function splitKeys(v){
   return a.map(trimStr).filter(Boolean);
 }
 
-  /* ST position 逆映射: 本机 placement/placementPosition -> ST position 字符串。
- * 四种经典组合用 RisuAI 系字符串(本机导入可读回); scenario/exampleDialogs 是
- * Janitor 系概念, ST 无对应, 用 "after_scenario"/"after_example_dialogs" 标记
- * (ST 会忽略未知值, 本机重导入时经 placement 字段还原, 见 exportST)。 */
-function placementToStPosition(placement, placementPosition){
-  if(placement === "personality") return placementPosition === "before" ? "before_char" : "after_char";
-  if(placement === "scenario") return "after_scenario";
-  if(placement === "exampleDialogs") return "after_example_dialogs";
-  return placementPosition === "before" ? "before_an" : "after_an";
+  /* ST 经典位置使用数字；本机专有锚点另存，外部降级到角色前后。 */
+function placementToStPosition(e){
+  var aliases = ['before_char','after_char','before_an','after_an'];
+  var index = aliases.indexOf(e.stPosition);
+  if(index >= 0) return index;
+  if(Number.isInteger(e.stPosition)) return e.stPosition;
+  if(e.placement === 'default' && e.depth != null) return 4;
+  return e.placementPosition === 'before' ? 0 : 1;
 }
 
 /* 本机条目 -> SillyTavern 世界书 JSON (importST 的逆操作)。
@@ -2516,7 +2515,7 @@ function exportST(list){
       selective: typeof e.selective === 'boolean' ? e.selective : (e.keysecondary || []).length > 0,
       selectiveLogic: (e.selectiveLogic == null ? 0 : +e.selectiveLogic),
       order: (e.priority == null ? (i + 1) : +e.priority),
-      position: e.stPosition ?? placementToStPosition(e.placement, e.placementPosition),
+      position: placementToStPosition(e),
       disable: e.enabled === false,
       probability: e.useProbability === false && e.disabledProbability != null ? e.disabledProbability : prob,
       useProbability: typeof e.useProbability === 'boolean' ? e.useProbability : prob < 100,
@@ -2528,8 +2527,15 @@ function exportST(list){
       matchWholeWords: !!e.matchWholeWords,
       placement: e.placement || "default",
       placementPosition: e.placementPosition || "after",
-      extensions: (e.extensions && typeof e.extensions === "object") ? e.extensions : {}
+      extensions: {...e.extensions}
     };
+    var item = entries[uid];
+    Object.assign(item.extensions, {
+      position:item.position, depth:item.depth, probability:item.probability,
+      useProbability:item.useProbability, selectiveLogic:item.selectiveLogic,
+      group:item.group, group_weight:item.groupWeight, group_override:item.groupOverride,
+      case_sensitive:item.caseSensitive, match_whole_words:item.matchWholeWords
+    });
   });
   return {entries: entries};
 }
