@@ -232,6 +232,7 @@ function rdLand(ratio){
 function rdRenderChapter(ratio){
   const data = RD.data, ch = data.chapters[RD.ch];
   if(!ch) return;
+  __backAction = rdExit;
   RD.listPosition = null;
   titleEl.textContent = RD.title || "原著";
   subEl.textContent = `第 ${RD.ch + 1} / ${data.chapters.length} 章`;

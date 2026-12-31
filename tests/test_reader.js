@@ -167,6 +167,7 @@ function mkEnv() {
     "upShelfDistill: window.upShelfDistill, upCardDel: window.upCardDel, " +
     "rdBackToText: window.rdBackToText, upCardDistill: window.upCardDistill, " +
     "uploadShelfHTML: window.uploadShelfHTML, rdSetFs: window.rdSetFs })", ctx);
+  env.back = () => ctx.__backAction();
   env.view = view;
   return env;
 }
@@ -548,6 +549,19 @@ t("A3 目录快照不跨章或开卷", async () => {
   e.api.openReader("B"); e.RP_ORIG.calls[1].d.resolve(chapters(3)); await e.tick();
   land(e); assert.equal(e.scrollPos, 2400);
 });
+
+for (const select of [false, true]) {
+  t("A4 目录" + (select ? "选章" : "全局返回") + "后下一次返回退出", async () => {
+    let exits = 0;
+    const e = await openSaved(mkEnv(), () => { exits++; e.view.innerHTML = "OUT"; });
+    land(e); e.api.rdChapterList();
+    if (select) e.listClicks.get(2)(); else e.back();
+    assert(e.api.active && e.view.innerHTML.includes("rd_body"));
+    e.back(); land(e); e.flush(400);
+    assert.equal(e.api.active, false);
+    assert.equal(exits, 1); assert.equal(e.view.innerHTML, "OUT");
+  });
+}
 
 (async () => {
   for (const [name, fn] of tests) {
