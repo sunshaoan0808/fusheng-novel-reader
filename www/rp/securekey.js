@@ -116,7 +116,7 @@
     var kind = PROTECTED[k], o;
     try{ o = JSON.parse(raw); }catch(e){ return raw; }
     var sec = sGet(secName(k));
-    if(sec === SENT) sec = null;
+    if(sec === SENT) throw new Error("secure storage read failed: " + k);
     if(kind === "obj" && o && typeof o === "object" && !Array.isArray(o)){
       if(o[MARK]){
         if(o[MARK] === 2){
@@ -128,7 +128,8 @@
       }
       if(o[MARK + "_img"]){
         var im = sGet(secName(k + ".imgKey"));
-        if(!o.imgKey) o.imgKey = im === SENT ? "" : (im || "");
+        if(im === SENT) throw new Error("secure storage read failed: " + k + ".imgKey");
+        if(!o.imgKey) o.imgKey = im || "";
         delete o[MARK + "_img"];
       }
       return JSON.stringify(o);
@@ -163,9 +164,7 @@
   function isLS(s){ return s === LS; }
   SP.getItem = function(k){
     var v = oGet.apply(this, arguments);
-    if(isLS(this) && Object.prototype.hasOwnProperty.call(PROTECTED, k)){
-      try{ return inject(String(k), v); }catch(e){ return v; }
-    }
+    if(isLS(this) && Object.prototype.hasOwnProperty.call(PROTECTED, k)) return inject(String(k), v);
     return v;
   };
   SP.setItem = function(k, v){

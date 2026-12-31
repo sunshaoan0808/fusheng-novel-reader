@@ -68,11 +68,10 @@ t("自检失败不启用", () => {
   assert.strictEqual(w.RP_SECURE.enabled(), false);
   assert.strictEqual(mkEnv(mkBridge({unavailable:true})).RP_SECURE.enabled(), false);
 });
-t("解密失败：Key 读为空串不抛错", () => {
+t("解密失败：读取受保护配置显式报错，不伪装成空 Key", () => {
   const w = mkEnv(mkBridge({getBroken:true}));
   w.localStorage.setItem("nd_api_cfg_v1", JSON.stringify({key:"sk-3", base:"b"}));
-  const o = JSON.parse(w.localStorage.getItem("nd_api_cfg_v1"));
-  assert.strictEqual(o.key, ""); assert.strictEqual(o.base, "b");
+  assert.throws(() => w.localStorage.getItem("nd_api_cfg_v1"), /secure storage read failed/);
 });
 t("removeItem / clear 同步清原生密文；非受保护项与 sessionStorage 不受影响", () => {
   const b = mkBridge(); const w = mkEnv(b);

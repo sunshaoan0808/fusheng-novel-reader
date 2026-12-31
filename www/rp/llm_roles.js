@@ -78,22 +78,63 @@ function removeProvider(id){
   ROLES.forEach(function(k){ if(r[k] && r[k].pid === id){ r[k] = null; changed = true; } });
   if(changed) saveRoles(r);
 }
-/* 写回选择并回读确认 (U7): 存储被拒/配额异常时返回 false, 不再静默当成功 */
+/* 写回选择并回读确认 (U7)：所有镜像键先严格读取，再逐键确认写入；
+ * 任一读/写失败都不基于空对象覆盖旧配置，也不返回假 true。 */
 function setRole(role, pid, model){
   if(ROLES.indexOf(role) < 0) return false;
-  var r = getRoles();
-  r[role] = pid ? {pid: pid, model: String(model || "").trim()} : null;
-  if(!saveRoles(r)) return false;
-  var after = getRoles()[role]; /* 回读确认新值已生效 */
-  if(pid){
-    if(!after || after.pid !== pid || (after.model || "") !== String(model || "").trim()) return false;
-  }else if(after !== null) return false;
+  var modelName = String(model || "").trim(), roleRaw = lsRead(RKEY);
+  if(!roleRaw.ok) return false;
+  var r = roleRaw.value == null ? {} : parseRaw(roleRaw.value, null);
+  if(!r || typeof r !== "object" || Array.isArray(r)) return false;
+  ROLES.forEach(function(k){ if(!(k in r)) r[k] = null; });
+  r[role] = pid ? {pid: pid, model: modelName} : null;
+  var changes = [{key:RKEY, old:roleRaw.value, value:JSON.stringify(r)}];
+  function addJsonMirror(key, field, value){
+    var raw = lsRead(key); if(!raw.ok) return false;
+    var obj = raw.value == null ? {} : parseRaw(raw.value, null);
+    if(!obj || typeof obj !== "object" || Array.isArray(obj)) return false;
+    obj[field] = value;
+    changes.push({key:key, old:raw.value, value:JSON.stringify(obj)});
+    return true;
+  }
   if(role === "chat"){
-    var p=providerById(pid); if(p){ var main=parse("nd_api_cfg_v1",{}); Object.assign(main,{base:p.base,key:p.key,model:model || ""}); lsSet("nd_api_cfg_v1",JSON.stringify(main)); }
+    var cp = providerById(pid);
+    if(cp && !addJsonMirror("nd_api_cfg_v1", "__chat_role_unused__", "")) return false;
+    if(cp){
+      var chatChange = changes.pop(), chatObj = parseRaw(chatChange.value, null);
+      if(!chatObj || typeof chatObj !== "object" || Array.isArray(chatObj)) return false;
+      chatObj.base = cp.base; chatObj.key = cp.key; chatObj.model = modelName;
+      changes.push({key:chatChange.key, old:chatChange.old, value:JSON.stringify(chatObj)});
+    }
   }
   var map={assist:["nd_api_cfg_v1","asstModel"],assistBackup:["nd_api_cfg_v1","asstBackup"],summary:["nd_rp_cfg_v1","summaryModel"],director:["nd_rp_cfg_v1","directorModel"],ppa:["nd_rp_cfg_v1","ppaModel"],heartbeat:["nd_hb_cfg","model"]};
-  if(map[role]){ var dest=map[role], obj=parse(dest[0],{}); obj[dest[1]]=pid ? String(model || "") : ""; lsSet(dest[0],JSON.stringify(obj)); }
-  if(role === "diag") lsSet("nd_ailog_model",pid ? String(model || "") : "");
+  if(map[role]){
+    var dest=map[role];
+    /* 同一目标键若已被 chat 镜像加入，基于刚准备的新对象继续修改。 */
+    var existing = null;
+    for(var ci=0; ci<changes.length; ci++) if(changes[ci].key === dest[0]) existing = changes[ci];
+    if(existing){
+      var next = parseRaw(existing.value, null); if(!next || typeof next !== "object" || Array.isArray(next)) return false;
+      next[dest[1]] = pid ? modelName : ""; existing.value = JSON.stringify(next);
+    }else if(!addJsonMirror(dest[0], dest[1], pid ? modelName : "")) return false;
+  }
+  if(role === "diag"){
+    var diag = lsRead("nd_ailog_model"); if(!diag.ok) return false;
+    changes.push({key:"nd_ailog_model", old:diag.value, value:pid ? modelName : ""});
+  }
+  function restore(c){ try{ if(c.old == null) localStorage.removeItem(c.key); else localStorage.setItem(c.key, c.old); }catch(e){} }
+  for(var i=0; i<changes.length; i++){
+    var c = changes[i];
+    if(!lsSet(c.key, c.value)){
+      for(var j=i; j>=0; j--) restore(changes[j]);
+      return false;
+    }
+    var check = lsRead(c.key);
+    if(!check.ok || check.value !== c.value){
+      for(var k=i; k>=0; k--) restore(changes[k]);
+      return false;
+    }
+  }
   return true;
 }
 
