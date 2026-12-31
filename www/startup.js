@@ -10046,7 +10046,7 @@ profileN: cntP, event3N: cntE, recordN: cntR,
 lean: leanmemOn() && !!(st && st.migrated3), apex: apexS && !!(st && st.apexMigrated)};
 }
 
-return {get: get, save: save, clear: clear, renderPrompt: renderPrompt,
+return {get: get, readForUpdate: readForUpdate, save: save, clear: clear, renderPrompt: renderPrompt,
 renderBudgeted: renderBudgeted, memPoolRatio: memPoolRatio,
 ironKey: ironKey, getIronLaw: getIronLaw, saveIronLaw: saveIronLaw,
 IRONLAW_MAX: IRONLAW_MAX, estTokens: estTokens,
@@ -39927,6 +39927,11 @@ function merged(runId, staticRels, cardName, history){
   });
   dyn.forEach(function(d){
     var k = relKey(d.a, d.b);
+    /* A lock-only row is metadata, not a replacement relationship. */
+    if(d.lockOnly){
+      if(map[k]) map[k] = Object.assign({}, map[k], {_locked: !!d.locked});
+      return;
+    }
     map[k] = {
       source_character: d.a,
       target_character: d.b,
@@ -40063,7 +40068,7 @@ function setLock(runId, a, b, locked, cardName){
   var ex = dyn.find(function(d){ return relKey(d.a, d.b) === k; });
   if(ex){ ex.locked = !!locked; }
   else if(locked){
-    dyn.push({a: a, b: b, summary: "", type: "neutral", locked: true, updated: Date.now()});
+    dyn.push({a: a, b: b, lockOnly: true, locked: true, updated: Date.now()});
   }
   return setDyn(runId, cardName, dyn);
 }
@@ -40171,6 +40176,7 @@ function proposeChange(runId, cardName, proposal, opts){
   }
   if(existing){
     existing.history = (Array.isArray(existing.history) ? existing.history : []).concat([relationSnapshot(existing)]).slice(-10);
+    delete existing.lockOnly;
     existing.summary = summary;
     existing.type = proposal.type || existing.type;
     existing.evidence = evidence;

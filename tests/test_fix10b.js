@@ -44,4 +44,18 @@ cases[3]=async()=>{
   const E=env(); E.ctx.localStorage.getItem=()=>{throw Error('SecurityError');};
   assert.throws(()=>E.ASST._tools.remember.run({text:'带伞'},{}));
 };
+cases[4]=async()=>{
+  const E=env(), R=E.ctx.AGENT_RELATIONS;
+  const stat=[{source_character:'乙',target_character:'甲',relationship_summary:'青梅竹马',type:'positive'}];
+  assert.equal(R.setLock('r1','乙','甲',true,'甲'),true);
+  const merged=R.merged('r1',stat,'甲');
+  assert.equal(merged.length,1); assert.equal(merged[0].relationship_summary,'青梅竹马'); assert.equal(merged[0].type,'positive');
+  assert.equal(R.isLocked('r1','乙','甲','甲'),true);
+  assert.equal(R.isLocked('r1','甲','乙','甲'),false);
+  assert.match(E.REG.get('relations_lock').desc,/方向/);
+  const src=fs.readFileSync('www/js/app_character.js','utf8');
+  assert(src.includes("jq(r.source_character)")); assert(src.includes("jq(r.target_character)"));
+  E.ctx.localStorage.setItem=()=>{throw Error('QuotaExceededError');};
+  assert.match(await E.ASST._tools.relations_lock.run({a:'乙',b:'甲',locked:false},pair),/失败/);
+};
 (async()=>{ const ids=process.argv.slice(2).length?process.argv.slice(2):Object.keys(cases); for(const id of ids){await cases[id](); console.log('PASS audit9b #'+id);} })().catch(e=>{console.error(e);process.exitCode=1;});

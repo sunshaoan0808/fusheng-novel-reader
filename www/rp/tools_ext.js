@@ -198,7 +198,7 @@ reg({id: "plot_abandon", cat: "plot", perm: "danger",
 
 /* ================= 关系锁定 ================= */
 reg({id: "relations_lock", cat: "book", perm: "write",
-  desc: "锁定或解锁一条人物关系：锁定后 AI 聊天中不再改动这条关系（a/b 用角色名，顺序无关）",
+  desc: "锁定或解锁一条人物关系：锁定后 AI 聊天中不再改动这条关系（a/b 用角色名，区分方向：a 对 b 的关系）",
   params: {a: "s", b: "s", locked: "b"},
   readReq: ["get_relations"],
   run: function(a, ctx){
@@ -206,9 +206,10 @@ reg({id: "relations_lock", cat: "book", perm: "write",
     var r = ridOf(a, ctx); if(!r) return "先告诉我是哪本书。";
     var locked = parseBool(a.locked);
     if(locked === null) return "locked 要给 true（锁定）或 false（解锁）。";
-    AGENT_RELATIONS.setLock(r, String(a.a), String(a.b), locked, (ctx && ctx.charName) || null);
+    if(!AGENT_RELATIONS.setLock(r, String(a.a), String(a.b), locked, (ctx && ctx.charName) || null)) return "执行失败：关系锁定未保存。";
     var now = null;
     try{ now = AGENT_RELATIONS.isLocked(r, String(a.a), String(a.b), (ctx && ctx.charName) || null); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    if(now !== locked) return "执行失败：关系锁定回读不符。";
     return "已" + (locked ? "锁定" : "解锁") + "「" + a.a + "」与「" + a.b + "」的关系" +
       (now === locked ? "，已回读确认。" : "。");
   },
