@@ -5786,6 +5786,7 @@ function openings5NormWbSource(v){
   if(s === "run" || s === "both" || s === "none") return s;
   return "card";
 }
+const OPENINGS5_WB_HINT = "来源：卡片世界书＝仅卡片；当前 run / 剧本世界书＝仅当前世界（无则回退卡片）；两者合并＝卡片优先去重；不注入世界书＝只用角色字段；世界书最多 12 条、总长≤3000字。";
 function openings5CfgLoad(){
   let direction = "";
   let custom = "";
@@ -6173,9 +6174,7 @@ window.openOpenings5Studio = (runId, name, card)=>{
   const cfg0 = openings5CfgLoad();
   let direction = openings5NormDir(cfg0.direction);
   let custom = cfg0.custom || "";
-  let wbSource = openings5NormWbSource(cfg0.wbSource);
   if(custom && !direction && openings5DirIsBuiltin(custom)) direction = openings5NormDir(custom);
-  let ctxText = "";
   let fiveCards = [];
   let refineNotes = {};
   let genAt = "";
@@ -6201,9 +6200,8 @@ window.openOpenings5Studio = (runId, name, card)=>{
     + `</div>`
     + `<div class="field"><label>补充要求（可选，≤400字）</label>`
     + `<input id="op5Extra" type="text" maxlength="400" placeholder="例：不要替玩家设定身份，保留状态栏" autocomplete="off"></div>`
-    + `<div class="field"><label>世界书来源</label>`
-    + `<select id="op5WbSource">` + openings5WbOptionsHTML(wbSource) + `</select>`
-    + `<div class="hint">来源说明：卡片世界书＝仅卡片自带；当前 run / 剧本世界书＝仅当前世界（取不到时回退卡片）；两者合并＝卡片优先去重；不注入世界书＝只用角色字段。世界书最多 12 条、总长≤3000字。</div></div>`
+    + `<div class="field"><label>世界书来源</label><select id="op5WbSource"></select>`
+    + `<div class="hint">${esc(OPENINGS5_WB_HINT)}</div></div>`
     + `<div class="btnrow" style="margin-top:8px">`
     + `<button class="btn" type="button" id="op5Gen">生成五幕</button>`
     + `<button class="btn ghost" type="button" id="op5Close">关闭</button>`
@@ -6221,7 +6219,6 @@ window.openOpenings5Studio = (runId, name, card)=>{
   const dirNone = overlay.querySelector("#op5DirNone");
   const dirCustom = overlay.querySelector("#op5DirCustom");
   const extraInput = overlay.querySelector("#op5Extra");
-  const wbSelect = overlay.querySelector("#op5WbSource");
   const candEl = overlay.querySelector("#op5CandList");
   const localEl = overlay.querySelector("#op5LocalList");
   const msgEl = overlay.querySelector("#op5Msg");
@@ -6301,6 +6298,10 @@ window.openOpenings5Studio = (runId, name, card)=>{
   const onKey = (ev)=>{
     if(ev && ev.key === "Escape") close();
   };
+  const wbSelect = overlay.querySelector("#op5WbSource");
+  let wbSource = openings5NormWbSource(cfg0.wbSource);
+  let ctxText = "";
+  if(wbSelect) wbSelect.innerHTML = openings5WbOptionsHTML(cfg0.wbSource);
   if(closeBtn) closeBtn.addEventListener("click", close);
   if(closeX) closeX.addEventListener("click", close);
   overlay.addEventListener("click", (ev)=>{ if(ev && ev.target === overlay) close(); });

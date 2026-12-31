@@ -440,7 +440,7 @@
     var system = _fiveSystemPrompt();
     var cardText = _cardText(card);
     if(cardText) system += "\n\n【角色卡资料】\n" + cardText;
-    var ctx = _ctxText(ctxText);
+    var ctx = _trim(o.wbSource) === "none" ? "" : _ctxText(ctxText);
     if(ctx) system += "\n\n【世界书与背景摘要】\n" + ctx;
     var dir = _directionText(o.direction);
     if(dir) system += "\n\n【开场方向】\n" + dir;

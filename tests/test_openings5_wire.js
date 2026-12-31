@@ -191,11 +191,12 @@ t("cfg 键为 nd_rp_openings5_cfg_v1 且读写容错",
   && op5Block.includes("function openings5CfgLoad()")
   && op5Block.includes("function openings5CfgSave(cfg)")
   && op5Block.includes("JSON.parse(raw)")
-  && op5Block.includes("catch(e){ direction = \"\"; custom = \"\"; }"));
+  && op5Block.includes("catch(e){ direction = \"\"; custom = \"\"; wbSource = \"card\"; }"));
 t("cfg 保存 direction/custom 并可合并",
-  op5Block.includes("JSON.stringify({direction: direction, custom: custom})")
+  op5Block.includes("JSON.stringify({direction: direction, custom: custom, wbSource: wbSource})")
   && op5Block.includes("openings5CfgSave({direction: direction})")
-  && op5Block.includes("openings5CfgSave({custom: custom})"));
+  && op5Block.includes("openings5CfgSave({custom: custom})")
+  && op5Block.includes("openings5CfgSave({wbSource: wbSource})"));
 t("生成五幕一次 buildFiveMessages + 一次 RP_NET.complete(maxTokens:3000)",
   genFn.includes("RP_OPENINGS5.buildFiveMessages(cardObj, ctxText, {")
   && genFn.includes("direction: dirValue")
