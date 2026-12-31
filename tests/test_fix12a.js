@@ -25,6 +25,16 @@ function editor(){
   c.renderLoreList = ()=>{};
   return c;
 }
+test('2 damaged custom card snapshot blocks delete and create',()=>{
+  const c = env(); c.load('cardwriter');
+  const w = c.run('RP_WRITER');
+  for(const bad of ['{','null','{}']){
+    c.data.nd_custom_chars = bad;
+    assert.throws(()=>w.delCustom('x'));
+    assert.throws(()=>w.quickFinish('new',{fields:{}}));
+    assert.equal(c.data.nd_custom_chars,bad);
+  }
+});
 test('1 damaged lore snapshot blocks delete',async()=>{
   const c = editor();
   for(const bad of ['{','{}','null']){

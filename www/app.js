@@ -1157,7 +1157,8 @@ window.vibeSave = (silent)=>{
 const card = VIBE_STATE.card;
 if(!card){ rpToast("没有可保存的卡片"); return null; }
 const fields = RP_VIBE.toCardFields(card);
-const list = RP_WRITER.getCustomChars() || [];
+let list;
+try{ list = RP_WRITER.getCustomChars(true); }catch(e){ rpToast(e.message); return null; }
 const id = "c" + Date.now().toString(36);
 list.unshift({id: id, name: card.name || "未命名", novel: "自定义", worldRunId: "",
   fields: fields,
@@ -1266,7 +1267,8 @@ const tempRaw = get("ce_temp").value.trim();
 const temp = tempRaw === "" ? null : Math.max(0.6, Math.min(1.8, +tempRaw || 0.9));
 const tags = get("ce_tags").value.split(/[,，、]/).map(s=>s.trim()).filter(Boolean).slice(0,12);
 if(src==="custom"){
-const list = RP_WRITER.getCustomChars()||[];
+let list;
+try{ list = RP_WRITER.getCustomChars(true); }catch(e){ rpToast(e.message); return; }
 const i = list.findIndex(c=>c.id===id);
 if(i<0){ rpToast("卡片不存在"); return; }
 list[i] = Object.assign({}, list[i], {name, fields:f, altGreetings:alt, exampleDialogue:exd,

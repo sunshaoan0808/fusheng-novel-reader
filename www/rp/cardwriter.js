@@ -65,13 +65,19 @@ function newSession(worldRunId){
 }
 
 /* ---- 自定义角色库 ---- */
-function getCustomChars(){
+function getCustomChars(strict){
   try {
     var s = localStorage.getItem(CHAR_KEY);
     /* P2: localStorage 副本被清理后，回退 IDB 内存镜像；v36: getSync 在文件层同步补读，冷启动也安全 */
     if(s == null && typeof RP_STORE!=="undefined") s = (RP_STORE.getSync || RP_STORE.cacheGet).call(RP_STORE, CHAR_KEY);
-    return JSON.parse(s) || [];
-  } catch(e){ return []; }
+    if(s == null) return [];
+    var list = JSON.parse(s);
+    if(!Array.isArray(list)) throw new Error('invalid snapshot');
+    return list;
+  } catch(e){
+    if(strict) throw new Error('自创卡库读取失败，已取消修改');
+    return [];
+  }
 }
 function saveCustomChars(list){
   var s = JSON.stringify(list);
@@ -86,7 +92,7 @@ function findCustom(name){
   return null;
 }
 function delCustom(id){
-  saveCustomChars(getCustomChars().filter(function(c){ return c.id !== id; }));
+  saveCustomChars(getCustomChars(true).filter(function(c){ return c.id !== id; }));
 }
 
 /* ---- 采访 system prompt ---- */
@@ -158,7 +164,7 @@ async function selfCheck(fields, cfg, callChat){
 function finish(id, name, novel){
   var s = getSession(id);
   if(!s || !s.card) throw new Error("卡片未生成");
-  var list = getCustomChars();
+  var list = getCustomChars(true);
   list.unshift({id: "c" + Date.now().toString(36), name: name,
     novel: novel || "自定义", worldRunId: s.worldRunId || "",
     fields: s.card, createdAt: Date.now()});
@@ -195,7 +201,7 @@ async function quickGen(name, premise, cfg, callChat, signal){
   return parseCardJson(raw);
 }
 function quickFinish(name, parsed){
-  var list = getCustomChars();
+  var list = getCustomChars(true);
   list.unshift({id: "c" + Date.now().toString(36), name: name,
     novel: "自定义", worldRunId: "",
     fields: (parsed && parsed.fields) || {},
