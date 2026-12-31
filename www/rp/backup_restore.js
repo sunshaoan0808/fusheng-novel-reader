@@ -114,16 +114,31 @@ function _readRaw(ctx, key, opts){
 }
 function _writeRaw(ctx, key, str){
   var st = ctx.storage, store = ctx.store;
+  var hadOld = false, old = null;
+  if(st && st.getItem){
+    try{ old = st.getItem(key); hadOld = old != null; }catch(e){
+      return Promise.reject(fail("读取旧值失败：" + key + "（" + (e && e.message || e) + "）", "read"));
+    }
+  }
+  /* 主题、偏好和聊天配置仍有同步 localStorage 消费方。先把同一份值写入
+   * 这个通道，再更新 RP_STORE；否则 IDB 回读会成功但页面/重启仍读旧 LS。 */
+  if(st && st.setItem){
+    try{ st.setItem(key, str); }
+    catch(e){ return Promise.reject(fail("写入存储失败：" + key + "（" + (e && e.message || e) + "）", "write")); }
+  }
   if(store && store.setItemAsync){
     return Promise.resolve().then(function(){ return store.setItemAsync(key, str); }).then(function(){
+      try{ if(store.cacheSet) store.cacheSet(key, str); }catch(e){ /* 缓存失败不改变已写入结果 */ }
       return str;
     }, function(e){
+      /* IDB/文件层失败时撤销刚写的 LS，避免两层继续分裂。 */
+      if(st && st.setItem){
+        try{ if(hadOld) st.setItem(key, old); else if(st.removeItem) st.removeItem(key); }catch(_){ /* 保留原始写失败 */ }
+      }
       throw fail("写入存储失败：" + key + "（" + (e && e.message || e) + "）", "write");
     });
   }
   if(!st) return Promise.reject(fail("没有可用的 localStorage（无法写入 " + key + "）。", "nostorage"));
-  try{ st.setItem(key, str); }
-  catch(e){ return Promise.reject(fail("写入存储失败：" + key + "（" + (e && e.message || e) + "）", "write")); }
   try{ if(store && store.cacheSet) store.cacheSet(key, str); }catch(e){ /* 缓存失败不改变已写入结果 */ }
   return Promise.resolve(str);
 }

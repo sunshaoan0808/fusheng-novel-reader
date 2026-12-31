@@ -845,7 +845,8 @@ const role = document.getElementById("pe_role").value;
 const pos = document.getElementById("pe_pos").value;
 const depth = Math.max(0, Math.min(99, parseInt(document.getElementById("pe_depth").value) || 0));
 const content = document.getElementById("pe_content").value;
-RP_PRESET.updateEntry(pid, i, {name: name || undefined, role, content, injection_position: pos, injection_depth: depth});
+const saved = RP_PRESET.updateEntry(pid, i, {name: name || undefined, role, content, injection_position: pos, injection_depth: depth});
+if(!saved){ rpToast("预设保存失败，原内容已保留"); return; }
 window.__peSnap = null;
 renderStPresetSel();
 renderStPresetEntries(pid);
@@ -876,9 +877,18 @@ const rd = new FileReader();
 rd.onload = ()=>{
 try{
 const d = JSON.parse(rd.result);
-const rc = stPresetToCfg(d, getRpCfg());
+let old;
+try{
+  const raw = localStorage.getItem("nd_rp_cfg_v1");
+  if(raw == null || raw === "") old = getRpCfg();
+  else {
+    old = JSON.parse(raw);
+    if(!old || typeof old !== "object" || Array.isArray(old)) throw new Error("RP 配置格式损坏");
+  }
+}catch(e){ rpToast("读取 RP 设置失败，未导入"); return; }
+const rc = stPresetToCfg(d, old);
 if(!rc){ rpToast("解析失败: 不是 ST 文本预设"); return; }
-saveRpCfg(rc);
+if(!saveRpCfg(rc)) return;
 document.getElementById("r_temp").value = rc.temperature;
 document.getElementById("r_topp").value = rc.topP;
 document.getElementById("r_resp").value = rc.respTokens;
@@ -897,28 +907,63 @@ inp.click();
  * 先删标记会导致原生文件变孤儿删不掉。 */
 window.__wipeAllData = function(opts){
   opts = opts || {};
-  const finish = ()=>{
-    try{
-    if(opts.clearAll){
-        localStorage.clear();
-      }else{
-        Object.keys(localStorage).filter(k=>k.startsWith("nd_") || k === "rp_wire_cg_v1").forEach(k=>localStorage.removeItem(k));
-        try{ if(typeof window.__galleryArtRaw !== "undefined") window.__galleryArtRaw = null; }catch(e){}
-        try{ if(typeof gallery !== "undefined" && gallery && gallery.restore) gallery.restore({unlocked:[]}); }catch(e){}
-      }
-    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-    if(opts.reload){ location.reload(); return; }
-    if(typeof opts.after === "function"){ try{ opts.after(); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
+  const exact = new Set(["nd_api_cfg_v1", "nd_llm_providers_v1", "nd_llm_roles_v1", "nd_api_profiles",
+    "nd_distill_llm", "nd_limits_v1", "nd_llm_v2", "nd_llm_v2_mode", "nd_llm_v2_mig", "nd_llm_v2_bak",
+    "nd_rp_cfg_v1", "nd_hb_cfg", "nd_ailog_model"]);
+  const prefixes = ["nd_chat_", "nd_group_", "nd_chatarc_", "nd_trav", "nd_atasks_", "nd_ataskstate_"];
+  const isWipeKey = k => exact.has(k) || prefixes.some(p=>k.startsWith(p));
+  const lsKeys = ()=>{
+    const out = new Set();
+    try{ Object.keys(localStorage).forEach(k=>out.add(k)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    try{ for(let i=0;i<localStorage.length;i++){ const k=localStorage.key(i); if(k != null) out.add(k); } }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    return [...out];
   };
-  try{
-    if(typeof RP_STORE!=="undefined" && RP_STORE && RP_STORE.wipeAll){
-      RP_STORE.wipeAll().then(finish, finish);
-    } else finish();
-  }catch(e){ finish(); }
+  const scopedKeys = ()=>{
+    const out = new Set();
+    lsKeys().forEach(k=>{
+      if(isWipeKey(k)) out.add(k);
+      ["nd_idbidx_", "nd_idbcopied_", "nd_fileidx_"].forEach(mark=>{
+        if(k.startsWith(mark) && isWipeKey(k.slice(mark.length))) out.add(k.slice(mark.length));
+      });
+    });
+    return [...out];
+  };
+  const removeScoped = async k=>{
+    if(typeof RP_STORE!=="undefined" && RP_STORE && typeof RP_STORE.removeItemAsync === "function"){
+      await RP_STORE.removeItemAsync(k);
+      if(typeof RP_STORE.getItemAsync === "function" && await RP_STORE.getItemAsync(k) != null)
+        throw new Error("清理后仍能读到 " + k);
+    }else localStorage.removeItem(k);
+    try{ if(localStorage.getItem(k) != null) throw new Error("清理后仍能读到 " + k); }catch(e){ throw e; }
+  };
+  const finish = ()=>{
+    if(opts.reload){ location.reload(); return; }
+    if(typeof opts.after === "function") opts.after();
+  };
+  return Promise.resolve().then(async ()=>{
+    if(opts.clearAll){
+      if(typeof RP_STORE!=="undefined" && RP_STORE && typeof RP_STORE.wipeAll === "function"){
+        const ok = await RP_STORE.wipeAll();
+        if(ok === false) throw new Error("存储层清理失败");
+      }
+      localStorage.clear();
+    }else{
+      for(const k of scopedKeys()) await removeScoped(k);
+      try{ if(typeof window.__galleryArtRaw !== "undefined") window.__galleryArtRaw = null; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+      try{ if(typeof gallery !== "undefined" && gallery && gallery.restore) gallery.restore({unlocked:[]}); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    }
+    finish();
+    return true;
+  }).catch(e=>{
+    console.warn('[fusheng]', e && e.message || e);
+    if(typeof opts.onError === "function"){ try{ opts.onError(e); }catch(_){} }
+    return false;
+  });
 };
 window.wipeAll = async ()=>{
 if(!(await uiConfirm("清空数据", "清空所有任务、聊天记录和 API 配置？产物数据不受影响。", "清空"))) return;
-window.__wipeAllData({clearAll:false, after:()=>{ rpToast("已清空"); showSettings(); }});
+const ok = await window.__wipeAllData({clearAll:false, onError:()=>rpToast("清空失败，原数据已保留")});
+if(ok){ rpToast("已清空"); showSettings(); }
 };
 /* ================= 分析任务 (通用周期分析引擎 UI) ================= */
 window.showATasks = async (name)=>{

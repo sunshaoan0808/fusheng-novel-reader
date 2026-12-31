@@ -49,7 +49,7 @@ function refreshAsstFollowPreview(){
   if(followBox){ followBox.replaceChildren(); followBox.insertAdjacentHTML("beforeend", asstFollowHTML()); }
 }
 function themeWriteNotice(action, result){
-const reason = {read:"读取主题设置失败", write:"存储拒绝写入", missing:"主题不存在", partial:"部分更改已保存，请检查当前主题"};
+const reason = {read:"读取主题设置失败", write:"存储拒绝写入", missing:"主题不存在", limit:"自定义主题已达 24 套上限，请先删除一套", partial:"部分更改已保存，请检查当前主题"};
 rpToast(action + "：" + (reason[result.reason] || "无法完成，请重试"));
 }
 window.setThemeUI = (id)=>{
@@ -170,11 +170,15 @@ const b = document.getElementById("motionbox");
 if(b) b.innerHTML = motionCardsHTML();
 }
 window.setMotionUI = (id)=>{
-try{ if(typeof RP_MOTION !== "undefined") RP_MOTION.setPreset(id); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+try{
+  if(typeof RP_MOTION !== "undefined" && !RP_MOTION.setPreset(id)) rpToast("动效设置保存失败，请重试");
+}catch(e){ console.warn('[fusheng]', e && e.message || e); rpToast("动效设置保存失败，请重试"); }
 refreshMotionBox();
 };
 window.setMotionSpeedUI = (id)=>{
-try{ if(typeof RP_MOTION !== "undefined") RP_MOTION.setSpeed(id); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+try{
+  if(typeof RP_MOTION !== "undefined" && !RP_MOTION.setSpeed(id)) rpToast("动效速度保存失败，请重试");
+}catch(e){ console.warn('[fusheng]', e && e.message || e); rpToast("动效速度保存失败，请重试"); }
 refreshMotionBox();
 };
 window.delCustomThemeUI = async (id)=>{
@@ -201,7 +205,9 @@ const b = document.getElementById("tshadowbox");
 if(b) b.innerHTML = tshadowCardsHTML();
 }
 window.setTShadowUI = (id)=>{
-try{ if(typeof RP_TSHADOW !== "undefined") RP_TSHADOW.apply(id, true); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+try{
+  if(typeof RP_TSHADOW !== "undefined" && RP_TSHADOW.apply(id, true) == null){ rpToast("文字阴影保存失败，请重试"); return; }
+}catch(e){ console.warn('[fusheng]', e && e.message || e); rpToast("文字阴影保存失败，请重试"); return; }
 __chatPerfInvalidate();
 refreshTShadowBox();
 };
@@ -220,7 +226,9 @@ const b = document.getElementById("chatstylebox");
 if(b) b.innerHTML = chatstyleCardsHTML();
 }
 window.setChatStyleUI = (id)=>{
-try{ if(typeof RP_MSGSTYLE !== "undefined") RP_MSGSTYLE.apply(id, true); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+try{
+  if(typeof RP_MSGSTYLE !== "undefined" && RP_MSGSTYLE.apply(id, true) == null){ rpToast("对话样式保存失败，请重试"); return; }
+}catch(e){ console.warn('[fusheng]', e && e.message || e); rpToast("对话样式保存失败，请重试"); return; }
 __chatPerfInvalidate();
 refreshChatStyleBox();
 };
@@ -275,7 +283,9 @@ if(typeof IntersectionObserver === "function"){
 }
 window.observeFontPreviews = observeFontPreviews;
 window.setFontUI = (id)=>{
-try{ if(typeof RP_FONT !== "undefined") RP_FONT.apply(id); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+try{
+  if(typeof RP_FONT !== "undefined" && RP_FONT.apply(id) == null){ rpToast("字体保存失败，请重试"); return; }
+}catch(e){ console.warn('[fusheng]', e && e.message || e); rpToast("字体保存失败，请重试"); return; }
 __chatPerfInvalidate();
 const box = document.getElementById("fontcardsbox");
 if(box){ box.innerHTML = fontCardsHTML(); observeFontPreviews(box); } else showSettings();
@@ -322,7 +332,8 @@ window.setFontScale = (v)=>{
   /* 和 getFontScale 的档位白名单同口径：脏值/越档归一为 1，存储值与实际生效值不再分叉 */
   const n = Number(v);
   const use = FONT_SCALES.indexOf(n) >= 0 ? n : 1;
-  try{ localStorage.setItem("nd_font_scale", String(use)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{ localStorage.setItem("nd_font_scale", String(use)); }
+  catch(e){ console.warn('[fusheng]', e && e.message || e); rpToast("字号保存失败，请重试"); return false; }
   applyFontScale();
   __chatPerfInvalidate();
   const box = document.getElementById("fontscalebox");

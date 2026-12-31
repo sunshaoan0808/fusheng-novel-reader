@@ -681,7 +681,11 @@ window.asrTestNative = async function(){
 };
 
 function asrReadRawCfg(){
-  try{ return JSON.parse(localStorage.getItem("nd_api_cfg_v1") || "{}") || {}; }catch(e){ return {}; }
+  var raw = localStorage.getItem("nd_api_cfg_v1");
+  if(raw == null || raw === "") return {};
+  var cfg = JSON.parse(raw);
+  if(!cfg || typeof cfg !== "object" || Array.isArray(cfg)) throw new Error("语音识别配置读取失败：配置格式损坏");
+  return cfg;
 }
 
 window.asrSettingsCardHTML = function(){
@@ -742,7 +746,7 @@ window.asrSaveSettings = function(){
     if(typeof settingsClearDirty === "function") settingsClearDirty("btn_save_asr");
     if(typeof settingsToast === "function") settingsToast("已保存"); else asrToast("已保存");
     return true;
-  }catch(e){ asrToast("保存失败：" + (e && e.message || e)); return false; }
+  }catch(e){ asrToast("语音识别设置读取或保存失败：" + (e && e.message || e)); return false; }
 };
 
 (function(){

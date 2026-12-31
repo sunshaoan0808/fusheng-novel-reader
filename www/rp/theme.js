@@ -211,8 +211,10 @@ function getBgMode(){
   try{ return localStorage.getItem(BGKEY) === "custom" ? "custom" : "theme"; }catch(e){ return "theme"; }
 }
 function setBgMode(m){
-  try{ localStorage.setItem(BGKEY, m === "custom" ? "custom" : "theme"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  return getBgMode();
+  var next = m === "custom" ? "custom" : "theme";
+  try{ localStorage.setItem(BGKEY, next); }
+  catch(e){ console.warn('[fusheng]', e && e.message || e); return null; }
+  return getBgMode() === next ? next : null;
 }
 /* ============ 自定义主题：用户命名的「色板基底 + 壁纸 + 字体」快照 ============ */
 var CKEY = "nd_custom_themes_v1";
@@ -288,8 +290,9 @@ function insertCustom(arr, name, snap, legacyKey){
   var entry = {id:id, name:String(name || "我的主题"), base:snap.base || "moye",
     wp:sanitizeWp(snap.wp), font:snap.font || "", ts:now};
   if(legacyKey) entry.legacyAppearance = legacyKey;
+  if(arr.length >= 24) return themeFailure("limit");
   arr.unshift(entry);
-  try{ localStorage.setItem(CKEY, JSON.stringify(arr.slice(0, 24))); }
+  try{ localStorage.setItem(CKEY, JSON.stringify(arr)); }
   catch(e){ return themeFailure("write", e); }
   return {ok:true, value:entry};
 }
@@ -649,8 +652,8 @@ function get(){
 }
 function apply(id, persist){
   var d = def(id);
+  if(persist){ try{ localStorage.setItem(KEY, d.id); }catch(e){ console.warn('[fusheng]', e && e.message || e); return null; } }
   try{ document.documentElement.setAttribute("data-tshadow", d.id); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  if(persist){ try{ localStorage.setItem(KEY, d.id); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
   return d.id;
 }
 try{ apply(get(), false); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -676,8 +679,8 @@ function get(){
 }
 function apply(id, persist){
   var d = def(id);
+  if(persist){ try{ localStorage.setItem(KEY, d.id); }catch(e){ console.warn('[fusheng]', e && e.message || e); return null; } }
   try{ document.documentElement.setAttribute("data-msgstyle", d.id); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  if(persist){ try{ localStorage.setItem(KEY, d.id); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
   return d.id;
 }
 try{ apply(get(), false); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -710,18 +713,27 @@ var SPEEDS = [
 ];
 function presetDef(id){ for(var i = 0; i < PRESETS.length; i++) if(PRESETS[i].id === id) return PRESETS[i]; return PRESETS[1]; }
 function speedDef(id){ for(var i = 0; i < SPEEDS.length; i++) if(SPEEDS[i].id === id) return SPEEDS[i]; return SPEEDS[1]; }
-function load(){
-  try{
-    var o = JSON.parse(localStorage.getItem(KEY) || "null");
-    if(o && presetDef(o.preset).id === o.preset) return {preset:o.preset, speed:speedDef(o.speed).id};
-  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+function defaultMotion(){
   /* 没存过：系统要求减少动态时默认静止，否则柔和 */
   var still = false;
   try{ still = !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return {preset: still ? "still" : "soft", speed:"std"};
 }
+function loadStrict(){
+  var raw = localStorage.getItem(KEY);
+  if(raw == null || raw === "") return defaultMotion();
+  var o = JSON.parse(raw);
+  if(!o || typeof o !== "object" || Array.isArray(o) || presetDef(o.preset).id !== o.preset)
+    throw new Error("动效配置格式损坏");
+  return {preset:o.preset, speed:speedDef(o.speed).id};
+}
+function load(){ try{ return loadStrict(); }catch(e){ console.warn('[fusheng]', e && e.message || e); return defaultMotion(); } }
 function apply(o, persist){
   var p = presetDef(o && o.preset), s = speedDef(o && o.speed);
+  if(persist){
+    try{ localStorage.setItem(KEY, JSON.stringify({preset:p.id, speed:s.id})); }
+    catch(e){ console.warn('[fusheng]', e && e.message || e); return null; }
+  }
   try{
     var root = document.documentElement;
     if(root){
@@ -731,12 +743,11 @@ function apply(o, persist){
       if(root.style && root.style.setProperty) root.style.setProperty("--anim-mult", String(s.mult));
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  if(persist){ try{ localStorage.setItem(KEY, JSON.stringify({preset:p.id, speed:s.id})); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
   return {preset:p.id, speed:s.id};
 }
 function get(){ return load(); }
-function setPreset(id){ var o = load(); o.preset = presetDef(id).id; return apply(o, true); }
-function setSpeed(id){ var o = load(); o.speed = speedDef(id).id; return apply(o, true); }
+function setPreset(id){ var o; try{ o = loadStrict(); }catch(e){ console.warn('[fusheng]', e && e.message || e); return null; } o.preset = presetDef(id).id; return apply(o, true); }
+function setSpeed(id){ var o; try{ o = loadStrict(); }catch(e){ console.warn('[fusheng]', e && e.message || e); return null; } o.speed = speedDef(id).id; return apply(o, true); }
 try{ apply(load(), false); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 return {PRESETS: PRESETS, SPEEDS: SPEEDS, get: get, apply: apply,
         setPreset: setPreset, setSpeed: setSpeed, presetDef: presetDef, speedDef: speedDef};

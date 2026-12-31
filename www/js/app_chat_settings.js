@@ -1862,7 +1862,8 @@ const c = (()=>{
   let raw;
   try{ raw = localStorage.getItem(NOTIFY_KEY); }
   catch(e){ try{ rpToastOnce("通知设置读取失败，请重试"); }catch(err){} return null; }
-  try{ return parseNotifyCfg(raw); }catch(e){ return parseNotifyCfg(null); }
+  try{ return parseNotifyCfg(raw); }
+  catch(e){ try{ rpToastOnce("通知设置格式损坏，未保存"); }catch(err){} return null; }
 })();
 if(!c) return;
 const onEl = document.getElementById("r_notify_on");
