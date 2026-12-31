@@ -117,4 +117,10 @@ cases[8]=async()=>{
     const r=await execute(E,id,args); assert(r.labels.some(t=>/执行失败/.test(t)),id+' must report failure'); assert(!r.labels.some(t=>/已执行/.test(t)));
   }
 };
+cases[9]=async()=>{
+  const E=env(); E.store.nd_asst_memory_v1='["茶","伞","书"]';
+  const out=E.ASST._tools.forget_memory.run({text:'   '},{});
+  assert.equal(E.store.nd_asst_memory_v1,'["茶","伞","书"]'); assert.match(out,/失败|关键词/);
+  assert.equal(E.REG.validate('forget_memory',{text:'   '}).ok,false);
+};
 (async()=>{ const ids=process.argv.slice(2).length?process.argv.slice(2):Object.keys(cases); for(const id of ids){await cases[id](); console.log('PASS audit9b #'+id);} })().catch(e=>{console.error(e);process.exitCode=1;});

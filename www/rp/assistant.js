@@ -1516,6 +1516,7 @@ function wRemember(a, ctx){
 }
 function wForgetMemory(a, ctx){
   var t = String((a && a.text) || "").trim();
+  if(!t) return "执行失败：请给出要忘掉的具体关键词。";
   var m = memLoad(ctx);
   var n = m.filter(function(x){ return x.indexOf(t) < 0; });
   var removed = m.length - n.length;

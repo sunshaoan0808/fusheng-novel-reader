@@ -106,7 +106,7 @@ function validate(id, args){
   if(!def || !def.params) return {ok: true, args: args, errors: []};
   var props = def.params.properties || {}, req = def.params.required || [];
   var out = {}, errors = [];
-  req.forEach(function(k){ if(args[k] == null || args[k] === "") errors.push("缺必填参数 " + k); });
+  req.forEach(function(k){ if(args[k] == null || (typeof args[k] === "string" && args[k].trim() === "")) errors.push("缺必填参数 " + k); });
   Object.keys(args).forEach(function(k){
     var d = props[k];
     if(!d){ out[k] = args[k]; return; }   /* additionalProperties: 宽容放行 */
