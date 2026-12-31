@@ -65,3 +65,12 @@ test('4 rejected write keeps session and mirrors intact',()=>{
   assert.ok(c.data.nd_cw_w1);
   assert.equal(mirrors,0);
 });
+test('5 export selects by id even when names collide',async()=>{
+  const c = env(); c.load('cardwriter');
+  c.data.nd_custom_chars = JSON.stringify([{id:'a',name:'b'},{id:'b',name:'甲'}]);
+  let selected;
+  c.RP_CARDEXPORT = {exportAndShare:card=>{selected=card.id;return {shared:true};}};
+  c.handler('js/app_saves','exportCard');
+  await c.exportCard('b');
+  assert.equal(selected,'b');
+});

@@ -1379,9 +1379,9 @@ rpToast("已导出 ST 人设");
 };
 /* ============ 角色卡 PNG 导出 + 分享 ============ */
 window.exportCard = async (id)=>{
-const c = RP_WRITER.findCustom(id);
-if(!c) return;
 try{
+const c = RP_WRITER.getCustomChars(true).find(item=>item && item.id===id);
+if(!c){ rpToast("卡片不存在"); return; }
 /* 安全 P1 F-E2: 「包含 Soul 记忆」默认关, 仅用户显式确认才带出私有记忆 */
 const hasMem = !!(c.extensions && c.extensions.soul && (c.extensions.soul.memory || c.extensions.soul.trajectory));
 const includeSoulMemory = hasMem && !!(await uiConfirm("包含 Soul 记忆？", "是否在导出/分享的角色卡中包含 Soul 私有记忆（长期记忆与轨迹）？默认不包含；点「包含记忆」才会带出。", "包含记忆"));
