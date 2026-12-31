@@ -96,6 +96,16 @@ test('10 ST snake case group override',()=>{
   entry.groupOverride = false;
   assert.equal(L.importST({entries:[entry]})[0].prioritizeInclusion,false);
 });
+test('11 edit keeps fields not exposed by the form',()=>{
+  const c = editor();
+  c.data.nd_lore_r = JSON.stringify([{id:'a',extensions:{use_regex:true},keyMatchPriority:7}]);
+  c.$ = id=>({value:id==='#l_content'?'edited':'',checked:true});
+  c.loreSave('r',0);
+  const [e] = JSON.parse(c.data.nd_lore_r);
+  assert.equal(e.content,'edited');
+  assert.equal(e.keyMatchPriority,7);
+  assert.equal(e.extensions.use_regex,true);
+});
 test('3 failed import commit stops achievement and gap fill',async()=>{
   const c = env(); let advanced = 0;
   c.RP_CARDIMPORT = {fromFile:()=>({name:'甲',fields:{}}),missingGapfillKeys:()=>['a','b']};

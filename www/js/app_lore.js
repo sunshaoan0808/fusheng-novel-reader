@@ -459,7 +459,8 @@ const a = loreForWrite(runId); if(!a) return;
 /* 越界陈旧索引(列表被其他入口改过)按新增处理: 与 loreForm 的 _isNew 口径一致,
    不再 a[i]=e 写出洞数组(JSON 化后变一串 null 脏条目) */
 const _ix = (i == null || i < 0 || i >= a.length) ? null : i;
-const e = {id: ((_ix==null || !a[_ix]) ? "u"+Date.now() : (a[_ix].id || "u"+Date.now())),
+const previous = _ix == null ? {} : a[_ix] || {};
+const e = {...previous, id: previous.id || "u"+Date.now(),
 name: $("#l_title").value.trim()||"无标题", key: keys, content: $("#l_content").value.trim(),
 comment: $("#l_comment").value.trim(), enabled: $("#l_en").checked, constant: $("#l_const").checked,
 probability: prob, minMessages: minmsg, case_sensitive: $("#l_case").checked,
@@ -472,6 +473,11 @@ priority: (_ix==null ? a.length+1 : _ix+1)};
 if(!e.content){ rpToast("内容不能为空"); return; }
 const _lower = lowerLoreFor(runId);
 const _overrides = _lower.filter(x=>loreLayerOverlap(e, x)).map((x,k)=>loreLayerId(x, _lower.indexOf(x)));
+if(previous.placement !== e.placement || previous.placementPosition !== e.placementPosition) delete e.stPosition;
+if(previous.probability !== prob && e.useProbability === false){
+  e.useProbability = true; delete e.disabledProbability;
+}
+delete e.overrideOf;
 if(_overrides.length) e.overrideOf = _overrides;
 if(_ix==null) a.push(e); else a[_ix] = e;
 if(!saveLore(runId, a)) return;
