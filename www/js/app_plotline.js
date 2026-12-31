@@ -1622,7 +1622,7 @@ if(single){
     if(!replacement.current() || r.failed || tail?.role!=='assistant' || tail.ghost) return false;
   }
   if(!await commitSingle(r.history)) return false;
-}else if(!isGroupHost) saveHist(k, r.history);
+}else if(!isGroupHost && !await commitSingle(r.history)) return false;
 /* 主持取消/失败在提交边界结束，不能继续触发配图、心跳、成就、统计或其它轮后动作。 */
 if(isGroupHost && r.rollbackFailed) rpToast('消息未保存，主持记录回滚失败，请重试');
 if(isGroupHost && (r.aborted || r.stale || r.failed)) return false;
@@ -1630,8 +1630,7 @@ if(isGroupHost && (r.aborted || r.stale || r.failed)) return false;
  * 内部用传入的 r.history 标记 autoTried 并落盘。 */
 try{ if(typeof window.autoSceneImgsAfterSend === "function") window.autoSceneImgsAfterSend(k, r.history, __preLen); }
 catch(e){ console.warn('[fusheng]', e && e.message || e); }
-/* 主持单人提交已在 RP.sendGroupHost 内按 op/revision 写盘；旧回调不能再用自己的快照覆盖当前历史。 */
-if(!single && !isGroupHost) saveHist(k, r.history);
+
 /* v13：群聊活跃时登记到书包索引（历史搬去 IDB 后仍能按书找到它）。 */
 if(isGroup){
   try{ if(typeof ND_STUDY !== "undefined" && typeof ND_STUDY.registerGroupChat === "function") ND_STUDY.registerGroupChat(CHAT.runId, CHAT.members); }
@@ -1734,7 +1733,7 @@ try{
               if(_hh && !_hh.some(m=>m && m.stageEnd && m.stageEnd.stageId === _settle.stageId)){
                 _hh.push({role:"assistant", stageEnd:_settle, ts:Date.now(),
                   content:"【本幕结算】《" + _settle.stageTitle + "》走完（" + _settle.done + "/" + _settle.total + "）。"});
-                saveHist(k, _hh);
+                if(!await plotHistorySaved(k,_hh)) rpToast('幕末卡未保存');
               }
             }
           }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -1753,7 +1752,7 @@ try{
             ts:Date.now(), content:RP_FATE.cardText(_rec)});
           added = true;
         }
-        if(added) saveHist(k, _fh, true);
+        if(added && !await plotHistorySaved(k,_fh,true)) rpToast('命运提示未保存');
       }
       if(!progressFailed && _st2 && __roundAlive() && _ts2.mode === 'plotline' && plotMode()!=='free'){
         await offerPlotEnding(_st2.id,k,r.history || h,false,forkSaved?null:__plotFork);
@@ -1962,10 +1961,10 @@ window.__plotlineNextStageImpl = async function(runId, stageId){
   const parsed = RP_TRAVERSE.parseWsBlock(opening);
   try{ if(parsed.patch) RP_TRAVERSE.saveState(tr.id, RP_TRAVERSE.mergeState(RP_TRAVERSE.getState(tr.id), parsed.patch)); }catch(e){}
   let h; try{ h = getHist(k); }catch(e){}
-  if(!Array.isArray(h)) return toast('历史读取失败，无法承接下一幕');
+  if(!Array.isArray(h)) return rpToast('历史读取失败，无法承接下一幕');
   const div = (typeof plotlineDivMsg === "function") ? plotlineDivMsg(tr) : null;
   const msg = {mid:(typeof nextMsgId === "function" ? nextMsgId() : "m" + Date.now().toString(36)), role:"assistant", content: parsed.clean || opening, ts: Date.now()};
-  if(!await plotHistorySaved(k,h.concat(div ? [div, msg] : [msg]))) return toast('开场保存失败');
+  if(!await plotHistorySaved(k,h.concat(div ? [div, msg] : [msg]))) return rpToast('开场保存失败');
   CHAT = {mode:"traverse", travId: tr.id};
   setNav("chat");
 };
