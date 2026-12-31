@@ -195,6 +195,8 @@ async function buildParsed(o){
   global.toast = (m) => { toastMsg = m; };
   const del = await B.confirmDelete("ava.mybook");
   t("删包成功", del === true);
+  t("P1-10 删包摘除已撤销立绘", !global.window.CHARIMG["我的书|甲"]);
+  t("P1-10 删包摘除已撤销头像", !global.window.CHARAVATAR["我的书|甲"]);
   t("运行时 run 已清", !global.window.__DATA__.runs[runId]);
   t("运行时 cards 已清", !global.window.__DATA__.rp_cards[runId]);
   t("worldcard 全局已清", !global.window["__WORLDCARD_" + runId]);
