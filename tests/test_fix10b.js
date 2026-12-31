@@ -133,4 +133,12 @@ cases[10]=async()=>{
     if(mode!=='ok') assert(E.ASST.getHistory().some(m=>/纪律拦截/.test(m.content)));
   }
 };
+cases[11]=async()=>{
+  const E=env(); E.store.nd_asst_memory_v1='["茶"]';
+  await execute(E,'remember',{text:'伞'},{}); assert.equal(E.ASST.undoDepth(),1);
+  const set=E.ctx.localStorage.setItem;
+  E.ctx.localStorage.setItem=(k,v)=>{if(k==='nd_asst_memory_v1')throw Error('QuotaExceededError');set(k,v);};
+  assert.equal(E.ASST.undoLast(),null); assert.equal(E.ASST.undoDepth(),1); assert.equal(E.store.nd_asst_memory_v1,'["茶","伞"]');
+  E.ctx.localStorage.setItem=set; assert(E.ASST.undoLast()); assert.equal(E.ASST.undoDepth(),0); assert.equal(E.store.nd_asst_memory_v1,'["茶"]');
+};
 (async()=>{ const ids=process.argv.slice(2).length?process.argv.slice(2):Object.keys(cases); for(const id of ids){await cases[id](); console.log('PASS audit9b #'+id);} })().catch(e=>{console.error(e);process.exitCode=1;});

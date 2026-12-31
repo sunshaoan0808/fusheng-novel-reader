@@ -1265,7 +1265,7 @@ function asstStoreGet(k, strict){
   return s;
 }
 function asstStoreSet(k, v){
-  try{ localStorage.setItem(k, v); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  localStorage.setItem(k, v);
   try{ if(typeof RP_STORE !== "undefined"){ RP_STORE.cacheSet(k, v); RP_STORE.syncBig(k, v); } }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 function asstStoreDel(k){
@@ -1364,7 +1364,10 @@ function restoreSnap(snap){
     }
     RP_WRITER.saveCustomChars(list);
   }else if(snap.kind === "asstmem"){
-    if(snap.key) memSaveKey(snap.key, snap.prev); else memSave(snap.prev);
+    var key = snap.key || MEM_KEY;
+    memSaveKey(key, snap.prev);
+    var back = asstStoreGet(key, true);
+    if(back !== JSON.stringify((snap.prev || []).slice(-50))) throw new Error("助手记忆撤销保存复核失败");
   }else if(snap.kind === "plotplan"){
     var saved = snap.prev == null ? RP_PLOTPLAN.clear(snap.id) : RP_PLOTPLAN.set(snap.id, snap.prev);
     if(!saved) throw Error('计划恢复写入失败');
