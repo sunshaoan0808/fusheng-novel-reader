@@ -163,7 +163,7 @@ API：
   - 提示词机制（自己重写）：只允许「读到该自然段末尾」的读者认知（防剧透）；读者口吻与接龙；数量范围（段评 3–6、每处主评 2–5、楼中楼 2–7 可调）；可选表情包
   - 配置：开关、密度、主题（晋江/自动/蓝/粉/绿/日/夜/玻璃/自定义）、标记大小、面板缩放位置
   - 验收：纯解析/锚定/剥离/数量范围/XSS 测试；默认关
-- P1 候选：小手机语音/转账/心声气泡（聊天 UI 彩蛋；不引入音乐服务/网易云）
+- P1 候选：小手机语音/转账/心声气泡（聊天 UI 彩蛋；不引入音乐服务/网易云）—— 2026-12-31 原型已落地 `RP_SMALLPHONE` + `app_smallphone.js`（工具条入口独立 overlay，暂不写聊天主链路）
 - 明确不做：悬浮面板 7.8 音乐中心（需 Termux 服务端/网易云登录，不适合 APK）、远程脚本、直接搬 ST DOM/CSS
 - 状态：**已派单并合入**（2026-12-18）：`RP_PCOMMENTS` 隐藏块 `<rppc-data>`、解析/剥离/锚点/段评面板/主题配置，默认关；`npm test` 507/507；HEAD `1626042`
 
@@ -187,6 +187,7 @@ API：
 - `buildFiveMessages/parseFive/validFive/buildRefineMessages/parseRefined/refineCandidate`：一次调用 5 开场，方向/自定义/不选，独立校验保留原篇号，单篇细化不自动保存
 - 本地自创开场 `nd_rp_openings5_v1::<runId>::<name>`（上限12，采用后 `cardOpenings` 合并显示，可直接开聊）；卡片落地页/档案页入口「✨ 五幕开场」
 - 实测 dev 模型 5/5 合格（214–251 字/篇）；验收 `test_openings5` 61、`test_openings5_wire` 43、npm 504/504；HEAD `d2738aa`
+- 2026-12-31：世界书来源分层 `card/run/both/none` 已接入工作室下拉与配置（默认 card 旧行为不变；`test_openings5_source` 29 pass）
 
 ## 第九批：RP_PCOMMENTS 段评（Rainday P0）
 - 同次正文回复附隐藏块 `<!-- <rppc-data>{...}</rppc-data> -->`；不增加 API 调用，解析后剥离、正文不落块；按消息存 `pcomments` 元数据

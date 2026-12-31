@@ -1,8 +1,8 @@
 # 浮生蓝图（产品能力总览与路线图）
 
-- 基线：`a8e0ee0`（`feat/st-regex-compat`，已部署 dev server；`main` 基线仍为 `7a7a0c7`，待合入）
+- 基线：`a093621`（`feat/st-regex-compat`，已部署 dev server；`main` 基线仍为 `7a7a0c7`，待合入）
 - 最后更新：2026-12-31
-- 验收基线：`npm test` 628/628 个测试文件通过
+- 验收基线：`npm test` 634/634 个测试文件通过
 - 说明：功能状态按代码/测试现状记录；路线图为下一阶段优先级，不是承诺排期
 
 ## 一、产品定位
@@ -80,6 +80,14 @@
 
 ## 三、路线图（已刷新；P0 安全收口按用户要求放最后，ASR 暂不考虑）
 
+### 已完成（2026-12-31 第六轮：BGM CC0 / 原著线 P2 模块 / 五幕来源 / 小手机）
+
+- ✅ **BGM CC0 兜底**：music-gateway 增加 `/fallback` 与 `/tracks/*`（Range/206，安全 basename）；App `RP_BGM.fetchFallback/fallbackForMood` 与 `app_bgm` 搜索/不可播兜底；服务端部署 16 首合成 CC0 环境曲；QR 服务端冒烟通过（`/login/qr` 200 + data:image、`/login/check` 返回 801 等待扫码；真实扫码仍需手机确认）
+- ✅ **原著线 P2 第一阶段**：新增 `www/rp/plotending.js`（`rearrangeEvents/endingCandidates/settleEnding/loadSettledEnding/endingPrompt`，`test_plotending` 53）；尚未接 UI / 聊天主链路，下一阶段接线
+- ✅ **五幕开场世界书来源分层**：`card/run/both/none` 四档，默认 card 旧行为不变；工作室下拉与配置持久化；`test_openings5_source` 29
+- ✅ **小手机彩蛋原型**：`RP_SMALLPHONE` 隐藏块协议 + `app_smallphone` 独立 overlay（语音/转账/心声，工具条入口，不自动打开、不写聊天）；`test_smallphone` 52；静态脚本 219、app 分段 36
+- ✅ 四项并行派单复核合入；服务端冒烟（dev 390×844）：小手机 overlay、BGM 扫码等待态、CC0 fallback 16 首、五幕来源四种选项均正常；全量 `npm test` **634/634**
+
 ### 已完成（2026-12-31 第五轮：并行派单与部署）
 
 - ✅ **dev 生图代理加固**：`tools/dev-img-proxy.js` 120s 超时、连接重置/超时/上游 502/503 最多一次重试、结构化请求日志（不含 key/body）；`tools/dev-auth.js` 仅回环/私网反代信任 `X-Forwarded-For`，支持 `TRUST_PROXY=0`；`test_dev_img_proxy` 31、`test_dev_proxy_auth` 46
@@ -112,12 +120,11 @@
 
 ### 下一步 · 2026-12-31 刷新
 
-1. **交付收口（优先）**：`feat/st-regex-compat` 推送/合入 `main` 由用户拍板；按 `device-smoke-checklist.md` 真机验收 12-23～12-31 批次（成人票常驻、18+ 双飞包、阶段门控、连续性与生图降级、BGM MediaSession、自检强规范）
-2. **生图链路剩余 P1/P2**：`chatgpt2api` 512MB 并发压测；真实 dev 页面验证超时/重试/日志与 XFF 限流；P2 角色参考图/头像一致性锁定
-3. **BGM P2 剩余**：CC0 兜底曲库（先定资产来源）；扫码登录/我的歌单/每日推荐真机验证；锁屏后台播放不做
-4. **原著线 P2 剩余**：分支事件重排生成、多结局结算（先设计再派小单）
-5. **低优先积压**：小手机语音/转账/心声气泡；五幕开场世界书来源分层选择
-6. **暂不做**：ASR 语音输入（用户明确搁置）
+1. **交付收口（优先）**：`feat/st-regex-compat` 已推 origin；合入 `main` / 打 beta APK 由用户拍板；按 `device-smoke-checklist.md` 真机验收 12-23～12-31 批次
+2. **原著线 P2 接线**：把 `RP_PLOTENDING` 接入分支结束/结局 UI 与后续导演注入（当前仅纯模块）；剩余分支事件重排生成 UI
+3. **BGM P2 剩余**：CC0 合成曲库已上线；真实手机扫码登录/我的歌单/每日推荐验证；锁屏后台播放不做
+4. **低优先积压**：五幕来源分层已做；小手机原型已做，待实际聊天接线/真机观感验收
+5. **暂不做**：ASR 语音输入（用户明确搁置）
 
 ### 下一步 · 2026-12-20 第四轮刷新
 
