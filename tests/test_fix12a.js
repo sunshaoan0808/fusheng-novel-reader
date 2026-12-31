@@ -44,3 +44,14 @@ test('1 damaged lore snapshot blocks delete',async()=>{
     assert.match(c.notices.pop(),/读取失败/);
   }
 });
+test('3 failed import commit stops achievement and gap fill',async()=>{
+  const c = env(); let advanced = 0;
+  c.RP_CARDIMPORT = {fromFile:()=>({name:'甲',fields:{}}),missingGapfillKeys:()=>['a','b']};
+  c.RP_IMPORTFLOW = {fromCard:()=>({ok:true}),stageSummary:()=>null,
+    storeFlow:f=>Object.assign(f,{stored:false,storeError:'quota'})};
+  c.achvUnlock = c.cardGapfillPrompt = ()=>advanced++;
+  c.handler('app','travImportFile');
+  await c.travImportFile({files:[{}]});
+  assert.equal(advanced,0);
+  assert.match(c.notices.pop(),/导入失败.*quota/);
+});

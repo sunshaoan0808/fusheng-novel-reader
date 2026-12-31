@@ -1916,7 +1916,10 @@ window.travImportFile = async (inp)=>{
     const sum = hasFlow ? RP_IMPORTFLOW.stageSummary(flow) : null;
     const extra = sum ? `<br><span class="meta">${esc(sum.text)}</span>` : "";
     if(!(await uiConfirm("导入角色卡", `导入角色卡「${esc(card.name)}」？<br>${esc((card.scenario||card.fields.core_identity||"").slice(0,80))}${extra}`, "导入"))) return;
-    if(hasFlow && flow && flow.ok) RP_IMPORTFLOW.storeFlow(flow);
+    if(hasFlow && flow && flow.ok){
+      const result = RP_IMPORTFLOW.storeFlow(flow);
+      if(!result || !result.stored) throw new Error(result && result.storeError || "角色卡未入库");
+    }
     else RP_CARDIMPORT.add(card);
     achvUnlock("card_1");
     /* 功能一: AI 补完缺失层。关键层缺 2 个以上才提示, 用户确认才调模型 */
