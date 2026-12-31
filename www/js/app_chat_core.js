@@ -382,7 +382,13 @@ const saveHist = (k,h,requireSync=false)=>{
     } else if(!requireSync && typeof RP_STORE !== "undefined" && RP_STORE && !durableSaved &&
               typeof RP_STORE.SUPPORTED === "function" && RP_STORE.SUPPORTED() &&
               typeof RP_STORE.syncBig === "function"){
-      pending = RP_STORE.syncBig(k, s, true);
+      pending = Promise.resolve(RP_STORE.syncBig(k, s, true)).then(function(ok){
+        if(ok === true){
+          getHist.__cache = {raw:s, data:JSON.parse(s)};
+          if(typeof lastChatIndexUpdate === "function") lastChatIndexUpdate(k, keptArr, s);
+        }
+        return ok === true;
+      });
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   /* B5: 聊天有写入 = 数据变脏（自动备份的 dirty 闸门用；无 B5 模块时什么都别做） */

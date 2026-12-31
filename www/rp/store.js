@@ -711,7 +711,7 @@ function wipeAll(){
   var pending = [];
   /* 文件层：直接清空整个 ndblob 目录，不依赖标记 */
   if(fileOK()){
-    pending.push(NDFILE.clearAll().then(function(){}, function(){}));
+    pending.push(NDFILE.clearAll().then(function(){ return true; }, function(){ return false; }));
   }
   try{
     _lsKeys().forEach(function(k){
@@ -724,13 +724,13 @@ function wipeAll(){
     try{
       idbDone = new Promise(function(resolve){
         var req = indexedDB.deleteDatabase(DB_NAME);
-        req.onsuccess = function(){ resolve(); };
-        req.onerror = function(){ resolve(); };
-        req.onblocked = function(){ resolve(); };
+        req.onsuccess = function(){ resolve(true); };
+        req.onerror = function(){ resolve(false); };
+        req.onblocked = function(){ resolve(false); };
       });
     }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   }
-  return Promise.all(pending.concat([idbDone])).then(function(){ return true; });
+  return Promise.all(pending.concat([idbDone])).then(function(results){ return results.every(function(x){ return x !== false; }); });
 }
 
 /* 估算 IDB 用量（字节）。无 navigator.storage.estimate 时返回 null，Node 下不报错。 */

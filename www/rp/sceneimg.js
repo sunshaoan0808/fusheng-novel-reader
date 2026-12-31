@@ -1118,17 +1118,25 @@ return null;
 }finally{ run.close(); }
 }
 
-var lastAutoAt = 0;
+var cgAutoAt = Object.create(null);
 /* CG 定格自动落图：节流（35 秒内最多一张，Pollinations 免费档限流更严，
  * 撞限流也只是这张不出）、失败返回 null 静默。成功返回图片引用字符串。 */
 async function autoCgImage(args){
 try{
 args = args || {};
-var now = Date.now();
-if(now - lastAutoAt < 35000) return null;
-lastAutoAt = now;
+var chatKey = String(args.chatKey || args.runId || "global");
+var now = Date.now(), last = Number(cgAutoAt[chatKey] || 0);
+if(now - last < 35000) return null;
 var prompt = buildPrompt(args.scene, {runId: args.runId, appearance: args.appearance, excerpt: args.excerpt, exclusions: args.exclusions, styleKey: args.styleKey, classic: args.classic});
-return await generate(args.cfg, null, prompt, (now % 100000));
+var task = generate(args.cfg, null, prompt, (now % 100000), args.signal);
+var timeout = Number(args.timeoutMs);
+if(!(timeout > 0)) timeout = 45000;
+var timer;
+var result = await Promise.race([task, new Promise(function(_, reject){ timer = setTimeout(function(){ reject(new Error("scene image timeout")); }, timeout); })]);
+clearTimeout(timer);
+if(args.signal && args.signal.aborted) return null;
+cgAutoAt[chatKey] = Date.now();
+return result;
 }catch(e){ return null; }
 }
 

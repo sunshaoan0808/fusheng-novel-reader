@@ -866,7 +866,7 @@ shot.saving = true;
 try{
 const stored = shot.ref || await window.shrinkImgForStore(shot.url);
 if(shot !== preview) return;
-const h2 = getHistSafe(k);
+const h2 = JSON.parse(JSON.stringify(getHistSafe(k)));
 const index = h2.findIndex(x => __sceneAutoMidOf(x) === mid);
 const m2 = h2[index];
 if(!m2 || revisionOf(m2) !== rid){
@@ -916,13 +916,35 @@ __chatRenderSig = null; renderChat();
 };
 };
 
-function __saveSceneHistory(k, history){
-  try{ return saveHist(k, history).ok === true; }
-  catch(e){ return false; }
+function __commitLiveHistory(k, history){
+  try{
+    const live = getHist(k);
+    if(Array.isArray(live) && Array.isArray(history) && live !== history){
+      live.splice(0, live.length, ...JSON.parse(JSON.stringify(history)));
+    }
+  }catch(e){}
 }
-function __saveAutoSceneHistory(k, history, scene){
-  if(__saveSceneHistory(k, history)) delete scene.__autoSaveFailed;
-  else Object.defineProperty(scene, "__autoSaveFailed", {value:true, configurable:true, enumerable:false});
+function __saveSceneHistory(k, history){
+  try{
+    const result = saveHist(k, history);
+    if(result && result.ok === true){ __commitLiveHistory(k, history); return true; }
+    if(result && result.pending){
+      result.pending.then(function(ok){ if(!ok && typeof rpToast === "function") rpToast("配图仅在内存中，历史保存失败，请重试"); });
+    }
+    return false;
+  }catch(e){ return false; }
+}
+function __saveAutoSceneHistory(k, history, scene, mid){
+  const ok = __saveSceneHistory(k, history);
+  if(!ok){
+    Object.defineProperty(scene, "__autoSaveFailed", {value:true, configurable:true, enumerable:false});
+    try{
+      const live = getHist(k), liveMsg = live && live.find ? live.find(x => __sceneAutoMidOf(x) === String(mid || "")) : null;
+      if(liveMsg && liveMsg.scene) Object.defineProperty(liveMsg.scene, "__autoSaveFailed", {value:true, configurable:true, enumerable:false});
+    }catch(e){}
+    if(typeof rpToast === "function") rpToast("自动配图保存失败，可重新配图");
+  }else delete scene.__autoSaveFailed;
+  return ok;
 }
 
 /* ===== 场景自动配图（2026-12-15）：LLM 正文落定后自动为场景卡生图 =====
@@ -1011,7 +1033,7 @@ if(typeof window.shrinkImgForStore === "function") stored = await window.shrinkI
 else stored = url;
 }
 if(!active() || !stored) return;
-const h2 = getHist(k);
+const h2 = JSON.parse(JSON.stringify(getHist(k)));
 let target = null;
 if(mid) target = h2.find(x => x && __sceneAutoMidOf(x) === mid);
 if(target && stored && typeof stored === "string" && /^(data:image\/|https:\/\/)/i.test(stored)){
@@ -1022,7 +1044,7 @@ try{
 if(typeof RP_IMGSTORE !== "undefined" && RP_IMGSTORE && typeof RP_IMGSTORE.store === "function")
 storedRef = RP_IMGSTORE.store(stored, {kind: "image", name: (target.scene && target.scene.place) ? String(target.scene.place) : "scene"});
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-if(!target.scene || typeof target.scene !== "object") target.scene = card;
+if(!target.scene || typeof target.scene !== "object") target.scene = JSON.parse(JSON.stringify(card));
 target.scene.img = storedRef;
 target.scene.autoTried = 1;
 if(typeof RP_SCENEIMG.bindingFor === "function") target.scene.imageBinding = RP_SCENEIMG.bindingFor(target, viewContext, "scene");
@@ -1030,7 +1052,7 @@ target.scene.boundRevisionId = boundRevisionId || currentRevision;
 target.scene.imageStatus = "valid";
 try{ if(typeof markFreshImg === "function"){ markFreshImg(stored); markFreshImg(storedRef); } }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 try{ if(typeof window.capChatImgs === "function") window.capChatImgs(h2); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-__saveAutoSceneHistory(k, h2, target.scene);
+__saveAutoSceneHistory(k, h2, target.scene, target.mid || target.id);
 }
 }catch(e){ /* 失败静默：不弹错、不阻塞 */ }
 finally{

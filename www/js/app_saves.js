@@ -997,12 +997,17 @@ if(!(await uiConfirm("加载存档", `加载「${esc(s.name)}」？<br>当前聊
 /* P0-13: 确认后先中止在飞流并作废旧轮；确认期间若切走会话也中止读档 */
 try{ if(typeof cancelInFlightForMutation === "function") cancelInFlightForMutation(); else if(typeof abortStreaming === "function") abortStreaming(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 if(typeof chatHistKey === "function" && chatHistKey() !== k){ rpToast("当前聊天已切换，加载已取消。" + undoSaveSnapshot(backup)); return; }
-/* 世界线五键先恢复：写失败已回滚，中止读档、聊天记录未动（不留半状态） */
+const _loadHistBefore = JSON.parse(JSON.stringify(getHist(k)));
+const _loadHistResult = saveHist(k, s.history || []);
+if(_loadHistResult && _loadHistResult.ok === false){
+  rpToast("历史保存失败，未加载存档"); return;
+}
+/* 世界线五键先恢复：写失败已回滚；历史失败已在上面中止 */
 const runtimeBefore = typeof currentSaveRuntimeSnap === "function" ? currentSaveRuntimeSnap() : null;
 let runtimeApplied = false;
 const wlAbort = (msg, result)=>{
+  try{ saveHist(k, _loadHistBefore); }catch(e){}
   if(runtimeApplied && typeof restoreSaveRuntimeSnap === "function"){
-    const rollback = restoreSaveRuntimeSnap(runtimeBefore);
     if(!rollback.ok) result = Object.assign({}, result, {rollbackComplete:false});
   }
   const warning = undoSaveSnapshot(backup);
@@ -1030,7 +1035,6 @@ if(wlR && wlR.ok === false){
 /* 打磨#11: 单聊个别字段写失败不再炸掉读档,但要如实告知哪些保留了当前值 */
 if(wlR && Array.isArray(wlR.failed) && wlR.failed.length)
   rpToastOnce("部分状态写入失败，已保留当前值：" + wlR.failed.join("、"));
-saveHist(k, s.history || []);
 /* Q2: 完整旧穿越档没有记忆及穿越快照，蓝图/世界状态已按旧线重置，
  * 记忆也须重建，不能配上未来剧透。仅在 UI 完整读档边界转成显式空快照；
  * 有 trav 的缺 mem 档、单聊及 load_save 命令仍遵循 Q18-6：缺字段保留。 */
@@ -1217,11 +1221,17 @@ if(stateR && stateR.reason === "wl-failed"){
   const note = warning || stateR.rollbackComplete === false
     ? "部分状态可能未恢复；聊天记录未改动。" + warning
     : "已回滚到回溯前状态，未留下半状态；聊天记录与分支存档均未改动。";
+  try{ saveHist(k, h); }catch(e){}
   uiMessage("世界线状态恢复失败", "情绪/认知/羁绊/生活痕迹快照写入失败（可能是存储空间不足），" + note);
   return;
 }
 if(!stateR.restored && typeof revertMessageFavor === "function") tail.slice().reverse().forEach(revertMessageFavor);
-saveHist(k, h.slice(0, idx + 1));
+const _rewindSave = saveHist(k, h.slice(0, idx + 1));
+if(_rewindSave && _rewindSave.ok === false){
+  undoSaveSnapshot(snapshot);
+  uiMessage("回溯失败", "聊天记录保存失败，未改变当前聊天。");
+  return;
+}
 try{ if(typeof syncVarReplayForChat === "function") syncVarReplayForChat(k); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 if(CHAT.mode === "group" && typeof RP_GROUP_HOST !== "undefined"){
   try{ RP_GROUP_HOST.reconcile(k, h.slice(0, idx + 1)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }

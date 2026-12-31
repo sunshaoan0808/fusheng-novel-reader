@@ -11573,17 +11573,25 @@ return null;
 }finally{ run.close(); }
 }
 
-var lastAutoAt = 0;
+var cgAutoAt = Object.create(null);
 /* CG 定格自动落图：节流（35 秒内最多一张，Pollinations 免费档限流更严，
  * 撞限流也只是这张不出）、失败返回 null 静默。成功返回图片引用字符串。 */
 async function autoCgImage(args){
 try{
 args = args || {};
-var now = Date.now();
-if(now - lastAutoAt < 35000) return null;
-lastAutoAt = now;
+var chatKey = String(args.chatKey || args.runId || "global");
+var now = Date.now(), last = Number(cgAutoAt[chatKey] || 0);
+if(now - last < 35000) return null;
 var prompt = buildPrompt(args.scene, {runId: args.runId, appearance: args.appearance, excerpt: args.excerpt, exclusions: args.exclusions, styleKey: args.styleKey, classic: args.classic});
-return await generate(args.cfg, null, prompt, (now % 100000));
+var task = generate(args.cfg, null, prompt, (now % 100000), args.signal);
+var timeout = Number(args.timeoutMs);
+if(!(timeout > 0)) timeout = 45000;
+var timer;
+var result = await Promise.race([task, new Promise(function(_, reject){ timer = setTimeout(function(){ reject(new Error("scene image timeout")); }, timeout); })]);
+clearTimeout(timer);
+if(args.signal && args.signal.aborted) return null;
+cgAutoAt[chatKey] = Date.now();
+return result;
 }catch(e){ return null; }
 }
 
@@ -17164,10 +17172,8 @@ async function send(runId, name, text, opts){
    * 事件，界面层按 mid 把图挂到这条消息并落盘（本函数只管生成与通知）。 */
   try{
     if(typeof RP_SCENEIMG !== "undefined" && wireRes && wireRes.notices && RP_SCENEIMG.cgAutoOn()){
-      var cgN = null;
-      for(var _ci = 0; _ci < wireRes.notices.length; _ci++)
-        if(wireRes.notices[_ci] && wireRes.notices[_ci].kind === "cg"){ cgN = wireRes.notices[_ci]; break; }
-      if(cgN){
+      var cgNs = wireRes.notices.filter(function(n){ return n && n.kind === "cg"; });
+      cgNs.forEach(function(cgN){
         var cgId = String(cgN.text || "").replace(/^解锁新图鉴：/, "");
         var cgApp = {}, cgScene = wireRes.sceneCard;
         try{
@@ -17215,7 +17221,7 @@ async function send(runId, name, text, opts){
           }catch(e){ console.warn('[fusheng]', e && e.message || e); }
         }).catch(function(e){ console.warn('[fusheng]', e && e.message || e); })
         .then(function(){ if(__cgAc && __cgAbortByChat[__cgKey] === __cgAc) delete __cgAbortByChat[__cgKey]; });
-      }
+      });
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   /* 游玩统计：记一轮 + prompt/回复 token 估算（纯本地，RP_STATS） */
@@ -38136,7 +38142,7 @@ function wipeAll(){
   var pending = [];
   /* 文件层：直接清空整个 ndblob 目录，不依赖标记 */
   if(fileOK()){
-    pending.push(NDFILE.clearAll().then(function(){}, function(){}));
+    pending.push(NDFILE.clearAll().then(function(){ return true; }, function(){ return false; }));
   }
   try{
     _lsKeys().forEach(function(k){
@@ -38149,13 +38155,13 @@ function wipeAll(){
     try{
       idbDone = new Promise(function(resolve){
         var req = indexedDB.deleteDatabase(DB_NAME);
-        req.onsuccess = function(){ resolve(); };
-        req.onerror = function(){ resolve(); };
-        req.onblocked = function(){ resolve(); };
+        req.onsuccess = function(){ resolve(true); };
+        req.onerror = function(){ resolve(false); };
+        req.onblocked = function(){ resolve(false); };
       });
     }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   }
-  return Promise.all(pending.concat([idbDone])).then(function(){ return true; });
+  return Promise.all(pending.concat([idbDone])).then(function(results){ return results.every(function(x){ return x !== false; }); });
 }
 
 /* 估算 IDB 用量（字节）。无 navigator.storage.estimate 时返回 null，Node 下不报错。 */
@@ -51206,9 +51212,10 @@ var RP_WIRING = (function () {
   }
   function saveJSON(key, val) {
     try {
-      if (typeof localStorage === "undefined") return;
+      if (typeof localStorage === "undefined") return false;
       localStorage.setItem(key, JSON.stringify(val));
-    } catch (e) { console.warn('[fusheng]', e && e.message || e); }
+      return true;
+    } catch (e) { console.warn('[fusheng]', e && e.message || e); return false; }
   }
   function loadStrict(key) {
     var raw = localStorage.getItem(key);
@@ -51317,7 +51324,10 @@ var RP_WIRING = (function () {
   var gallery = createCgGallery ? createCgGallery() : null;
   var CG_STORAGE_KEY = "rp_wire_cg_v1";
   if (gallery) {
-    var savedCg = loadJSON(CG_STORAGE_KEY, null);
+    var savedCgRaw = null;
+    try{ savedCgRaw = localStorage.getItem(CG_STORAGE_KEY); }catch(e){ savedCgRaw = null; }
+    var savedCg = null;
+    if(savedCgRaw){ try{ savedCg = JSON.parse(savedCgRaw); }catch(e){ console.warn('[fusheng] damaged CG index preserved'); } }
     if (savedCg && Array.isArray(savedCg.unlocked)) {
       savedCg.unlocked.forEach(function (id) {
         gallery.register({ id: id, title: id, art: "cg:" + id });
@@ -51494,10 +51504,14 @@ var RP_WIRING = (function () {
       var id = ctx.zones.cg.trim();
       if (!id) return false;
       gallery.register({ id: id, title: id, art: "cg:" + id });
+      var beforeCg = gallery.snapshot();
       var first = gallery.unlock(id);
       if (first) {
         if (notices) notices.post({ kind: "cg", text: "解锁新图鉴：" + id, priority: 2 });
-        saveJSON(CG_STORAGE_KEY, gallery.snapshot());
+        if(!saveJSON(CG_STORAGE_KEY, gallery.snapshot())){
+          gallery.restore(beforeCg);
+          return false;
+        }
       }
       return first;
     });
