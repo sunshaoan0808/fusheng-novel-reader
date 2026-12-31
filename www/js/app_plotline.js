@@ -1948,8 +1948,8 @@ window.__plotlineNextStageImpl = async function(runId, stageId){
   }
   let st = null, title = stageId;
   try{ st = RP_PLOTRUN.start(runId, stageId); const s0 = RP_PLOTRUN.listStages(runId).find(x=>x.id===stageId); if(s0 && s0.title) title = s0.title; }catch(e){ console.warn('[fusheng]', e && e.message || e); return; }
+  if(!st) return rpToast('剧情进度保存失败');
   const tr = Object.assign({}, prev, {plotrunId: st.id, anchorTitle: title});
-  try{ RP_TRAVERSE.save(tr); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   const k = chatHistKey();
   let opening = "";
   try{
@@ -1959,12 +1959,18 @@ window.__plotlineNextStageImpl = async function(runId, stageId){
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   if(!opening) opening = RP_TRAVERSE.offlineOpening(tr);
   const parsed = RP_TRAVERSE.parseWsBlock(opening);
-  try{ if(parsed.patch) RP_TRAVERSE.saveState(tr.id, RP_TRAVERSE.mergeState(RP_TRAVERSE.getState(tr.id), parsed.patch)); }catch(e){}
+  if(CHAT?.travId!==prev.id || RP_TRAVERSE.get(prev.id)?.plotrunId!==prev.plotrunId) return;
   let h; try{ h = getHist(k); }catch(e){}
   if(!Array.isArray(h)) return rpToast('历史读取失败，无法承接下一幕');
   const div = (typeof plotlineDivMsg === "function") ? plotlineDivMsg(tr) : null;
   const msg = {mid:(typeof nextMsgId === "function" ? nextMsgId() : "m" + Date.now().toString(36)), role:"assistant", content: parsed.clean || opening, ts: Date.now()};
-  if(!await plotHistorySaved(k,h.concat(div ? [div, msg] : [msg]))) return rpToast('开场保存失败');
+  if(!RP_TRAVERSE.save(tr)) return rpToast('新幕绑定失败');
+  if(!await plotHistorySaved(k,h.concat(div ? [div, msg] : [msg]))){
+    if(RP_TRAVERSE.get(prev.id)?.plotrunId===st.id && !RP_TRAVERSE.save(prev)) return rpToast('开场保存和绑定回滚失败');
+    return rpToast('开场保存失败');
+  }
+  try{ if(parsed.patch) RP_TRAVERSE.saveState(tr.id, RP_TRAVERSE.mergeState(RP_TRAVERSE.getState(tr.id), parsed.patch)); }catch(e){}
+  if(CHAT?.travId!==prev.id) return;
   CHAT = {mode:"traverse", travId: tr.id};
   setNav("chat");
 };

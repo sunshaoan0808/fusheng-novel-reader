@@ -158,8 +158,7 @@ function start(runId, stageId){
   _ensureBranchInMemory(st);
   var first = nextNode(st);
   st.currentNodeId = first ? first.id : null;
-  save(st);
-  return st;
+  return save(st) ? st : null;
 }
 function load(id){
   var st = readRun(id).state;

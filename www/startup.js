@@ -31601,7 +31601,8 @@ try { return JSON.parse(localStorage.getItem(SES_PRE + id)) || null;} catch(e){ 
 function save(s){
 s.updatedAt = Date.now();
 try { localStorage.setItem(SES_PRE + s.id, JSON.stringify(s));}
-catch(e){ typeof RP_WARN!=="undefined"&&RP_WARN.saveFail("穿越会话保存失败", e); }
+catch(e){ typeof RP_WARN!=="undefined"&&RP_WARN.saveFail("穿越会话保存失败", e); return false; }
+return true;
 }
 function del(id){
 var s = readSession(id);
@@ -43731,8 +43732,7 @@ function start(runId, stageId){
   _ensureBranchInMemory(st);
   var first = nextNode(st);
   st.currentNodeId = first ? first.id : null;
-  save(st);
-  return st;
+  return save(st) ? st : null;
 }
 function load(id){
   var st = readRun(id).state;

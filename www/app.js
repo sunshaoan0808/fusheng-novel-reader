@@ -1684,6 +1684,7 @@ function plotlineStageToggle(btn){
 function plotlineStart(runId, stageId, plotrunId){
   let st = plotrunId ? RP_PLOTRUN.load(plotrunId) : null;
   if(!st) st = RP_PLOTRUN.start(runId, stageId);
+  if(!st) return rpToast('剧情进度保存失败');
   /* 续玩优先 resume 已绑定这个剧情进度的穿越会话（续上旧对话，不重种开场白）；
      只有从没有过会话（首次进入 / 新建 state 如金路、NG+、重走）才新建。
      recent() 最近优先，取第一个命中即可。 */
@@ -1879,7 +1880,7 @@ window.goldenStart = ()=>{
     try{
       const stages = RP_PLOTRUN.listStages(g.runId);
       for(const s of stages){ if(s.resumable){ st = RP_PLOTRUN.load(s.plotrunId); break; } }
-      if(!st && stages.length) st = RP_PLOTRUN.start(g.runId, stages[0].id);
+      if(!st && stages.length && !(st = RP_PLOTRUN.start(g.runId, stages[0].id))) return rpToast('剧情进度保存失败');
     }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     const idx = (window.__DATA__ && window.__DATA__.index) || [];
     const r = idx.find(x=>x.run_id===g.runId) || {};

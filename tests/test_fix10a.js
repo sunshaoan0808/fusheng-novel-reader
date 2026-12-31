@@ -6,6 +6,7 @@ test('F2 non-host aborts on failed durable commit',async()=>{
  const s=ui.slice(ui.indexOf('if(single){',ui.indexOf('/* 主持单人提交已在')),ui.indexOf('/* 主持取消/失败在提交'));
  assert.equal(await c.run(`(async()=>{${s}return true})()`),false);
 });
+test('F3 failed binding stops opening',async()=>{const c=session();c.RP_TRAVERSE.save=()=>false;c.saveHist=()=>{c.writes++};await stage(c);assert.equal(c.writes,0)});
 // next
 function env(extra={}){
  const db={}, c={console, localStorage:{getItem:k=>db[k]??null,setItem:(k,v)=>db[k]=v},db,...extra};
