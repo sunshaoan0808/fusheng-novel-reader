@@ -120,5 +120,35 @@ t("badgeLabel回退", C("badgeLabel('不存在')") === "不存在");
 t("多开场触发", C("cardOpenings('imported','白月光')").length === 2);
 t("单开场不触发", C("cardOpenings('r1','林黛玉')").length <= 1);
 
+/* audit8B-01: 用真实重绘入口验证前十二名边界及全局条件同步。 */
+{
+  const pctx = mkCtx();
+  Object.assign(pctx, {
+    tabs:{classList:{add(){}}}, document:{body:{classList:{remove(){}}}},
+    guardAllRuns:()=>false, __scrollKeepBegin:()=>null, __scrollKeepEnd:()=>{},
+    titleEl:{}, subEl:{}, view:{innerHTML:""}, getCfg:()=>({key:"x"}),
+    dailyStripHTML:()=>"", albumRailHTML:()=>"", railHTML:()=>"",
+    charImg:()=>"", charSumFor:()=>"", icon:()=>"", charCardHTML:c=>`<i>${c.name}</i>`,
+    charTagsOf:(_r,n)=>[n], allChars:()=>pctx.pool,
+  });
+  vm.runInContext(pick(["showChatPicker"]), pctx);
+  const draw = ()=>vm.runInContext("showChatPicker()", pctx);
+  pctx.pool = Array.from({length:12}, (_,i)=>({runId:"r",name:"T"+i}));
+  pctx.window.PICKER_TAG = "T11";
+  draw();
+  t("前十二名选择保留", pctx.window.PICKER_TAG === "T11" && pctx.view.innerHTML.includes("全部角色 · 1"));
+  // 新增高频标签，把原先第十二名挤到第十三名。
+  pctx.pool.unshift({runId:"r",name:"HOT"}, {runId:"r",name:"HOT"});
+  draw();
+  t("跌出十二名清空全局条件", pctx.window.PICKER_TAG === "");
+  t("跌出十二名显示全部且唯一选中", pctx.view.innerHTML.includes("全部角色 · 14") && (pctx.view.innerHTML.match(/pickchip on/g)||[]).length === 1 && pctx.view.innerHTML.includes("全部 14</button>"));
+  pctx.window.PICKER_TAG = "T11";
+  pctx.pool = pctx.pool.filter(c=>c.name !== "T11");
+  draw();
+  t("标签消失恢复全部", pctx.window.PICKER_TAG === "" && pctx.view.innerHTML.includes("全部角色 · 13"));
+  draw();
+  t("下次重绘不复活旧条件", pctx.window.PICKER_TAG === "" && pctx.view.innerHTML.includes("全部角色 · 13"));
+}
+
 console.log(`\n${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);
