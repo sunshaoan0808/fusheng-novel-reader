@@ -386,7 +386,7 @@ r = await RP.regenerateGroup(CHAT.runId, CHAT.members || [], rname, {
 cfg: cfg, history: h, rewriteInstruction: instruction, temperature: rcfg.temperature, topP: rcfg.topP,
 reasoningEffort: rcfg.reasoningEffort || "",
 maxTokens: rcfg.respTokens,
-optCards: !!rcfg.optCards, optCount: rcfg.optCount, optMood: rcfg.optMood, optPack: rcfg.optPack || "native", optEvilAdult: !!rcfg.optEvilAdult,
+optCards: false, optCount: rcfg.optCount, optMood: rcfg.optMood, optPack: rcfg.optPack || "native", optEvilAdult: !!rcfg.optEvilAdult,
 plotOutline: __regenPlotOutline, scenario: scenarioInstr(),
 sceneText: getSceneText(),
 pov: CHAT.pov || "player", person: CHAT.person || "second",
@@ -403,7 +403,7 @@ maxTokens: CHAT.mode === "single" && getChatOpt(CHAT.runId, CHAT.name).concise ?
 chapterIdx: getChapterIdx(),
 extraPrompt: diceInstrFor((h.slice().reverse().find(m => m.role === "user") || {}).content || "",
   typeof RP_WIRING !== "undefined" ? RP_WIRING.favorOf(CHAT.runId, rname) : undefined),
-optCards: !!rcfg.optCards, optCount: rcfg.optCount, optMood: rcfg.optMood, optPack: rcfg.optPack || "native", optEvilAdult: !!rcfg.optEvilAdult,
+optCards: false, optCount: rcfg.optCount, optMood: rcfg.optMood, optPack: rcfg.optPack || "native", optEvilAdult: !!rcfg.optEvilAdult,
 plotOutline: activePlotOutline(), scenario: scenarioInstr(),
 sceneText: getSceneText(), /* S1: 重生补传场景 */
 pov: CHAT.pov || "player", person: CHAT.person || "second",
@@ -1031,6 +1031,15 @@ function optShuffleMessages(reply, count, mood, prevOptions, pack, evilAdult){
       + "【换一批】请重新构思另一批内容不同的选项。\n" + instr + "\n只输出选项块本身。"}
   ];
 }
+/* 2026-12-31：选项后置生成。主请求只写正文，不再注入 optCardsInstr；
+ * 只有原著线前台决策点或入戏模式（ScenePlay）在回复后单独补选项，自由聊天默认不出选项。 */
+function shouldAutoOptCards(isTrav, travId, scenePlayOn){
+  try{
+    if(isTrav && travId && typeof RP_PLOTRUN !== "undefined" && RP_PLOTRUN.decisionNode(travId)) return true;
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return !!scenePlayOn;
+}
+const NO_OPT_GUARD = "【输出格式】本轮到正文结束：只写场景、动作与对白，不要输出选项块（不要 <small>、<roleplay_options>、编号选项或“请选择你的下一步行动”），选项由系统另行处理。";
 async function supplementOptCards(k, mid, replyText, count, mood, pack, evilAdult){
   try{
     if(!mid || !replyText) return;
@@ -1263,7 +1272,7 @@ temperature: rcfg.temperature, topP: rcfg.topP,
 maxTokens: conciseOn ? Math.min(rcfg.respTokens, 300) : rcfg.respTokens,
 reasoningEffort: rcfg.reasoningEffort || "",
 concise: conciseOn,
-optCards: !!rcfg.optCards, optCount: rcfg.optCount, optMood: rcfg.optMood, optPack: rcfg.optPack || "native", optEvilAdult: !!rcfg.optEvilAdult,
+optCards: false, optCount: rcfg.optCount, optMood: rcfg.optMood, optPack: rcfg.optPack || "native", optEvilAdult: !!rcfg.optEvilAdult, /* 主请求不注入选项；选项在回复后单独生成 */
 plotOutline: activePlotOutline(), scenario: scenarioInstr(), oocOn: rcfg.ooc,
 extraPrompt: diceInstrFor(text, __diceFavor), /* 掷骰判定指令(带骰签时才有; 行动骰吃好感修正) */
 sceneText: getSceneText(), /* S-7 高权重场景 */
@@ -1287,18 +1296,19 @@ onAligning: (on, finalText)=>{
   else { const a = document.getElementById("ppa-aligning"); if(a) a.remove(); if(live && finalText != null) live.textContent = finalText; }
 },
 };
-/* 走原著线：当前节点是前台决策点时，强制开启剧情选项卡（3 选项点选） */
+/* 选项后置：只因「当前是原著线决策点」或显式「入戏模式」在回复后补选项。
+ * 自由聊天即使 rcfg.optCards=true，也不把选项塞进主叙事调用。 */
+let __wantOpts = false;
 try{
-  if(isTrav && CHAT && CHAT.travId && typeof RP_PLOTRUN!=="undefined"
-    && RP_PLOTRUN.decisionNode(CHAT.travId)){
-    sendOpts.optCards = true; sendOpts.optCount = 3;
+  if(shouldAutoOptCards(isTrav, CHAT && CHAT.travId, false)){
+    __wantOpts = true; sendOpts.optCount = 3;
   }
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 /* 入戏模式（2026-11-25 ScenePlay 打包）：单聊开启时强制每轮 3 个推进选项 */
 /* 编排层（2026-12-01 走剧本整改五）：场景状态机 tick, 编排段随发注入 */
 try{
   if(!isGroup && !isTrav && typeof RP_SCENEPLAY !== "undefined" && RP_SCENEPLAY.isOn(CHAT.runId, CHAT.name)){
-    sendOpts.optCards = true; sendOpts.optCount = 3;
+    __wantOpts = true; sendOpts.optCount = 3;
     try{
       const snap = {place: "", placeMood: "", present: [], timeText: "", sectionTitle: ""};
       if(typeof RP_WORLDSIM !== "undefined" && RP_WORLDSIM.enabled()){
@@ -1322,6 +1332,8 @@ if(isTrav && !__travAutoNext) travOocCheck(CHAT.travId, text);
 /* 统计型反 slop: 上一轮统计出的文风提醒（口头禅计数/整句复读），一次性压尾 */
 const __slopNote = (typeof RP_SLOPSTAT !== "undefined") ? RP_SLOPSTAT.noteFor(k) : "";
 if(__slopNote) sendOpts.extraPrompt = [sendOpts.extraPrompt, __slopNote].filter(Boolean).join("\n");
+/* 主叙事请求只写正文：即使历史里留有旧选项块，也不让模型继续模仿选项格式；选项后置单独生成。 */
+sendOpts.extraPrompt = [sendOpts.extraPrompt, NO_OPT_GUARD].filter(Boolean).join("\n");
 /* 二期验货纠偏注：上一轮验货留下的一次性指令，取走即清 */
 const __vNote = (typeof RP_VERIFY !== "undefined") ? RP_VERIFY.noteFor(k) : "";
 if(__vNote) sendOpts.extraPrompt = [sendOpts.extraPrompt, __vNote].filter(Boolean).join("\n");
@@ -1388,8 +1400,17 @@ const r = isGroupHost
   userMtype: CHAT.narrMode ? "narr" : "player",
   ppa: sendOpts.ppa, onAligning: sendOpts.onAligning,
   autoContinue: !!__travAutoNext,
-  extraPrompt: [travExtraPrompt(CHAT.travId, text, __travAutoNext), diceInstrFor(text), __slopNote, __vNote, __bNote, __seekNote, __bqQuest, __ngBlock].filter(Boolean).join("\n")})
+  extraPrompt: [travExtraPrompt(CHAT.travId, text, __travAutoNext), diceInstrFor(text), __slopNote, __vNote, __bNote, __seekNote, __bqQuest, __ngBlock].filter(Boolean).join("\n") + "\n" + NO_OPT_GUARD})
 : await RP.send(CHAT.runId, CHAT.name, text, sendOpts);
+/* 主叙事请求不产出选项；模型若仍模仿历史写出选项块，落盘前剥掉，避免污染正文与后续上下文。
+ * 决策点需要选项时由下方 supplementOptCards / repairRoleplayOptCards 独立调用补。 */
+try{
+  const _lm = r && r.history && r.history[r.history.length - 1];
+  if(_lm && _lm.role === "assistant" && !_lm.ghost && typeof parseAnyOptCard === "function"){
+    const _oc = parseAnyOptCard(_lm.content);
+    if(_oc && _oc.full) _lm.content = String(_lm.content || "").replace(_oc.full, "").replace(/\s+$/g, "");
+  }
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 /* 主持单人提交已在 RP.sendGroupHost 内按 op/revision 写盘；旧回调不能再用自己的快照覆盖当前历史。 */
 if(!isGroupHost) saveHist(k, r.history);
 /* 主持取消/失败在提交边界结束，不能继续触发配图、心跳、成就、统计或其它轮后动作。 */
@@ -1533,27 +1554,34 @@ try{
     }
   }
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-/* 2026-12-17 roleplay 选项质量兜底：回复落盘后校验，缺失/不合规时后台重写一次 */
+/* 本轮回复后是否仍停在发送时那个决策点：前台的决策点推进后，不给旧节点硬补选项；
+ * 入戏模式没有 plotrun 决策点（__decNodeId 为空），照旧每轮出。 */
+let __optStillWaiting = __wantOpts;
 try{
-  if(sendOpts.optCards && sendOpts.optPack === "roleplay" && r && !r.aborted && !r.failed){
+  if(__decNodeId && isTrav && CHAT && CHAT.travId && typeof RP_PLOTRUN !== "undefined"){
+    const _dnNow = RP_PLOTRUN.decisionNode(CHAT.travId);
+    __optStillWaiting = !!(__wantOpts && _dnNow && _dnNow.id === __decNodeId);
+  }
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
+/* 2026-12-17 roleplay 选项质量兜底：主正文不再写选项；选项只在允许的位置（决策点 /
+ * 入戏模式）由独立调用生成，缺失/不合规时由 repairRoleplayOptCards 补上或重写一次。 */
+try{
+  if(__optStillWaiting && sendOpts.optPack === "roleplay" && r && !r.aborted && !r.failed){
     const _laRP = r.history && r.history[r.history.length - 1];
     if(_laRP && _laRP.role === "assistant" && !_laRP.ghost){
       repairRoleplayOptCards(k, _laRP.mid, _laRP.content, sendOpts.optCount, sendOpts.optMood || "none", !!sendOpts.optEvilAdult);
     }
   }
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-/* 前台决策点：节点推进判定之后再查——本轮回复若没带选项块，后台补一轮（失败静默，
- * 不阻塞正文）。只补「生成时那个决策点仍在等待」的轮次：节点已推进说明这条回复是
- * 对玩家选择的收束，选项该等下一轮新节点呈现时再出，避免拿旧节点上下文硬凑。 */
+/* 前台决策点 / 入戏模式：正文已落盘后单独生成选项（失败静默，不阻塞正文）。
+ * 主请求 optCards:false，因此这里看到的是干净正文；有选项也不重复补。 */
 try{
-  if(__decNodeId && isTrav && CHAT && CHAT.travId && typeof RP_PLOTRUN !== "undefined"){
-    const _dn1 = RP_PLOTRUN.decisionNode(CHAT.travId);
+  if(__optStillWaiting && r && !r.aborted && !r.failed){
     const _la = r.history && r.history[r.history.length - 1];
-    if(_dn1 && _dn1.id === __decNodeId
-      && _la && _la.role === "assistant" && !_la.ghost
+    if(_la && _la.role === "assistant" && !_la.ghost
       && (sendOpts.optPack || "native") !== "roleplay"
       && !(typeof parseAnyOptCard === "function" && parseAnyOptCard(_la.content))){
-      supplementOptCards(k, _la.mid, _la.content, 3, sendOpts.optMood || "none", sendOpts.optPack || "native", !!sendOpts.optEvilAdult);
+      supplementOptCards(k, _la.mid, _la.content, sendOpts.optCount || 3, sendOpts.optMood || "none", sendOpts.optPack || "native", !!sendOpts.optEvilAdult);
     }
   }
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
