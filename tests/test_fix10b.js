@@ -91,6 +91,8 @@ cases[7]=async()=>{
   E.ctx.RP_RELATION_WIRE.turn('r1','甲',h('1'));
   assert.equal(E.store[seenKey],'100','failed turn must not touch seen');
   assert.equal(E.ctx.RP_RELATION_WIRE.pendingCount('r1','甲'),1);
+  E.ctx.esc=s=>String(s); E.ctx.REL_ARCHIVE={}; load(E,'www/js/app_relation.js');
+  assert.match(E.ctx.relPlayerFeedback('r1','甲',{}),/有 1 轮关系变化尚未落账/);
   load(E,'www/rp/relation_wire.js');
   E.ctx.localStorage.setItem=set;
   E.ctx.RP_RELATION_WIRE.turn('r1','甲',h('2'));
