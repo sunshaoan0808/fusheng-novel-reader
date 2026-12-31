@@ -666,7 +666,7 @@ try{ if(typeof syncVarReplayForChat === "function") syncVarReplayForChat(k); }ca
 renderChat(false, {noAnim:true});
 rpToast("重发失败，已恢复重发前的聊天记录");
 };
-const restore=saveChangedTurns(k,h.slice(0,uidx),h.slice(uidx));
+const restore=saveChangedTurns(k,h.slice(0, uidx),h.slice(uidx));
 if(!restore) return rpToast('重发前保存失败');
 try{ if(typeof syncVarReplayForChat === "function") syncVarReplayForChat(k); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 renderChat();
