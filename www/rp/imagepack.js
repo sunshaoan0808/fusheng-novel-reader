@@ -50,21 +50,24 @@ function setDesign(key, data){
 }
 function deleteDesign(key){ var all = allDesigns(); delete all[String(key || "")]; writeObj(DES_KEY, all); return true; }
 /* 按角色名/别名匹配所有定妆；用于生图时追加固定外观。 */
-function designsForName(name){
+function designsForName(name, runId){
   var want = String(name || "").trim(); if(!want) return [];
   var all = allDesigns(), out = [];
   Object.keys(all).forEach(function(k){
+    /* 未提供作用域不猜书；裸键仅作为显式全局定妆兼容。 */
+    var sep = k.indexOf("::");
+    if(sep >= 0 && (runId == null || k.slice(0, sep) !== String(runId))) return;
     var d = normDesign(all[k]);
     var base = k.indexOf("::") >= 0 ? k.slice(k.indexOf("::") + 2) : k;
     if(base === want || d.aliases.indexOf(want) >= 0) out.push({ key: k, name: base, design: d });
   });
   return out;
 }
-function promptFor(names){
+function promptFor(names, runId){
   names = Array.isArray(names) ? names : [names];
   var lines = [];
   names.forEach(function(nm){
-    designsForName(nm).forEach(function(it){
+    designsForName(nm, runId).forEach(function(it){
       var d = it.design;
       var bits = [];
       if(d.outfit) bits.push("固定外观/服饰：" + d.outfit);

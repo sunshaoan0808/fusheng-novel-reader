@@ -751,7 +751,7 @@ const exKey = __sceneChatKey() || k;
 let exclState = __sceneExclState();
 let exclusions = __sceneExclMap(names, exclState);
 const __runId0 = __sceneRunId();
-const prompt0 = RP_SCENEIMG.buildPrompt(promptScene, {appearance, excerpt: m.content || "", exclusions, styleKey: names[0] || "", classic: __sceneClassicStyle(__runId0)});
+const prompt0 = RP_SCENEIMG.buildPrompt(promptScene, {runId: __runId0, appearance, excerpt: m.content || "", exclusions, styleKey: names[0] || "", classic: __sceneClassicStyle(__runId0)});
 const savedPrompt = (typeof scene.imgPrompt === "string" && scene.imgPrompt.trim()) ? scene.imgPrompt : "";
 const initialPrompt = savedPrompt || prompt0;
 const ov = document.createElement("div");
@@ -778,7 +778,7 @@ if(styleSel){
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   styleSel.addEventListener("change", ()=>{
     try{ if(RP_SCENEIMG.saveSelectedStyle) RP_SCENEIMG.saveSelectedStyle("scene", styleSel.value); }catch(e){}
-    const next = RP_SCENEIMG.buildPrompt(promptScene, {appearance, excerpt: m.content || "", exclusions, styleKey: names[0] || "", classic: __sceneClassicStyle(__sceneRunId()), style: styleSel.value});
+    const next = RP_SCENEIMG.buildPrompt(promptScene, {runId: __sceneRunId(), appearance, excerpt: m.content || "", exclusions, styleKey: names[0] || "", classic: __sceneClassicStyle(__sceneRunId()), style: styleSel.value});
     ta.value = next; lastAutoPrompt = next;
     const lh = ov.querySelector("#v_look_hint"); if(lh) lh.textContent = "已按所选画风重算提示词";
   });
@@ -800,7 +800,7 @@ state = RP_IMGLOOK.toggleExcluded(state, nm, traitId);
 state = RP_IMGLOOK.saveExcl(exKey, state);
 exclState = state;
 exclusions = __sceneExclMap(names, exclState);
-const nextPrompt = RP_SCENEIMG.buildPrompt(promptScene, {appearance, excerpt: m.content || "", exclusions, styleKey: names[0] || "", classic: __sceneClassicStyle(__sceneRunId()), style: styleSel ? styleSel.value : undefined});
+const nextPrompt = RP_SCENEIMG.buildPrompt(promptScene, {runId: __sceneRunId(), appearance, excerpt: m.content || "", exclusions, styleKey: names[0] || "", classic: __sceneClassicStyle(__sceneRunId()), style: styleSel ? styleSel.value : undefined});
 if(ta.value === lastAutoPrompt){
 ta.value = nextPrompt;
 lastAutoPrompt = nextPrompt;

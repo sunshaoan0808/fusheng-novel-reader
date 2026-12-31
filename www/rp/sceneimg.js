@@ -612,7 +612,7 @@ var viewText = framingSummary(opts.viewContext);
 if(viewText) parts.push("取景参考：" + viewText);
 }
 if(typeof RP_IMAGEPACK !== "undefined" && RP_IMAGEPACK && typeof RP_IMAGEPACK.promptFor === "function"){
-var exDesign = RP_IMAGEPACK.promptFor(names);
+var exDesign = RP_IMAGEPACK.promptFor(names, opts.runId);
 if(exDesign) parts.push(exDesign);
 }
 var styleClassic = (opts.classic !== false);
@@ -1083,7 +1083,7 @@ if(!budgetReserved){
 var gate = consumeAutoBudget(chatKey, args);
 if(!gate.ok) return null;
 }
-var prompt = buildPrompt(scene, {appearance: args.appearance, excerpt: args.excerpt, exclusions: args.exclusions, styleKey: args.styleKey, classic: args.classic});
+var prompt = buildPrompt(scene, {runId: args.runId, appearance: args.appearance, excerpt: args.excerpt, exclusions: args.exclusions, styleKey: args.styleKey, classic: args.classic});
 var retries = (args.retries == null) ? 2 : Math.max(0, parseInt(args.retries, 10) || 0);
 var delay = (args.retryDelay == null) ? 1500 : Math.max(0, parseInt(args.retryDelay, 10) || 0);
 var seedBase = (args.seed != null) ? (parseInt(args.seed, 10) || 0)
@@ -1126,7 +1126,7 @@ args = args || {};
 var now = Date.now();
 if(now - lastAutoAt < 35000) return null;
 lastAutoAt = now;
-var prompt = buildPrompt(args.scene, {appearance: args.appearance, excerpt: args.excerpt, exclusions: args.exclusions, styleKey: args.styleKey, classic: args.classic});
+var prompt = buildPrompt(args.scene, {runId: args.runId, appearance: args.appearance, excerpt: args.excerpt, exclusions: args.exclusions, styleKey: args.styleKey, classic: args.classic});
 return await generate(args.cfg, null, prompt, (now % 100000));
 }catch(e){ return null; }
 }
