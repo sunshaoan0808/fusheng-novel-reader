@@ -13,6 +13,10 @@
   var STYLE_ID = "spStyle";
   var CUR = null;
   var MO = null;
+  /* 聊天回复隐藏块接线：仅保存在当前页面内存 / 当前消息 UI 侧，不写历史、不落本地存储。 */
+  var LATEST = null;
+  var RENDER_DEPTH = 0;
+  var LAST_HIST_KEY = "";
 
   var CSS = [
     ".sp-overlay{position:fixed;inset:0;z-index:9998;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(8,7,6,.62);box-sizing:border-box}",
@@ -93,6 +97,187 @@
     }
   }
   function _trim(v){ return v == null ? "" : String(v).trim(); }
+
+  function _cloneItems(items){
+    var out = [];
+    if(!Array.isArray(items)) return out;
+    for(var i = 0; i < items.length; i++){
+      var it = items[i];
+      if(!it || typeof it !== "object") continue;
+      var c = {};
+      for(var k in it){
+        if(Object.prototype.hasOwnProperty.call(it, k)) c[k] = it[k];
+      }
+      out.push(c);
+    }
+    return out;
+  }
+  function _cloneModel(model){
+    if(!model || !Array.isArray(model.items)) return null;
+    return {version: 1, items: _cloneItems(model.items)};
+  }
+  function _histKey(){
+    try{
+      var w = _win();
+      var fn = (typeof chatHistKey === "function") ? chatHistKey
+        : (w && typeof w.chatHistKey === "function" ? w.chatHistKey : null);
+      if(fn) return String(fn() || "");
+    }catch(e){}
+    return "";
+  }
+  function _publishLatest(){
+    var m = LATEST ? _cloneModel(LATEST.model) : null;
+    try{
+      if(typeof globalThis !== "undefined") globalThis.__fsSmallphoneLatest = m;
+      var w = _win();
+      if(w && w !== ROOT) w.__fsSmallphoneLatest = m;
+      if(ROOT) ROOT.__fsSmallphoneLatest = m;
+    }catch(e){}
+  }
+  function _setLatest(model, chatKey){
+    if(!model || !Array.isArray(model.items) || !model.items.length){
+      LATEST = null;
+    }else{
+      LATEST = {model: _cloneModel(model), chatKey: chatKey || ""};
+    }
+    _publishLatest();
+  }
+  function _noteHistKey(){
+    var key = _histKey();
+    if(!key) return "";
+    if(LAST_HIST_KEY && LAST_HIST_KEY !== key && LATEST){
+      LATEST = null;
+      _publishLatest();
+    }
+    LAST_HIST_KEY = key;
+    return key;
+  }
+  function _latestModel(){
+    return LATEST ? _cloneModel(LATEST.model) : null;
+  }
+
+  /* 解析并剥离一条聊天文本里的 <fsphone-data> 隐藏块。
+   * 只认完整闭合且 RP_SMALLPHONE.parse 合法的块；坏 JSON/未闭合/无块都原样返回文本，不抛。 */
+  function stripChatText(raw){
+    var base = {text: raw, changed: false, items: [], model: null};
+    if(typeof raw !== "string") return base;
+    if(raw.indexOf("fsphone-data") < 0) return base;
+    var api = _api();
+    if(!api || typeof api.parse !== "function" || typeof api.strip !== "function") return base;
+    var parsed = null, stripped = null;
+    try{ parsed = api.parse(raw); }catch(e){ parsed = null; }
+    if(!parsed || !parsed.ok || !parsed.data || !Array.isArray(parsed.data.items)) return base;
+    try{ stripped = api.strip(raw); }catch(e){ stripped = null; }
+    if(!stripped || typeof stripped.text !== "string") return base;
+    var items = _cloneItems(parsed.data.items);
+    base.text = stripped.text;
+    base.changed = stripped.text !== raw;
+    base.items = items;
+    base.model = {version: 1, items: _cloneItems(items)};
+    return base;
+  }
+  function _ingestResult(r){
+    if(!r || !r.model) return;
+    var key = _noteHistKey();
+    if(r.model.items.length > 0){
+      _setLatest(r.model, key);
+    }else if(r.changed && LATEST){
+      _setLatest(null, key);
+    }
+  }
+  /* 供聊天显示层/测试调用：解析文本、更新当前聊天 UI 侧最新合法 items，返回剥离结果。 */
+  function ingestChatText(raw){
+    var r = stripChatText(raw);
+    if(r.model) _ingestResult(r);
+    return r;
+  }
+  function getLatest(){
+    return _latestModel();
+  }
+  function clearLatest(){
+    _setLatest(null, _histKey());
+  }
+
+  /* 聊天显示层钩子（app_prefs / app_picker 已在 index 中先于本段加载）：
+   * - 包住 renderChat 记录“正在渲染聊天”，避免书架摘要等非聊天路径误更新 latest；
+   * - 包住 stripAssistantBody，让聊天正文在进入显示前剥离合法隐藏块并记录 items；
+   * - 包住流式/打字机增量渲染，流式阶段同样不裸露合法隐藏块。 */
+  function _installChatHooks(){
+    var w = _win();
+    if(!w) return false;
+    var installed = false;
+    try{
+      if(typeof w.renderChat === "function" && !w.renderChat.__spHooked){
+        var origRender = w.renderChat;
+        var wrappedRender = function(){
+          RENDER_DEPTH++;
+          try{ return origRender.apply(this, arguments); }
+          finally{ RENDER_DEPTH--; }
+        };
+        wrappedRender.__spHooked = true;
+        w.renderChat = wrappedRender;
+        if(ROOT && ROOT !== w) ROOT.renderChat = wrappedRender;
+        installed = true;
+      }
+    }catch(e){}
+    try{
+      if(typeof w.stripAssistantBody === "function" && !w.stripAssistantBody.__spHooked){
+        var origStrip = w.stripAssistantBody;
+        var wrappedStrip = function(m, idx, isLast){
+          var res = origStrip.apply(this, arguments);
+          try{
+            if(m && m.role === "assistant" && res && typeof res.body === "string"){
+              var r = stripChatText(res.body);
+              if(r.model){
+                res.body = r.text;
+                if(RENDER_DEPTH > 0) _ingestResult(r);
+              }
+            }
+          }catch(e){}
+          return res;
+        };
+        wrappedStrip.__spHooked = true;
+        w.stripAssistantBody = wrappedStrip;
+        if(ROOT && ROOT !== w) ROOT.stripAssistantBody = wrappedStrip;
+        installed = true;
+      }
+    }catch(e){}
+    try{
+      if(typeof w.streamRenderIncremental === "function" && !w.streamRenderIncremental.__spHooked){
+        var origInc = w.streamRenderIncremental;
+        var wrappedInc = function(el, raw){
+          var r = stripChatText(raw);
+          if(r.model){
+            _ingestResult(r);
+            return origInc.call(this, el, r.text);
+          }
+          return origInc.call(this, el, raw);
+        };
+        wrappedInc.__spHooked = true;
+        w.streamRenderIncremental = wrappedInc;
+        if(ROOT && ROOT !== w) ROOT.streamRenderIncremental = wrappedInc;
+        installed = true;
+      }
+    }catch(e){}
+    try{
+      if(typeof w.streamRenderFinalize === "function" && !w.streamRenderFinalize.__spHooked){
+        var origFin = w.streamRenderFinalize;
+        var wrappedFin = function(el, raw, suffix){
+          var r = stripChatText(raw);
+          if(r.model){
+            _ingestResult(r);
+            return origFin.call(this, el, r.text, suffix);
+          }
+          return origFin.call(this, el, raw, suffix);
+        };
+        wrappedFin.__spHooked = true;
+        w.streamRenderFinalize = wrappedFin;
+        if(ROOT && ROOT !== w) ROOT.streamRenderFinalize = wrappedFin;
+        installed = true;
+      }
+    }catch(e){}
+    return installed;
+  }
 
   function _ensureStyle(d){
     try{
@@ -370,7 +555,17 @@
     else if(o.data != null) render(o.data);
     else if(o.model != null) render(o.model);
     else if(o.items != null) render({version: 1, items: o.items});
-    else setStatus(ctx, "粘贴 <fsphone-data> 合法 JSON 或点「示例」（本地彩蛋原型）");
+    else {
+      _noteHistKey();
+      var latest = _latestModel();
+      if(latest && latest.items.length){
+        if(render(latest)){
+          setStatus(ctx, "已载入最近聊天回复的 " + latest.items.length + " 条气泡（本地只读，不联网、不改聊天记录）");
+        }
+      }else{
+        setStatus(ctx, "粘贴 <fsphone-data> 合法 JSON 或点「示例」（本地彩蛋原型）");
+      }
+    }
     return overlay;
   }
 
@@ -413,7 +608,7 @@
       var d = _doc();
       if(!d) return;
       if(typeof d.addEventListener === "function"){
-        d.addEventListener("DOMContentLoaded", function(){ ensureEntry(); });
+        d.addEventListener("DOMContentLoaded", function(){ ensureEntry(); _installChatHooks(); });
         d.addEventListener("click", function(){
           try{
             if(typeof setTimeout === "function") setTimeout(function(){ ensureEntry(); }, 0);
@@ -443,6 +638,12 @@
     demo: _onDemo,
     demoModel: demoModel,
     ensureEntry: ensureEntry,
+    stripChatText: stripChatText,
+    ingestChatText: ingestChatText,
+    ingestChatMessage: ingestChatText,
+    getLatest: getLatest,
+    getLatestItems: function(){ var m = getLatest(); return m ? m.items : []; },
+    clearLatest: clearLatest,
     getItems: function(){ return CUR ? CUR.items.slice() : []; },
     getModel: function(){ return CUR && CUR.model ? CUR.model : null; }
   };
@@ -456,5 +657,7 @@
     if(ROOT) ROOT.RP_SMALLPHONE_UI = ui;
   }catch(e){}
   if(typeof module !== "undefined" && module.exports) module.exports = ui;
+  _publishLatest();
+  _installChatHooks();
   _watchEntry();
 })();
