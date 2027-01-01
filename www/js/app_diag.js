@@ -417,10 +417,10 @@ function line(e){
 }
 function text(){
   var head = [
-    "# 浮生 · 导航 / 触摸诊断日志",
+    "# 浮生 · 导航 / 触摸 / 聊天滚动诊断日志",
     "导出时间: " + ymdhms(Date.now()),
     "状态: " + (enabled ? "开启" : "关闭") + " · 缓冲 " + buf.length + "/" + MAX + " 条 · 累计丢弃 " + dropped,
-    "说明: 记录最近 " + MAX + " 条 touchstart/touchend/click、setNav、页面所有权、异步守卫拦截与底栏长按位移；仅本机内存，刷新清空。",
+    "说明: 记录最近 " + MAX + " 条 touchstart/touchend/click、setNav、页面所有权、异步守卫拦截、底栏长按位移与聊天滚动几何/stick/锚点判定；不含聊天正文；仅本机内存，刷新清空。",
     ""
   ];
   var body = "";
@@ -477,7 +477,7 @@ function setEnabled(on){
 
 function diagCard(){
   var on = enabled;
-  return `<h2 class="sec setsec">调试</h2><div class="setcard"><h3>${ico("chat", 16)} 导航 / 触摸诊断日志</h3>`
+  return `<h2 class="sec setsec">调试</h2><div class="setcard"><h3>${ico("chat", 16)} 导航 / 触摸 / 聊天滚动诊断日志</h3>`
     + `<div class="kv">记录最近 ${MAX} 条触摸、点击、setNav、页面所有权、异步渲染拦截与底栏长按位移，用于排查底栏串页 / 触摸错位。默认关闭，只存本机内存，刷新页面即清空。当前 ${buf.length} 条，状态：${on ? "记录中" : "已关闭"}。</div>`
     + `<div class="field"><label><input id="diag_log_toggle" type="checkbox" style="width:auto"${on ? " checked" : ""} onchange="toggleDiagLog(this.checked)"> 开启诊断日志（默认关）</label></div>`
     + `<div class="btnrow"><button class="btn ghost" onclick="showDiagLog()">查看 / 复制 / 导出</button></div></div>`;
