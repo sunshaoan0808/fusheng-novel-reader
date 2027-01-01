@@ -1,4 +1,5 @@
 /* 2027-01-01 P1-6d Story HUD 实时刷新回归：源级接线 + 轻量 DOM 桩（纯 Node，无网络/无 LLM）。 */
+/* 2027-01-01 P1-14 新增 +rp/storymap.js +js/app_storymap.js（加入 startup 源清单）后，index 229 / STARTUP-SOURCES 147（物理脚本仍 82）。 */
 "use strict";
 const fs = require("fs");
 const path = require("path");
@@ -71,8 +72,8 @@ const manifest = /<!-- STARTUP-SOURCES\n([\s\S]*?)\nEND-STARTUP-SOURCES -->/.exe
 const sources = manifest
   ? [...manifest[1].matchAll(/<script src="([^"]+)"><\/script>/g)].map(m => m[1])
   : [];
-t("不新增静态脚本：index 静态脚本 227、STARTUP-SOURCES 145，app_plotline 仍在列",
-  scripts.length === 227 && sources.length === 145 && scripts.includes("js/app_plotline.js"),
+t("不新增静态脚本：index 静态脚本 229、STARTUP-SOURCES 147，app_plotline 仍在列",
+  scripts.length === 229 && sources.length === 147 && scripts.includes("js/app_plotline.js"),
   "scripts=" + scripts.length + " sources=" + sources.length);
 
 /* ---------- 轻量 DOM 桩行为 ---------- */

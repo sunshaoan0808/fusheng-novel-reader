@@ -1,4 +1,4 @@
-/* 2027-01-01 P1-6c 新增 +data/story_pilot_olddebt.js +rp/storyruntime.js（加入 startup 源清单）后，静态脚本数门禁同步为 227。 */
+/* 2027-01-01 P1-14 新增 +rp/storymap.js +js/app_storymap.js（加入 startup 源清单）后，静态脚本数门禁同步为 229（P1-6c 为 227，P1-5 四模块后为 224，物理脚本仍 82）。 */
 /* P1-6c 试点 StoryRuntime 接线回归：index/startup 顺序与计数、app_plotline 的
  * storyRuntimeContext / fatecheck 新字段与旧调用兼容、StoryEngine 章节收口门控、
  * app.js 同行 HUD 拼接与 2998 行红线（纯 Node + 轻量 vm，无网络/无 LLM）。 */
@@ -31,8 +31,8 @@ const sources = manifest
   : [];
 
 /* ---------- index / startup ---------- */
-t("index 静态脚本数同步为 227（P1-6c 新增 pilot authoring 与 StoryRuntime）",
-  scripts.length === 227, "当前 " + scripts.length);
+t("index 静态脚本数同步为 229（P1-14 新增 rp/storymap.js + js/app_storymap.js 加入 startup 源清单）",
+  scripts.length === 229, "当前 " + scripts.length);
 t("index 在 rp/storycompiler.js 后依次挂 data/story_pilot_olddebt.js → rp/storyruntime.js，且位于 rp/fate.js 前",
   scripts.indexOf("data/story_pilot_olddebt.js") === scripts.indexOf("rp/storycompiler.js") + 1
   && scripts.indexOf("rp/storyruntime.js") === scripts.indexOf("data/story_pilot_olddebt.js") + 1
@@ -41,8 +41,8 @@ t("index 在 rp/storycompiler.js 后依次挂 data/story_pilot_olddebt.js → rp
     + " pilot=" + scripts.indexOf("data/story_pilot_olddebt.js")
     + " runtime=" + scripts.indexOf("rp/storyruntime.js")
     + " fate=" + scripts.indexOf("rp/fate.js"));
-t("STARTUP-SOURCES 源数同步为 145（142 -> 144 -> 145），并保持 pilot → runtime → fate 顺序",
-  sources.length === 145
+t("STARTUP-SOURCES 源数同步为 147（142 -> 144 -> 145 -> 147），并保持 pilot → runtime → fate 顺序",
+  sources.length === 147
   && sources.indexOf("rp/storycompiler.js") + 1 === sources.indexOf("data/story_pilot_olddebt.js")
   && sources.indexOf("data/story_pilot_olddebt.js") + 1 === sources.indexOf("rp/storyruntime.js")
   && sources.indexOf("rp/storyruntime.js") < sources.indexOf("rp/fate.js"),
