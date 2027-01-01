@@ -93,6 +93,8 @@ t('穿越魂穿主角年龄从角色卡取，避免误降级普通票', chat.ind
 const builtin = fs.readFileSync(path.join(WWW, 'rp', 'distill_builtin.js'), 'utf8');
 t('剧本包成年向节奏规则注入 run.worldbook', builtin.indexOf('rulesIn') >= 0 && builtin.indexOf('成年向节奏') >= 0 && builtin.indexOf('constant: true') >= 0);
 t('面板/点生成接线 ageGate 与 markAdultTicket gate', appc.indexOf('ageGate([') >= 0 && appc.indexOf('markAdultTicket(normalized, adultMode, adultGate)') >= 0 && appc.indexOf('adultPanelBind(card)') >= 0);
+t('成人面板可配置 prefill', appc.indexOf('id="adultPrefill"') >= 0 && appc.indexOf('prefill: prefEl') >= 0);
+t('DeepSeek 无预填自动用默认起句', chat.indexOf('__adPrefillT') >= 0 && chat.indexOf('/deepseek/i') >= 0 && chat.indexOf('我扶着鸡巴顶进去。') >= 0);
 
 console.log(`test_adult_gate: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

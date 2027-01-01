@@ -1,6 +1,6 @@
 /* RP_ADULT：成人票（模式/票序/提示词/年龄门控）；默认仅成年人且双方自愿，allowNoConsent 实验开关默认关闭。
  * 借鉴 SevenDaysCal 的「票」机制，独立实现；不保存任何成人正文，不改聊天历史。
- * 配置：nd_rp_adult_cfg_v1 = {mode:"off"|"mixed"|"dominant"|"all", allowNoConsent:boolean, updatedAt}。
+ * 配置：nd_rp_adult_cfg_v1 = {mode:"off"|"mixed"|"dominant"|"all", allowNoConsent:boolean, prefill:string, updatedAt}。
  * allowNoConsent 默认 false：只有显式打开开关，才放开“无意识/灌药/非自愿原剧情”的露骨生成限制。
  * P0 年龄门控：只读解析角色卡/群聊成员/穿越身份年龄；无法确认 >=18 视为年龄不明，
  * 本轮强制降级普通票并在面板/提示词提示；绝不静默改写年龄字段。
