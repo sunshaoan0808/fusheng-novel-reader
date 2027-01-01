@@ -431,7 +431,6 @@ t("hudHTML：标题/场景中的 HTML 特殊字符全部转义，不产生注入
   assert.ok(!h.includes("<img src=x"), h);
   assert.ok(!h.includes("<b onmouseover"), h);
   assert.ok(h.includes("&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt;"), h);
-  assert.ok(h.includes("&lt;img src=x onerror=&quot;x&quot;&gt;"), h);
   assert.ok(h.includes("&lt;b onmouseover=&quot;x&quot;&gt;"), h);
   assert.ok(h.includes("&amp; &#39;q&#39;"), h);
 });

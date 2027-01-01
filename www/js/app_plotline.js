@@ -1215,84 +1215,84 @@ function storyRuntimeContext(line, rcfg){
     return { sessionId: sessionId, authoring: authoring, story: compiled.story, open: opened };
   }catch(e){ return null; }
 }
-function fateIdOf(v){
-  if(typeof v === "string") return v.trim();
-  if(typeof v === "number" && isFinite(v)) return String(v);
-  if(!v || typeof v !== "object" || Array.isArray(v)) return "";
-  const keys = ["event_id", "eventId", "anchor_id", "anchorId", "id"];
-  for(let i = 0; i < keys.length; i++){
-    const k = keys[i];
-    if(!Object.prototype.hasOwnProperty.call(v, k)) continue;
-    const raw = v[k];
-    if(typeof raw === "string") return raw.trim();
-    if(typeof raw === "number" && isFinite(raw)) return String(raw);
-  }
-  return "";
-}
-function fateCleanIds(raw){
-  const out = [], seen = Object.create(null);
-  const add = (v)=>{
-    const id = fateIdOf(v);
-    if(!id || seen[id]) return;
-    seen[id] = 1;
-    out.push(id);
-  };
-  const visit = (v, depth)=>{
-    if(depth > 4 || v === null || v === undefined) return;
-    if(typeof v === "string" || typeof v === "number" || typeof v === "boolean"){ add(v); return; }
-    if(Array.isArray(v)){ for(let i = 0; i < v.length; i++) visit(v[i], depth + 1); return; }
-    if(typeof v === "object") add(v);
-  };
-  visit(raw, 0);
-  return out;
-}
-function fateRoleOf(v){
-  if(typeof v === "string") return v.trim();
-  if(typeof v === "number" && isFinite(v)) return String(v);
-  if(Array.isArray(v)){
-    const parts = [];
-    for(let i = 0; i < v.length; i++){
-      const s = fateRoleOf(v[i]);
-      if(s && parts.indexOf(s) < 0) parts.push(s);
-    }
-    return parts.join("、");
-  }
-  return "";
-}
-function fateCleanContributions(raw){
-  const out = [], seen = Object.create(null);
-  const addItem = (item)=>{
-    const eventId = fateIdOf(item);
-    let role = "";
-    if(item && typeof item === "object" && !Array.isArray(item)){
-      const roleKeys = ["role", "roles", "player_role", "playerRole"];
-      for(let i = 0; i < roleKeys.length; i++){
-        const k = roleKeys[i];
-        if(!Object.prototype.hasOwnProperty.call(item, k)) continue;
-        role = fateRoleOf(item[k]);
-        if(role) break;
-      }
-    }
-    if(!eventId && !role) return;
-    const key = eventId + "\u0000" + role;
-    if(seen[key]) return;
-    seen[key] = 1;
-    out.push({ event_id: eventId, role: role });
-  };
-  const visit = (v, depth)=>{
-    if(depth > 4 || v === null || v === undefined) return;
-    if(typeof v === "string" || typeof v === "number"){ addItem(v); return; }
-    if(Array.isArray(v)){ for(let i = 0; i < v.length; i++) visit(v[i], depth + 1); return; }
-    if(typeof v === "object") addItem(v);
-  };
-  visit(raw, 0);
-  return out;
-}
 function parseFateCheck(raw){
   try{
     const o = parseAutoFix(raw);
     if(!o || typeof o !== "object" || Array.isArray(o)) return null;
     const vars = (o.vars && typeof o.vars === "object" && !Array.isArray(o.vars)) ? o.vars : {};
+    const fateIdOf = (v)=>{
+      if(typeof v === "string") return v.trim();
+      if(typeof v === "number" && isFinite(v)) return String(v);
+      if(!v || typeof v !== "object" || Array.isArray(v)) return "";
+      const keys = ["event_id", "eventId", "anchor_id", "anchorId", "id"];
+      for(let i = 0; i < keys.length; i++){
+        const k = keys[i];
+        if(!Object.prototype.hasOwnProperty.call(v, k)) continue;
+        const raw = v[k];
+        if(typeof raw === "string") return raw.trim();
+        if(typeof raw === "number" && isFinite(raw)) return String(raw);
+      }
+      return "";
+    };
+    const fateCleanIds = (rawList)=>{
+      const out = [], seen = Object.create(null);
+      const add = (v)=>{
+        const id = fateIdOf(v);
+        if(!id || seen[id]) return;
+        seen[id] = 1;
+        out.push(id);
+      };
+      const visit = (v, depth)=>{
+        if(depth > 4 || v === null || v === undefined) return;
+        if(typeof v === "string" || typeof v === "number" || typeof v === "boolean"){ add(v); return; }
+        if(Array.isArray(v)){ for(let i = 0; i < v.length; i++) visit(v[i], depth + 1); return; }
+        if(typeof v === "object") add(v);
+      };
+      visit(rawList, 0);
+      return out;
+    };
+    const fateRoleOf = (v)=>{
+      if(typeof v === "string") return v.trim();
+      if(typeof v === "number" && isFinite(v)) return String(v);
+      if(Array.isArray(v)){
+        const parts = [];
+        for(let i = 0; i < v.length; i++){
+          const s = fateRoleOf(v[i]);
+          if(s && parts.indexOf(s) < 0) parts.push(s);
+        }
+        return parts.join("、");
+      }
+      return "";
+    };
+    const fateCleanContributions = (rawList)=>{
+      const out = [], seen = Object.create(null);
+      const addItem = (item)=>{
+        const eventId = fateIdOf(item);
+        let role = "";
+        if(item && typeof item === "object" && !Array.isArray(item)){
+          const roleKeys = ["role", "roles", "player_role", "playerRole"];
+          for(let i = 0; i < roleKeys.length; i++){
+            const k = roleKeys[i];
+            if(!Object.prototype.hasOwnProperty.call(item, k)) continue;
+            role = fateRoleOf(item[k]);
+            if(role) break;
+          }
+        }
+        if(!eventId && !role) return;
+        const key = eventId + "\u0000" + role;
+        if(seen[key]) return;
+        seen[key] = 1;
+        out.push({ event_id: eventId, role: role });
+      };
+      const visit = (v, depth)=>{
+        if(depth > 4 || v === null || v === undefined) return;
+        if(typeof v === "string" || typeof v === "number"){ addItem(v); return; }
+        if(Array.isArray(v)){ for(let i = 0; i < v.length; i++) visit(v[i], depth + 1); return; }
+        if(typeof v === "object") addItem(v);
+      };
+      visit(rawList, 0);
+      return out;
+    };
     const hasOwn = (k)=>Object.prototype.hasOwnProperty.call(o, k);
     const completedEvents = fateCleanIds(hasOwn("completedEvents") ? o.completedEvents : o.completed_events);
     const anchorsCompleted = fateCleanIds(hasOwn("anchorsCompleted") ? o.anchorsCompleted : o.anchors_completed);
@@ -1468,7 +1468,7 @@ async function fateCheckNarrative(reply, __fline, cfg, rcfg){
     let costPending = false;
     if(__srtx){
       let storyCommit = null, storyStatus = null, storyAdvance = null;
-      let storyComplete = false, storyBlocked = "";
+      let storyComplete = false, blocked = "";
       try{
         storyCommit = RP_STORYRUNTIME.commitEvidence(__srtx.sessionId, __srtx.authoring, {
           turnId: "fate:" + String(__fline.turn),
@@ -1479,7 +1479,7 @@ async function fateCheckNarrative(reply, __fline, cfg, rcfg){
         });
       }catch(e){ storyCommit = { ok: false, code: "internal_error" }; }
       const commitOk = !!(storyCommit && storyCommit.ok === true);
-      if(!commitOk) storyBlocked = "commit_failed";
+      if(!commitOk) blocked = "commit_failed";
       try{
         storyStatus = RP_STORYRUNTIME.status(__srtx.sessionId, __srtx.authoring);
       }catch(e){ storyStatus = null; }
@@ -1495,12 +1495,12 @@ async function fateCheckNarrative(reply, __fline, cfg, rcfg){
             }catch(e){ storyAdvance = { ok: false, code: "internal_error" }; }
             const advOk = !!(storyAdvance && (storyAdvance.ok === true || storyAdvance.code === "no_next_chapter"));
             if(advOk) RP_FATELINE.resolveChapter(__fline, "resolved", note);
-            else storyBlocked = (storyAdvance && storyAdvance.code) ? String(storyAdvance.code) : "advance_failed";
+            else blocked = (storyAdvance && storyAdvance.code) ? String(storyAdvance.code) : "advance_failed";
           }else if(commitOk && !storyComplete){
             costPending = true;
-            storyBlocked = "chapter_incomplete";
+            blocked = "chapter_incomplete";
           }else if(!commitOk){
-            storyBlocked = "commit_failed";
+            blocked = "commit_failed";
           }
         }else if(check.failureMet){
           RP_FATELINE.resolveChapter(__fline, "failed", note || "failureMet");
@@ -1517,7 +1517,7 @@ async function fateCheckNarrative(reply, __fline, cfg, rcfg){
           status: storyStatus,
           advance: storyAdvance,
           storyComplete: storyComplete,
-          blocked: storyBlocked
+          blocked: blocked
         };
       }
     }else if(!__fline.outcome){

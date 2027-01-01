@@ -112,8 +112,8 @@ const fctx = { console, RP_FATELINE: F };
 fctx.window = fctx; fctx.globalThis = fctx;
 fctx.RP_NET = { complete: async () => "{}" };
 vm.createContext(fctx);
-["parseAutoFix", "parseFateCheck", "fateIdOf", "fateCleanIds", "fateRoleOf", "fateCleanContributions",
- "fateCheckMessages", "fateCheckNarrative", "storyRuntimeContext"].forEach(function(n){
+["parseAutoFix", "parseFateCheck", "fateCheckMessages", "fateCheckNarrative",
+ "storyRuntimeContext"].forEach(function(n){
   vm.runInContext(extract(plotSrc, n), fctx);
 });
 
