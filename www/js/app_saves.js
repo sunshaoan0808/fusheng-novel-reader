@@ -428,13 +428,33 @@ function plotCheckpoints(){
   const list=lsParseRaw(lsTextRaw('nd_plot_forks_v1'));
   return Array.isArray(list)?list:[];
 }
+function readPlotCheckpointsStrict(){
+  const key='nd_plot_forks_v1';
+  let raw;
+  try{ raw=localStorage.getItem(key); }
+  catch(e){ console.warn('[fusheng] plot checkpoints read failed',e&&e.message||e); return {ok:false,error:'read_failed'}; }
+  if(raw==null) return {ok:true,list:[]};
+  try{
+    const list=JSON.parse(raw);
+    if(!Array.isArray(list)) return {ok:false,error:'invalid_data'};
+    return {ok:true,list};
+  }catch(e){
+    console.warn('[fusheng] plot checkpoints parse failed',e&&e.message||e);
+    return {ok:false,error:'invalid_data'};
+  }
+}
 function forgetPlotCheckpoints(id){
-  const list=plotCheckpoints(), keep=list.filter(x=>x?.trav?.plotrunId!==id);
-  if(keep.length!==list.length) lsWriteRaw('nd_plot_forks_v1',JSON.stringify(keep));
+  const read=readPlotCheckpointsStrict();
+  if(!read.ok) return false;
+  const list=read.list, keep=list.filter(x=>x?.trav?.plotrunId!==id);
+  if(keep.length!==list.length) return !!lsWriteRaw('nd_plot_forks_v1',JSON.stringify(keep));
+  return true;
 }
 function storePlotCheckpoint(snap){
-  if(!snap || snap.k!==chatHistKey()) return;
-  const list=[snap,...plotCheckpoints().slice(0,2)];
+  if(!snap || snap.k!==chatHistKey()) return false;
+  const read=readPlotCheckpointsStrict();
+  if(!read.ok) return false;
+  const list=[snap,...read.list.slice(0,2)];
   while(list.length){
     const raw=JSON.stringify(list);
     if(raw.length<=750000 && lsWriteRaw('nd_plot_forks_v1',raw)) return true;
