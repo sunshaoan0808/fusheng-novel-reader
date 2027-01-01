@@ -85,13 +85,13 @@ t("fatecheck/fatesteer 失败静默（helper catch 返回 null）",
   /async function fateCheckNarrative[\s\S]*?catch\(e\)\{ return null; \}/.test(plotSrc)
   && /async function fateSteerNarrative[\s\S]*?catch\(e\)\{ return null; \}/.test(plotSrc)
   && /async function fatePlanNarrative[\s\S]*?catch\(e\)\{ return null; \}/.test(plotSrc));
-t("fatecheck 只传当前回复+当前章字段，不传玩家消息", (() => {
+t("fatecheck 只以当前回复判事件完成，玩家本轮行动仅作贡献输入", (() => {
   const fn = extract(plotSrc, "fateCheckMessages");
-  return /function fateCheckMessages\(reply, line, ch(?:, storyBlock)?\)/.test(fn)
-    && !/userText|playerText/.test(fn)
+  return /function fateCheckMessages\(reply, line, ch(?:, storyBlock)?(?:, playerText)?\)/.test(fn)
+    && /playerText/.test(fn)
     && /本轮正文/.test(fn) && /当前目标/.test(fn) && /检查条件/.test(fn) && /当前进度变量/.test(fn)
     && /严禁把玩家消息、玩家声明/.test(fn)
-    && /fateCheckNarrative\(_flLast\.content, __fline, sendOpts\.cfg, rcfg\)/.test(plotSrc);
+    && /fateCheckNarrative\(_flLast\.content, __fline, sendOpts\.cfg, rcfg, text\)/.test(plotSrc);
 })());
 t("fatecheck 位于 canoncheck 之后、saveHist(k, r.history) 之前", (() => {
   const iCanon = plotSrc.indexOf("await canonCheckNarrative(");

@@ -71,13 +71,15 @@ t("fatecheck 使用 fate:<turn>/adv:<turn>，写 window.__lastStory，含 chapte
   && plotSrc.includes("window.__lastStory =")
   && plotSrc.includes("storyComplete")
   && plotSrc.includes('blocked = "chapter_incomplete"'));
-t("fateCheckMessages 新增 completedEvents/anchorsCompleted/playerContributions 要求，且区分有/无 storyBlock",
-  /function fateCheckMessages\(reply, line, ch, storyBlock\)/.test(plotSrc)
-  && plotSrc.includes("completedEvents")
-  && plotSrc.includes("anchorsCompleted")
-  && plotSrc.includes("playerContributions")
-  && plotSrc.includes("【章节证据输出要求】")
-  && /const storyPart = blockText \?/.test(plotSrc));
+t("fateCheckMessages 新增 completedEvents/anchorsCompleted/playerContributions 要求，且区分有/无 storyBlock", (() => {
+  return /function fateCheckMessages\(reply, line, ch, storyBlock(?:, playerText)?\)/.test(plotSrc)
+    && plotSrc.includes("completedEvents")
+    && plotSrc.includes("anchorsCompleted")
+    && plotSrc.includes("playerContributions")
+    && plotSrc.includes("【章节证据输出要求】")
+    && plotSrc.includes("playerText")
+    && /const storyPart = blockText \?/.test(plotSrc);
+})());
 
 /* ---------- app.js HUD ---------- */
 const appLines = appSrc.endsWith("\n") ? appSrc.split("\n").length - 1 : appSrc.split("\n").length;

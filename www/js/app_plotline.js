@@ -1423,14 +1423,15 @@ async function fatePlanNarrative(userText, __fline, history, cfg, rcfg){
     return plan;
   }catch(e){ return null; }
 }
-function fateCheckMessages(reply, line, ch, storyBlock){
+function fateCheckMessages(reply, line, ch, storyBlock, playerText){
   let checksText = "", varsText = "";
   try{ checksText = JSON.stringify(ch && ch.checks != null ? ch.checks : null); }catch(e){ checksText = ""; }
   try{ varsText = JSON.stringify(line && line.vars ? line.vars : {}); }catch(e){ varsText = "{}"; }
   const blockText = (typeof storyBlock === "string") ? storyBlock.trim() : "";
   const storyPart = blockText ? ("\n\n【当前章锚点与场景提示】\n" + blockText.slice(0, 4000)
     + "\n\n【章节证据输出要求】\n只依据本轮正文里明确写出的事实提交章节证据，严禁把玩家消息、玩家声明、玩家意图或此前轮次当作证据，不得凭空完成锚点，不得把没有根据的文本当作证据。\n"
-    + "必须同时返回本节新字段：completedEvents（字符串数组，已完成事件/锚点 id）、anchorsCompleted（字符串数组，已完成锚点 id）、playerContributions（数组，元素为 {\"event_id\":\"事件或锚点 id\",\"role\":\"玩家角色\"}）。本轮正文没有章节锚点证据时返回空数组，不得推测。") : "";
+    + "必须同时返回本节新字段：completedEvents（字符串数组，已完成事件/锚点 id）、anchorsCompleted（字符串数组，已完成锚点 id）、playerContributions（数组，元素为 {\"event_id\":\"事件或锚点 id\",\"role\":\"玩家角色\"}）。本轮正文没有章节锚点证据时返回空数组，不得推测。"
+    + "playerContributions 可依据本轮玩家明确写出的行动填写（仅用于 mandatory_participation 贡献判定）；但 completedEvents/anchorsCompleted 仍必须由本轮正文中的实际结果支撑，不能用玩家自述替代。") : "";
   const storyFields = blockText ? ", \"completedEvents\":[\"...\"], \"anchorsCompleted\":[\"...\"], \"playerContributions\":[{\"event_id\":\"...\",\"role\":\"...\"}]" : "";
   return [
     {role:"system", content:"你是命运线目标层的提交校验员。只根据本轮正文里明确写出的事实，判断目标变量增量、是否有进展、目标是否达成、失败条件是否触发、代价是否支付。严禁把玩家消息、玩家声明、玩家意图或此前轮次当作完成证据；正文没有证据就返回空增量与 false。只输出 JSON，不要 markdown。"},
@@ -1440,11 +1441,13 @@ function fateCheckMessages(reply, line, ch, storyBlock){
       "代价：" + String(ch && ch.cost || "") + "\n" +
       "检查条件：" + checksText + "\n" +
       "当前进度变量：" + varsText + "\n\n" +
-      "本轮正文：\n" + String(reply || "").slice(-6000) + storyPart + "\n\n" +
+      "本轮正文：\n" + String(reply || "").slice(-6000)
+      + (playerText ? ("\n\n【玩家本轮行动（仅用于 mandatory_participation 贡献判定，不能单独作为事件完成证据）】\n" + String(playerText || "").slice(-2000)) : "")
+      + storyPart + "\n\n" +
       "只输出 JSON：{\"vars\":{...}（本轮相对当前变量的数字增量，没有就给 {}）, \"progressed\":boolean, \"goalMet\":boolean, \"failureMet\":boolean, \"costPaid\":boolean, \"note\":\"简短证据说明\"" + storyFields + "}。只输出 JSON。"}
   ];
 }
-async function fateCheckNarrative(reply, __fline, cfg, rcfg){
+async function fateCheckNarrative(reply, __fline, cfg, rcfg, playerText){
   try{
     if(!__fline || typeof RP_FATELINE === "undefined" || !RP_FATELINE.activeChapter) return null;
     if(typeof RP_NET === "undefined" || !RP_NET.complete) return null;
@@ -1461,7 +1464,7 @@ async function fateCheckNarrative(reply, __fline, cfg, rcfg){
     }
     let raw = "";
     try{
-      raw = await RP_NET.complete(cfg, fateCheckMessages(reply, __fline, ch, storyBlock), 0.1, null,
+      raw = await RP_NET.complete(cfg, fateCheckMessages(reply, __fline, ch, storyBlock, playerText), 0.1, null,
         {maxTokens: 1200, tag: "fatecheck", reasoningEffort: (rcfg && rcfg.reasoningEffort) || ""});
       if(typeof window !== "undefined"){ window.__lastFate = window.__lastFate || {}; window.__lastFate.checkRaw = String(raw || "").slice(0, 4000); window.__lastFate.checkError = ""; }
     }catch(e){
@@ -2081,7 +2084,7 @@ try{
     RP_FATELINE.save(__fline);
   }
   if(_flOk && typeof RP_NET !== "undefined" && RP_NET.complete && typeof fateCheckNarrative === "function"){
-    await fateCheckNarrative(_flLast.content, __fline, sendOpts.cfg, rcfg);
+    await fateCheckNarrative(_flLast.content, __fline, sendOpts.cfg, rcfg, text);
   }
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 /* 主持单人提交已在 RP.sendGroupHost 内按 op/revision 写盘；旧回调不能再用自己的快照覆盖当前历史。 */
