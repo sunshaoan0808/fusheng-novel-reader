@@ -351,8 +351,8 @@ window.regenMsg = async (instruction)=>{
 instruction = typeof instruction === "string" ? instruction.trim() : "";
 /* P2-2: 与在飞流互斥——流式中重生会并发改同一批消息 */
 if(STREAMING || document.getElementById("live")){ rpToast("正在生成中，等这条回复完成再重生"); return false; }
-const cfg = getCfg();
 const rcfg = getRpCfg();
+const cfg = Object.assign({}, getCfg(), {refusalFallback: rcfg.refusalFallback || ""});
 const k = chatHistKey();
 /* P0-3: 历史读失败则拒绝重生（不能拿空历史去覆盖） */
 let h = null;
@@ -2081,7 +2081,8 @@ const conciseOn = CHAT.mode==="single" && getChatOpt(CHAT.runId, CHAT.name).conc
 let __diceFavor;
 try{ if(!isGroup && !isTrav && typeof RP_WIRING !== "undefined" && RP_WIRING.favorOf) __diceFavor = RP_WIRING.favorOf(CHAT.runId, CHAT.name); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 const sendOpts = {
-cfg: Object.assign({}, cfg, {maxContext: rcfg.maxContext, summaryModel: rcfg.summaryModel, npcCast: rcfg.npcCast}),
+cfg: Object.assign({}, cfg, {maxContext: rcfg.maxContext, summaryModel: rcfg.summaryModel, npcCast: rcfg.npcCast,
+  refusalFallback: rcfg.refusalFallback || ""}),
 history: h,
 temperature: rcfg.temperature, topP: rcfg.topP,
 maxTokens: conciseOn ? Math.min(rcfg.respTokens, 300) : rcfg.respTokens,

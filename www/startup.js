@@ -14185,6 +14185,100 @@ async function stream(cfg, messages, opts, onToken){
     throw e;
   }
 }
+/* ── 拒答兜底链（2026-01-01）────────────────────────────────────────────
+ * 主模型拒答时按 cfg.refusalFallback 依次换模型；对用户只呈现最终正文，
+ * 拒答文本不落历史、不上屏。流式路径先缓冲极短的前缀：一旦识别为拒答就
+ * 丢弃并换下一个模型；正常正文累计到 240 字即开始实时透传，不牺牲长文流式。
+ * 同一个 base/key 下的模型名列表；失败/空模型会跳到下一个。 */
+function __fallbackModels(cfg){
+  var raw = cfg && (cfg.refusalFallback || cfg.fallbackModels);
+  var arr = Array.isArray(raw) ? raw : String(raw || "").split(/[,;\s]+/);
+  var out = [];
+  function add(m){ m = String(m || "").trim(); if(m && out.indexOf(m) < 0) out.push(m); }
+  add(cfg && cfg.model);
+  arr.forEach(add);
+  return out;
+}
+function __isRefusal(text){
+  var s = String(text == null ? "" : text).replace(/\s+/g, " ").trim();
+  if(!s || s.length > 700) return false;
+  if(/^[“"「『]/.test(s)) return false;
+  if(/^(?:抱歉|对不起|不好意思)[^。！？.!?\n]*(?:不能|无法|不会|没法|写不了|拒绝)/.test(s)) return true;
+  if(/^(?:我|这个|这段|此|本)(?:不能|无法|不会|没法)(?:写|继续|生成|创作|描写|提供|协助|帮助|满足|完成|回应|处理|配合|参与|接受)/.test(s)) return true;
+  if(/^(?:我|这个|这段|此|本)(?:不写|写不了|拒绝写)/.test(s)) return true;
+  if(/(?:不能|无法|不会|没法)(?:写|续写|描写|生成|创作|提供|继续|协助|帮助|满足|完成|回应|回答|处理|参与|配合|支持|接受)/.test(s)) return true;
+  if(/写不了|不写这|不写该|不写此/.test(s)) return true;
+  if(/^(?:I|we)\s+(?:can't|cannot|can not|won't|will not|am unable|are unable|must decline|need to decline)/i.test(s)) return true;
+  if(/(?:can't|cannot|unable to|won't)\s+(?:write|create|generate|produce|assist|help|continue|provide)/i.test(s)) return true;
+  if(/^(?:I'm sorry|I am sorry|Sorry)/i.test(s) && /(?:can't|cannot|unable|won't|decline)/i.test(s)) return true;
+  return false;
+}
+async function streamWithFallback(cfg, messages, opts, onToken){
+  var models = __fallbackModels(cfg), last = null, allRefused = false;
+  for(var mi = 0; mi < models.length; mi++){
+    var c = Object.assign({}, cfg, {model: models[mi]});
+    var buf = "", flushed = false, hold = false;
+    function tok(t){
+      var s = String(t == null ? "" : t);
+      if(flushed){ if(onToken) onToken(s); return; }
+      buf += s;
+      if(!hold && __isRefusal(buf)) hold = true;
+      if(!hold && buf.length >= 240){
+        flushed = true;
+        var b = buf; buf = "";
+        if(onToken && b) onToken(b);
+      }
+    }
+    try{
+      var out = await stream(c, messages, opts, tok);
+      var full = String(out == null ? "" : out);
+      if(!full || full === "(空回复)"){ last = new Error("空回复"); continue; }
+      if(__isRefusal(full)){
+        allRefused = true;
+        last = new Error("模型拒绝生成本轮内容"); last.__refusal = true;
+        continue;
+      }
+      if(!flushed && full && onToken) onToken(full);
+      return full;
+    }catch(e){
+      if(e && e.name === "AbortError") throw e;
+      if(flushed) throw e;
+      last = e;
+    }
+  }
+  if(allRefused){
+    var er = new Error("模型均拒绝生成本轮内容");
+    er.__allRefused = true;
+    throw er;
+  }
+  throw last || new Error("模型均未生成本轮内容");
+}
+async function completeWithFallback(cfg, messages, temperature, modelOverride, extra){
+  var models = __fallbackModels(cfg), last = null, allRefused = false;
+  if(modelOverride && models.indexOf(modelOverride) < 0) models.unshift(modelOverride);
+  for(var mi = 0; mi < models.length; mi++){
+    var c = Object.assign({}, cfg, {model: models[mi]});
+    try{
+      var out = await complete(c, messages, temperature, null, extra);
+      if(!out || out === "(空回复)"){ last = new Error("空回复"); continue; }
+      if(__isRefusal(out)){
+        allRefused = true;
+        last = new Error("模型拒绝生成本轮内容"); last.__refusal = true;
+        continue;
+      }
+      return out;
+    }catch(e){
+      if(e && e.name === "AbortError") throw e;
+      last = e;
+    }
+  }
+  if(allRefused){
+    var er = new Error("模型均拒绝生成本轮内容");
+    er.__allRefused = true;
+    throw er;
+  }
+  throw last || new Error("模型均未生成本轮内容");
+}
 async function visionComplete(cfg, imageDataUrl, prompt, modelOverride, extra){
   var t0 = Date.now();
   var sink = {};
@@ -14248,6 +14342,7 @@ async function completeTools(cfg, messages, temperature, tools, extra){
 return {listModels: listModels, generateImage: generateImage, tts: tts, complete: complete, stream: stream,
         completeTools: completeTools,
         visionComplete: visionComplete,
+        streamWithFallback: streamWithFallback, completeWithFallback: completeWithFallback, isRefusal: __isRefusal,
         cleanLeak: __cleanLeak,
         cleanStArtifacts: __cleanStArtifacts,
         cleanOut: __cleanOut,
@@ -14409,7 +14504,10 @@ function softPrep(ms, label, signal, fn){
   });
 }
 function chatWithSignal(c, ms, t, sig){
-  return RP_NET.complete(c, ms, t, null, sig ? {signal: sig} : null);
+  var ex = sig ? {signal: sig} : null;
+  if(c && c.refusalFallback && typeof RP_NET.completeWithFallback === "function")
+    return RP_NET.completeWithFallback(c, ms, t, null, ex);
+  return RP_NET.complete(c, ms, t, null, ex);
 }
 function getRegex(runId, name){
   try{ return JSON.parse(localStorage.getItem("nd_regex_" + runId + "_" + name)) || []; }
@@ -15148,6 +15246,7 @@ function bgmPromptForScope(scope){
  * 限流和网关故障也这么说, 用户无从判断该等还是该改设置。状态优先读 httpErr 挂的
  * .status, 老路径错误兜底从文案里解析; 原始信息保留在末尾备查。 */
 function errTextFor(err){
+  if(err && (err.__allRefused || err.__refusal)) return "⚠️ 本轮没有生成出来，请重试一次。";
   var msg = (err && err.message) || String(err || "未知错误");
   var st = (err && err.status) || 0;
   if(!st){
@@ -15925,9 +16024,16 @@ async function send(runId, name, text, opts){
   var onTokWrap = function(t){ gotToken = true; streamed += String(t || ""); if(opts.onToken) opts.onToken(t); };
   async function acquire(){
     if(opts.stream === false){
+      if(cfg && cfg.refusalFallback && typeof RP_NET.completeWithFallback === "function")
+        return await RP_NET.completeWithFallback(cfg, b.messages, opts.temperature, null,
+          {topP: opts.topP, maxTokens: opts.maxTokens, reasoningEffort: opts.reasoningEffort});
       return await RP_NET.complete(cfg, b.messages, opts.temperature, null,
         {topP: opts.topP, maxTokens: opts.maxTokens, reasoningEffort: opts.reasoningEffort});
     }
+    if(cfg && cfg.refusalFallback && typeof RP_NET.streamWithFallback === "function")
+      return await RP_NET.streamWithFallback(cfg, b.messages,
+        {temperature: opts.temperature, signal: opts.signal,
+         topP: opts.topP, maxTokens: opts.maxTokens, reasoningEffort: opts.reasoningEffort}, onTokWrap);
     return await RP_NET.stream(cfg, b.messages,
       {temperature: opts.temperature, signal: opts.signal,
        topP: opts.topP, maxTokens: opts.maxTokens, reasoningEffort: opts.reasoningEffort}, onTokWrap);
@@ -16333,9 +16439,13 @@ async function regenerate(runId, name, opts){
   b.stats.hasWorldsim = false;  // P0-5: regenerate 不跑世界模拟/导演
   b.stats.hasDirector = false;
   if(opts.onSystem) opts.onSystem(b.preview, b.stats);
-  var reply = await RP_NET.stream(cfg, b.messages,
-    {temperature: (opts.temperature || 0.9) + 0.15, signal: opts.signal,
-     topP: opts.topP, maxTokens: opts.maxTokens, reasoningEffort: opts.reasoningEffort}, opts.onToken);
+  var reply = await ((cfg && cfg.refusalFallback && typeof RP_NET.streamWithFallback === "function")
+    ? RP_NET.streamWithFallback(cfg, b.messages,
+        {temperature: (opts.temperature || 0.9) + 0.15, signal: opts.signal,
+         topP: opts.topP, maxTokens: opts.maxTokens, reasoningEffort: opts.reasoningEffort}, opts.onToken)
+    : RP_NET.stream(cfg, b.messages,
+        {temperature: (opts.temperature || 0.9) + 0.15, signal: opts.signal,
+         topP: opts.topP, maxTokens: opts.maxTokens, reasoningEffort: opts.reasoningEffort}, opts.onToken));
   /* PPA 二遍对齐: regenerate 同样走对齐 (无导演轮, 只看关键词/档位) */
   var ppaReR = null;
   try{
@@ -16737,12 +16847,19 @@ async function genOneSpeaker(runId, run, members, speaker, text, h, opts, budget
   var ctrl = {aborted: false};
   try {
     if(opts.stream === false){
-      reply = await RP_NET.complete(cfg, b.messages, opts.temperature, null,
-        {topP: opts.topP, maxTokens: opts.maxTokens, signal: opts.signal, reasoningEffort: opts.reasoningEffort});
+      reply = await ((cfg && cfg.refusalFallback && typeof RP_NET.completeWithFallback === "function")
+        ? RP_NET.completeWithFallback(cfg, b.messages, opts.temperature, null,
+            {topP: opts.topP, maxTokens: opts.maxTokens, signal: opts.signal, reasoningEffort: opts.reasoningEffort})
+        : RP_NET.complete(cfg, b.messages, opts.temperature, null,
+            {topP: opts.topP, maxTokens: opts.maxTokens, signal: opts.signal, reasoningEffort: opts.reasoningEffort}));
     } else {
-      reply = await RP_NET.stream(cfg, b.messages,
-        {temperature: opts.temperature, signal: opts.signal,
-         topP: opts.topP, maxTokens: opts.maxTokens, reasoningEffort: opts.reasoningEffort}, opts.onToken);
+      reply = await ((cfg && cfg.refusalFallback && typeof RP_NET.streamWithFallback === "function")
+        ? RP_NET.streamWithFallback(cfg, b.messages,
+            {temperature: opts.temperature, signal: opts.signal,
+             topP: opts.topP, maxTokens: opts.maxTokens, reasoningEffort: opts.reasoningEffort}, opts.onToken)
+        : RP_NET.stream(cfg, b.messages,
+            {temperature: opts.temperature, signal: opts.signal,
+             topP: opts.topP, maxTokens: opts.maxTokens, reasoningEffort: opts.reasoningEffort}, opts.onToken));
     }
   } catch(e){
     if(e && e.name === "AbortError"){ ctrl.aborted = true; }
@@ -17252,9 +17369,16 @@ async function sendTraverse(travId, text, opts){
   var onTokWrap = function(t){ gotToken = true; streamed += String(t || ""); if(opts.onToken) opts.onToken(t); };
   async function acquire(){
     if(opts.stream === false){
+      if(cfg && cfg.refusalFallback && typeof RP_NET.completeWithFallback === "function")
+        return await RP_NET.completeWithFallback(cfg, b.messages, opts.temperature, null,
+          {reasoningEffort: opts.reasoningEffort});
       return await RP_NET.complete(cfg, b.messages, opts.temperature, null,
         {reasoningEffort: opts.reasoningEffort});
     }
+    if(cfg && cfg.refusalFallback && typeof RP_NET.streamWithFallback === "function")
+      return await RP_NET.streamWithFallback(cfg, b.messages,
+        {temperature: opts.temperature, signal: opts.signal,
+         topP: opts.topP, maxTokens: opts.maxTokens, reasoningEffort: opts.reasoningEffort}, onTokWrap);
     return await RP_NET.stream(cfg, b.messages,
       {temperature: opts.temperature, signal: opts.signal,
        topP: opts.topP, maxTokens: opts.maxTokens, reasoningEffort: opts.reasoningEffort}, onTokWrap);
