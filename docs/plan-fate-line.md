@@ -1,7 +1,7 @@
 # 原著驱动 AI 酒馆 × 命运线收束：整合实施方案 v2
 
 - 日期：2027-01-01
-- 状态：**P0 最小闭环已实现（WP1–WP5）；P1 纯模块 P1-1/P1-2/P1-3/P1-4 已落地，尚未接线**；`r_fate` 默认关闭，试点《爱与家庭》后续旧账三章
+- 状态：**P0 最小闭环已实现（WP1–WP5）；P1 纯模块 P1-1..P1-4 已落地并接入 index/startup，未运行时接线**；`r_fate` 默认关闭，试点《爱与家庭》后续旧账三章
 - 融合来源：
   - `原著驱动AI酒馆_产品需求与实施方案_v1.0.docx`（产品定位、三模式、章节/场景/锚点、偏离处理、关系/时间、HUD、决策分级、架构、数据模型、导演协议、P0-P2）
   - 本仓上一版 `docs/plan-fate-line.md`（命运线收束、可见目标、状态判定、Steer、外部调研）
@@ -489,9 +489,10 @@ P0 不做自动推进；P1 再做，先保证关键决策停顿与状态提交�
   - `RP_STORYSTATE`（`www/rp/storystate.js`）：WorldState、幂等 turnId、乐观锁冲突、delta 白名单、快照/恢复、按 session 存储；`test_storystate.js` 24 pass；
   - `RP_STORYENGINE`（`www/rp/storyengine.js`）：init、currentChapter/Scene、chapterUnlocked、chapterStatus、proposeTurn（未知事件/跳未来章/无效贡献拒绝）、advanceChapter（仅完成章可切、幂等）、getCurrentEvidence；`test_storyengine.js` 25 pass；
   - `RP_STORYCOMPILER`（`www/rp/storycompiler.js`）：人工审核 authoring（review.approved 门、source_ref/version/mode 校验）→ Story JSON；支持嵌套 scenes/anchors 与顶层 anchors+anchor_ids 两种写法；不自动补 completion_predicate/required_player_roles/fixed_facts；`test_storycompiler.js` 17 pass；
-  - 四者均未加入 index、未接 UI/运行时。
-- 基线提交：`b69d60e`（`feat/st-regex-compat`，已推送；P0 dev server 已重启）。
-- 测试：`test_fateline.js` 15 pass、`test_fateline_wire.js` 53 pass、`test_fateline_shell.js` 14 pass、`test_story.js` 84 pass、`test_storystate.js` 24 pass、`test_storyengine.js` 25 pass、`test_storycompiler.js` 17 pass；`npm test` 642/642。
+  - P1-5 已把四个模块加入 `www/index.html`/`STARTUP-SOURCES` 并重建 `www/startup.js`；静态脚本 220→224、startup 源 138→142、物理 script 仍 82；`www/rp/backup.js` 加 `nd_storystate_`；`test_story_p1_shell.js` 8 pass；
+  - 四者已加载但尚未接 UI/运行时。
+- 基线提交：`4d114d4`（`feat/st-regex-compat`，已推送）。
+- 测试：`test_fateline.js` 15 pass、`test_fateline_wire.js` 53 pass、`test_fateline_shell.js` 14 pass、`test_story.js` 84 pass、`test_storystate.js` 24 pass、`test_storyengine.js` 25 pass、`test_storycompiler.js` 17 pass、`test_story_p1_shell.js` 8 pass；`npm test` 643/643。
 - dev 真实冒烟：
   - `fateplan` 把“骑马去美国”判为 `feasible:false / risk:high`，主 prompt 出现 `【导演裁决】`，正文以语义空气墙拦下；
   - `fatecheck` 返回 `goalMet:true, costPaid:false` 时保持 `ch-1`，不再误推进；
