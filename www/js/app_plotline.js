@@ -1340,7 +1340,13 @@ async function fateCheckNarrative(reply, __fline, cfg, rcfg){
     const check = parseFateCheck(raw);
     if(!check) return null;
     const delta = check.vars;
-    const progressed = check.progressed === true;
+    let hasDelta = false;
+    try{
+      hasDelta = Object.keys(delta || {}).some(function(k){ return Number(delta[k]) !== 0; });
+    }catch(e){ hasDelta = false; }
+    /* 模型偶尔会把“有进展”标成 true 但 vars 为空；以实际差量/目标/失败/代价为准，避免误清 stalled。 */
+    const progressed = check.progressed === true && (hasDelta || check.goalMet || check.failureMet || check.costPaid === true);
+    check.progressed = progressed;
     const note = check.note;
     if(check.costPaid === true) RP_FATELINE.markCostPaid(__fline, true);
     RP_FATELINE.applyDelta(__fline, delta, progressed);

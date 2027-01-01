@@ -270,6 +270,11 @@ vm.createContext(fctx);
 
   const line6 = F.create("distill_pkg_my43x5m2_bqf0");
   fctx.RP_NET.complete = async () =>
+    '{"vars":{},"progressed":true,"goalMet":false,"failureMet":false,"costPaid":false,"note":"实际上没有增量"}';
+  const r6a = await fctx.fateCheckNarrative("只是等待。", line6, {}, {});
+  t("fatecheck 空 vars 即使模型报 progressed=true 也不清 stalled",
+    r6a && r6a.progressed === false && line6.stalled === 1);
+  fctx.RP_NET.complete = async () =>
     '{"vars":{},"progressed":false,"goalMet":false,"failureMet":true,"costPaid":true,"note":"童叶被拖走"}';
   const r6 = await fctx.fateCheckNarrative("童叶被拖进了雨里。", line6, {}, {});
   t("fatecheck failureMet -> failed",
