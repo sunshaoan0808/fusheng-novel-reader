@@ -46367,6 +46367,22 @@ var RP_LIFESIM = (function () {
     return TRACES[h % TRACES.length](w);
   }
 
+  function prepareSeek(chatKey, userText, o){
+    var before;
+    try{ before = localStorage.getItem(KEY); var parsed = before === null ? {} : JSON.parse(before); if(!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('invalid traces'); }
+    catch(e){ return {note:'', commit:function(){ return false; }}; }
+    var draft = null, opts = Object.assign({}, o, {_stage:function(all){ draft = all; }});
+    var note;
+    try{ note = seekNote(chatKey, userText, opts); }catch(e){ return {note:'', commit:function(){ return false; }}; }
+    return {note:note, commit:function(){
+      if(!draft) return true;
+      try{
+        if(localStorage.getItem(KEY) !== before) return false;
+        localStorage.setItem(KEY, JSON.stringify(draft)); draft = null; return true;
+      }catch(e){ return false; }
+    }};
+  }
+
   /* seekNote(chatKey, userText, {names, present, daypart, identityOf})
    * 返回本轮要注入的一条指令（扑空指令或旧痕回收），无事返回 ""。 */
   function seekNote(chatKey, userText, o) {
@@ -46383,7 +46399,7 @@ var RP_LIFESIM = (function () {
         + "）。此刻" + nm + "在场，可以自然提起这茬儿，或由" + nm + "主动解释那时的去向。";
       delete box.traces[nm];
     });
-    if (payoff) { save(all); return payoff; }
+    if (payoff) { if(o._stage) o._stage(all); else save(all); return payoff; }
     /* 扑空检测 */
     var text = String(userText);
     var hit = null;
@@ -46399,7 +46415,7 @@ var RP_LIFESIM = (function () {
     var w = whereIs(hit, o.identityOf ? o.identityOf(hit) : "", o.daypart || "上午");
     var tr = traceFor(hit, w);
     box.traces[hit] = { text: tr, daypart: w.daypart, ts: Date.now() };
-    save(all);
+    if(o._stage) o._stage(all); else save(all);
     return "【扑空】玩家来找" + hit + "，但" + hit + "此时不在此处（这个时辰他多半在"
       + w.place + "：" + w.act + "）。请如实写出扑空的一幕并留下痕迹：" + tr
       + "不要让" + hit + "凭空出现，也不要让他立刻赶回来。";
@@ -46407,7 +46423,7 @@ var RP_LIFESIM = (function () {
 
   return { PARTS: PARTS, SCHEDULES: SCHEDULES, daypartOfMinutes: daypartOfMinutes,
     daypartOfWorld: daypartOfWorld, archetypeFor: archetypeFor, whereIs: whereIs,
-    presenceLines: presenceLines, seekNote: seekNote, traceFor: traceFor };
+    presenceLines: presenceLines, seekNote: seekNote, prepareSeek: prepareSeek, traceFor: traceFor };
 })();
 
 if (typeof module !== "undefined" && module.exports) { module.exports = RP_LIFESIM; }

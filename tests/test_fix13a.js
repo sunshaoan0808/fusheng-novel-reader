@@ -35,4 +35,7 @@ if(mode==='group'){
 if(mode==='achievements'){
  const e=env('www/rp/achieve.js'),a=vm.runInContext('RP_ACHV',e.c);e.data.nd_achv='{broken';assert.strictEqual(a.count(),null);assert(a.list().every(x=>x.unlocked===null));assert.strictEqual(e.data.nd_achv,'{broken');
 }
+if(mode==='traces'){
+ const e=env('www/rp/lifesim.js'),a=vm.runInContext('RP_LIFESIM',e.c);e.data.nd_lifesim_v1=JSON.stringify({k:{traces:{B:{text:'旧事'}}}});const before=e.data.nd_lifesim_v1;const p=a.prepareSeek('k','你好',{names:['B'],present:['B']});assert(p.note.includes('旧痕'));assert.strictEqual(e.data.nd_lifesim_v1,before);assert.strictEqual(p.commit(),true);assert(!JSON.parse(e.data.nd_lifesim_v1).k.traces.B);
+}
 console.log('PASS fix13a',mode);

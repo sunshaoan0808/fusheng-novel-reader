@@ -1566,7 +1566,7 @@ if(__vNote) sendOpts.extraPrompt = [sendOpts.extraPrompt, __vNote].filter(Boolea
 const __bNote = (isTrav && typeof RP_BONDS !== "undefined") ? RP_BONDS.reunionNote(CHAT.travId) : "";
 if(__bNote) sendOpts.extraPrompt = [sendOpts.extraPrompt, __bNote].filter(Boolean).join("\n");
 /* 三期扑空留痕：找不在场的人 -> 扑空指令（留痕落盘）；此前扑空的人在场 -> 旧痕回收 */
-let __seekNote = "";
+let __seekNote = "", __seekTxn = null;
 try{
   if(typeof RP_LIFESIM !== "undefined"){
     let _names = [], _present = [], _runForCards = CHAT.runId;
@@ -1585,9 +1585,12 @@ try{
       _names = ((_runD.rp_cards || []).map(c => c.name)).filter(Boolean);
       _present = isGroup ? (CHAT.members || []) : [CHAT.name];
     }
-    if(_names.length) __seekNote = RP_LIFESIM.seekNote(k, text, { names: _names, present: _present,
+    if(_names.length){
+      __seekTxn = RP_LIFESIM.prepareSeek(k, text, { names: _names, present: _present,
       daypart: RP_LIFESIM.daypartOfWorld(k),
       identityOf: (nm)=>{ try{ const c = RP.findCard(_runForCards, nm); return (c && c.fields && (c.fields.core_identity || c.fields.identity)) || ""; }catch(e){ return ""; } } });
+      __seekNote = __seekTxn.note;
+    }
   }
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 if(__seekNote) sendOpts.extraPrompt = [sendOpts.extraPrompt, __seekNote].filter(Boolean).join("\n");
@@ -1669,6 +1672,7 @@ if(isGroup){
  * 统一下传给编辑/重生调用方；普通 sendChat 不读取此返回值，ghost 重试路径不变。 */
 const __lastReply = r && r.history && r.history[r.history.length - 1];
 const __requestFailed = !!(r && r.failed) || !!(__lastReply && __lastReply.ghost);
+if(!r.aborted && !r.stale && !__requestFailed && __seekTxn && __lastReply && String(__lastReply.content || '').trim()) __seekTxn.commit();
 if(!isGroup && !isTrav && !r.aborted && !r.stale && !__requestFailed && __lastReply?.role === 'assistant' && typeof RP_RELATION_WIRE !== 'undefined'){
   RP_RELATION_WIRE.turn(CHAT.runId, CHAT.name, r.history);
 }
