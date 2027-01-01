@@ -234,12 +234,12 @@ window.forceSpeaker = (n)=>{
 };
 window.setGroupOrder = (v)=>{
 const gk = (CHAT.members||[]).slice().sort().join("_");
-RP_GROUP.setOrder(CHAT.runId, gk, v);
+if(!RP_GROUP.setOrder(CHAT.runId, gk, v)){ rpToast("群聊排序保存失败"); return; }
 toggleDrawer(false); showChat();
 };
 window.toggleMute = (n)=>{
 const on = !RP_GROUP.isMuted(CHAT.runId, n);
-RP_GROUP.setMuted(CHAT.runId, n, on);
+if(!RP_GROUP.setMuted(CHAT.runId, n, on)){ rpToast("禁言设置保存失败"); return; }
 rpToast(on ? ("已禁言 " + n + "（点头像指定可临时让 TA 说）") : ("已解禁 " + n));
 showChat();
 };
@@ -298,12 +298,12 @@ window.gRelAdd = ()=>{
 const a = ($("#grel_a")||{}).value, b = ($("#grel_b")||{}).value, r = (($("#grel_r")||{}).value||"").trim();
 if(!a || !b || !r){ rpToast("把 A / B / 关系都填上"); return; }
 const gkey = (CHAT.members||[]).slice().sort().join("_");
-RP_GROUP.addRel(CHAT.runId, gkey, a, b, r);
+if(!RP_GROUP.addRel(CHAT.runId, gkey, a, b, r)){ rpToast("群关系保存失败，原记录未修改"); return; }
 renderGRelBox();
 };
 window.gRelDel = (i)=>{
 const gkey = (CHAT.members||[]).slice().sort().join("_");
-RP_GROUP.delRel(CHAT.runId, gkey, i);
+if(!RP_GROUP.delRel(CHAT.runId, gkey, i)){ rpToast("群关系删除失败，原记录未修改"); return; }
 renderGRelBox();
 };
 function showChatPicker(){

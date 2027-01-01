@@ -1765,6 +1765,27 @@ return String(tpl||"")
  * 旧实现每次 onResume 都遍历全部 localStorage 键并 JSON.parse 每段聊天历史，
  * 多条长聊天时冷启动会多花数百毫秒主线程时间。 */
 const LASTCHAT_IDX_KEY = "nd_lastchat_idx";
+function lastChatIdentity(k){
+  k = String(k || '');
+  if(k.indexOf('nd_group_v2:') === 0){
+    try{ const p = JSON.parse(decodeURIComponent(k.slice(12))); if(Array.isArray(p) && typeof p[0] === 'string' && Array.isArray(p[1]) && p[1].length) return {runId:p[0], name:p[1].join('、'), members:p[1], group:true}; }catch(e){}
+    return null;
+  }
+  const group = k.indexOf('nd_group_') === 0, prefix = group ? 'nd_group_' : 'nd_chat_';
+  if(k.indexOf(prefix) !== 0) return null;
+  const data = window.__DATA__ || {};
+  const runs = Array.from(new Set(['custom','imported'].concat(Object.keys(data.runs || {}), (data.index || []).map(r=>r.run_id), typeof CHAT !== 'undefined' && CHAT ? [CHAT.runId] : []))).filter(Boolean).sort((a,b)=>b.length-a.length);
+  const run = runs.find(r=>k.indexOf(prefix+r+'_') === 0);
+  if(!run) return null; /* 不猜含下划线身份，未知书籍待索引加载后再识别。 */
+  const tail = k.slice(prefix.length+run.length+1);
+  const members = group ? tail.replace(/__/g,'\u0000').split('_').map(n=>n.replace(/\u0000/g,'_')) : [];
+  return {runId:run, name:group ? members.join('、') : tail, members:members, group:group};
+}
+function lastChatRaw(k){
+  const raw = localStorage.getItem(k);
+  if(raw != null) return raw;
+  return typeof RP_STORE !== 'undefined' && RP_STORE.getSync ? RP_STORE.getSync(k) : null;
+}
 function histFp(raw){ raw = String(raw == null ? "" : raw); return raw.length + ":" + raw.slice(-24); }
 function lastChatInfo(){
 /* 快路径：索引由 saveHist 维护，不需要解析任何聊天历史。
@@ -1773,9 +1794,10 @@ function lastChatInfo(){
 try{
 const idx = JSON.parse(localStorage.getItem(LASTCHAT_IDX_KEY) || "null");
 if(idx && idx.key && typeof idx.ts === "number"){
-const raw = localStorage.getItem(idx.key);
-if(raw != null && idx.fp === histFp(raw)){
-return {key:idx.key, ts:idx.ts, name:idx.name||"", group:!!idx.group};
+const raw = lastChatRaw(idx.key);
+const identity = lastChatIdentity(idx.key);
+if(identity && raw != null && idx.fp === histFp(raw)){
+return Object.assign({key:idx.key, ts:idx.ts}, identity);
 }
 }
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -1784,16 +1806,15 @@ const n = localStorage.length;
 for(let i=0;i<n;i++){
 const k = localStorage.key(i);
 if(!k) continue;
-let m = k.match(/^nd_chat_([^_]+)_(.+)$/) || k.match(/^nd_group_([^_]+)_(.+)$/);
-if(!m) continue;
+const identity = lastChatIdentity(k);
+if(!identity) continue;
 let h = null;
 try{ h = JSON.parse(localStorage.getItem(k)||"[]"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 if(!Array.isArray(h) || !h.length) continue;
 const last = h[h.length-1];
 const ts = (last && last.ts) || 0;
 if(!ts || (best && ts <= best.ts)) continue;
-const isGroup = k.indexOf("nd_group_")===0;
-best = {key:k, ts:ts, name: isGroup ? (last.speaker || m[2].split("_")[0]) : m[2], group:isGroup};
+best = Object.assign({key:k, ts:ts}, identity);
 }
 /* 扫描结果回写索引，下一次走快路径 */
 if(best){ try{ best.fp = histFp(localStorage.getItem(best.key)); localStorage.setItem(LASTCHAT_IDX_KEY, JSON.stringify(best)); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
@@ -1817,10 +1838,9 @@ return;
 let cur = null;
 try{ cur = JSON.parse(localStorage.getItem(LASTCHAT_IDX_KEY)||"null"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 if(cur && cur.key !== k && (cur.ts||0) >= ts) return; /* 别的会话更新，不覆盖 */
-const m = k.match(/^nd_chat_([^_]+)_(.+)$/) || k.match(/^nd_group_([^_]+)_(.+)$/);
-const isGroup = k.indexOf("nd_group_") === 0;
-const name = isGroup ? ((last && last.speaker) || (m ? m[2].split("_")[0] : "群聊")) : (m ? m[2] : "");
-localStorage.setItem(LASTCHAT_IDX_KEY, JSON.stringify({key:k, ts:ts, name:name, group:isGroup, fp:histFp(rawStr != null ? rawStr : JSON.stringify(h))}));
+const identity = lastChatIdentity(k);
+if(!identity) return;
+localStorage.setItem(LASTCHAT_IDX_KEY, JSON.stringify(Object.assign({key:k, ts:ts, fp:histFp(rawStr != null ? rawStr : JSON.stringify(h))}, identity)));
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 function usernameOf(){
@@ -1845,7 +1865,7 @@ const text = renderNotifyText(cfg.template, last.name, usernameOf());
 cfg.lastFired = now;
 const reserved = JSON.stringify(cfg);
 if(!saveNotifyCfg(cfg)) return false;
-try{ bridge.notifyLocal(String(last.name||"TA"), text); }
+try{ if(bridge.notifyLocal(String(last.name||"TA"), text) !== true) throw Error('notification not delivered'); }
 catch(e){
   /* 只撤销本次占位；若桥调用期间配置有更新（或回读失败），不写旧值。 */
   try{ if(localStorage.getItem(NOTIFY_KEY) === reserved) localStorage.setItem(NOTIFY_KEY, raw); }
@@ -1891,11 +1911,20 @@ function hbTargetChat(){
 try{
 if(typeof CHAT!=="undefined" && CHAT && (CHAT.name || CHAT.mode==="group") && typeof chatHistKey==="function"){
 const k = chatHistKey(); const h = (typeof getHist==="function") ? getHistSafe(k) : [];
-if(h && h.length) return {key:k, runId:CHAT.runId||"", name: CHAT.mode==="group" ? (CHAT.members||[]).join("、") : CHAT.name};
+if(h && h.length){
+  const members = CHAT.mode === 'group' ? (CHAT.members || []).filter(n=>typeof RP_GROUP === 'undefined' || !RP_GROUP.isMuted(CHAT.runId,n)) : [];
+  if(CHAT.mode === 'group' && !members.length) return null;
+  return {key:k, runId:CHAT.runId||"", name: CHAT.mode==='group' ? members[0] : CHAT.name, speaker:CHAT.mode==='group' ? members[0] : ''};
+}
 }
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 const last = (typeof lastChatInfo==="function") ? lastChatInfo() : null;
-return last ? {key:last.key, runId:hbRunIdOfKey(last.key), name:last.name} : null;
+if(!last) return null;
+const identity = lastChatIdentity(last.key);
+if(!identity) return null;
+const speaker = identity.group ? identity.members.filter(n=>typeof RP_GROUP === 'undefined' || !RP_GROUP.isMuted(identity.runId,n))[0] : '';
+if(identity.group && !speaker) return null;
+return {key:last.key, runId:identity.runId, name:speaker || identity.name, speaker:speaker};
 }
 /* 心跳素材：约定/未完话头/场景线都从现有只读档案里取；不新增采集。 */
 function hbHeartbeatMaterial(key, runId, name){
@@ -1937,6 +1966,10 @@ function hbDeliver(target, r){
       && String(last.content || "") === text && Date.now() - (parseInt(last.ts, 10) || 0) < 60000) return false;
     var msg = {role: "assistant", content: text, proactive: true, ts: Date.now(),
       hbType: r.type || "", hbDie: parseInt(r.die, 10) || 0};
+    if(target.speaker) msg.speaker = target.speaker;
+    else if(String(target.key).indexOf('nd_group_v2:') === 0){
+      try{ var identity = JSON.parse(decodeURIComponent(target.key.slice('nd_group_v2:'.length))); msg.speaker = identity[1][0]; }catch(e){ return false; }
+    }
     if(rid){ msg.hbReminderId = rid; msg.hbMessageId = String(r.messageId || ("msg-" + rid)); }
     if(r.taskId) msg.hbTaskId = String(r.taskId);
     if(r.tutor) msg.hbTutor = r.tutor;
@@ -1957,6 +1990,7 @@ function hbDeliver(target, r){
           ND_STUDY.ackReminder(rid, {messageId:msg.hbMessageId, now:Date.now(), taskId:r.taskId, tutor:r.tutor});
       }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     }
+    if(typeof RP_HB !== 'undefined' && RP_HB.markDelivered) RP_HB.markDelivered(r.logId);
     if(typeof chatHistKey === "function" && chatHistKey() === target.key && typeof renderChat === "function")
       renderChat(true);
     return true;
@@ -1966,8 +2000,8 @@ window.hbDeliver = hbDeliver;
 window.hbHeartbeatMaterial = hbHeartbeatMaterial;
 /* 从聊天键反推 runId（最近聊天索引只有 key/name）。 */
 function hbRunIdOfKey(key){
-  var m = String(key || "").match(/^nd_chat_([^_]+)_(.+)$/) || String(key || "").match(/^nd_group_([^_]+)_(.+)$/);
-  return m ? m[1] : "";
+  var identity = lastChatIdentity(key);
+  return identity ? identity.runId : "";
 }
 function renderHbLog(){
 const box = document.getElementById("hb_log"); if(!box || typeof RP_HB==="undefined") return;
@@ -1977,7 +2011,7 @@ const t = new Date(e.ts).toLocaleString("zh-CN",{month:"numeric",day:"numeric",h
 const die = parseInt(e.die,10)||0;
 const ty = (e.type && RP_HB.TYPE_NAMES) ? (RP_HB.TYPE_NAMES[e.type]||"") : "";
 const state = e.skipped==="dice" ? "骰子说先不打扰"
-  : (e.send || (e.need && e.message && e.send !== false) ? "主动消息 · " + (ty||"问候") : "无需打扰");
+  : (e.send === true ? "主动消息 · " + (ty||"问候") : e.candidate ? "候选消息 · 尚未确认投递" : "无需打扰");
 return `<div class="storow"><span>${t} · ${esc(state)}${parseInt(die,10)?` · 骰子 ${parseInt(die,10)}/10`:""}</span><span>${esc(String(e.message||"").slice(0,24))}</span></div>`;
 }).join("");
 box.innerHTML = (rows ? `<div class="kv" style="margin:8px 0 4px">最近心跳记录</div>` + rows
@@ -2035,6 +2069,7 @@ if(!r.send){
   return;
 }
 const ok = hbDeliver(target, r);
+try{ renderHbLog(); }catch(e){}
 rpToast("骰子 " + (parseInt(r.die,10)||0) + "/10 · " + esc((RP_HB.TYPE_NAMES[r.type]||"问候"))
   + (ok ? "：消息已放回「" + esc(target.name) + "」的聊天里，打开就能看到。" : "：这条没能写回聊天（存储可能已满）。"));
 }finally{ try{ delete __hbLockMap[target.key]; }catch(e){} }

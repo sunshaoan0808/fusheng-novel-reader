@@ -1153,20 +1153,31 @@ function reviewChatOn(){
   return v !== "0";
 }
 function setReviewChatOn(on){
+  var memory = I.memory;
+  var had = Object.prototype.hasOwnProperty.call(memory, REVIEW_CHAT_KEY), prev = memory[REVIEW_CHAT_KEY], wasDirty = dirty[REVIEW_CHAT_KEY];
   var w = writeKey(REVIEW_CHAT_KEY, on === false ? "0" : "1");
-  return { ok: w.ok, on: reviewChatOn(), durableSaved: w.durableSaved, error: w.error };
+  if(!w.durableSaved){
+    if(had) memory[REVIEW_CHAT_KEY] = prev; else delete memory[REVIEW_CHAT_KEY];
+    if(wasDirty) dirty[REVIEW_CHAT_KEY] = wasDirty; else delete dirty[REVIEW_CHAT_KEY];
+  }
+  return { ok: !!(w.ok && w.durableSaved), on: reviewChatOn(), durableSaved: w.durableSaved, error: w.error };
 }
 function reviewTokenOf(s){
   if(!s) return "";
   return s.completedAt ? ("done:" + s.completedAt) : ("break:" + (s.startedAt || 0));
 }
 function reviewGroupKey(runId, members){
-  return "nd_group_" + String(runId || "") + "_" + (members || []).slice().sort()
-    .map(function(m){ return String(m).replace(/_/g, "__"); }).join("_");
+  return 'nd_group_v2:' + encodeURIComponent(JSON.stringify([String(runId || ''), (members || []).map(String).sort()]));
 }
 /* 群聊键是「成员名排序后 join('_')」，名字里的下划线双写成 __。
  * 反向拆只按"单个下划线"切，成对下划线还原成名字内的下划线。 */
 function reviewMembersOfKey(key, runId){
+  if(String(key || '').indexOf('nd_group_v2:') === 0){
+    try{
+      var id = JSON.parse(decodeURIComponent(String(key).slice('nd_group_v2:'.length)));
+      return Array.isArray(id) && id[0] === String(runId) && Array.isArray(id[1]) ? id[1].map(String) : [];
+    }catch(e){ return []; }
+  }
   var p = "nd_group_" + String(runId || "") + "_";
   var k = String(key || "");
   if(!p || k.indexOf(p) !== 0) return [];
@@ -1197,14 +1208,21 @@ function reviewGroupRegistry(runId){
 /* 群聊历史优先走页面层的 getHist/saveHist（能读 IDB 迁移后的大历史）；
  * Node 测试只有 localStorage 时退回直接读写。 */
 function reviewHistRead(key){
-  try{ if(typeof getHist === "function") return getHist(key); }catch(e){ console.warn("[fusheng]", e && e.message || e); }
-  var raw = rawGetKey(key);
-  if(!raw) return [];
-  try{ var h = JSON.parse(raw); return Array.isArray(h) ? h : []; }catch(e){ return []; }
+  try{
+    if(typeof getHist === "function") return getHist(key);
+    var raw = rawGetKey(key);
+    if(raw == null) return [];
+    var h = JSON.parse(raw); return Array.isArray(h) ? h : null;
+  }catch(e){ console.warn("[fusheng]", e && e.message || e); return null; }
 }
 function reviewHistWrite(key, h){
-  try{ if(typeof saveHist === "function"){ saveHist(key, h); return true; } }catch(e){ console.warn("[fusheng]", e && e.message || e); }
-  return rawSetKey(key, JSON.stringify(h));
+  try{
+    if(typeof saveHist === "function"){
+      var saved = saveHist(key, h);
+      return !!saved && saved.ok !== false && saved.durableSaved === true;
+    }
+    return rawSetKey(key, JSON.stringify(h));
+  }catch(e){ console.warn("[fusheng]", e && e.message || e); return false; }
 }
 /* 群聊建群/进入/发送时登记（app_group / app_shelf / app_plotline 调用）。
  * 登记表只是"历史已搬到 IDB 后仍能按书找到群"的索引，不是第二份消息。 */
@@ -1246,7 +1264,7 @@ function bagGroupsOf(runId){
     for(var i = 0; i < st.length; i++){
       var k = null;
       try{ k = st.key(i); }catch(e){ k = null; }
-      if(!k || k.indexOf(prefix) !== 0) continue;
+      if(!k || (k.indexOf(prefix) !== 0 && !(k.indexOf('nd_group_v2:') === 0 && reviewMembersOfKey(k, runId).length))) continue;
       push(k, reviewMembersOfKey(k, runId));
     }
   }
@@ -1355,7 +1373,7 @@ function reviewEntryOf(){ return studyExt.reviewEntryOf.apply(this, arguments); 
 function reviewMsgOf(){ return studyExt.reviewMsgOf.apply(this, arguments); }
 function reviewAppend(groupKey, msgs){
   var h = reviewHistRead(groupKey);
-  if(!Array.isArray(h)) h = [];
+  if(!Array.isArray(h)) return {ok:false, error:"history-read"};
   var roundId = msgs.length && msgs[0].studyReview ? msgs[0].studyReview.roundId : "";
   if(roundId && h.some(function(m){ return m && m.studyReview && m.studyReview.roundId === roundId; }))
     return { ok: true, skipped: "dup" };

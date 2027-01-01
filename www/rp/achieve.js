@@ -29,7 +29,7 @@ function loadStrict(){
   return m;
 }
 function load(){
-  try{ return loadStrict(); }catch(e){ return {}; }
+  try{ return loadStrict(); }catch(e){ return null; }
 }
 function save(m){
   try{ localStorage.setItem(STORE, JSON.stringify(m)); return true; }
@@ -48,15 +48,16 @@ function unlock(id){
   m[id] = Date.now();
   return save(m);
 }
-function has(id){ return !!load()[id]; }
+function has(id){ var m = load(); return m ? !!m[id] : null; }
 function list(){
   var m = load();
   return DEFS.map(function(d){
-    return {id:d.id, name:d.name, desc:d.desc, icon:d.icon, unlocked:!!m[d.id], ts:m[d.id]||0};
+    return {id:d.id, name:d.name, desc:d.desc, icon:d.icon, unlocked:m ? !!m[d.id] : null, ts:m ? m[d.id]||0 : 0};
   });
 }
 function count(){
   var m = load(), n = 0;
+  if(!m) return null;
   DEFS.forEach(function(d){ if(m[d.id]) n++; });
   return n;
 }

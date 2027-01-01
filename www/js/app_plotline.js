@@ -24,11 +24,11 @@ ${ch ? `<div class="se-sec">关键选择回顾</div>${ch}` : ""}
 <div class="btnrow"><button class="btn" onclick="ngPlusRestart(${jq(e.runId)})">🔄 带着前世记忆重开</button></div></div>`;
 }
 window.ngPlusRestart = (runId)=>{
-try{ achvUnlock("ngplus_1"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 const stages = RP_PLOTRUN.listStages(runId);
 if(!stages.length){ rpToast("这本书的蓝图数据不见了"); return; }
-rpToast("新的轮回开始了");
 plotlineStart(runId, stages[0].id, "");
+try{ achvUnlock("ngplus_1"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+rpToast("新的轮回开始了");
 };
 
 /* K16：用原生对话框独立于流式重绘的聊天列表，Esc 等同暂不决定。 */
@@ -1180,16 +1180,20 @@ const AUTO_GROUP_TEXT = "（你们继续聊，我听着）";
 async function studyReviewGroupReply(thread, text){
 const k = chatHistKey();
 let h = null;
-try{ h = getHist(k); }catch(e){ rpToast("聊天记录读取失败，发送已取消"); return false; }
+try{ h = getHist(k); if(!Array.isArray(h)) throw Error('history'); h = h.slice(); }catch(e){ rpToast("聊天记录读取失败，发送已取消"); return false; }
 const now = Date.now();
 h.push({mid: (typeof nextMsgId==="function" ? nextMsgId() : "m"+now.toString(36)),
   role:"user", content:text, ts:now, mtype:"player"});
-saveHist(k, h);
+const userSaved = saveHist(k, h);
+if(!userSaved || userSaved.ok === false || userSaved.durableSaved !== true){ rpToast("复盘回复保存失败，请重试"); return false; }
 renderChat(false, {realtime:true});
 setStreaming(true);
 let r = null;
 try{ r = await ND_STUDY.reviewAnswer(thread.lessonId, text, now); }
 catch(e){ console.warn('[fusheng]', e && e.message || e); }
+if(r && (r.ok === false || r.durableSaved === false)){
+  setStreaming(false); rpToast("复盘判分保存失败，请重试"); return false;
+}
 if(r && r.handled && r.reply){
   h.push(r.reply);
 }else{
@@ -1197,8 +1201,9 @@ if(r && r.handled && r.reply){
     content:"（这一轮复盘已经收尾了，去课程页看看课后卡。）",
     studyEntry:{lesson:{id:thread.lessonId, title:thread.lessonTitle || ""}, review:true, due:0}});
 }
-saveHist(k, h);
+const replySaved = saveHist(k, h);
 setStreaming(false);
+if(!replySaved || replySaved.ok === false || replySaved.durableSaved !== true){ rpToast("导师回复保存失败，请重试"); return false; }
 renderChat(true, {realtime:true});
 try{ if(typeof window.refreshPlotHud === "function") window.refreshPlotHud(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 return true;
@@ -1566,7 +1571,7 @@ if(__vNote) sendOpts.extraPrompt = [sendOpts.extraPrompt, __vNote].filter(Boolea
 const __bNote = (isTrav && typeof RP_BONDS !== "undefined") ? RP_BONDS.reunionNote(CHAT.travId) : "";
 if(__bNote) sendOpts.extraPrompt = [sendOpts.extraPrompt, __bNote].filter(Boolean).join("\n");
 /* 三期扑空留痕：找不在场的人 -> 扑空指令（留痕落盘）；此前扑空的人在场 -> 旧痕回收 */
-let __seekNote = "";
+let __seekNote = "", __seekTxn = null;
 try{
   if(typeof RP_LIFESIM !== "undefined"){
     let _names = [], _present = [], _runForCards = CHAT.runId;
@@ -1585,9 +1590,12 @@ try{
       _names = ((_runD.rp_cards || []).map(c => c.name)).filter(Boolean);
       _present = isGroup ? (CHAT.members || []) : [CHAT.name];
     }
-    if(_names.length) __seekNote = RP_LIFESIM.seekNote(k, text, { names: _names, present: _present,
+    if(_names.length){
+      __seekTxn = RP_LIFESIM.prepareSeek(k, text, { names: _names, present: _present,
       daypart: RP_LIFESIM.daypartOfWorld(k),
       identityOf: (nm)=>{ try{ const c = RP.findCard(_runForCards, nm); return (c && c.fields && (c.fields.core_identity || c.fields.identity)) || ""; }catch(e){ return ""; } } });
+      __seekNote = __seekTxn.note;
+    }
   }
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 if(__seekNote) sendOpts.extraPrompt = [sendOpts.extraPrompt, __seekNote].filter(Boolean).join("\n");
@@ -1654,7 +1662,7 @@ if(single){
 }else if(!isGroupHost && !await commitSingle(r.history)) return false;
 /* 主持取消/失败在提交边界结束，不能继续触发配图、心跳、成就、统计或其它轮后动作。 */
 if(isGroupHost && r.rollbackFailed) rpToast('消息未保存，主持记录回滚失败，请重试');
-if(isGroupHost && (r.aborted || r.stale || r.failed)) return false;
+if(r.aborted || r.stale || r.failed) return false;
 /* 场景自动配图：正文已返回即先发起（不 await），与落盘/情绪/任务等后处理并行隐藏延迟；
  * 内部用传入的 r.history 标记 autoTried 并落盘。 */
 try{ if(typeof window.autoSceneImgsAfterSend === "function") window.autoSceneImgsAfterSend(k, r.history, __preLen); }
@@ -1669,6 +1677,7 @@ if(isGroup){
  * 统一下传给编辑/重生调用方；普通 sendChat 不读取此返回值，ghost 重试路径不变。 */
 const __lastReply = r && r.history && r.history[r.history.length - 1];
 const __requestFailed = !!(r && r.failed) || !!(__lastReply && __lastReply.ghost);
+if(!r.aborted && !r.stale && !__requestFailed && __seekTxn && __lastReply && String(__lastReply.content || '').trim()) __seekTxn.commit();
 if(!isGroup && !isTrav && !r.aborted && !r.stale && !__requestFailed && __lastReply?.role === 'assistant' && typeof RP_RELATION_WIRE !== 'undefined'){
   RP_RELATION_WIRE.turn(CHAT.runId, CHAT.name, r.history);
 }

@@ -3005,7 +3005,7 @@ async function sendGroup(runId, members, speakers, text, opts){
     if(opts.onSpeakerDone) opts.onSpeakerDone(speaker, si);
   }
 
-  return {history: h, aborted: aborted, stats: lastStats,
+  return {history: h, aborted: aborted, failed: failed, stats: lastStats,
           speakers: doneSpeakers, speaker: doneSpeakers[doneSpeakers.length - 1] || null};
 }
 

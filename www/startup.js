@@ -17752,7 +17752,7 @@ async function sendGroup(runId, members, speakers, text, opts){
     if(opts.onSpeakerDone) opts.onSpeakerDone(speaker, si);
   }
 
-  return {history: h, aborted: aborted, stats: lastStats,
+  return {history: h, aborted: aborted, failed: failed, stats: lastStats,
           speakers: doneSpeakers, speaker: doneSpeakers[doneSpeakers.length - 1] || null};
 }
 
@@ -25742,9 +25742,10 @@ function lsGet(k){
 }
 function lsSet(k, v){
   try{
-    if(typeof localStorage === "undefined") return;
+    if(typeof localStorage === "undefined") return false;
     localStorage.setItem(k, v);
-  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    return true;
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); return false; }
 }
 
 /* ---- talkativeness（发言欲 0-100，默认 50） ---- */
@@ -25767,7 +25768,7 @@ function talkMapFor(runId, members){
  * 禁言后不自动发言、消息里 @点名也不触发；只有抽屉里点头像指定（forcedSpeaker）能让 TA 说。 ---- */
 function muteKey(runId, name){ return "nd_mute_" + runId + "_" + name; }
 function isMuted(runId, name){ return lsGet(muteKey(runId, name)) === "1"; }
-function setMuted(runId, name, on){ lsSet(muteKey(runId, name), on ? "1" : "0"); }
+function setMuted(runId, name, on){ return lsSet(muteKey(runId, name), on ? "1" : "0"); }
 function mutedMapFor(runId, members){
   var m = {};
   (members || []).forEach(function(n){ if(isMuted(runId, n)) m[n] = true; });
@@ -25780,7 +25781,7 @@ function getOrder(runId, gkey){
   return lsGet(orderKey(runId, gkey)) || "natural";
 }
 function setOrder(runId, gkey, v){
-  lsSet(orderKey(runId, gkey), (v === "list") ? "list" : "natural");
+  return lsSet(orderKey(runId, gkey), (v === "list") ? "list" : "natural");
 }
 
 /* ---- 点名检测：全名命中，或去姓简称（≥2字且不重名） ---- */
@@ -25857,14 +25858,16 @@ function pickSpeaker(userText, members, talkMap, lastSpeaker){
 /* ---- 角色关系设定（对标 Talkie "Add a Relationship": "X is Y's …" 句式） ----
  * 存储: nd_grel_<runId>_<gkey> = [{a, b, rel}]，渲染为 "A是B的rel" 注入群聊 prompt */
 function relKey(runId, gkey){ return "nd_grel_" + runId + "_" + gkey; }
-function getRels(runId, gkey){
+function getRels(runId, gkey, strict){
   try{
-    var v = JSON.parse(lsGet(relKey(runId, gkey)) || "[]");
-    return Array.isArray(v) ? v.filter(function(r){ return r && r.a && r.b && r.rel; }) : [];
-  }catch(e){ return []; }
+    var raw = localStorage.getItem(relKey(runId, gkey));
+    var v = raw === null ? [] : JSON.parse(raw);
+    if(!Array.isArray(v) || v.some(function(r){ return !r || !r.a || !r.b || !r.rel; })) throw new Error('群关系数据损坏');
+    return v;
+  }catch(e){ return strict ? null : []; }
 }
 function saveRels(runId, gkey, rels){
-  lsSet(relKey(runId, gkey), JSON.stringify(rels || []));
+  return lsSet(relKey(runId, gkey), JSON.stringify(rels || []));
 }
 /* 解析建群时的关系文本：每行 "A是B的C"，返回 {ok:[{a,b,rel}], bad:行数} */
 function parseRelLines(text, members){
@@ -25883,17 +25886,16 @@ function parseRelLines(text, members){
 }
 function addRel(runId, gkey, a, b, rel){
   if(!a || !b || !rel) return false;
-  var rels = getRels(runId, gkey);
+  var rels = getRels(runId, gkey, true);
+  if(!rels) return false;
   rels.push({a: a, b: b, rel: rel});
-  saveRels(runId, gkey, rels);
-  return true;
+  return saveRels(runId, gkey, rels);
 }
 function delRel(runId, gkey, idx){
-  var rels = getRels(runId, gkey);
-  if(idx < 0 || idx >= rels.length) return false;
+  var rels = getRels(runId, gkey, true);
+  if(!rels || idx < 0 || idx >= rels.length) return false;
   rels.splice(idx, 1);
-  saveRels(runId, gkey, rels);
-  return true;
+  return saveRels(runId, gkey, rels);
 }
 /* 渲染成 prompt 文本："A是B的rel"，每行一条；空返回 "" */
 function renderRels(runId, gkey){
@@ -36627,7 +36629,7 @@ function loadStrict(){
   return m;
 }
 function load(){
-  try{ return loadStrict(); }catch(e){ return {}; }
+  try{ return loadStrict(); }catch(e){ return null; }
 }
 function save(m){
   try{ localStorage.setItem(STORE, JSON.stringify(m)); return true; }
@@ -36646,15 +36648,16 @@ function unlock(id){
   m[id] = Date.now();
   return save(m);
 }
-function has(id){ return !!load()[id]; }
+function has(id){ var m = load(); return m ? !!m[id] : null; }
 function list(){
   var m = load();
   return DEFS.map(function(d){
-    return {id:d.id, name:d.name, desc:d.desc, icon:d.icon, unlocked:!!m[d.id], ts:m[d.id]||0};
+    return {id:d.id, name:d.name, desc:d.desc, icon:d.icon, unlocked:m ? !!m[d.id] : null, ts:m ? m[d.id]||0 : 0};
   });
 }
 function count(){
   var m = load(), n = 0;
+  if(!m) return null;
   DEFS.forEach(function(d){ if(m[d.id]) n++; });
   return n;
 }
@@ -46364,6 +46367,22 @@ var RP_LIFESIM = (function () {
     return TRACES[h % TRACES.length](w);
   }
 
+  function prepareSeek(chatKey, userText, o){
+    var before;
+    try{ before = localStorage.getItem(KEY); var parsed = before === null ? {} : JSON.parse(before); if(!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('invalid traces'); }
+    catch(e){ return {note:'', commit:function(){ return false; }}; }
+    var draft = null, opts = Object.assign({}, o, {_stage:function(all){ draft = all; }});
+    var note;
+    try{ note = seekNote(chatKey, userText, opts); }catch(e){ return {note:'', commit:function(){ return false; }}; }
+    return {note:note, commit:function(){
+      if(!draft) return true;
+      try{
+        if(localStorage.getItem(KEY) !== before) return false;
+        localStorage.setItem(KEY, JSON.stringify(draft)); draft = null; return true;
+      }catch(e){ return false; }
+    }};
+  }
+
   /* seekNote(chatKey, userText, {names, present, daypart, identityOf})
    * 返回本轮要注入的一条指令（扑空指令或旧痕回收），无事返回 ""。 */
   function seekNote(chatKey, userText, o) {
@@ -46380,7 +46399,7 @@ var RP_LIFESIM = (function () {
         + "）。此刻" + nm + "在场，可以自然提起这茬儿，或由" + nm + "主动解释那时的去向。";
       delete box.traces[nm];
     });
-    if (payoff) { save(all); return payoff; }
+    if (payoff) { if(o._stage) o._stage(all); else save(all); return payoff; }
     /* 扑空检测 */
     var text = String(userText);
     var hit = null;
@@ -46396,7 +46415,7 @@ var RP_LIFESIM = (function () {
     var w = whereIs(hit, o.identityOf ? o.identityOf(hit) : "", o.daypart || "上午");
     var tr = traceFor(hit, w);
     box.traces[hit] = { text: tr, daypart: w.daypart, ts: Date.now() };
-    save(all);
+    if(o._stage) o._stage(all); else save(all);
     return "【扑空】玩家来找" + hit + "，但" + hit + "此时不在此处（这个时辰他多半在"
       + w.place + "：" + w.act + "）。请如实写出扑空的一幕并留下痕迹：" + tr
       + "不要让" + hit + "凭空出现，也不要让他立刻赶回来。";
@@ -46404,7 +46423,7 @@ var RP_LIFESIM = (function () {
 
   return { PARTS: PARTS, SCHEDULES: SCHEDULES, daypartOfMinutes: daypartOfMinutes,
     daypartOfWorld: daypartOfWorld, archetypeFor: archetypeFor, whereIs: whereIs,
-    presenceLines: presenceLines, seekNote: seekNote, traceFor: traceFor };
+    presenceLines: presenceLines, seekNote: seekNote, prepareSeek: prepareSeek, traceFor: traceFor };
 })();
 
 if (typeof module !== "undefined" && module.exports) { module.exports = RP_LIFESIM; }
@@ -46432,8 +46451,15 @@ var RP_AMBIENT = (function () {
   var ABS_MS = [6 * 3600 * 1000, 2 * 86400 * 1000, 7 * 86400 * 1000];
   var DIGEST_MS = 12 * 3600 * 1000;
 
-  function load() { try { var v = JSON.parse(localStorage.getItem(KEY) || "{}"); return (v && typeof v === "object") ? v : {}; } catch (e) { return {}; } }
-  function save(o) { try { localStorage.setItem(KEY, JSON.stringify(o)); } catch (e) { console.warn('[fusheng]', e && e.message || e); } }
+  function load() {
+    try {
+      var raw = localStorage.getItem(KEY), v = raw === null ? {} : JSON.parse(raw);
+      if(!v || typeof v !== "object" || Array.isArray(v)) return null;
+      if(["opens", "chars", "letters", "digests"].some(function(k){ return v[k] != null && (typeof v[k] !== "object" || Array.isArray(v[k])); })) return null;
+      return v;
+    } catch(e){ return null; }
+  }
+  function save(o) { try { if(!o) return false; localStorage.setItem(KEY, JSON.stringify(o)); return true; } catch (e) { console.warn('[fusheng]', e && e.message || e); return false; } }
   function enabled() { try { return localStorage.getItem("nd_ambient_off") !== "1"; } catch (e) { return true; } }
   function setEnabled(on) { try { if (on) localStorage.removeItem("nd_ambient_off"); else localStorage.setItem("nd_ambient_off", "1"); } catch (e) { console.warn('[fusheng]', e && e.message || e); } }
   function dayStr(ts) { var d = new Date(ts); return d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate(); }
@@ -46442,6 +46468,7 @@ var RP_AMBIENT = (function () {
   /* 打开聊天时调用：返回距上次打开的缺席时长（ms），并更新打开时间 */
   function openAbsence(chatKey, now) {
     var all = load();
+    if(!all) return 0;
     all.opens = all.opens || {};
     var prev = all.opens[chatKey];
     all.opens[chatKey] = now;
@@ -46454,6 +46481,7 @@ var RP_AMBIENT = (function () {
     if (!enabled()) return { ok: false, why: "off" };
     if (isQuiet(now)) return { ok: false, why: "quiet" };
     var all = load();
+    if(!all) return {ok:false, why:"storage"};
     if (all.lastDay === dayStr(now)) return { ok: false, why: "daily" };
     if ((favor || 0) < MIN_FAVOR) return { ok: false, why: "favor" };
     var cs = (all.chars || {})[charKey] || { u: 0, lastAt: 0 };
@@ -46465,6 +46493,7 @@ var RP_AMBIENT = (function () {
 
   function markSent(charKey, now) {
     var all = load();
+    if(!all) return false;
     all.chars = all.chars || {};
     var cs = all.chars[charKey] || (all.chars[charKey] = { u: 0, lastAt: 0 });
     cs.u += 1; cs.lastAt = now;
@@ -46473,6 +46502,7 @@ var RP_AMBIENT = (function () {
   }
   function markSkipped(charKey, now) {
     var all = load();
+    if(!all) return false;
     all.chars = all.chars || {};
     var cs = all.chars[charKey] || (all.chars[charKey] = { u: 0, lastAt: 0 });
     cs.lastAt = now;
@@ -46480,6 +46510,7 @@ var RP_AMBIENT = (function () {
   }
   function markAnswered(charKey) {
     var all = load();
+    if(!all) return false;
     all.chars = all.chars || {};
     var changed = false;
     if (all.chars[charKey]) { all.chars[charKey].u = 0; changed = true; }
@@ -46490,11 +46521,13 @@ var RP_AMBIENT = (function () {
   function digestDue(chatKey, now, absenceMs) {
     if (absenceMs < DIGEST_MS) return false;
     var all = load();
+    if(!all) return false;
     var last = (all.digests || {})[chatKey] || 0;
     return now - last >= DIGEST_MS;
   }
   function markDigest(chatKey, now) {
     var all = load();
+    if(!all) return false;
     all.digests = all.digests || {};
     all.digests[chatKey] = now;
     save(all);
@@ -46511,6 +46544,7 @@ var RP_AMBIENT = (function () {
     if ((favor || 0) < MIN_FAVOR) return { ok: false, why: "favor" };
     if ((absenceMs || 0) < LETTER_ABS_MS) return { ok: false, why: "soon" };
     var all = load();
+    if(!all) return {ok:false, why:"storage"};
     var ls = (all.letters || {})[charKey] || { u: 0, lastAt: 0 };
     if (ls.u >= 3) return { ok: false, why: "stopped" };
     var need = ABS_MS[Math.min(ls.u, ABS_MS.length - 1)];
@@ -46519,6 +46553,7 @@ var RP_AMBIENT = (function () {
   }
   function markLetterSent(charKey, now) {
     var all = load();
+    if(!all) return false;
     all.letters = all.letters || {};
     var ls = all.letters[charKey] || (all.letters[charKey] = { u: 0, lastAt: 0 });
     ls.u += 1; ls.lastAt = now;
@@ -46547,7 +46582,7 @@ var RP_LETTERS = (function () {
   var MAX_UNREAD = 9;       /* 未读上限：超出上限的旧未读降级为已读（不删信，只收角标） */
 
   function load() { try { var v = JSON.parse(localStorage.getItem(KEY) || "{}"); return (v && typeof v === "object") ? v : {}; } catch (e) { return {}; } }
-  function save(o) { try { localStorage.setItem(KEY, JSON.stringify(o)); } catch (e) { console.warn('[fusheng]', e && e.message || e); } }
+  function save(o) { try { localStorage.setItem(KEY, JSON.stringify(o)); return true; } catch (e) { console.warn('[fusheng]', e && e.message || e); return false; } }
   function bucket(all, chatKey) {
     all.chats = all.chats || {};
     var b = all.chats[chatKey];
@@ -46570,16 +46605,14 @@ var RP_LETTERS = (function () {
     var b = bucket(all, chatKey);
     var hit = false;
     b.list.forEach(function (x) { if (x.id === id && !x.read) { x.read = true; hit = true; } });
-    if (hit) save(all);
-    return hit;
+    return hit ? save(all) : false;
   }
   function markAccepted(chatKey, id) {
     var all = load();
     var b = bucket(all, chatKey);
     var hit = false;
     b.list.forEach(function (x) { if (x.id === id) { x.read = true; x.accepted = true; hit = true; } });
-    if (hit) save(all);
-    return hit;
+    return hit ? save(all) : false;
   }
   /* 入信箱：items 按时间正序（旧->新）；显示新在前；条数/未读双上限 */
   function add(chatKey, items) {
@@ -46800,6 +46833,7 @@ var RP_LETTERS = (function () {
     if (!k) return false;
     var it = find(k, id);
     if (!it) return false;
+    if(it.accepted) return true;
     var h = null;
     try { h = (typeof getHist === "function") ? getHist(k) : null; }
     catch (e) { return false; }   /* 读失败宁可不动历史，也不覆盖 */
@@ -46808,12 +46842,18 @@ var RP_LETTERS = (function () {
       letter: { id: it.id, kind: it.kind, daypart: it.daypart, place: it.place } };
     try { if (typeof nextMsgId === "function") msg.mid = nextMsgId(); } catch (e) { console.warn('[fusheng]', e && e.message || e); }
     if (!h.length) msg.letterOpening = true;
-    h.push(msg);
-    var saved = null;
-    try { saved = (typeof saveHist === "function") ? saveHist(k, h) : null; }
-    catch (e) { console.warn('[fusheng]', e && e.message || e); }
-    if (saved && saved.durableSaved === false) return false;  /* 落盘失败不标记收下 */
-    markAccepted(k, it.id);
+    var exists = h.some(function(m){ return m && m.letter && m.letter.id === it.id; });
+    if(!exists){
+      h = h.slice(); h.push(msg);
+      var saved = null;
+      try { saved = (typeof saveHist === "function") ? saveHist(k, h) : null; }
+      catch (e) { console.warn('[fusheng]', e && e.message || e); return false; }
+      if (!saved || saved.durableSaved !== true) return false;
+    }
+    if(!markAccepted(k, it.id)){
+      try{ if(typeof rpToast === 'function') rpToast('来信已放入聊天，但收下标记保存失败，请重试'); }catch(e){}
+      return false;
+    }
     try { if (typeof CHAT !== "undefined" && CHAT && CHAT.runId && CHAT.name && typeof RP_AMBIENT !== "undefined")
       RP_AMBIENT.markAnswered(CHAT.runId + "|" + CHAT.name); }
     catch (e) { console.warn('[fusheng]', e && e.message || e); }
@@ -47798,6 +47838,15 @@ function saveCfg(c){
   }catch(e){ console.warn('[fusheng] heartbeat save failed'); return false; }
 }
 
+function markDelivered(id){
+  if(!id) return false;
+  var c = readCfgForUpdate();
+  if(!c) return false;
+  var entry = c.log.filter(function(e){ return e.id === id; })[0];
+  if(!entry) return false;
+  entry.send = true;
+  return saveCfg(c);
+}
 function appendCheck(entry){
   var c = readCfgForUpdate();
   if(!c) return false;
@@ -48085,12 +48134,14 @@ async function runCheck(opts){
   /* P0-10：这里不再 ack/写日期守卫。runCheck 只返回候选消息与 reminderId；
    * 实际消费方把消息写进聊天历史并确认落盘后，才调 ND_STUDY.ackReminder。
    * 模型失败、角色沉默、历史写失败都不会吃掉当天额度。 */
-  var entry = {ts: Date.now(), need: r.need, message: r.message, items: items.slice(),
-    die: dice ? dice.die : 0, type: type || "", send: delivered,
+  var logId = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
+  var entry = {id:logId, ts: Date.now(), need: r.need, message: r.message, items: items.slice(),
+    die: dice ? dice.die : 0, type: type || "", send: false, candidate:delivered,
     reminderId: studyInfo && studyInfo.reminderId ? studyInfo.reminderId : ""};
   return {
     ok: true,
     stored: appendCheck(entry),
+    logId: logId,
     need: r.need,
     message: r.message,
     send: delivered,
@@ -48117,6 +48168,7 @@ async function runCheck(opts){
 
 return {
   KEY: KEY,
+  markDelivered: markDelivered,
   FREQS: FREQS,
   TYPES: TYPES,
   TYPE_NAMES: TYPE_NAMES,
@@ -48146,11 +48198,15 @@ return {
 var RP_CHECKIN = (function(){
 "use strict";
 var KEY = "nd_checkin_v1";
-function load(){
-  try{ var d = JSON.parse(localStorage.getItem(KEY)); return (d && typeof d === "object") ? d : {}; }
-  catch(e){ return {}; }
+function loadStrict(){
+  var raw = localStorage.getItem(KEY);
+  if(raw === null) return {};
+  var d = JSON.parse(raw);
+  if(!d || typeof d !== "object" || Array.isArray(d) || Object.keys(d).some(function(k){ return !/^\d{4}-\d{2}-\d{2}$/.test(k) || d[k] !== 1; })) throw new Error("签到记录损坏");
+  return d;
 }
-function save(d){ try{ localStorage.setItem(KEY, JSON.stringify(d)); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
+function load(){ try{ return loadStrict(); }catch(e){ return {}; } }
+function save(d){ try{ localStorage.setItem(KEY, JSON.stringify(d)); return true; }catch(e){ console.warn('[fusheng]', e && e.message || e); return false; } }
 function fmt(d){
   var m = d.getMonth() + 1, day = d.getDate();
   return d.getFullYear() + "-" + (m < 10 ? "0" + m : m) + "-" + (day < 10 ? "0" + day : day);
@@ -48166,10 +48222,12 @@ function streak(){
 }
 function total(){ return Object.keys(load()).length; }
 function checkin(){
-  var d = load(), t = todayStr();
-  if(d[t]) return {isNew: false, streak: streak(), total: total()};
-  d[t] = 1; save(d);
-  return {isNew: true, streak: streak(), total: total()};
+  var d, t = todayStr();
+  try{ d = loadStrict(); }catch(e){ return {ok:false, isNew:false, error:"签到记录读取失败，原记录未修改"}; }
+  if(d[t]) return {ok:true, isNew: false, streak: streak(), total: total()};
+  d[t] = 1;
+  if(!save(d)) return {ok:false, isNew:false, error:"签到保存失败，请重试"};
+  return {ok:true, isNew: true, streak: streak(), total: total()};
 }
 /* 月历矩阵：返回 {weeks:[[day|null...]]}，周一起 */
 function monthCells(y, m){

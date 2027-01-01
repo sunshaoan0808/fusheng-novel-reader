@@ -174,7 +174,7 @@ store["nd_notify_cfg"] = JSON.stringify({on:true, hours:6});
 store[HKEY] = JSON.stringify([mk("user","hi",{ts:NOW-8*DAY})]);
 t("24 无原生桥接不真发", vm.runInContext("maybeRecallNotify()", ctx)===false && notifyCalls.length===0);
 // 有桥接 + 超过6h → 发
-ctx.Android = { notifyLocal(title, text){ notifyCalls.push({title, text});}};
+ctx.Android = { notifyLocal(title, text){ notifyCalls.push({title, text}); return true;}};
 t("24 超时触发通知", vm.runInContext("maybeRecallNotify()", ctx)===true);
 t("24 通知标题是角色名", notifyCalls.length===1 && notifyCalls[0].title==="林黛玉");
 t("24 通知正文套模板", notifyCalls[0].text.indexOf("林黛玉")>=0 && notifyCalls[0].text.indexOf("你回来了")>=0);
@@ -204,7 +204,7 @@ const javaSrc = fs.readFileSync("android/src/com/ling/novelreader/MainActivity.j
   ctx.Date = class extends Date { static now(){ return now; } };
   store[HKEY] = JSON.stringify([mk("user", "旧聊天", {ts: NOW - gap * 2})]);
   store[key] = earlier;
-  ctx.Android = {notifyLocal(){ calls.push("bridge"); }};
+  ctx.Android = {notifyLocal(){ calls.push("bridge"); return true; }};
   localStorage.setItem = (k, v) => {
     if(k === key) throw new Error("cooldown write denied");
     return setItem(k, v);
@@ -214,7 +214,7 @@ const javaSrc = fs.readFileSync("android/src/com/ling/novelreader/MainActivity.j
   localStorage.setItem = setItem;
   calls.length = 0;
   let nested;
-  ctx.Android.notifyLocal = () => { calls.push("bridge"); if(calls.length === 1) nested = recall(); };
+  ctx.Android.notifyLocal = () => { calls.push("bridge"); if(calls.length === 1) nested = recall(); return true; };
   t("24 恢复写入时先占窗口，桥同步重入不重复", recall() === true && nested === false && calls.length === 1);
   t("24 恢复后窗口内不会再次发", recall() === false && calls.length === 1);
   now += gap;
@@ -224,7 +224,7 @@ const javaSrc = fs.readFileSync("android/src/com/ling/novelreader/MainActivity.j
   ctx.Android.notifyLocal = () => { throw new Error("bridge failed"); };
   const failed = recall();
   const afterThrow = JSON.parse(store[key]);
-  ctx.Android.notifyLocal = () => { calls.push("bridge"); };
+  ctx.Android.notifyLocal = () => { calls.push("bridge"); return true; };
   t("24 桥异常撤销占位且允许重试", failed === false && afterThrow.lastFired === 0 && recall() === true);
 
   store[key] = earlier;
@@ -242,7 +242,7 @@ const javaSrc = fs.readFileSync("android/src/com/ling/novelreader/MainActivity.j
   [store[key], store[HKEY], store[group], store.nd_lastchat_idx] = previous;
 }
 
-t("24 Java有notifyLocal桥", javaSrc.indexOf("public void notifyLocal")>=0);
+t("24 Java有notifyLocal桥", javaSrc.indexOf("public boolean notifyLocal")>=0);
 t("24 Java建recall通知渠道", javaSrc.indexOf('"recall"')>=0 && javaSrc.indexOf("NotificationChannel")>=0);
 t("24 Java onResume调__onAppResumed", javaSrc.indexOf("__onAppResumed")>=0);
 t("24 manifest有POST_NOTIFICATIONS", fs.readFileSync("android/AndroidManifest.xml","utf8").indexOf("POST_NOTIFICATIONS")>=0);

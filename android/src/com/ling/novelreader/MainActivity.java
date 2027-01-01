@@ -1282,27 +1282,29 @@ public class MainActivity extends Activity {
          *  JS 只在"App 回到前台且距上次聊天超过 N 小时"时调用。
          *  Android 13+ 需要 POST_NOTIFICATIONS 运行时权限：首次调用时申请，本次先跳过。 */
         @JavascriptInterface
-        public void notifyLocal(final String title, final String text) {
-            if(!pageAllowed()) return;
+        public boolean notifyLocal(final String title, final String text) {
+            if(!pageAllowed()) return false;
             try {
                 if (Build.VERSION.SDK_INT >= 33 &&
                     checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
                         != PackageManager.PERMISSION_GRANTED) {
-                    /* v37: 暂存本次通知，用户授权后补发（原先直接丢掉，要等下次触发） */
-                    pendingNotifyTitle = title;
-                    pendingNotifyText = text;
-                    requestPermissions(
-                        new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIFY_PERM);
-                    return;
+                    /* 未投递不占 JS 冷却；授权后由下次前台检查重试。 */
+                    runOnUiThread(() -> requestPermissions(
+                        new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIFY_PERM));
+                    return false;
                 }
                 final String t = (title == null || title.isEmpty()) ? "TA" : title;
                 final String c = text == null ? "" : text;
-                runOnUiThread(() -> {
-                    try {
-                        NotificationManager nm =
-                            (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
-                        if (nm == null) return;
-                        Notification.Builder b;
+                /* NotificationManager 可在桥线程调用；同步返回真实投递结果。 */
+                NotificationManager nm =
+                    (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+                if (nm == null) return false;
+                if (Build.VERSION.SDK_INT >= 24 && !nm.areNotificationsEnabled()) return false;
+                if (Build.VERSION.SDK_INT >= 26) {
+                    android.app.NotificationChannel channel = nm.getNotificationChannel("recall");
+                    if (channel != null && channel.getImportance() == NotificationManager.IMPORTANCE_NONE) return false;
+                }
+                Notification.Builder b;
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                             b = new Notification.Builder(MainActivity.this, "recall");
                         } else {
@@ -1321,12 +1323,10 @@ public class MainActivity extends Activity {
                         if (Build.VERSION.SDK_INT >= 16)
                             b.setStyle(new Notification.BigTextStyle().bigText(c));
                         nm.notify(2001, b.build());
-                    } catch (Exception e) {
-                        android.util.Log.e("novelreader", "notifyLocal ui failed", e);
-                    }
-                });
+                        return true;
             } catch (Exception e) {
                 android.util.Log.e("novelreader", "notifyLocal failed", e);
+                return false;
             }
         }
     }

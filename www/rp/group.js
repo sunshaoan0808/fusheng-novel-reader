@@ -23,9 +23,10 @@ function lsGet(k){
 }
 function lsSet(k, v){
   try{
-    if(typeof localStorage === "undefined") return;
+    if(typeof localStorage === "undefined") return false;
     localStorage.setItem(k, v);
-  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    return true;
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); return false; }
 }
 
 /* ---- talkativeness（发言欲 0-100，默认 50） ---- */
@@ -48,7 +49,7 @@ function talkMapFor(runId, members){
  * 禁言后不自动发言、消息里 @点名也不触发；只有抽屉里点头像指定（forcedSpeaker）能让 TA 说。 ---- */
 function muteKey(runId, name){ return "nd_mute_" + runId + "_" + name; }
 function isMuted(runId, name){ return lsGet(muteKey(runId, name)) === "1"; }
-function setMuted(runId, name, on){ lsSet(muteKey(runId, name), on ? "1" : "0"); }
+function setMuted(runId, name, on){ return lsSet(muteKey(runId, name), on ? "1" : "0"); }
 function mutedMapFor(runId, members){
   var m = {};
   (members || []).forEach(function(n){ if(isMuted(runId, n)) m[n] = true; });
@@ -61,7 +62,7 @@ function getOrder(runId, gkey){
   return lsGet(orderKey(runId, gkey)) || "natural";
 }
 function setOrder(runId, gkey, v){
-  lsSet(orderKey(runId, gkey), (v === "list") ? "list" : "natural");
+  return lsSet(orderKey(runId, gkey), (v === "list") ? "list" : "natural");
 }
 
 /* ---- 点名检测：全名命中，或去姓简称（≥2字且不重名） ---- */
@@ -138,14 +139,16 @@ function pickSpeaker(userText, members, talkMap, lastSpeaker){
 /* ---- 角色关系设定（对标 Talkie "Add a Relationship": "X is Y's …" 句式） ----
  * 存储: nd_grel_<runId>_<gkey> = [{a, b, rel}]，渲染为 "A是B的rel" 注入群聊 prompt */
 function relKey(runId, gkey){ return "nd_grel_" + runId + "_" + gkey; }
-function getRels(runId, gkey){
+function getRels(runId, gkey, strict){
   try{
-    var v = JSON.parse(lsGet(relKey(runId, gkey)) || "[]");
-    return Array.isArray(v) ? v.filter(function(r){ return r && r.a && r.b && r.rel; }) : [];
-  }catch(e){ return []; }
+    var raw = localStorage.getItem(relKey(runId, gkey));
+    var v = raw === null ? [] : JSON.parse(raw);
+    if(!Array.isArray(v) || v.some(function(r){ return !r || !r.a || !r.b || !r.rel; })) throw new Error('群关系数据损坏');
+    return v;
+  }catch(e){ return strict ? null : []; }
 }
 function saveRels(runId, gkey, rels){
-  lsSet(relKey(runId, gkey), JSON.stringify(rels || []));
+  return lsSet(relKey(runId, gkey), JSON.stringify(rels || []));
 }
 /* 解析建群时的关系文本：每行 "A是B的C"，返回 {ok:[{a,b,rel}], bad:行数} */
 function parseRelLines(text, members){
@@ -164,17 +167,16 @@ function parseRelLines(text, members){
 }
 function addRel(runId, gkey, a, b, rel){
   if(!a || !b || !rel) return false;
-  var rels = getRels(runId, gkey);
+  var rels = getRels(runId, gkey, true);
+  if(!rels) return false;
   rels.push({a: a, b: b, rel: rel});
-  saveRels(runId, gkey, rels);
-  return true;
+  return saveRels(runId, gkey, rels);
 }
 function delRel(runId, gkey, idx){
-  var rels = getRels(runId, gkey);
-  if(idx < 0 || idx >= rels.length) return false;
+  var rels = getRels(runId, gkey, true);
+  if(!rels || idx < 0 || idx >= rels.length) return false;
   rels.splice(idx, 1);
-  saveRels(runId, gkey, rels);
-  return true;
+  return saveRels(runId, gkey, rels);
 }
 /* 渲染成 prompt 文本："A是B的rel"，每行一条；空返回 "" */
 function renderRels(runId, gkey){
