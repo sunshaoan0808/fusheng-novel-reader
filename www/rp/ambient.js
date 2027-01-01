@@ -149,7 +149,7 @@ var RP_LETTERS = (function () {
   var MAX_UNREAD = 9;       /* 未读上限：超出上限的旧未读降级为已读（不删信，只收角标） */
 
   function load() { try { var v = JSON.parse(localStorage.getItem(KEY) || "{}"); return (v && typeof v === "object") ? v : {}; } catch (e) { return {}; } }
-  function save(o) { try { localStorage.setItem(KEY, JSON.stringify(o)); } catch (e) { console.warn('[fusheng]', e && e.message || e); } }
+  function save(o) { try { localStorage.setItem(KEY, JSON.stringify(o)); return true; } catch (e) { console.warn('[fusheng]', e && e.message || e); return false; } }
   function bucket(all, chatKey) {
     all.chats = all.chats || {};
     var b = all.chats[chatKey];
@@ -172,16 +172,14 @@ var RP_LETTERS = (function () {
     var b = bucket(all, chatKey);
     var hit = false;
     b.list.forEach(function (x) { if (x.id === id && !x.read) { x.read = true; hit = true; } });
-    if (hit) save(all);
-    return hit;
+    return hit ? save(all) : false;
   }
   function markAccepted(chatKey, id) {
     var all = load();
     var b = bucket(all, chatKey);
     var hit = false;
     b.list.forEach(function (x) { if (x.id === id) { x.read = true; x.accepted = true; hit = true; } });
-    if (hit) save(all);
-    return hit;
+    return hit ? save(all) : false;
   }
   /* 入信箱：items 按时间正序（旧->新）；显示新在前；条数/未读双上限 */
   function add(chatKey, items) {
@@ -402,6 +400,7 @@ var RP_LETTERS = (function () {
     if (!k) return false;
     var it = find(k, id);
     if (!it) return false;
+    if(it.accepted) return true;
     var h = null;
     try { h = (typeof getHist === "function") ? getHist(k) : null; }
     catch (e) { return false; }   /* 读失败宁可不动历史，也不覆盖 */
@@ -410,12 +409,18 @@ var RP_LETTERS = (function () {
       letter: { id: it.id, kind: it.kind, daypart: it.daypart, place: it.place } };
     try { if (typeof nextMsgId === "function") msg.mid = nextMsgId(); } catch (e) { console.warn('[fusheng]', e && e.message || e); }
     if (!h.length) msg.letterOpening = true;
-    h.push(msg);
-    var saved = null;
-    try { saved = (typeof saveHist === "function") ? saveHist(k, h) : null; }
-    catch (e) { console.warn('[fusheng]', e && e.message || e); }
-    if (saved && saved.durableSaved === false) return false;  /* 落盘失败不标记收下 */
-    markAccepted(k, it.id);
+    var exists = h.some(function(m){ return m && m.letter && m.letter.id === it.id; });
+    if(!exists){
+      h = h.slice(); h.push(msg);
+      var saved = null;
+      try { saved = (typeof saveHist === "function") ? saveHist(k, h) : null; }
+      catch (e) { console.warn('[fusheng]', e && e.message || e); return false; }
+      if (!saved || saved.durableSaved !== true) return false;
+    }
+    if(!markAccepted(k, it.id)){
+      try{ if(typeof rpToast === 'function') rpToast('来信已放入聊天，但收下标记保存失败，请重试'); }catch(e){}
+      return false;
+    }
     try { if (typeof CHAT !== "undefined" && CHAT && CHAT.runId && CHAT.name && typeof RP_AMBIENT !== "undefined")
       RP_AMBIENT.markAnswered(CHAT.runId + "|" + CHAT.name); }
     catch (e) { console.warn('[fusheng]', e && e.message || e); }

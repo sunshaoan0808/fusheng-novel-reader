@@ -38,4 +38,7 @@ if(mode==='achievements'){
 if(mode==='traces'){
  const e=env('www/rp/lifesim.js'),a=vm.runInContext('RP_LIFESIM',e.c);e.data.nd_lifesim_v1=JSON.stringify({k:{traces:{B:{text:'旧事'}}}});const before=e.data.nd_lifesim_v1;const p=a.prepareSeek('k','你好',{names:['B'],present:['B']});assert(p.note.includes('旧痕'));assert.strictEqual(e.data.nd_lifesim_v1,before);assert.strictEqual(p.commit(),true);assert(!JSON.parse(e.data.nd_lifesim_v1).k.traces.B);
 }
+if(mode==='letters'){
+ const e=env('www/rp/ambient.js'),a=vm.runInContext('RP_LETTERS',e.c);e.data.nd_letters_v1=JSON.stringify({chats:{k:{list:[{id:'L',text:'hello'}]}}});let hist=[],writes=0;e.c.CHAT={mode:'single',runId:'r',name:'A'};e.c.chatHistKey=()=> 'k';e.c.getHist=()=>hist;e.c.saveHist=(k,h)=>{hist=h;writes++;return {durableSaved:true}};e.reject(true);assert.strictEqual(a.markAccepted('k','L'),false);assert.strictEqual(a.acceptLetter('L'),false);assert.strictEqual(a.acceptLetter('L'),false);assert.strictEqual(hist.length,1);assert.strictEqual(writes,1);
+}
 console.log('PASS fix13a',mode);
