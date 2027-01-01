@@ -1447,6 +1447,41 @@ function fateCheckMessages(reply, line, ch, storyBlock, playerText){
       "只输出 JSON：{\"vars\":{...}（本轮相对当前变量的数字增量，没有就给 {}）, \"progressed\":boolean, \"goalMet\":boolean, \"failureMet\":boolean, \"costPaid\":boolean, \"note\":\"简短证据说明\"" + storyFields + "}。只输出 JSON。"}
   ];
 }
+/* P1-6d：fateCheck 保存/切章后即时刷新聊天头 HUD（不重建聊天页）。
+ * 与 app.js showTraverseChat 同口径：命运线 HUD + 试点 StoryRuntime HUD；
+ * 只读 load 不写状态，缺失 DOM/模块静默。 */
+function refreshStoryHud(line){
+  try{
+    if(!line || typeof line !== "object") return;
+    if(typeof document === "undefined") return;
+    if(!document || !document.querySelector) return;
+    const head = document.querySelector(".chead-main");
+    if(!head) return;
+    let html = "";
+    try{
+      if(typeof RP_FATELINE !== "undefined" && RP_FATELINE
+        && typeof RP_FATELINE.load === "function" && typeof RP_FATELINE.hudHTML === "function"){
+        html += RP_FATELINE.hudHTML(RP_FATELINE.load(line.runId, line.scopeId)) || "";
+      }
+    }catch(e){}
+    try{
+      if(typeof RP_STORYRUNTIME !== "undefined" && RP_STORYRUNTIME
+        && typeof RP_STORYRUNTIME.hudHTML === "function"
+        && typeof __FS_STORY_PILOT_AUTHORING__ !== "undefined" && __FS_STORY_PILOT_AUTHORING__){
+        html += RP_STORYRUNTIME.hudHTML(line.scopeId, __FS_STORY_PILOT_AUTHORING__, line.runId) || "";
+      }
+    }catch(e){}
+    let host = head.querySelector("#story_hud");
+    if(!host){
+      host = document.createElement("span");
+      host.id = "story_hud";
+      const mark = head.querySelector(".aimark");
+      if(mark && mark.parentNode) mark.parentNode.insertBefore(host, mark);
+      else head.appendChild(host);
+    }
+    host.innerHTML = html;
+  }catch(e){}
+}
 async function fateCheckNarrative(reply, __fline, cfg, rcfg, playerText){
   try{
     if(!__fline || typeof RP_FATELINE === "undefined" || !RP_FATELINE.activeChapter) return null;
@@ -1550,6 +1585,7 @@ async function fateCheckNarrative(reply, __fline, cfg, rcfg, playerText){
       else if(check.goalMet && !costOk) costPending = true;
     }
     RP_FATELINE.save(__fline);
+    if(typeof refreshStoryHud === "function") refreshStoryHud(__fline);
     if(typeof window !== "undefined"){
       window.__lastFate = window.__lastFate || {};
       window.__lastFate.check = check;
