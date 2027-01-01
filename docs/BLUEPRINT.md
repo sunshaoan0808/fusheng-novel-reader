@@ -1,7 +1,7 @@
 # 浮生蓝图（产品能力总览与路线图）
 
-- 基线：`af31e40`（`feat/st-regex-compat`，已部署 dev server；`main` 基线仍为 `7a7a0c7`，待合入）
-- 最后更新：2026-12-31
+- 基线：`0132590`（`feat/st-regex-compat`，已部署 dev server；`main` 基线仍为 `7a7a0c7`，待合入）
+- 最后更新：2027-01-01
 - 验收基线：`npm test` 635/635 个测试文件通过
 - 说明：功能状态按代码/测试现状记录；路线图为下一阶段优先级，不是承诺排期
 
@@ -87,6 +87,7 @@
 - ✅ 实测：自由聊天回复无 `<small>`/选项；模拟决策点时网络调用序列出现独立 `optfill`，正文无选项指令；`test_optcards_deferred` 23、`test_optcards_fallback` 36、`test_traverse_optcards` 9、`test_dice_instr` 35；全量 **635/635**
 - ✅ **选项模式 UI**：设置页 `剧情选项模式` 提供 `off / auto / always`（旧 `optCards:false` 无 `optMode` 兼容为 off；默认 auto）；实测 `always` 自由聊天独立 `optfill` 出 4 选项，切回 `auto` 自由聊天无选项；`test_optcards_deferred` 31 pass
 - ✅ **每轮自动修正正文**：设置页 `r_autofix` 开关；主回复落盘前独立 `autofix` critic 调用（只纠错不续写，检查跳回开场/无视玩家行动/事实矛盾/机械重复，失败静默保留原文），成功后照常后置选项；`test_optcards_deferred` 42 pass；实测 `always+autoFix`：调用序列 `(complete) → autofix → optfill → emotion`，critic 抓到“重复上一轮数字问答”并修订，最终 4 选项；本轮把“十分钟”期限改成“天亮前”仍保有计时压力
+- ✅ **原著重演（第三幕闭环）**：设置页 `r_canon` 开关；第三幕 7 拍（拉钩/搬回→路口套头绑架→城西楼逼电话→妈别来/石独自来→废弃楼下药→第一次/别告诉任何人→童叶录像要挟写情书）；主请求压强制节拍并禁用自由选项；`canoncheck` 判定推进、漏拍时 `canonfix` 补拍、plotrun 自动跳幕仍锁在声明幕；实跑 7/7 完成；`test_optcards_deferred` 52 pass，全量 635/635
 
 ### 已完成（2026-12-31 第六轮：BGM CC0 / 原著线 P2 模块 / 五幕来源 / 小手机）
 
