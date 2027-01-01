@@ -1,8 +1,9 @@
-/* 2027-01-01 P1-16 新增 +rp/storycheckpoint.js +rp/storysettle.js +js/app_storypanels.js（加入 startup 源清单）后，静态脚本数门禁同步为 232、STARTUP-SOURCES 150（物理脚本仍 82）。 */
+/* 2027-01-01 P2 新增 +rp/plotending.js +rp/plotendingruntime.js +js/app_plotending.js（加入 startup 源清单）后，静态脚本数门禁同步为 235、STARTUP-SOURCES 153（物理脚本仍 82）。 */
+/* 2027-01-01 P1-16 新增 +rp/storycheckpoint.js +rp/storysettle.js +js/app_storypanels.js（加入 startup 源清单）后，静态脚本数门禁同步为 235、STARTUP-SOURCES 153（物理脚本仍 82）。 */
 /* 2027-01-01 P1-8b RP_STORYJUDGE 接线回归：index/startup 顺序与计数、
  * fatePlanNarrative 在主 LLM 前调用确定性 checkIntent、硬拦截返回确定性 plan
  * 且不调用 LLM、非硬拦截/无 runtime 保持旧路径（纯 Node + 轻量 vm）。 */
-/* 2027-01-01 P1-14 新增 +rp/storymap.js +js/app_storymap.js（加入 startup 源清单）后，静态脚本 227 -> 232、startup 源数 145 -> 150（物理脚本仍 82）。 */
+/* 2027-01-01 P1-14 新增 +rp/storymap.js +js/app_storymap.js（加入 startup 源清单）后，静态脚本 227 -> 235、startup 源数 145 -> 150（物理脚本仍 82）。 */
 "use strict";
 const assert = require("assert");
 const fs = require("fs");
@@ -61,10 +62,10 @@ t("STARTUP-SOURCES 含 rp/storyjudge.js 且位于 rp/storycompiler.js 之后",
 t("www/startup.js 含 RP_STORYJUDGE 可见标记与全局导出",
   startupSrc.includes("STARTUP: rp/storyjudge.js")
   && startupSrc.includes("globalThis.RP_STORYJUDGE = api"));
-t("index 静态脚本数同步为 232（P1-14 新增 rp/storymap.js + js/app_storymap.js 加入 startup 源清单）",
-  scripts.length === 232, "当前 " + scripts.length);
-t("STARTUP-SOURCES 源数同步为 150（145 -> 150）",
-  sources.length === 150, "当前 " + sources.length);
+t("index 静态脚本数同步为 235（P1-14 新增 rp/storymap.js + js/app_storymap.js 加入 startup 源清单）",
+  scripts.length === 235, "当前 " + scripts.length);
+t("STARTUP-SOURCES 源数同步为 153（150 -> 153）",
+  sources.length === 153, "当前 " + sources.length);
 t("物理静态脚本数仍为 82",
   physicalScripts.length === 82, "当前 " + physicalScripts.length);
 const appLines = appSrc.endsWith("\n") ? appSrc.split("\n").length - 1 : appSrc.split("\n").length;

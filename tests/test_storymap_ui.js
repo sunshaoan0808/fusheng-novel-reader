@@ -1,7 +1,8 @@
-/* 2027-01-01 P1-16 新增 +rp/storycheckpoint.js +rp/storysettle.js +js/app_storypanels.js（加入 startup 源清单）后，静态脚本数门禁同步为 232、STARTUP-SOURCES 150（物理脚本仍 82）。 */
+/* 2027-01-01 P2 新增 +rp/plotending.js +rp/plotendingruntime.js +js/app_plotending.js（加入 startup 源清单）后，静态脚本数门禁同步为 235、STARTUP-SOURCES 153（物理脚本仍 82）。 */
+/* 2027-01-01 P1-16 新增 +rp/storycheckpoint.js +rp/storysettle.js +js/app_storypanels.js（加入 startup 源清单）后，静态脚本数门禁同步为 235、STARTUP-SOURCES 153（物理脚本仍 82）。 */
 /* P1-14 · Story Map 章节地图 UI 接线回归（源级守卫 + 轻量 VM/DOM 桩，无网络/无模型）。
  * 直接运行：node tests/test_storymap_ui.js
- * 覆盖：index/startup 顺序与计数 232/150/82、RP_STORYMAP 与 app_storymap 在列、
+ * 覆盖：index/startup 顺序与计数 235/153/82、RP_STORYMAP 与 app_storymap 在列、
  * openStoryMap / RP_STORYMAP.build / revealLockedTitles:false / esc+textContent、
  * 无未转义 HTML、app.js 仍 2998 行、不自动打开、无模型/网络/聊天/state 写入；
  * VM 验证打开/关闭（按钮/Esc/遮罩）、锁定章去剧透、无数据隐藏/点击无操作。 */
@@ -39,10 +40,10 @@ const physical = indexSrc.replace(/<!--[\s\S]*?-->/g, "");
 const physicalScripts = [...physical.matchAll(/<script\b[^>]*\bsrc="([^"]+)"/g)].map(m => m[1]);
 
 /* ---------- 1. index / startup 计数与顺序 ---------- */
-t("index 静态脚本数同步为 232（P1-14 新增 rp/storymap.js 与 js/app_storymap.js 加入 startup 源清单）",
-  scripts.length === 232, "当前 " + scripts.length);
-t("STARTUP-SOURCES 源数同步为 150（145 -> 150，物理脚本仍 82）",
-  sources.length === 150, "当前 " + sources.length);
+t("index 静态脚本数同步为 235（P1-14 新增 rp/storymap.js 与 js/app_storymap.js 加入 startup 源清单）",
+  scripts.length === 235, "当前 " + scripts.length);
+t("STARTUP-SOURCES 源数同步为 153（150 -> 153，物理脚本仍 82）",
+  sources.length === 153, "当前 " + sources.length);
 t("物理脚本数仍为 82（两脚本随 startup 打包，不新增物理请求）",
   physicalScripts.length === 82, "当前 " + physicalScripts.length);
 t("index 按依赖顺序加载 rp/storymap.js 与 js/app_storymap.js（均位于 app.js 之前）",

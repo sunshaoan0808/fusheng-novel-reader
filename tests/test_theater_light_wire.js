@@ -1,5 +1,6 @@
-/* 2027-01-01 P1-16 新增 +rp/storycheckpoint.js +rp/storysettle.js +js/app_storypanels.js（加入 startup 源清单）后，静态脚本数门禁同步为 232、STARTUP-SOURCES 150（物理脚本仍 82）。 */
-/* 2027-01-01 P1-14 新增 +rp/storymap.js +js/app_storymap.js（加入 startup 源清单）后，静态脚本数门禁同步为 232（P1-6c 为 227，P1-5 四模块后为 224，物理脚本仍 82）。 */
+/* 2027-01-01 P2 新增 +rp/plotending.js +rp/plotendingruntime.js +js/app_plotending.js（加入 startup 源清单）后，静态脚本数门禁同步为 235、STARTUP-SOURCES 153（物理脚本仍 82）。 */
+/* 2027-01-01 P1-16 新增 +rp/storycheckpoint.js +rp/storysettle.js +js/app_storypanels.js（加入 startup 源清单）后，静态脚本数门禁同步为 235、STARTUP-SOURCES 153（物理脚本仍 82）。 */
+/* 2027-01-01 P1-14 新增 +rp/storymap.js +js/app_storymap.js（加入 startup 源清单）后，静态脚本数门禁同步为 235（P1-6c 为 227，P1-5 四模块后为 224，物理脚本仍 82）。 */
 /* 2027-01-01 WP2 新增 +rp/fateline.js（P0 命运线目标层）后，静态脚本数门禁按真实值同步为 220。 */
 /* 轻量视觉小说剧场接线回归（静态 / 轻量伪 DOM，不联网、不调用真实模型）。
  * 覆盖：index 顺序与 214 脚本数门禁、app 分段 35 / INDEX.md、CSS .tl-* 与现有 token、无远程依赖；
@@ -33,7 +34,7 @@ t("index 加载 rp/theater_light.js（在 rp/theater.js 前）与 js/app_theater
   && scriptSrcs.indexOf("rp/theater_light.js") < scriptSrcs.indexOf("js/app_theater_light.js")
   && scriptSrcs.indexOf("js/app_theater_light.js") < scriptSrcs.indexOf("app.js"));
 /* 2026-12-31 新增 +rp/smallphone.js +js/app_smallphone.js（小手机语音/转账/心声彩蛋纯模块 + 独立 overlay 原型）后，脚本数门禁按真实值同步为 220。 */
-t("index 静态脚本数为 232（基线 200 + 2 个新脚本 + rp/worldtick.js）", scriptSrcs.length === 232, "当前 " + scriptSrcs.length);
+t("index 静态脚本数为 235（基线 200 + 2 个新脚本 + rp/worldtick.js）", scriptSrcs.length === 235, "当前 " + scriptSrcs.length);
 t("index 不引入远程脚本", !/<script[^>]+src=["']\s*https?:/i.test(index));
 t("app_theater_light.js 是 app 分段 35 且 INDEX.md 记录",
   /^\/\* 浮生 · app 分段 35：/.test(uiSrc)
