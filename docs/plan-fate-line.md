@@ -498,6 +498,7 @@ P0 不做自动推进；P1 再做，先保证关键决策停顿与状态提交�
 - 测试：`test_fateline.js` 15 pass、`test_fateline_wire.js` 53 pass、`test_fateline_shell.js` 14 pass、`test_story.js` 89 pass、`test_storystate.js` 24 pass、`test_storyengine.js` 25 pass、`test_storycompiler.js` 19 pass、`test_story_pilot.js` 13 pass、`test_storyruntime.js` 29 pass、`test_story_p1_shell.js` 12 pass、`test_story_wire.js` 18 pass；`npm test` 646/646。
 - dev 真实冒烟：
   - `fateplan` 把“骑马去美国”判为 `feasible:false / risk:high`，主 prompt 出现 `【导演裁决】`，正文以语义空气墙拦下；
+  - P1-6c（session `tmyco7n4112b`，`?v=p1_6c_smoke`）：`RP_STORYRUNTIME` 被 `fatecheck` 调用，返回 `completedEvents/anchorsCompleted/playerContributions`（本轮均空）；`window.__lastStory.ok=true`、`commit.ok=true`、`state_version=1`、`turn_id=fate:1`；章节 `ch-1` 仍 `complete:false`（`missing:[A1,A2]`），未误切章；该 soul 聊天头部未出现 `story-hud`（仅 `showTraverseChat` 路径拼 HUD，后续需决定 soul 头部是否也接）。
   - `fatecheck` 返回 `goalMet:true, costPaid:false` 时保持 `ch-1`，不再误推进；
   - 连续无进展（`stalled>=3`）触发 `fatesteer`，生成一条 `escalate` 建议，下一轮才注入；
   - 同故事新穿越会话各自独立（旧会话 `address:1` 未污染新会话）。
