@@ -1990,6 +1990,7 @@ function hbDeliver(target, r){
           ND_STUDY.ackReminder(rid, {messageId:msg.hbMessageId, now:Date.now(), taskId:r.taskId, tutor:r.tutor});
       }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     }
+    if(typeof RP_HB !== 'undefined' && RP_HB.markDelivered) RP_HB.markDelivered(r.logId);
     if(typeof chatHistKey === "function" && chatHistKey() === target.key && typeof renderChat === "function")
       renderChat(true);
     return true;
@@ -2010,7 +2011,7 @@ const t = new Date(e.ts).toLocaleString("zh-CN",{month:"numeric",day:"numeric",h
 const die = parseInt(e.die,10)||0;
 const ty = (e.type && RP_HB.TYPE_NAMES) ? (RP_HB.TYPE_NAMES[e.type]||"") : "";
 const state = e.skipped==="dice" ? "骰子说先不打扰"
-  : (e.send || (e.need && e.message && e.send !== false) ? "主动消息 · " + (ty||"问候") : "无需打扰");
+  : (e.send === true ? "主动消息 · " + (ty||"问候") : e.candidate ? "候选消息 · 尚未确认投递" : "无需打扰");
 return `<div class="storow"><span>${t} · ${esc(state)}${parseInt(die,10)?` · 骰子 ${parseInt(die,10)}/10`:""}</span><span>${esc(String(e.message||"").slice(0,24))}</span></div>`;
 }).join("");
 box.innerHTML = (rows ? `<div class="kv" style="margin:8px 0 4px">最近心跳记录</div>` + rows
@@ -2068,6 +2069,7 @@ if(!r.send){
   return;
 }
 const ok = hbDeliver(target, r);
+try{ renderHbLog(); }catch(e){}
 rpToast("骰子 " + (parseInt(r.die,10)||0) + "/10 · " + esc((RP_HB.TYPE_NAMES[r.type]||"问候"))
   + (ok ? "：消息已放回「" + esc(target.name) + "」的聊天里，打开就能看到。" : "：这条没能写回聊天（存储可能已满）。"));
 }finally{ try{ delete __hbLockMap[target.key]; }catch(e){} }

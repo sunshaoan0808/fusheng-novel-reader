@@ -53,4 +53,7 @@ if(mode==='reviewStorage'){
 if(mode==='recent'){
  const src=fs.readFileSync('www/js/app_chat_settings.js','utf8');const e=env('www/rp/checkin.js');e.c.__DATA__={index:[{run_id:'shuihu_full'}]};vm.runInContext(src.slice(src.indexOf('const LASTCHAT_IDX_KEY'),src.indexOf('function usernameOf()')),e.c);const k='nd_chat_shuihu_full_A_B',h=[{ts:123}];e.c.lastChatIndexUpdate(k,h,JSON.stringify(h));assert.strictEqual(JSON.parse(e.data.nd_lastchat_idx).name,'A_B');e.c.RP_STORE={getSync:()=>JSON.stringify(h)};assert.strictEqual(e.c.lastChatInfo().key,k);
 }
+if(mode==='heartbeatLog'){
+ (async()=>{const e=env('www/rp/heartbeat.js'),a=vm.runInContext('RP_HB',e.c);const r=await a.runCheck({charName:'A',complete:async()=>'{"need":true,"message":"hello"}'});assert.strictEqual(a.getCfg().log.at(-1).send,false);assert.strictEqual(a.markDelivered(r.logId),true);assert.strictEqual(a.getCfg().log.at(-1).send,true);})().catch(e=>{console.error(e);process.exitCode=1});
+}
 console.log('PASS fix13a',mode);
