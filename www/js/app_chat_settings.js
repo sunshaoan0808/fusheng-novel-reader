@@ -1865,7 +1865,7 @@ const text = renderNotifyText(cfg.template, last.name, usernameOf());
 cfg.lastFired = now;
 const reserved = JSON.stringify(cfg);
 if(!saveNotifyCfg(cfg)) return false;
-try{ bridge.notifyLocal(String(last.name||"TA"), text); }
+try{ if(bridge.notifyLocal(String(last.name||"TA"), text) !== true) throw Error('notification not delivered'); }
 catch(e){
   /* 只撤销本次占位；若桥调用期间配置有更新（或回读失败），不写旧值。 */
   try{ if(localStorage.getItem(NOTIFY_KEY) === reserved) localStorage.setItem(NOTIFY_KEY, raw); }

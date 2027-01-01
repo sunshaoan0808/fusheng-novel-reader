@@ -56,4 +56,8 @@ if(mode==='recent'){
 if(mode==='heartbeatLog'){
  (async()=>{const e=env('www/rp/heartbeat.js'),a=vm.runInContext('RP_HB',e.c);const r=await a.runCheck({charName:'A',complete:async()=>'{"need":true,"message":"hello"}'});assert.strictEqual(a.getCfg().log.at(-1).send,false);assert.strictEqual(a.markDelivered(r.logId),true);assert.strictEqual(a.getCfg().log.at(-1).send,true);})().catch(e=>{console.error(e);process.exitCode=1});
 }
+if(mode==='notifyReceipt'){
+ const src=fs.readFileSync('www/js/app_chat_settings.js','utf8');const c={window:{},localStorage:{getItem:()=>'{"on":true,"lastFired":0}',setItem(){}},NOTIFY_KEY:'k',parseNotifyCfg:()=>({on:true,hours:1,lastFired:0}),lastChatInfo:()=>({name:'A',ts:1}),renderNotifyText:()=>'',usernameOf:()=>'',saveNotifyCfg:()=>true,Date};c.window=c;c.Android={notifyLocal:()=>false};vm.createContext(c);vm.runInContext(src.slice(src.indexOf('window.maybeRecallNotify ='),src.indexOf('/* 原生 onResume')),c);assert.strictEqual(c.maybeRecallNotify(),false);
+ assert(fs.readFileSync('android/src/com/ling/novelreader/MainActivity.java','utf8').includes('public boolean notifyLocal('));
+}
 console.log('PASS fix13a',mode);

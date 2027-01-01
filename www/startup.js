@@ -47838,6 +47838,15 @@ function saveCfg(c){
   }catch(e){ console.warn('[fusheng] heartbeat save failed'); return false; }
 }
 
+function markDelivered(id){
+  if(!id) return false;
+  var c = readCfgForUpdate();
+  if(!c) return false;
+  var entry = c.log.filter(function(e){ return e.id === id; })[0];
+  if(!entry) return false;
+  entry.send = true;
+  return saveCfg(c);
+}
 function appendCheck(entry){
   var c = readCfgForUpdate();
   if(!c) return false;
@@ -48125,12 +48134,14 @@ async function runCheck(opts){
   /* P0-10：这里不再 ack/写日期守卫。runCheck 只返回候选消息与 reminderId；
    * 实际消费方把消息写进聊天历史并确认落盘后，才调 ND_STUDY.ackReminder。
    * 模型失败、角色沉默、历史写失败都不会吃掉当天额度。 */
-  var entry = {ts: Date.now(), need: r.need, message: r.message, items: items.slice(),
-    die: dice ? dice.die : 0, type: type || "", send: delivered,
+  var logId = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
+  var entry = {id:logId, ts: Date.now(), need: r.need, message: r.message, items: items.slice(),
+    die: dice ? dice.die : 0, type: type || "", send: false, candidate:delivered,
     reminderId: studyInfo && studyInfo.reminderId ? studyInfo.reminderId : ""};
   return {
     ok: true,
     stored: appendCheck(entry),
+    logId: logId,
     need: r.need,
     message: r.message,
     send: delivered,
@@ -48157,6 +48168,7 @@ async function runCheck(opts){
 
 return {
   KEY: KEY,
+  markDelivered: markDelivered,
   FREQS: FREQS,
   TYPES: TYPES,
   TYPE_NAMES: TYPE_NAMES,
