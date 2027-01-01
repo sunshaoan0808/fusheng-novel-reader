@@ -44,7 +44,37 @@ function a1(){
   data.set('nd_asst_memory_v1','["当前"]');
   assert.equal(s.ASSISTANT.memLoad({})[0],'当前');
 }
-const cases = {a1};
+async function a2(){
+  for(const mode of ['read','json','shape','late','legacy']){
+    const {s,data,writes,faults,load} = sandbox();
+    const run = mode === 'legacy' ? 'imported' : 'book';
+    const key = 'nd_lore_'+run;
+    const before = mode === 'json' ? '{bad' : mode === 'shape' ? '{}' : '[{"title":"旧条目","content":"不可丢失"}]';
+    data.set(key,before); data.set('nd_lorekeeper_count_'+run,'3');
+    faults.read = k => k === key && (mode === 'read' || mode === 'legacy');
+    load('rp/scope.js'); load('rp/agent_lorekeeper.js');
+    let result;
+    try{
+      result = await s.AGENT_LOREKEEPER.onReply(run,'甲',[],async()=>{
+        if(mode === 'late') faults.read = k => k === key;
+        return '[{"title":"新条目","content":"新事实"}]';
+      },{});
+    }catch(e){ result = {added:0}; }
+    assert.equal(result.added,0,mode+' must fail closed');
+    assert.equal(data.get(key),before);
+    assert.equal(writes.filter(k => k.startsWith('nd_lore_')).length,0);
+  }
+  // Re-read after the model returns, preserving concurrent additions.
+  const {s,data,load} = sandbox();
+  data.set('nd_lorekeeper_count_book','3'); load('rp/scope.js'); load('rp/agent_lorekeeper.js');
+  const r = await s.AGENT_LOREKEEPER.onReply('book','甲',[],async()=>{
+    data.set('nd_lore_book','[{"title":"并发","content":"保留"}]');
+    return '[{"title":"新条目","content":"新事实"}]';
+  },{});
+  assert.equal(r.added,1);
+  assert.equal(JSON.parse(data.get('nd_lore_book')).length,2);
+}
+const cases = {a1,a2};
 (async()=>{for(const name of process.argv.slice(2).length ? process.argv.slice(2) : Object.keys(cases)){
   await cases[name](); console.log('PASS '+name);
 }})().catch(e=>{console.error(e);process.exitCode=1;});
