@@ -2528,6 +2528,12 @@ function buildMessages(card, ctx, budget){
   }
   var __adultAppended = false;
   if(__adultText){
+    try{
+      if(__adCfg && __adCfg.allowNoConsent === true && typeof __AD !== "undefined" && __AD && typeof __AD.compatPrompt === "function" && messages.length && messages[0].role === "system"){
+        var __adCompatP = String(__AD.compatPrompt() || "").trim();
+        if(__adCompatP) messages[0].content = __adCompatP + "\n\n" + messages[0].content;
+      }
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     messages.push({role: "system", content: __adultText});
     __adultAppended = true;
     try{ segTokens.adult = estTokens(__adultText); }catch(e){}

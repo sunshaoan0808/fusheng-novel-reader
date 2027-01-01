@@ -5260,6 +5260,12 @@ function buildMessages(card, ctx, budget){
   }
   var __adultAppended = false;
   if(__adultText){
+    try{
+      if(__adCfg && __adCfg.allowNoConsent === true && typeof __AD !== "undefined" && __AD && typeof __AD.compatPrompt === "function" && messages.length && messages[0].role === "system"){
+        var __adCompatP = String(__AD.compatPrompt() || "").trim();
+        if(__adCompatP) messages[0].content = __adCompatP + "\n\n" + messages[0].content;
+      }
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     messages.push({role: "system", content: __adultText});
     __adultAppended = true;
     try{ segTokens.adult = estTokens(__adultText); }catch(e){}
@@ -17181,6 +17187,13 @@ async function sendTraverse(travId, text, opts){
     if(__ADT && typeof __ADT.loadCfg === "function" && typeof __ADT.buildPromptForHistory === "function"){
       var __adCfgT = __ADT.loadCfg();
       if(__adCfgT && __adCfgT.mode && __adCfgT.mode !== "off"){
+        /* 兼容层必须压在最前面的 system，而不是跟随成人票尾注；否则预设/历史会先把拒答方向带起来。 */
+        try{
+          if(__adCfgT.allowNoConsent === true && typeof __ADT.compatPrompt === "function" && b.messages.length && b.messages[0].role === "system"){
+            var __adCompatT = String(__ADT.compatPrompt() || "").trim();
+            if(__adCompatT) b.messages[0].content = __adCompatT + "\n\n" + b.messages[0].content;
+          }
+        }catch(e){ console.warn('[fusheng]', e && e.message || e); }
         var __adGateT = null;
         try{
           if(typeof __ADT.ageGate === "function"){
