@@ -56,7 +56,7 @@ function errorResult(code, message, errors, extra){
     for(var i = 0; i < keys.length; i++){
       var k = keys[i];
       if(DANGEROUS[k] || hasOwn(r, k)) continue;
-      try { r[k] = extra[k]; } catch(e){}
+      try { r[k] = extra[k]; } catch(e){ /* ignore */ }
     }
   }
   return r;
@@ -87,7 +87,7 @@ function loadSibling(name, file){
         if(dep) return dep;
       }
     }
-  } catch(e){}
+  } catch(e){ /* ignore */ }
   return null;
 }
 function storyApi(){
@@ -251,7 +251,7 @@ function copyRearrangeOpts(opts){
     var v;
     try { v = getOwn(opts, k); } catch(e){ continue; }
     if(v === undefined) continue;
-    try { out[k] = v; } catch(e){}
+    try { out[k] = v; } catch(e){ /* ignore */ }
   }
   return out;
 }
@@ -288,7 +288,7 @@ function cloneCandidate(c){
     if(DANGEROUS[k]) continue;
     var v;
     try { v = getOwn(c, k); } catch(e){ continue; }
-    try { out[k] = v; } catch(e){}
+    try { out[k] = v; } catch(e){ /* ignore */ }
   }
   return out;
 }
