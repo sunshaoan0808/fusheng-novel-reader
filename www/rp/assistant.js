@@ -1261,7 +1261,14 @@ function asstStoreGet(k, strict){
   try{ lv = localStorage.getItem(k); }catch(e){ if(strict) throw e; console.warn('[fusheng]', e && e.message || e); }
   if(lv != null) return lv;
   var s = null;
-  try{ if(typeof RP_STORE !== "undefined") s = RP_STORE.getSync(k); }catch(e){ if(strict) throw e; console.warn('[fusheng]', e && e.message || e); }
+  try{
+    if(typeof RP_STORE !== "undefined"){
+      if(strict){
+        if(typeof RP_STORE.getSyncStrict !== "function") throw new Error("助手存储不支持严格读取");
+        s = RP_STORE.getSyncStrict(k);
+      }else s = RP_STORE.getSync(k);
+    }
+  }catch(e){ if(strict) throw e; console.warn('[fusheng]', e && e.message || e); }
   return s;
 }
 function asstStoreSet(k, v){
