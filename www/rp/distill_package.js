@@ -15,6 +15,7 @@ function _storeSet(key, json){
     ok = false;
     typeof RP_WARN!=="undefined"&&RP_WARN.saveFail("剧本包保存失败", e);
   }
+  if(!ok) return false;
   try{
     if(typeof RP_STORE !== "undefined"){
       RP_STORE.cacheSet(key, json);
@@ -24,16 +25,11 @@ function _storeSet(key, json){
   return ok;
 }
 function _storeGet(key){
-  var s = null;
-  try{
-    if(typeof RP_STORE !== "undefined"){
-      s = (RP_STORE.getSync || RP_STORE.cacheGet).call(RP_STORE, key);
-    }
-  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  if(s == null){
-    try{ s = localStorage.getItem(key); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  if(typeof RP_STORE !== "undefined"){
+    var s = (RP_STORE.getSyncStrict || RP_STORE.getSync || RP_STORE.cacheGet).call(RP_STORE, key);
+    if(s != null) return s;
   }
-  return s;
+  return localStorage.getItem(key);
 }
 function _storeDel(key){
   try{ localStorage.removeItem(key); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -144,7 +140,7 @@ function listPackages(){
 }
 
 function saveIndex(idx){
-  _storeSet(INDEX_KEY, JSON.stringify(idx));
+  return _storeSet(INDEX_KEY, JSON.stringify(idx));
 }
 
 function createPackage(novelName, opts){
@@ -161,7 +157,7 @@ function createPackage(novelName, opts){
     // 角色卡、关系、剧情存分开的 key
   };
   if(o.builtin) pkg.builtin = true;
-  var idx = listPackages();
+  var idx = listPackages().filter(function(x){ return x.id !== id; });
   idx.push({id: id, novel: novelName, created: pkg.created, charCount: 0});
   saveIndex(idx);
   _storeSet(PREFIX + id + "_meta", JSON.stringify(pkg));
@@ -169,20 +165,26 @@ function createPackage(novelName, opts){
 }
 
 function getPackage(id){
-  try{
-    return JSON.parse(_storeGet(PREFIX + id + "_meta") || "null");
-  }catch(e){ return null; }
+  var raw = _storeGet(PREFIX + id + "_meta");
+  return JSON.parse(raw || "null");
 }
 
 function updatePackage(pkg){
-  _storeSet(PREFIX + pkg.id + "_meta", JSON.stringify(pkg));
+  if(!pkg || !pkg.id || !Array.isArray(pkg.characters)) return false;
   var idx = listPackages();
   var item = idx.find(function(x){ return x.id === pkg.id; });
   if(item){
     item.charCount = pkg.characters.length;
     item.updated = Date.now();
-    saveIndex(idx);
   }
+  var key = PREFIX + pkg.id + "_meta";
+  var old = _storeGet(key);
+  if(!_storeSet(key, JSON.stringify(pkg))) return false;
+  if(item && !saveIndex(idx)){
+    if(old != null) _storeSet(key, old);
+    return false;
+  }
+  return true;
 }
 
 // 角色卡

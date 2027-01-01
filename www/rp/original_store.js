@@ -61,13 +61,22 @@ function splitChapters(text){
 
 /* ---------- 注册表（上传书目元数据） ---------- */
 function registry(){
-  try{ return JSON.parse(localStorage.getItem(REG_KEY) || "[]") || []; }catch(e){ return []; }
+  try{
+    var raw = localStorage.getItem(REG_KEY);
+    var list = raw === null ? [] : JSON.parse(raw);
+    return Array.isArray(list) && list.every(function(e){ return e && typeof e.id === "string"; }) ? list : null;
+  }catch(e){ return null; }
+}
+function requireRegistry(){
+  var list = registry();
+  if(!list) throw new Error("上传书目读取失败，请修复本地存储后重试");
+  return list;
 }
 function saveRegistry(list){
-  try{ localStorage.setItem(REG_KEY, JSON.stringify(list)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  localStorage.setItem(REG_KEY, JSON.stringify(list));
 }
 function regAdd(entry){
-  var list = registry().filter(function(e){ return e.id !== entry.id; });
+  var list = requireRegistry().filter(function(e){ return e.id !== entry.id; });
   list.push(entry); saveRegistry(list);
 }
 
@@ -164,22 +173,29 @@ function getCached(bookId){ return cache[bookId] || null; }
  * 返回 {bookId, title} 或 null（同步判定，供书架/详情页渲染按钮）。 */
 function availFor(runId, novelTitle){
   if(builtinMeta(runId)) return {bookId: runId, title: novelTitle || builtinMeta(runId).title};
-  var list = registry();
+  var list = registry() || [];
   for(var i = 0; i < list.length; i++)
     if(novelTitle && list[i].title === novelTitle) return {bookId: list[i].id, title: list[i].title};
   return null;
 }
 
+/* Publish only after the registry is durable; failed publication removes the body. */
+function publishUpload(id, data, entry){
+  try{ regAdd(entry); }
+  catch(e){ return idbDel(id).then(function(){ throw e; }, function(rollback){
+    throw new Error(e.message + "；原文清理失败：" + rollback.message);
+  }); }
+  cache[id] = data;
+  return entry;
+}
 function putUpload(title, text){
   var chapters = splitChapters(text);
   var id = "up_" + Date.now().toString(36);
   var data = {title: title, chapters: chapters};
-  return idbPut(id, data).then(function(){
-    cache[id] = data;
+  return Promise.resolve().then(function(){ requireRegistry(); return idbPut(id, data); }).then(function(){
     var chars = chapters.reduce(function(a, c){ return a + (c.x || "").length; }, 0);
     var entry = {id: id, title: title, chapters: chapters.length, chars: chars, ts: Date.now()};
-    regAdd(entry);
-    return entry;
+    return publishUpload(id, data, entry);
   });
 }
 /* 蒸馏页上传的文件顺手留底（书架可读）：同名已登记则不重复。 */
@@ -187,24 +203,34 @@ function retainFileText(fileName, text){
   try{
     var title = String(fileName || "").replace(/\.txt$/i, "");
     if(!title || !text) return Promise.resolve(null);
-    var list = registry();
+    var list = requireRegistry();
     for(var i = 0; i < list.length; i++) if(list[i].title === title) return Promise.resolve(list[i]);
     var chapters = splitChapters(text);
     var id = "file_" + Date.now().toString(36);
     var data = {title: title, chapters: chapters};
     return idbPut(id, data).then(function(){
-      cache[id] = data;
       var chars = chapters.reduce(function(a, c){ return a + (c.x || "").length; }, 0);
       var entry = {id: id, title: title, chapters: chapters.length, chars: chars, ts: Date.now(), fromDistill: true};
-      regAdd(entry);
-      return entry;
+      return publishUpload(id, data, entry);
     }).catch(function(){ return null; });
   }catch(e){ return Promise.resolve(null); }
 }
 function removeUpload(id){
-  delete cache[id];
-  saveRegistry(registry().filter(function(e){ return e.id !== id; }));
-  return idbDel(id).catch(function(e){ console.warn('[fusheng]', e && e.message || e); });
+  return Promise.resolve().then(function(){
+    requireRegistry();
+    return idbGet(id);
+  }).then(function(body){
+    return idbDel(id).then(function(){
+      try{ saveRegistry(requireRegistry().filter(function(e){ return e.id !== id; })); }
+      catch(e){
+        if(!body) throw e;
+        return idbPut(id, body).then(function(){ throw e; }, function(rollback){
+          throw new Error(e.message + "；原文恢复失败：" + rollback.message);
+        });
+      }
+      delete cache[id];
+    });
+  });
 }
 
 return { ensure: ensure, getCached: getCached, availFor: availFor, registry: registry,

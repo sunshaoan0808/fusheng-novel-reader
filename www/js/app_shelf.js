@@ -79,8 +79,8 @@ function bookNameOverrides(){
   try{ var m = JSON.parse(localStorage.getItem(BOOKNAME_KEY) || "{}");
     /* P5 打磨：数组也是 typeof object —— 毒数据直通会让 bookNameSave
      * 把挂在数组上的覆盖属性 JSON.stringify 掉，改名谎报成功、重载即丢 */
-    return (m && typeof m === "object" && !Array.isArray(m)) ? m : {}; }
-  catch(e){ return {}; }
+    return (m && typeof m === "object" && !Array.isArray(m)) ? m : null; }
+  catch(e){ return null; }
 }
 function bookNameSave(m){
   try{ localStorage.setItem(BOOKNAME_KEY, JSON.stringify(m)); return true; }
@@ -110,7 +110,7 @@ function bookDisplayName(id, fallback){
   try{
     var key = bookNameKey(id);
     var m = bookNameOverrides();
-    if(m[key] && m[key].name) return String(m[key].name);
+    if(m && m[key] && m[key].name) return String(m[key].name);
     if(key.indexOf("pkg:") === 0){
       var pkg = bookNamePkg(key.slice(4));
       if(pkg && pkg.displayName) return String(pkg.displayName);
@@ -170,11 +170,12 @@ function bookRenameApply(id, name, fallback){
       if(!pkg) return {ok:false, msg:"剧本包不存在"};
       if(trimmed === String(pkg.novel || "")) return bookRenameReset(id, fallback);
       pkg.displayName = trimmed;
-      if(DISTILL_PACKAGE.updatePackage) DISTILL_PACKAGE.updatePackage(pkg);
+      if(!DISTILL_PACKAGE.updatePackage || DISTILL_PACKAGE.updatePackage(pkg) === false) return {ok:false, msg:"改名保存失败"};
     }else{
       var orig = bookNameOriginal(id, fallback);
       if(trimmed === orig) return bookRenameReset(id, fallback);
       var m = bookNameOverrides();
+      if(!m) return {ok:false, msg:"书名记录读取失败，未改写原记录"};
       m[key] = {name: trimmed, orig: orig, at: Date.now()};
       if(!bookNameSave(m)) return {ok:false, msg:"改名保存失败"};
     }
@@ -189,10 +190,14 @@ function bookRenameReset(id, fallback){
       var pid = key.slice(4);
       var pkg = (typeof DISTILL_PACKAGE !== "undefined" && DISTILL_PACKAGE.getPackage) ? DISTILL_PACKAGE.getPackage(pid) : null;
       if(!pkg) return {ok:false, msg:"剧本包不存在"};
-      if(pkg.displayName){ delete pkg.displayName; if(DISTILL_PACKAGE.updatePackage) DISTILL_PACKAGE.updatePackage(pkg); }
+      if(pkg.displayName){
+        delete pkg.displayName;
+        if(!DISTILL_PACKAGE.updatePackage || DISTILL_PACKAGE.updatePackage(pkg) === false) return {ok:false, msg:"恢复原名保存失败"};
+      }
       return {ok:true, name: String(pkg.novel || fallback || "")};
     }
     var m = bookNameOverrides();
+    if(!m) return {ok:false, msg:"书名记录读取失败，未改写原记录"};
     /* P2 打磨：写失败（配额/异常）不能谎报恢复成功——之前删了内存副本就 return ok，
      * 库里覆盖还在，重载后名字回弹，与 bookRenameApply 的检查口径(:176)不一致 */
     if(m[key]){ delete m[key]; if(!bookNameSave(m)) return {ok:false, msg:"恢复失败：本地存储写入出错，请重试"}; }
