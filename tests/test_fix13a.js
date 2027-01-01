@@ -44,4 +44,7 @@ if(mode==='letters'){
 if(mode==='groupHeartbeat'){
  const src=fs.readFileSync('www/js/app_chat_settings.js','utf8');const part=src.slice(src.indexOf('function hbTargetChat()'),src.indexOf('function renderHbLog()'));let history=[{role:'user',content:'hi'}];const key='nd_group_v2:'+encodeURIComponent(JSON.stringify(['book_full',['A','B']]));const c={console,Date,CHAT:{mode:'group',runId:'book_full',members:['A','B']},chatHistKey:()=>key,getHist:()=>history,getHistSafe:()=>history,saveHist(k,h){history=h;return {durableSaved:true}}};c.window=c;vm.createContext(c);vm.runInContext(part,c);const t=c.hbTargetChat();assert.strictEqual(t.name,'A');assert.strictEqual(c.hbDeliver(t,{ok:true,need:true,message:'hello'}),true);assert.strictEqual(history.at(-1).speaker,'A');
 }
+if(mode==='reviewKeys'){
+ const src=fs.readFileSync('www/rp/study_settle.js','utf8');const part=src.slice(src.indexOf('function reviewGroupKey('),src.indexOf('function reviewGroupRegKey('));const c={};vm.createContext(c);vm.runInContext(part,c);const key='nd_group_v2:'+encodeURIComponent(JSON.stringify(['book_full',['A_1','B']]));assert.strictEqual(c.reviewGroupKey('book_full',['B','A_1']),key);assert.deepStrictEqual(Array.from(c.reviewMembersOfKey(key,'book_full')),['A_1','B']);assert.strictEqual(c.reviewMembersOfKey(key,'other').length,0);
+}
 console.log('PASS fix13a',mode);

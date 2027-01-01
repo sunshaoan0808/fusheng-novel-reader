@@ -1167,12 +1167,17 @@ function reviewTokenOf(s){
   return s.completedAt ? ("done:" + s.completedAt) : ("break:" + (s.startedAt || 0));
 }
 function reviewGroupKey(runId, members){
-  return "nd_group_" + String(runId || "") + "_" + (members || []).slice().sort()
-    .map(function(m){ return String(m).replace(/_/g, "__"); }).join("_");
+  return 'nd_group_v2:' + encodeURIComponent(JSON.stringify([String(runId || ''), (members || []).map(String).sort()]));
 }
 /* 群聊键是「成员名排序后 join('_')」，名字里的下划线双写成 __。
  * 反向拆只按"单个下划线"切，成对下划线还原成名字内的下划线。 */
 function reviewMembersOfKey(key, runId){
+  if(String(key || '').indexOf('nd_group_v2:') === 0){
+    try{
+      var id = JSON.parse(decodeURIComponent(String(key).slice('nd_group_v2:'.length)));
+      return Array.isArray(id) && id[0] === String(runId) && Array.isArray(id[1]) ? id[1].map(String) : [];
+    }catch(e){ return []; }
+  }
   var p = "nd_group_" + String(runId || "") + "_";
   var k = String(key || "");
   if(!p || k.indexOf(p) !== 0) return [];
@@ -1252,7 +1257,7 @@ function bagGroupsOf(runId){
     for(var i = 0; i < st.length; i++){
       var k = null;
       try{ k = st.key(i); }catch(e){ k = null; }
-      if(!k || k.indexOf(prefix) !== 0) continue;
+      if(!k || (k.indexOf(prefix) !== 0 && !(k.indexOf('nd_group_v2:') === 0 && reviewMembersOfKey(k, runId).length))) continue;
       push(k, reviewMembersOfKey(k, runId));
     }
   }
