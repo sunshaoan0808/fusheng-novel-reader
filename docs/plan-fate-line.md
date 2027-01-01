@@ -526,6 +526,7 @@ P0 不做自动推进；P1 再做，先保证关键决策停顿与状态提交�
   - 同故事新穿越会话各自独立（旧会话 `address:1` 未污染新会话）。
   - P1-14/16 真机（session `tmycsyjwv2va`，`fateLine=true, canonReplay=false`）：输入“江柏直接骑马去美国…”→ `__lastFate.judge={hardBlock:true, code:"forbidden_action", decisionLevel:"L3", reasons:["当前章行动必须留在旧账与旧码头线内，不能离开本市"]}`，`plan` 为确定性 L3（未等待 LLM fateplan），正文以语义墙挡回；下一轮 `fatecheck` 返回 `A1` 贡献、`goalMet:true, costPaid:true`，StoryState `ch-1→ch-2`（`state_version:3`，`completed:[A1,A2]`），`RP_FATELINE.activeChapterId=ch-2`；ch-2 下一轮 `B1`、`goalMet:true, costPaid:false`，line 留 `ch-2`（代价门槛生效）；再下一轮模型返回坏 JSON（`"anchors[]}'`）→ `checkError:"parse_failed"`，state 不变；已由 P1-17 salvage 修复。
   - P1-17 真机复测（session `tmycui3ps7gz`，`fateLine=true`）：单轮完成 ch-1（`A1/A2`、`goalMet:true, costPaid:true`，`ch-1→ch-2`、`v:2`）；ch-2 首轮模型空回复 `(空回复)` 两次 → `parse_failed`（模型侧空回复，非 salvage 问题）；下一轮 `B1`、`costPaid:true`、`goalMet:false`；再下一轮 `parseFateCheck` 实际 `salvaged:true`（坏 JSON 被保守恢复），`ledger:1`、`tongye_out:1`，state v4、仍 `ch-2`、`completed:[A1,A2,B1]`，`B2`/`goalMet` 尚未完成；salvage 真机生效。
+  - P1-18 真机续跑（session `tmycvstt34tl`）：ch-1 单轮 `A1/A2` 完成进 ch-2；ch-2 `B1`、`costPaid:true`、`truth:2/signer:2/ledger_resolved:1`，state v5、仍 `ch-2`；`B2`“签字人反咬，旧账升级”始终未被模型正文写出，`completed:[A1,A2,B1]`，ch-3 未到达；期间再次出现 `(空回复)`/`parse_failed`（模型侧），第 3 次缩窄重试在真机未见触发记录（页面可能缓存旧脚本，待硬刷新复核）。
   - 已知边界：`fateplan` 增加一次主请求前的小调用；P1 仍需 Story/Chapter/Scene/Anchor 单一 StateEngine、地图/关系/自动推进/幂等；`RP_FATELINE` 仍是目标层，不是章节状态真相。
 
 ## 15. 外部调研摘要（保留）
