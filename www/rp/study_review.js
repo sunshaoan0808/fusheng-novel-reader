@@ -279,11 +279,11 @@ function addManualCard(input, now){
 }
 function cardHasDuplicate(L, s, card){
   if(!L || !s || !card) return false;
-  var front = cardFrontOf(L, card).trim().replace(/\\s+/g, "").toLowerCase();
+  var front = cardFrontOf(L, card).trim().replace(/\s+/g, "").toLowerCase();
   if(!front) return false;
   return (s.reviews || []).some(function(other){
     if(!other || other.id === card.id || other.status !== "pending") return false;
-    var otherFront = cardFrontOf(L, other).trim().replace(/\\s+/g, "").toLowerCase();
+    var otherFront = cardFrontOf(L, other).trim().replace(/\s+/g, "").toLowerCase();
     return !!otherFront && otherFront === front;
   });
 }
