@@ -1,4 +1,5 @@
-/* 2027-01-01 P1-16 新增 +rp/storycheckpoint.js +rp/storysettle.js +js/app_storypanels.js（加入 startup 源清单）后，静态脚本数门禁同步为 232、STARTUP-SOURCES 150（物理脚本仍 82）。 */
+/* 2027-01-01 P2 新增 +rp/plotending.js +rp/plotendingruntime.js +js/app_plotending.js（加入 startup 源清单）后，静态脚本数门禁同步为 235、STARTUP-SOURCES 153（物理脚本仍 82）。 */
+/* 2027-01-01 P1-16 新增 +rp/storycheckpoint.js +rp/storysettle.js +js/app_storypanels.js（加入 startup 源清单）后，静态脚本数门禁同步为 235、STARTUP-SOURCES 153（物理脚本仍 82）。 */
 /* Startup bundle integrity + physical script-count regression. */
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -14,13 +15,13 @@ const sources = [...manifest[1].matchAll(/<script src="([^"]+)"><\/script>/g)].m
 /* 2027-01-01 P1-6c 新增 +data/story_pilot_olddebt.js +rp/storyruntime.js 加入 startup 源清单，manifest 142 -> 144；物理静态脚本数仍 82。 */
 /* 2027-01-01 P1-8b 新增 +rp/storyjudge.js 加入 startup 源清单，manifest 144 -> 145；物理静态脚本数仍 82。 */
 /* 2027-01-01 P1-14 新增 +rp/storymap.js +js/app_storymap.js 加入 startup 源清单，manifest 145 -> 150；物理静态脚本数仍 82。 */
-assert.equal(sources.length, 150);
+assert.equal(sources.length, 153);
 assert.equal(new Set(sources).size, sources.length);
 const physical = html.replace(/<!--[\s\S]*?-->/g, '');
 const scripts = [...physical.matchAll(/<script\b[^>]*\bsrc="([^"]+)"/g)].map(m => m[1]);
 /* 2026-12-31 新增 +rp/smallphone.js +js/app_smallphone.js（小手机语音/转账/心声彩蛋纯模块 + overlay 原型）后，
  * index.html 物理静态脚本数按真实值从 80 同步为 82（startup manifest 源数单列，本次 137 -> 138；P1-5 四模块加入清单后 manifest 138 -> 142；P1-6c 两源加入后 manifest 142 -> 144；P1-8b 加入 rp/storyjudge.js 后 manifest 144 -> 145；P1-14 加入 rp/storymap.js + js/app_storymap.js 后 manifest 145 -> 150，物理静态脚本数仍 82）。 */
-assert.equal(scripts.length, 82, '150 requests replaced with one, not hidden executable tags');
+assert.equal(scripts.length, 82, '153 requests replaced with one, not hidden executable tags');
 assert.equal(scripts.filter(f => f === 'startup.js').length, 1);
 assert.ok(scripts.indexOf('icons.js') < scripts.indexOf('startup.js'));
 assert.ok(scripts.indexOf('startup.js') < scripts.indexOf('js/app_core.js'));

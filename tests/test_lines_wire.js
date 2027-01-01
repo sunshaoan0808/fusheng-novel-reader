@@ -1,5 +1,6 @@
-/* 2027-01-01 P1-16 新增 +rp/storycheckpoint.js +rp/storysettle.js +js/app_storypanels.js（加入 startup 源清单）后，静态脚本数门禁同步为 232、STARTUP-SOURCES 150（物理脚本仍 82）。 */
-/* 2027-01-01 P1-14 新增 +rp/storymap.js +js/app_storymap.js（加入 startup 源清单）后，静态脚本数门禁同步为 232（P1-6c 为 227，P1-5 四模块后为 224，物理脚本仍 82）。 */
+/* 2027-01-01 P2 新增 +rp/plotending.js +rp/plotendingruntime.js +js/app_plotending.js（加入 startup 源清单）后，静态脚本数门禁同步为 235、STARTUP-SOURCES 153（物理脚本仍 82）。 */
+/* 2027-01-01 P1-16 新增 +rp/storycheckpoint.js +rp/storysettle.js +js/app_storypanels.js（加入 startup 源清单）后，静态脚本数门禁同步为 235、STARTUP-SOURCES 153（物理脚本仍 82）。 */
+/* 2027-01-01 P1-14 新增 +rp/storymap.js +js/app_storymap.js（加入 startup 源清单）后，静态脚本数门禁同步为 235（P1-6c 为 227，P1-5 四模块后为 224，物理脚本仍 82）。 */
 /* 2027-01-01 WP2 新增 +rp/fateline.js（P0 命运线目标层）后，静态脚本数门禁按真实值同步为 220。 */
 /* RP_LINES 事件线接线回归：脚本加载顺序/脚本数上限、prompt 注入（无 active/有 active/
  * 蓝图开关/ST 路径/scope 口径/摘要截断）、档案页「事件线 · 线」面板静态接线与转义/无内联事件。
@@ -22,17 +23,17 @@ t("rp/lines.js 紧跟 rp/selfcheck.js",
   scripts.includes("rp/selfcheck.js")
   && scripts.indexOf("rp/lines.js") === scripts.indexOf("rp/selfcheck.js") + 1);
 /* 2026-12-31 新增 +rp/smallphone.js +js/app_smallphone.js（小手机语音/转账/心声彩蛋纯模块 + 独立 overlay 原型）后，脚本数门禁按真实值同步为 220。 */
-t("index 静态脚本数 <= 232（+rp/blobstore.js / +rp/imgstore.js / +rp/space.js / +rp/theater.js / +rp/events.js +rp/darklines.js / +rp/imglook.js / +rp/bgm.js +js/app_bgm.js / +rp/bgm_auto.js / +rp/points.js / +rp/theater_light.js +js/app_theater_light.js / +rp/worldtick.js）", scripts.length <= 232);
+t("index 静态脚本数 <= 235（+rp/blobstore.js / +rp/imgstore.js / +rp/space.js / +rp/theater.js / +rp/events.js +rp/darklines.js / +rp/imglook.js / +rp/bgm.js +js/app_bgm.js / +rp/bgm_auto.js / +rp/points.js / +rp/theater_light.js +js/app_theater_light.js / +rp/worldtick.js）", scripts.length <= 235);
 const p1 = fs.readFileSync("tests/test_p1_media.js", "utf8");
 const pf6 = fs.readFileSync("tests/test_pf6_lazy_groups.js", "utf8");
 const cal = fs.readFileSync("tests/test_calendar_wire.js", "utf8");
 const sc = fs.readFileSync("tests/test_selfcheck_wire.js", "utf8");
-t("test_p1_media 脚本上限同步 232 且注明 +rp/blobstore.js / +rp/imgstore.js / +rp/space.js / +rp/theater.js / +rp/events.js +rp/darklines.js / +rp/imglook.js",
-  p1.includes("<= 232") && p1.includes("+rp/lines.js") && p1.includes("+rp/blobstore.js") && p1.includes("+rp/imgstore.js") && p1.includes("+rp/space.js") && p1.includes("+rp/theater.js") && p1.includes("+rp/events.js") && p1.includes("+rp/darklines.js") && p1.includes("+rp/imglook.js"));
-t("test_pf6_lazy_groups 脚本上限同步 232 且注明 +rp/blobstore.js / +rp/imgstore.js / +rp/space.js / +rp/theater.js / +rp/events.js +rp/darklines.js / +rp/imglook.js",
-  pf6.includes("<= 232") && pf6.includes("+rp/lines.js") && pf6.includes("+rp/blobstore.js") && pf6.includes("+rp/imgstore.js") && pf6.includes("+rp/space.js") && pf6.includes("+rp/theater.js") && pf6.includes("+rp/events.js") && pf6.includes("+rp/darklines.js") && pf6.includes("+rp/imglook.js"));
-t("test_calendar_wire / test_selfcheck_wire 脚本上限同步 232",
-  cal.includes("<= 232") && sc.includes("<= 232"));
+t("test_p1_media 脚本上限同步 235 且注明 +rp/blobstore.js / +rp/imgstore.js / +rp/space.js / +rp/theater.js / +rp/events.js +rp/darklines.js / +rp/imglook.js",
+  p1.includes("<= 235") && p1.includes("+rp/lines.js") && p1.includes("+rp/blobstore.js") && p1.includes("+rp/imgstore.js") && p1.includes("+rp/space.js") && p1.includes("+rp/theater.js") && p1.includes("+rp/events.js") && p1.includes("+rp/darklines.js") && p1.includes("+rp/imglook.js"));
+t("test_pf6_lazy_groups 脚本上限同步 235 且注明 +rp/blobstore.js / +rp/imgstore.js / +rp/space.js / +rp/theater.js / +rp/events.js +rp/darklines.js / +rp/imglook.js",
+  pf6.includes("<= 235") && pf6.includes("+rp/lines.js") && pf6.includes("+rp/blobstore.js") && pf6.includes("+rp/imgstore.js") && pf6.includes("+rp/space.js") && pf6.includes("+rp/theater.js") && pf6.includes("+rp/events.js") && pf6.includes("+rp/darklines.js") && pf6.includes("+rp/imglook.js"));
+t("test_calendar_wire / test_selfcheck_wire 脚本上限同步 235",
+  cal.includes("<= 235") && sc.includes("<= 235"));
 
 function mkCtx(withVars){
   const store = new Map();

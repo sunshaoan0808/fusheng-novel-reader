@@ -1,5 +1,6 @@
-/* 2027-01-01 P1-16 新增 +rp/storycheckpoint.js +rp/storysettle.js +js/app_storypanels.js（加入 startup 源清单）后，静态脚本数门禁同步为 232、STARTUP-SOURCES 150（物理脚本仍 82）。 */
-/* 2027-01-01 P1-14 新增 +rp/storymap.js +js/app_storymap.js（加入 startup 源清单）后，静态脚本数门禁同步为 232（P1-6c 为 227，P1-5 四模块后为 224，物理脚本仍 82）。 */
+/* 2027-01-01 P2 新增 +rp/plotending.js +rp/plotendingruntime.js +js/app_plotending.js（加入 startup 源清单）后，静态脚本数门禁同步为 235、STARTUP-SOURCES 153（物理脚本仍 82）。 */
+/* 2027-01-01 P1-16 新增 +rp/storycheckpoint.js +rp/storysettle.js +js/app_storypanels.js（加入 startup 源清单）后，静态脚本数门禁同步为 235、STARTUP-SOURCES 153（物理脚本仍 82）。 */
+/* 2027-01-01 P1-14 新增 +rp/storymap.js +js/app_storymap.js（加入 startup 源清单）后，静态脚本数门禁同步为 235（P1-6c 为 227，P1-5 四模块后为 224，物理脚本仍 82）。 */
 /* RP_FATELINE P0 WP2 静态壳回归：设置开关 r_fate、配置读写、HUD 挂载、
  * index 加载顺序、backup 前缀与 app.js 行数红线（纯 Node，无依赖、无网络）。 */
 "use strict";
@@ -30,7 +31,7 @@ t("rp/fateline.js 位于 rp/plotrun.js 之后",
 t("rp/fateline.js 位于 rp/fate.js 之前",
   iFate >= 0 && iFateline < iFate,
   "fateline=" + iFateline + " fate=" + iFate);
-t("index 静态脚本数同步为 232（新增 rp/fateline.js）", scripts.length === 232, "当前 " + scripts.length);
+t("index 静态脚本数同步为 235（新增 rp/fateline.js）", scripts.length === 235, "当前 " + scripts.length);
 
 t("app.js 设置页含 r_fate 复选框与 P0 试点文案",
   app.includes('id="r_fate"') && app.includes("命运线目标（P0 试点）"));
