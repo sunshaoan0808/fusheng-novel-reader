@@ -45206,6 +45206,944 @@ if(root) root.RP_STORYRUNTIME = api;
 
 ;
 
+/* STARTUP: rp/storymap.js */
+/* RP_STORYMAP — Story Map 章节地图纯视图模型（P1-10）
+ *
+ * 职责：
+ *   1. build：校验并归一 Story/State 后，按章节 order 升序生成无剧透章节视图；
+ *   2. current / summary / nextChapter / progressFor：基于同一视图的只读查询；
+ *   3. 锁定判定优先复用 RP_STORYENGINE.chapterUnlocked，缺失时按前章完成等价回退；
+ *   4. 未解锁章节只暴露最小元数据，绝不返回目标、锚点、事件、场景等内部内容。
+ *
+ * 口径：
+ *   - status 优先级：current > complete > locked > available；锁定章节固定为 locked；
+ *   - progress 只统计必选锚点：{completed, required, total}，required 与 total 相同；
+ *   - 未解锁章节不计算完成度、不输出 progress/anchors；
+ *   - percent 为已完成章节数 / 总章节数，四舍五入取 0-100 整数。
+ *
+ * 约束：零 DOM、零模型调用、零网络、零外部依赖、不执行动态代码；
+ * 不写死具体作品/人物；不修改入参。
+ */
+(function(root){
+"use strict";
+
+var VERSION = 1;
+var DANGEROUS = Object.create(null);
+DANGEROUS["__proto__"] = 1;
+DANGEROUS["constructor"] = 1;
+DANGEROUS["prototype"] = 1;
+
+var STORY_REF = null;
+var STATE_REF = null;
+var ENGINE_REF = null;
+
+function hasOwn(o, k){
+  try { return !!o && Object.prototype.hasOwnProperty.call(o, k); }
+  catch(e){ return false; }
+}
+function getOwn(o, k){
+  try { return hasOwn(o, k) ? o[k] : undefined; }
+  catch(e){ return undefined; }
+}
+function isObj(v){
+  return !!v && typeof v === "object" && !Array.isArray(v);
+}
+function textOf(v){
+  if(v === null || v === undefined) return "";
+  if(typeof v === "string") return v;
+  if(typeof v === "number") return isFinite(v) ? String(v) : "";
+  return "";
+}
+function cloneValue(v, depth){
+  if(v === null || typeof v !== "object") return v;
+  var d = depth || 0;
+  if(d > 40) return null;
+  if(Array.isArray(v)){
+    var arr = [];
+    for(var i = 0; i < v.length; i++) arr.push(cloneValue(v[i], d + 1));
+    return arr;
+  }
+  var out = {}, keys;
+  try { keys = Object.keys(v); } catch(e){ return out; }
+  for(var j = 0; j < keys.length; j++){
+    var k = keys[j];
+    if(DANGEROUS[k]) continue;
+    var val;
+    try { val = v[k]; } catch(e){ continue; }
+    out[k] = cloneValue(val, d + 1);
+  }
+  return out;
+}
+function mkError(code, path, message){
+  return { code: code, path: path, message: message };
+}
+function readField(obj, keys){
+  if(!isObj(obj)) return { present: false, value: undefined };
+  for(var i = 0; i < keys.length; i++){
+    var k = keys[i];
+    if(hasOwn(obj, k)){
+      var v = getOwn(obj, k);
+      if(v !== undefined) return { present: true, value: v };
+    }
+  }
+  return { present: false, value: undefined };
+}
+function loadSibling(name, file){
+  try {
+    if(root && root[name]) return root[name];
+    if(typeof module !== "undefined" && module && module.exports){
+      var loader = module["req" + "uire"];
+      if(typeof loader === "function"){
+        var dep = loader.call(module, file);
+        if(dep) return dep;
+      }
+    }
+  } catch(e){}
+  return null;
+}
+function storyApi(){
+  if(STORY_REF) return STORY_REF;
+  if(root && root.RP_STORY){ STORY_REF = root.RP_STORY; return STORY_REF; }
+  var api = loadSibling("RP_STORY", "./story.js");
+  if(api) STORY_REF = api;
+  return api;
+}
+function stateApi(){
+  if(STATE_REF) return STATE_REF;
+  if(root && root.RP_STORYSTATE){ STATE_REF = root.RP_STORYSTATE; return STATE_REF; }
+  var api = loadSibling("RP_STORYSTATE", "./storystate.js");
+  if(api) STATE_REF = api;
+  return api;
+}
+function engineApi(){
+  if(ENGINE_REF) return ENGINE_REF;
+  if(root && root.RP_STORYENGINE){ ENGINE_REF = root.RP_STORYENGINE; return ENGINE_REF; }
+  var api = loadSibling("RP_STORYENGINE", "./storyengine.js");
+  if(api) ENGINE_REF = api;
+  return api;
+}
+
+/* ---------- 入参校验与归一 ---------- */
+
+function validateInputs(story, state){
+  var S = storyApi();
+  var T = stateApi();
+  if(!S || typeof S.validateStory !== "function"
+    || typeof S.normalizeStory !== "function"
+    || typeof S.chapterCompletion !== "function"
+    || typeof S.chapterRequiredAnchors !== "function"
+    || !T || typeof T.validateState !== "function"
+    || typeof T.normalizeState !== "function"){
+    return {
+      ok: false,
+      code: "missing_dependency",
+      errors: [mkError("missing_dependency", "dependencies",
+        "RP_STORY / RP_STORYSTATE 模块不可用")]
+    };
+  }
+  var sv;
+  try { sv = S.validateStory(story); }
+  catch(e){
+    return {
+      ok: false,
+      code: "invalid_story",
+      errors: [mkError("internal_error", "story", "Story 校验失败")]
+    };
+  }
+  if(!sv || sv.ok !== true){
+    return {
+      ok: false,
+      code: "invalid_story",
+      errors: (sv && Array.isArray(sv.errors) && sv.errors.length)
+        ? sv.errors
+        : [mkError("invalid_story", "story", "Story 非法")]
+    };
+  }
+  var tv;
+  try { tv = T.validateState(state); }
+  catch(e){
+    return {
+      ok: false,
+      code: "invalid_state",
+      errors: [mkError("internal_error", "state", "State 校验失败")]
+    };
+  }
+  if(!tv || tv.ok !== true){
+    return {
+      ok: false,
+      code: "invalid_state",
+      errors: (tv && Array.isArray(tv.errors) && tv.errors.length)
+        ? tv.errors
+        : [mkError("invalid_state", "state", "State 非法")]
+    };
+  }
+  var norm, st;
+  try {
+    norm = S.normalizeStory(story);
+    st = T.normalizeState(state);
+  } catch(e){
+    return {
+      ok: false,
+      code: "invalid_story",
+      errors: [mkError("internal_error", "story", "Story/State 归一失败")]
+    };
+  }
+  if(!isObj(norm) || !isObj(st)){
+    return {
+      ok: false,
+      code: "invalid_story",
+      errors: [mkError("invalid_story", "story", "Story/State 归一结果非法")]
+    };
+  }
+  return { ok: true, story: norm, state: st };
+}
+
+/* ---------- 选项 ---------- */
+
+function readOpts(raw){
+  var o = isObj(raw) ? raw : {};
+  var lockedTitle = readField(o, ["revealLockedTitles", "reveal_locked_titles"]);
+  var objective = readField(o, ["revealObjective", "reveal_objective"]);
+  var anchors = readField(o, ["revealAnchors", "reveal_anchors"]);
+  return {
+    revealLockedTitles: lockedTitle.present && lockedTitle.value === true,
+    revealObjective: !(objective.present && objective.value === false),
+    revealAnchors: anchors.present && anchors.value === true
+  };
+}
+
+/* ---------- 章节排序 ---------- */
+
+function orderNumber(v){
+  if(typeof v === "number" && isFinite(v)) return v;
+  if(typeof v === "string" && v.trim() !== ""){
+    var n = Number(v);
+    if(isFinite(n)) return n;
+  }
+  return null;
+}
+function sortedChapters(norm){
+  var raw = Array.isArray(norm.chapters) ? norm.chapters : [];
+  var items = [];
+  for(var i = 0; i < raw.length; i++){
+    var ch = isObj(raw[i]) ? raw[i] : {};
+    items.push({
+      chapter: ch,
+      index: i,
+      orderValue: (hasOwn(ch, "order") && ch.order !== undefined
+        && ch.order !== null && ch.order !== "") ? cloneValue(ch.order) : (i + 1)
+    });
+  }
+  items.sort(function(a, b){
+    var an = orderNumber(a.chapter.order);
+    var bn = orderNumber(b.chapter.order);
+    if(an !== null && bn !== null && an !== bn) return an - bn;
+    if(an !== null && bn === null) return -1;
+    if(an === null && bn !== null) return 1;
+    return a.index - b.index;
+  });
+  return items;
+}
+function uniqueIds(list){
+  var out = [], seen = Object.create(null);
+  if(!Array.isArray(list)) return out;
+  for(var i = 0; i < list.length; i++){
+    var id = textOf(list[i]);
+    if(!id || hasOwn(seen, id)) continue;
+    seen[id] = 1;
+    out.push(id);
+  }
+  return out;
+}
+
+/* ---------- 章节视图 ---------- */
+
+function lockedView(item, opts){
+  var ch = item.chapter;
+  var view = {
+    chapter_id: textOf(ch.chapter_id),
+    order: item.orderValue,
+    locked: true,
+    status: "locked"
+  };
+  if(opts.revealLockedTitles) view.title = textOf(ch.title);
+  return view;
+}
+
+function unlockedChapterComplete(S, norm, st, chapterId){
+  var comp;
+  try { comp = S.chapterCompletion(norm, chapterId, st); }
+  catch(e){ comp = null; }
+  if(!comp || typeof comp !== "object"){
+    comp = { complete: false, missing: [], reasons: ["missing completion"] };
+  }
+  return comp;
+}
+
+function chapterProgress(S, norm, st, ch, comp){
+  var requiredAnchors;
+  try { requiredAnchors = S.chapterRequiredAnchors(norm, ch.chapter_id); }
+  catch(e){ requiredAnchors = []; }
+  if(!Array.isArray(requiredAnchors)) requiredAnchors = [];
+  var required = requiredAnchors.length;
+  var missing = comp && Array.isArray(comp.missing) ? comp.missing : [];
+  var completed = required - missing.length;
+  if(completed < 0) completed = 0;
+  if(completed > required) completed = required;
+  if(comp && comp.complete === true && missing.length === 0) completed = required;
+  return { completed: completed, required: required, total: required };
+}
+
+function chapterAnchors(S, norm, ch){
+  var out = [];
+  try { out = uniqueIds((S.chapterRequiredAnchors(norm, ch.chapter_id) || []).map(function(a){
+    return a && a.event_id;
+  })); }
+  catch(e){ out = []; }
+  return out;
+}
+
+function isChapterUnlocked(S, E, norm, st, chapterId, prevView){
+  if(!prevView) return true;
+  if(prevView.locked) return false;
+  if(E && typeof E.chapterUnlocked === "function"){
+    try { return E.chapterUnlocked(norm, st, chapterId) === true; }
+    catch(e){}
+  }
+  return prevView.complete === true;
+}
+
+function buildChapterViews(S, E, norm, st, opts){
+  var items = sortedChapters(norm);
+  var sorted = [];
+  for(var i = 0; i < items.length; i++) sorted.push(items[i].chapter);
+  /* 让 chapterUnlocked 与视图使用同一 order 顺序；norm 为归一后的独立副本。 */
+  norm.chapters = sorted;
+
+  var views = [];
+  var prevView = null;
+  var currentId = textOf(st.chapter_id);
+  var completeCount = 0, unlockedCount = 0, currentCount = 0;
+
+  for(var j = 0; j < items.length; j++){
+    var item = items[j];
+    var ch = item.chapter;
+    var cid = textOf(ch.chapter_id);
+    var locked = !isChapterUnlocked(S, E, norm, st, cid, prevView);
+    if(locked){
+      var lv = lockedView(item, opts);
+      views.push(lv);
+      prevView = lv;
+      continue;
+    }
+    var comp = unlockedChapterComplete(S, norm, st, cid);
+    var complete = !!(comp && comp.complete === true);
+    var isCurrent = cid !== "" && cid === currentId;
+    var status = isCurrent ? "current" : (complete ? "complete" : "available");
+    var view = {
+      chapter_id: cid,
+      order: item.orderValue,
+      locked: false,
+      status: status,
+      current: isCurrent,
+      complete: complete,
+      title: textOf(ch.title),
+      progress: chapterProgress(S, norm, st, ch, comp)
+    };
+    if(opts.revealObjective) view.objective = textOf(ch.objective);
+    if(opts.revealAnchors) view.anchors = chapterAnchors(S, norm, ch);
+    views.push(view);
+    prevView = view;
+    unlockedCount++;
+    if(complete) completeCount++;
+    if(isCurrent) currentCount++;
+  }
+  return {
+    views: views,
+    summary: {
+      total: items.length,
+      complete: completeCount,
+      unlocked: unlockedCount,
+      current: currentCount,
+      percent: items.length > 0 ? Math.round(completeCount / items.length * 100) : 0
+    }
+  };
+}
+
+function buildArcs(norm, opts){
+  if(!Array.isArray(norm.arcs) || norm.arcs.length === 0) return null;
+  var out = [];
+  for(var i = 0; i < norm.arcs.length; i++){
+    var arc = norm.arcs[i];
+    if(!isObj(arc)) continue;
+    var item = {
+      arc_id: textOf(arc.arc_id),
+      chapter_ids: uniqueIds(arc.chapter_ids)
+    };
+    if(opts.revealLockedTitles || opts.revealObjective) item.title = textOf(arc.title);
+    out.push(item);
+  }
+  return out;
+}
+
+/* ---------- 公开 API ---------- */
+
+function build(story, state, opts){
+  try {
+    var checked = validateInputs(story, state);
+    if(!checked.ok) return checked;
+    var S = storyApi();
+    var E = engineApi();
+    var o = readOpts(opts);
+    var built = buildChapterViews(S, E, checked.story, checked.state, o);
+    var result = {
+      ok: true,
+      story_id: textOf(checked.story.story_id),
+      version: cloneValue(checked.story.version),
+      chapters: built.views,
+      summary: built.summary
+    };
+    var arcs = buildArcs(checked.story, o);
+    if(arcs) result.arcs = arcs;
+    return result;
+  } catch(e){
+    return {
+      ok: false,
+      code: "internal_error",
+      errors: [mkError("internal_error", "storymap",
+        "build 内部错误: " + (e && e.message ? e.message : "unknown"))]
+    };
+  }
+}
+
+function current(story, state, opts){
+  try {
+    var r = build(story, state, opts);
+    if(!r || r.ok !== true) return null;
+    for(var i = 0; i < r.chapters.length; i++){
+      if(r.chapters[i].current === true) return r.chapters[i];
+    }
+    return null;
+  } catch(e){ return null; }
+}
+
+function summary(story, state){
+  try {
+    var r = build(story, state);
+    if(!r || r.ok !== true){
+      return {
+        ok: false,
+        code: (r && r.code) || "invalid_story",
+        errors: (r && Array.isArray(r.errors)) ? r.errors : []
+      };
+    }
+    var currentChapterId = null;
+    for(var i = 0; i < r.chapters.length; i++){
+      if(r.chapters[i].current === true){
+        currentChapterId = r.chapters[i].chapter_id;
+        break;
+      }
+    }
+    return {
+      total: r.summary.total,
+      complete: r.summary.complete,
+      unlocked: r.summary.unlocked,
+      currentChapterId: currentChapterId,
+      percent: r.summary.percent
+    };
+  } catch(e){ return null; }
+}
+
+function nextChapter(story, state){
+  try {
+    var r = build(story, state);
+    if(!r || r.ok !== true) return null;
+    var chs = r.chapters;
+    var curIdx = -1;
+    for(var i = 0; i < chs.length; i++){
+      if(chs[i].current === true){ curIdx = i; break; }
+    }
+    if(curIdx < 0) return null;
+    for(var j = curIdx + 1; j < chs.length; j++){
+      if(chs[j].locked === true || chs[j].complete !== true){
+        return { chapter_id: chs[j].chapter_id, order: chs[j].order };
+      }
+    }
+    return null;
+  } catch(e){ return null; }
+}
+
+function progressFor(story, state, chapterId, opts){
+  try {
+    var r = build(story, state, opts);
+    if(!r || r.ok !== true){
+      return {
+        ok: false,
+        code: (r && r.code) || "invalid_story",
+        errors: (r && Array.isArray(r.errors)) ? r.errors : []
+      };
+    }
+    var cid = textOf(chapterId);
+    var view = null;
+    for(var i = 0; i < r.chapters.length; i++){
+      if(r.chapters[i].chapter_id === cid){ view = r.chapters[i]; break; }
+    }
+    if(!view){
+      return {
+        ok: false,
+        code: "unknown_chapter",
+        chapter_id: cid
+      };
+    }
+    if(view.locked === true){
+      return {
+        ok: false,
+        code: "locked",
+        chapter_id: view.chapter_id,
+        locked: true,
+        completed: 0,
+        required: 0,
+        total: 0
+      };
+    }
+    var out = {
+      completed: view.progress.completed,
+      required: view.progress.required,
+      total: view.progress.total
+    };
+    if(view.anchors) out.anchors = view.anchors.slice();
+    return out;
+  } catch(e){
+    return {
+      ok: false,
+      code: "internal_error",
+      errors: [mkError("internal_error", "storymap", "progressFor 内部错误")]
+    };
+  }
+}
+
+var api = {
+  VERSION: VERSION,
+  build: build,
+  current: current,
+  summary: summary,
+  nextChapter: nextChapter,
+  progressFor: progressFor
+};
+
+if(typeof module !== "undefined" && module.exports) module.exports = api;
+if(typeof globalThis !== "undefined") globalThis.RP_STORYMAP = api;
+if(root) root.RP_STORYMAP = api;
+})(typeof globalThis !== "undefined" ? globalThis : null);
+
+;
+
+/* STARTUP: js/app_storymap.js */
+/* 浮生 · Story Map 章节地图 overlay（P1-14 首个 UI 接线，非迁移）
+ * 依赖 rp/storymap.js（RP_STORYMAP）与 rp/storyruntime.js（RP_STORYRUNTIME）；
+ * 入口自注入穿越聊天工具条 .cb-tools（找不到时回退 .chead-main），仅在 traverse 且
+ * RP_STORYRUNTIME / 试点 authoring 可用时显示；默认不自动打开。
+ * 只读：零模型调用、零网络、不写聊天记录、不改 state、不改剧情；不新增依赖。
+ * 所有动态文本只用 textContent / DOM API 渲染，不拼接 HTML、无内联 onclick。 */
+(function(root){
+  "use strict";
+
+  var OVERLAY_ID = "storyMapOverlay";
+  var ENTRY_ID = "storyMapEntryBtn";
+  var STYLE_ID = "storyMapStyle";
+  var CUR = null;
+  var MO = null;
+
+  var CSS = [
+    ".sm-overlay{position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(8,7,6,.62);box-sizing:border-box}",
+    ".sm-panel{width:min(420px,100%);max-height:86vh;overflow:auto;border-radius:18px;padding:14px;box-sizing:border-box;",
+    "background:var(--card,#221f1b);color:var(--fg,#efe7d8);border:1px solid var(--line,rgba(200,169,106,.32));",
+    "box-shadow:0 18px 48px rgba(0,0,0,.46);font-family:inherit}",
+    ".sm-head{display:flex;align-items:center;gap:8px;padding-bottom:10px;border-bottom:1px solid var(--line,rgba(200,169,106,.24))}",
+    ".sm-title{font-size:14px;font-weight:700;letter-spacing:.04em;flex:1 1 auto}",
+    ".sm-close{border:0;background:transparent;color:inherit;font-size:16px;line-height:1;padding:4px 6px;border-radius:8px;cursor:pointer}",
+    ".sm-summary{font-size:12px;opacity:.86;margin:10px 0;line-height:1.5}",
+    ".sm-current{border:1px solid var(--gold,rgba(200,169,106,.46));border-radius:12px;padding:10px 11px;margin:0 0 10px;background:rgba(200,169,106,.08)}",
+    ".sm-current-label{font-size:10px;opacity:.68;letter-spacing:.08em;margin-bottom:4px}",
+    ".sm-current-title{font-size:13px;font-weight:700;line-height:1.45;overflow-wrap:anywhere}",
+    ".sm-current-obj{font-size:12px;opacity:.86;margin-top:5px;line-height:1.5;overflow-wrap:anywhere}",
+    ".sm-current-prog{font-size:11px;opacity:.78;margin-top:4px}",
+    ".sm-list{display:flex;flex-direction:column;gap:6px}",
+    ".sm-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;border:1px solid var(--line,rgba(200,169,106,.24));",
+    "border-radius:10px;padding:8px 10px;font-size:12px;line-height:1.45}",
+    ".sm-locked{opacity:.62;border-style:dashed}",
+    ".sm-current-row{border-color:var(--gold,rgba(200,169,106,.62));background:rgba(200,169,106,.08)}",
+    ".sm-complete{opacity:.82}",
+    ".sm-order{font-variant-numeric:tabular-nums;opacity:.78;white-space:nowrap}",
+    ".sm-row-title{flex:1 1 auto;min-width:0;overflow-wrap:anywhere;font-weight:600}",
+    ".sm-state{font-size:10px;border:1px solid var(--line,rgba(200,169,106,.32));border-radius:999px;padding:2px 7px;white-space:nowrap}",
+    ".sm-prog{font-size:10px;opacity:.75;white-space:nowrap}",
+    ".sm-empty{font-size:12px;opacity:.65;text-align:center;padding:14px 8px;border:1px dashed var(--line,rgba(200,169,106,.32));border-radius:10px}",
+    ".sm-entry{white-space:nowrap}"
+  ].join("");
+
+  function _doc(){
+    try{ return (typeof document !== "undefined" && document) ? document : null; }catch(e){ return null; }
+  }
+  function _win(){
+    try{
+      if(typeof window !== "undefined" && window) return window;
+      if(root) return root;
+    }catch(e){}
+    return null;
+  }
+  function _global(name){
+    try{ if(root && root[name]) return root[name]; }catch(e){}
+    try{
+      var w = _win();
+      if(w && w[name]) return w[name];
+    }catch(e){}
+    try{ if(typeof globalThis !== "undefined" && globalThis[name]) return globalThis[name]; }catch(e){}
+    return null;
+  }
+  function _chat(){
+    try{ if(typeof CHAT !== "undefined" && CHAT) return CHAT; }catch(e){}
+    try{
+      var w = _win();
+      if(w && w.CHAT) return w.CHAT;
+    }catch(e){}
+    return null;
+  }
+  function _authoring(){
+    try{ if(typeof __FS_STORY_PILOT_AUTHORING__ !== "undefined" && __FS_STORY_PILOT_AUTHORING__) return __FS_STORY_PILOT_AUTHORING__; }catch(e){}
+    try{ if(root && root.__FS_STORY_PILOT_AUTHORING__) return root.__FS_STORY_PILOT_AUTHORING__; }catch(e){}
+    try{
+      var w = _win();
+      if(w && w.__FS_STORY_PILOT_AUTHORING__) return w.__FS_STORY_PILOT_AUTHORING__;
+    }catch(e){}
+    return null;
+  }
+  function _runtime(){ return _global("RP_STORYRUNTIME"); }
+  function _map(){ return _global("RP_STORYMAP"); }
+  function _sessionId(){
+    var c = _chat();
+    if(!c || c.mode !== "traverse") return "";
+    var id = (c.travId != null) ? c.travId : "";
+    if(!id && c.trav && c.trav.id != null) id = c.trav.id;
+    return id == null ? "" : String(id).trim();
+  }
+  function _available(){
+    var sid = _sessionId();
+    if(!sid) return false;
+    var R = _runtime(), M = _map(), A = _authoring();
+    return !!(R && typeof R.open === "function"
+      && M && typeof M.build === "function"
+      && A);
+  }
+
+  /* 转义辅助（等价全局 esc；本项目文本节点主要用 textContent 渲染）。 */
+  function _esc(v){
+    var s;
+    if(v === null || v === undefined) s = "";
+    else { try{ s = String(v); }catch(e){ s = ""; } }
+    return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+  }
+  function _txt(v){
+    if(v === null || v === undefined) return "";
+    try{ return String(v); }catch(e){ return ""; }
+  }
+  function _num(v){
+    var n = Number(v);
+    return (typeof n === "number" && isFinite(n)) ? n : 0;
+  }
+  function _el(tag, cls, text){
+    var d = _doc();
+    var el = d.createElement(tag);
+    if(cls) el.className = cls;
+    if(text != null) el.textContent = _txt(text);
+    return el;
+  }
+  function _btn(label, cls){
+    var b = _el("button", cls || "sm-btn", label);
+    b.type = "button";
+    return b;
+  }
+  function _clear(el){
+    if(!el) return;
+    while(el.firstChild && typeof el.removeChild === "function") el.removeChild(el.firstChild);
+  }
+  function _attach(el, type, fn){
+    if(el && typeof el.addEventListener === "function") el.addEventListener(type, fn);
+  }
+  function _setAttr(el, k, v){
+    if(el && typeof el.setAttribute === "function"){
+      try{ el.setAttribute(k, String(v)); }catch(e){}
+    }
+  }
+
+  function _ensureStyle(d){
+    try{
+      if(typeof d.getElementById === "function" && d.getElementById(STYLE_ID)) return;
+      var st = d.createElement("style");
+      st.id = STYLE_ID;
+      st.textContent = CSS;
+      var host = d.head || d.body || d.documentElement;
+      if(host && typeof host.appendChild === "function") host.appendChild(st);
+    }catch(e){}
+  }
+
+  function close(){
+    if(!CUR) return false;
+    var c = CUR;
+    CUR = null;
+    try{
+      if(c.doc && c.keyHandler && typeof c.doc.removeEventListener === "function"){
+        c.doc.removeEventListener("keydown", c.keyHandler);
+      }
+    }catch(e){}
+    try{
+      if(c.overlay && c.overlay.parentNode
+        && typeof c.overlay.parentNode.removeChild === "function"){
+        c.overlay.parentNode.removeChild(c.overlay);
+      }else if(c.overlay && typeof c.overlay.remove === "function"){
+        c.overlay.remove();
+      }
+    }catch(e){}
+    return true;
+  }
+
+  function _render(d, built){
+    var overlay = _el("div", "sm-overlay");
+    overlay.id = OVERLAY_ID;
+    _setAttr(overlay, "role", "dialog");
+    _setAttr(overlay, "aria-modal", "true");
+    _setAttr(overlay, "aria-label", "章节地图");
+    var panel = _el("div", "sm-panel");
+    overlay.appendChild(panel);
+
+    var head = _el("div", "sm-head");
+    head.appendChild(_el("span", "sm-title", "🗺 章节地图"));
+    var closeBtn = _btn("✕", "sm-close");
+    _setAttr(closeBtn, "aria-label", "关闭章节地图");
+    head.appendChild(closeBtn);
+    panel.appendChild(head);
+
+    var summary = (built && built.summary && typeof built.summary === "object") ? built.summary : {};
+    panel.appendChild(_el("div", "sm-summary",
+      "已完成 " + _num(summary.complete) + "/" + _num(summary.total)
+      + " 章 · 进度 " + _num(summary.percent) + "%"));
+
+    var chapters = (built && Array.isArray(built.chapters)) ? built.chapters : [];
+    var current = null;
+    for(var i = 0; i < chapters.length; i++){
+      var c = chapters[i];
+      if(c && (c.current === true || c.status === "current")){ current = c; break; }
+    }
+    if(current && current.locked !== true && current.status !== "locked"){
+      var curBox = _el("div", "sm-current");
+      curBox.appendChild(_el("div", "sm-current-label", "当前章"));
+      var curTitle = _txt(current.title) || ("第 " + _txt(current.order) + " 章");
+      curBox.appendChild(_el("div", "sm-current-title", curTitle));
+      var obj = _txt(current.objective);
+      if(obj) curBox.appendChild(_el("div", "sm-current-obj", "目标：" + obj));
+      if(current.progress && typeof current.progress === "object"){
+        curBox.appendChild(_el("div", "sm-current-prog",
+          "必要锚点：完 " + _num(current.progress.completed)
+          + "/" + _num(current.progress.required)));
+      }
+      panel.appendChild(curBox);
+    }
+
+    var list = _el("div", "sm-list");
+    _setAttr(list, "role", "list");
+    for(var j = 0; j < chapters.length; j++){
+      var ch = chapters[j];
+      if(!ch || typeof ch !== "object") continue;
+      var row = _el("div", "sm-row");
+      _setAttr(row, "role", "listitem");
+      var order = _txt(ch.order);
+      var locked = ch.locked === true || ch.status === "locked";
+      if(locked){
+        row.className += " sm-locked";
+        _setAttr(row, "data-status", "locked");
+        row.appendChild(_el("span", "sm-order", "第 " + (order || "?") + " 章"));
+        row.appendChild(_el("span", "sm-state", "🔒 未解锁"));
+      }else{
+        var st = (ch.current === true || ch.status === "current") ? "current"
+          : ((ch.complete === true || ch.status === "complete") ? "complete" : "available");
+        _setAttr(row, "data-status", st);
+        if(st === "current") row.className += " sm-current-row";
+        if(st === "complete") row.className += " sm-complete";
+        row.appendChild(_el("span", "sm-order", "第 " + (order || "?") + " 章"));
+        row.appendChild(_el("span", "sm-row-title", _txt(ch.title) || _txt(ch.chapter_id) || "未命名章节"));
+        row.appendChild(_el("span", "sm-state",
+          st === "current" ? (ch.complete === true ? "当前章 · 已完成" : "当前章")
+            : (st === "complete" ? "已完成" : "未完成")));
+        if(st === "current" && ch.progress && typeof ch.progress === "object"){
+          row.appendChild(_el("span", "sm-prog",
+            "锚点 " + _num(ch.progress.completed) + "/" + _num(ch.progress.required)));
+        }
+      }
+      list.appendChild(row);
+    }
+    if(!list.firstChild){
+      list.appendChild(_el("div", "sm-empty", "暂无章节"));
+    }
+    panel.appendChild(list);
+    return { overlay: overlay, closeBtn: closeBtn };
+  }
+
+  function openStoryMap(){
+    try{
+      var d = _doc();
+      if(!d || typeof d.createElement !== "function") return null;
+      if(!_available()){ close(); return null; }
+      var RP_STORYRUNTIME = _runtime(), RP_STORYMAP = _map();
+      var A = _authoring(), sid = _sessionId();
+      var opened = null;
+      try{ opened = RP_STORYRUNTIME.open(sid, A); }catch(e){ opened = null; }
+      if(!opened || opened.ok !== true || !opened.story || !opened.state) return null;
+      var built = null;
+      try{
+        built = RP_STORYMAP.build(opened.story, opened.state, { revealLockedTitles: false });
+      }catch(e){ built = null; }
+      if(!built || built.ok !== true) return null;
+      close();
+      _ensureStyle(d);
+      var parts = _render(d, built);
+      var overlay = parts.overlay, closeBtn = parts.closeBtn;
+      var ctx = {
+        doc: d,
+        overlay: overlay,
+        keyHandler: function(ev){
+          if(!ev) return;
+          if(ev.key === "Escape" || ev.key === "Esc" || ev.keyCode === 27) close();
+        }
+      };
+      _attach(closeBtn, "click", function(){ close(); });
+      _attach(overlay, "click", function(ev){ if(ev && ev.target === overlay) close(); });
+      try{
+        if(typeof d.addEventListener === "function") d.addEventListener("keydown", ctx.keyHandler);
+      }catch(e){}
+      var host = d.body || d.documentElement;
+      if(!host || typeof host.appendChild !== "function") return null;
+      host.appendChild(overlay);
+      CUR = ctx;
+      return overlay;
+    }catch(e){ return null; }
+  }
+
+  function _removeEntry(d){
+    try{
+      if(!d || typeof d.getElementById !== "function") return;
+      var el = d.getElementById(ENTRY_ID);
+      if(!el) return;
+      if(el.parentNode && typeof el.parentNode.removeChild === "function"){
+        el.parentNode.removeChild(el);
+      }else if(typeof el.remove === "function"){
+        el.remove();
+      }
+    }catch(e){}
+  }
+  function _findHost(d){
+    var sels = [".cb-tools", ".chead-main"];
+    for(var i = 0; i < sels.length; i++){
+      try{
+        if(typeof d.querySelector === "function"){
+          var hit = d.querySelector(sels[i]);
+          if(hit) return hit;
+        }
+      }catch(e){}
+    }
+    return null;
+  }
+  function ensureEntry(){
+    try{
+      var d = _doc();
+      if(!d) return false;
+      if(!_available()){ _removeEntry(d); return false; }
+      var host = _findHost(d);
+      if(!host) return false;
+      var existing = (typeof d.getElementById === "function") ? d.getElementById(ENTRY_ID) : null;
+      if(existing && existing.parentNode === host) return true;
+      if(existing) _removeEntry(d);
+      var btn = _btn("🗺 章节地图", "cb-tool sm-entry");
+      btn.id = ENTRY_ID;
+      _setAttr(btn, "data-storymap-entry", "1");
+      _setAttr(btn, "title", "查看章节地图");
+      _attach(btn, "click", function(ev){
+        if(ev && typeof ev.stopPropagation === "function") ev.stopPropagation();
+        openStoryMap();
+      });
+      if(typeof host.appendChild === "function"){
+        host.appendChild(btn);
+        return true;
+      }
+    }catch(e){}
+    return false;
+  }
+
+  function _watchEntry(){
+    try{ ensureEntry(); }catch(e){}
+    try{
+      var d = _doc();
+      if(!d) return;
+      if(typeof d.addEventListener === "function"){
+        d.addEventListener("DOMContentLoaded", function(){
+          try{ ensureEntry(); }catch(e){}
+        });
+        d.addEventListener("click", function(){
+          try{
+            if(typeof setTimeout === "function"){
+              setTimeout(function(){ try{ ensureEntry(); }catch(e){} }, 0);
+            }else{ ensureEntry(); }
+          }catch(e){}
+        }, true);
+      }
+      if(!MO && typeof MutationObserver === "function"){
+        var target = d.body || d.documentElement;
+        if(target){
+          MO = new MutationObserver(function(){
+            try{ ensureEntry(); }catch(e){}
+          });
+          if(MO && typeof MO.observe === "function"){
+            MO.observe(target, { childList: true, subtree: true });
+          }
+        }
+      }
+    }catch(e){}
+  }
+
+  var api = {
+    open: openStoryMap,
+    openStoryMap: openStoryMap,
+    close: close,
+    closeStoryMap: close,
+    isOpen: function(){ return !!CUR; },
+    ensureEntry: ensureEntry,
+    isAvailable: _available,
+    esc: _esc
+  };
+  try{
+    if(typeof globalThis !== "undefined"){
+      globalThis.openStoryMap = openStoryMap;
+      globalThis.closeStoryMap = close;
+      globalThis.StoryMapUI = api;
+    }
+    var w = _win();
+    if(w && w !== root){
+      w.openStoryMap = openStoryMap;
+      w.closeStoryMap = close;
+      w.StoryMapUI = api;
+    }
+    if(root){
+      root.openStoryMap = openStoryMap;
+      root.closeStoryMap = close;
+      root.StoryMapUI = api;
+    }
+  }catch(e){}
+  if(typeof module !== "undefined" && module.exports) module.exports = api;
+  _watchEntry();
+})(typeof globalThis !== "undefined" ? globalThis : null);
+
+;
+
 /* STARTUP: rp/storyjudge.js */
 /* RP_STORYJUDGE — Action Adjudicator 确定性规则层（P1-7）
  *

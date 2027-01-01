@@ -1,4 +1,4 @@
-/* 2027-01-01 P1-6c 新增 +data/story_pilot_olddebt.js +rp/storyruntime.js（加入 startup 源清单）后，静态脚本数门禁同步为 227（P1-5 四模块后为 224，物理脚本仍 82）。 */
+/* 2027-01-01 P1-14 新增 +rp/storymap.js +js/app_storymap.js（加入 startup 源清单）后，静态脚本数门禁同步为 229（P1-6c 为 227，P1-5 四模块后为 224，物理脚本仍 82）。 */
 /* 2027-01-01 WP2 新增 +rp/fateline.js（P0 命运线目标层）后，静态脚本数门禁按真实值同步为 220。 */
 /* PF-6 脚本懒加载治性能门禁：studyui/fspk/backup 三组移出首屏。
  * 断言：index.html 不再静态引入三组文件（资源数 199 -> <=189 的静态口径）、
@@ -51,7 +51,7 @@ t("index 仍静态引入 rp/lazy.js", srcs.includes("rp/lazy.js"));
  * 2026-12-19 新增 +rp/theater_light.js +js/app_theater_light.js（轻量视觉小说剧场原型），同步到 203；
  * 2026-12-19 新增 +rp/plotbranch.js（改命分支纯模块：断点/依赖失效/分支 prompt），同步到 203；
  * 2026-12-19 新增 +rp/worldtick.js（世界推进纯模块：知识账/计划重算/事件状态机），同步到 204；新增 +rp/worldrules.js（世界规则引擎原型），同步到 205；新增 +rp/divergence.js（剧情偏离报告纯模块），同步到 214；2026-12-31 新增 +rp/smallphone.js +js/app_smallphone.js（小手机语音/转账/心声彩蛋纯模块 + overlay 原型），同步到 220。 */
-t("静态 script 数 <= 227（资源数门禁 204 的静态口径；+rp/events.js +rp/darklines.js +rp/imglook.js +rp/bgm.js +js/app_bgm.js +rp/bgm_auto.js +rp/theater_face.js +js/app_theater_face.js +rp/openings5.js +rp/pcomments.js +js/app_pcomments.js +rp/points.js +rp/theater_light.js +js/app_theater_light.js +rp/plotbranch.js +rp/worldtick.js +rp/divergence.js +rp/smallphone.js +js/app_smallphone.js）", srcs.length <= 227);
+t("静态 script 数 <= 229（资源数门禁 204 的静态口径；+rp/events.js +rp/darklines.js +rp/imglook.js +rp/bgm.js +js/app_bgm.js +rp/bgm_auto.js +rp/theater_face.js +js/app_theater_face.js +rp/openings5.js +rp/pcomments.js +js/app_pcomments.js +rp/points.js +rp/theater_light.js +js/app_theater_light.js +rp/plotbranch.js +rp/worldtick.js +rp/divergence.js +rp/smallphone.js +js/app_smallphone.js）", srcs.length <= 229);
 for (const f of LAZY_ALL) t("懒加载文件仍在仓内 " + f, fs.existsSync(path.join(WWW, f)));
 
 /* ---- vm 里装 lazy.js：分组清单 + 入口桩 ---- */

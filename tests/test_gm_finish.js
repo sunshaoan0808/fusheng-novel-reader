@@ -1,4 +1,4 @@
-/* 2027-01-01 P1-6c 新增 +data/story_pilot_olddebt.js +rp/storyruntime.js（加入 startup 源清单）后，静态脚本数门禁同步为 227（P1-5 四模块后为 224，物理脚本仍 82）。 */
+/* 2027-01-01 P1-14 新增 +rp/storymap.js +js/app_storymap.js（加入 startup 源清单）后，静态脚本数门禁同步为 229（P1-6c 为 227，P1-5 四模块后为 224，物理脚本仍 82）。 */
 /* 2027-01-01 WP2 新增 +rp/fateline.js（P0 命运线目标层）后，静态脚本数门禁按真实值同步为 220。 */
 /* GM 调度台 / 暗线池 UI 收尾回归（纯 Node + VM，不联网、不调用 LLM）。
  * 覆盖：池启停/权重、事件增删、暗线编辑接线；模块抽签跳过停用池；XSS/脚本数/无聊天历史写入。 */
@@ -168,7 +168,7 @@ t("样式补充池事件列表与暗线编辑表单样式",
 
 /* ---------- 5. 脚本数不变、事件/暗线模块仍在 index ---------- */
 /* 2026-12-31 新增 +rp/smallphone.js +js/app_smallphone.js（小手机语音/转账/心声彩蛋纯模块 + 独立 overlay 原型）后，脚本数门禁按真实值同步为 220。 */
-t("index 静态脚本数保持 214（+rp/imglook.js +rp/bgm.js +js/app_bgm.js +rp/bgm_auto.js +rp/points.js +rp/theater_light.js +js/app_theater_light.js +rp/worldtick.js）", scripts.length === 227, "当前 " + scripts.length);
+t("index 静态脚本数保持 214（+rp/imglook.js +rp/bgm.js +js/app_bgm.js +rp/bgm_auto.js +rp/points.js +rp/theater_light.js +js/app_theater_light.js +rp/worldtick.js）", scripts.length === 229, "当前 " + scripts.length);
 t("index 仍加载 rp/events.js 与 rp/darklines.js，且无测试脚本混入",
   scripts.includes("rp/events.js")
   && scripts.includes("rp/darklines.js")

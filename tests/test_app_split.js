@@ -12,7 +12,8 @@ const { topLevelDecls } = require("./lib_jsscan.js");
 let pass = 0, fail = 0;
 const t = (n, c) => { c ? pass++ : (fail++, console.log("FAIL:", n)); };
 
-const html = fs.readFileSync(path.join(WWW, "index.html"), "utf8");
+/* P1-14: 去掉 HTML 注释里的 STARTUP-SOURCES 清单（随 startup 打包的 js/app_storymap.js 不是 app 分段）。 */
+const html = fs.readFileSync(path.join(WWW, "index.html"), "utf8").replace(/<!--[\s\S]*?-->/g, "");
 const srcs = []; html.replace(/<script\s+src="([^"]+)"\s*><\/script>/g, (m, s) => { srcs.push(s); return m; });
 const ai = srcs.indexOf("app.js");
 const parts = srcs.filter(s => /^js\/app_[a-z_]+\.js$/.test(s));
