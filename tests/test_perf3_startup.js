@@ -9,13 +9,14 @@ const manifest = /<!-- STARTUP-SOURCES\n([\s\S]*?)\nEND-STARTUP-SOURCES -->/.exe
 assert.ok(manifest, 'ordered source manifest exists');
 const sources = [...manifest[1].matchAll(/<script src="([^"]+)"><\/script>/g)].map(m => m[1]);
 /* 2027-01-01 WP2 新增 +rp/fateline.js（P0 命运线目标层）并加入 startup 源清单，manifest 137 -> 138；物理静态脚本数仍 82。 */
-assert.equal(sources.length, 138);
+/* 2027-01-01 P1-5 新增 +rp/story.js +rp/storystate.js +rp/storyengine.js +rp/storycompiler.js（P1 纯模块）加入 startup 源清单，manifest 138 -> 142；物理静态脚本数仍 82。 */
+assert.equal(sources.length, 142);
 assert.equal(new Set(sources).size, sources.length);
 const physical = html.replace(/<!--[\s\S]*?-->/g, '');
 const scripts = [...physical.matchAll(/<script\b[^>]*\bsrc="([^"]+)"/g)].map(m => m[1]);
 /* 2026-12-31 新增 +rp/smallphone.js +js/app_smallphone.js（小手机语音/转账/心声彩蛋纯模块 + overlay 原型）后，
- * index.html 物理静态脚本数按真实值从 80 同步为 82（startup manifest 源数单列，本次 137 -> 138）。 */
-assert.equal(scripts.length, 82, '138 requests replaced with one, not hidden executable tags');
+ * index.html 物理静态脚本数按真实值从 80 同步为 82（startup manifest 源数单列，本次 137 -> 138；P1-5 四模块加入清单后 manifest 138 -> 142，物理静态脚本数仍 82）。 */
+assert.equal(scripts.length, 82, '142 requests replaced with one, not hidden executable tags');
 assert.equal(scripts.filter(f => f === 'startup.js').length, 1);
 assert.ok(scripts.indexOf('icons.js') < scripts.indexOf('startup.js'));
 assert.ok(scripts.indexOf('startup.js') < scripts.indexOf('js/app_core.js'));

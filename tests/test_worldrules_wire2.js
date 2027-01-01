@@ -1,3 +1,4 @@
+/* 2027-01-01 P1-5 新增 +rp/story.js +rp/storystate.js +rp/storyengine.js +rp/storycompiler.js（P1 纯模块）后，静态脚本数门禁按真实值同步为 224。 */
 /* 2027-01-01 WP2 新增 +rp/fateline.js（P0 命运线目标层）后，静态脚本数门禁按真实值同步为 220。 */
 /* 原著线 P1-j · 运行时规则行动校验接线回归（纯 Node，无依赖、无网络）。
  * 覆盖：知识/规避关键词只到 at_risk（不 invalidated/不激活分支/无 500）；
@@ -138,8 +139,8 @@ const FAST_REPLY = "李逵把两把板斧往地上一顿，皱眉道：「这沂
     && chatSrc.indexOf("proposePlotAction") >= 0
     && chatSrc.indexOf("applyPlotAction") >= 0);
 /* 2026-12-31 新增 +rp/smallphone.js +js/app_smallphone.js（小手机语音/转账/心声彩蛋纯模块 + 独立 overlay 原型）后，脚本数门禁按真实值同步为 220。 */
-  t("index 脚本数仍 220，未改 index.html",
-    (fs.readFileSync(path.join(WWW, "index.html"), "utf8").match(/<script\s+src="/g) || []).length === 220);
+  t("index 脚本数仍 224，未改 index.html",
+    (fs.readFileSync(path.join(WWW, "index.html"), "utf8").match(/<script\s+src="/g) || []).length === 224);
 }
 
 /* ---------- 1. 知识/关键词只到 at_risk；fast 质疑回复不 invalidated ---------- */
