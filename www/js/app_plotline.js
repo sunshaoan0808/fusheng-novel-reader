@@ -1215,6 +1215,33 @@ function storyRuntimeContext(line, rcfg){
     return { sessionId: sessionId, authoring: authoring, story: compiled.story, open: opened };
   }catch(e){ return null; }
 }
+/* P2 结局后续约束（RP_PLOTENDINGHOOK）：与 fatecheck 同一 story/state 来源；
+ * 仅当当前 story 的 plotending 已结算且 promptBlock 非空时返回提示块。
+ * 未结算 / 缺模块 / 异常返回空串，保持原有提示零变化；不写存储、不改状态。 */
+function endingHookPrompt(line, rcfg){
+  try{
+    var __srtx = storyRuntimeContext(line, rcfg);
+    if(!__srtx) return "";
+    var __story = __srtx.story;
+    var __state = (__srtx.open && __srtx.open.state) ? __srtx.open.state : null;
+    if(!__story || !__state) return "";
+    if(typeof RP_PLOTENDINGHOOK === "undefined" || !RP_PLOTENDINGHOOK) return "";
+    var __opts = { runId: __srtx.sessionId };
+    var __sum = RP_PLOTENDINGHOOK.summary(__story, __state, __opts);
+    var __settled = !!(__sum && __sum.settled === true);
+    var __raw = "";
+    try{
+      __raw = RP_PLOTENDINGHOOK.promptBlock(__story, __state, __opts);
+    }catch(e){ __raw = ""; }
+    var __block = (typeof __raw === "string") ? __raw.trim() : "";
+    if(!__settled) __block = "";
+    if(typeof window !== "undefined"){
+      window.__lastFate = window.__lastFate || {};
+      window.__lastFate.endingHook = { settled: __settled, len: __block.length };
+    }
+    return __block;
+  }catch(e){ return ""; }
+}
 function parseFateCheck(raw){
   try{
     const fateIdOf = (v)=>{
@@ -2119,6 +2146,16 @@ try{
   }
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 if(__fatePlanNote) sendOpts.extraPrompt = [sendOpts.extraPrompt, __fatePlanNote].filter(Boolean).join("\n");
+/* P2 结局后续约束：仅已结算结局且 promptBlock 非空时并入主叙事 system 增补；
+ * 未结算/缺模块/异常返回空，完全保持旧提示；每轮最多一份。 */
+let __endingHookNote = "";
+try{
+  if(__fline && rcfg.fateLine && !rcfg.canonReplay && isTrav
+    && typeof endingHookPrompt === "function"){
+    __endingHookNote = endingHookPrompt(__fline, rcfg) || "";
+  }
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
+if(__endingHookNote) sendOpts.extraPrompt = [sendOpts.extraPrompt, __endingHookNote].filter(Boolean).join("\n");
 /* 选项后置：只因「当前是原著线决策点」或显式「入戏模式」在回复后补选项。
  * 自由聊天即使 rcfg.optCards=true，也不把选项塞进主叙事调用。 */
 let __wantOpts = false;
@@ -2228,7 +2265,7 @@ const r = isGroupHost
   userMtype: CHAT.narrMode ? "narr" : "player",
   ppa: sendOpts.ppa, onAligning: sendOpts.onAligning,
   autoContinue: !!__travAutoNext,
-  extraPrompt: [travExtraPrompt(CHAT.travId, text, __travAutoNext), diceInstrFor(text), __slopNote, __vNote, __bNote, __seekNote, __bqQuest, __ngBlock].filter(Boolean).join("\n") + (__canonNote ? ("\n" + __canonNote) : "") + (__fateNote ? ("\n" + __fateNote) : "") + (__fatePlanNote ? ("\n" + __fatePlanNote) : "") + "\n" + NO_OPT_GUARD})
+  extraPrompt: [travExtraPrompt(CHAT.travId, text, __travAutoNext), diceInstrFor(text), __slopNote, __vNote, __bNote, __seekNote, __bqQuest, __ngBlock].filter(Boolean).join("\n") + (__canonNote ? ("\n" + __canonNote) : "") + (__fateNote ? ("\n" + __fateNote) : "") + (__fatePlanNote ? ("\n" + __fatePlanNote) : "") + (__endingHookNote ? ("\n" + __endingHookNote) : "") + "\n" + NO_OPT_GUARD})
 : await RP.send(CHAT.runId, CHAT.name, text, sendOpts);
 /* 主叙事请求不产出选项；模型若仍模仿历史写出选项块，落盘前剥掉，避免污染正文与后续上下文。
  * 决策点需要选项时由下方 supplementOptCards / repairRoleplayOptCards 独立调用补。 */
