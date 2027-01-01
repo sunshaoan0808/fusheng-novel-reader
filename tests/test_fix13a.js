@@ -29,4 +29,7 @@ if(mode==='cancel'){
  for(const r of [{aborted:true},{failed:true},{stale:true}]){const fn=new Function('isGroupHost','r',boundary+';return true;');assert.strictEqual(fn(false,r),false);}
  assert(/return \{history: h, aborted: aborted, failed: failed/.test(fs.readFileSync('www/rp/chat.js','utf8')));
 }
+if(mode==='group'){
+ const e=env('www/rp/group.js'),a=vm.runInContext('RP_GROUP',e.c);e.reject(true);assert.strictEqual(a.setMuted('r','A',true),false);assert.strictEqual(a.setOrder('r','g','list'),false);assert.strictEqual(a.addRel('r','g','A','B','friend'),false);e.reject(false);e.data.nd_grel_r_g='{broken';assert.strictEqual(a.addRel('r','g','C','D','friend'),false);assert.strictEqual(e.data.nd_grel_r_g,'{broken');delete e.data.nd_grel_r_g;assert.strictEqual(a.addRel('r','g','C','D','friend'),true);
+}
 console.log('PASS fix13a',mode);
