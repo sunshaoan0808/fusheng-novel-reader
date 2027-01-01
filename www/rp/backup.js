@@ -30,7 +30,7 @@ var DOMAINS = [
   { id: "lore", label: "世界书", prefixes: ["nd_lore_"] },
   { id: "personas", label: "人设/预设/正则", prefixes: ["nd_persona_", "nd_stpreset_", "nd_regex_", "nd_promptpreset"] },
   { id: "config", label: "接口配置与用途配置", prefixes: ["nd_api_cfg_v1", "nd_llm_providers_v1", "nd_api_profiles", "nd_llm_roles_v1", "nd_distill_llm", "nd_limits_v1", "nd_llm_v2_mode", "nd_llm_v2"], keys: true },
-  { id: "prefs", label: "主题/字体/语言/通知等偏好", prefixes: ["nd_theme_", "nd_fontset_v1", "nd_font_scale", "nd_motion_", "nd_lang", "nd_rp_cfg_v1", "nd_notify", "nd_seg_default_v1", "nd_tshadow", "nd_chatstyle", "nd_private", "nd_onboarded", "nd_limits", "rp_wiring_enabled", "nd_fateline_", "nd_storystate_"] },
+  { id: "prefs", label: "主题/字体/语言/通知等偏好", prefixes: ["nd_theme_", "nd_fontset_v1", "nd_font_scale", "nd_motion_", "nd_lang", "nd_rp_cfg_v1", "nd_notify", "nd_seg_default_v1", "nd_tshadow", "nd_chatstyle", "nd_private", "nd_onboarded", "nd_limits", "rp_wiring_enabled", "nd_fateline_", "nd_storystate_", "nd_storycp_"] },
   { id: "study", label: "学习/同修进度", prefixes: ["nd_study_"] },
   { id: "assets", label: "事件簿/图鉴/成就/统计", prefixes: ["nd_albums_v1", "nd_cg_art_v1", "nd_achv", "nd_playstats_v1", "nd_checkin_v1", "nd_slopstat", "nd_bagquest", "rp_wire_", "rp_adjudicate"] },
   { id: "wallpapers", label: "聊天壁纸", prefixes: ["nd_wallpaper_"] },

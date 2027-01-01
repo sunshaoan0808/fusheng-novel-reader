@@ -46144,6 +46144,2364 @@ if(root) root.RP_STORYMAP = api;
 
 ;
 
+/* STARTUP: rp/storycheckpoint.js */
+/* RP_STORYCHECKPOINT — Story WorldState 检查点快照与回滚纯模块（P1-9）
+ *
+ * 职责：
+ *   1. create：校验 Story / WorldState 后生成独立检查点快照；
+ *   2. validate：校验检查点结构、版本、Story/版本、章节/场景引用与快照一致性；
+ *   3. restore：还原独立 WorldState 副本，并支持 sessionId 约束；
+ *   4. add / latest：检查点列表去重、上限与选择辅助；
+ *   5. serialize / parse：检查点 JSON 往返（失败返回 null，不抛异常）。
+ *
+ * 约束：零 DOM、零模型调用、零网络、零外部依赖、不执行动态代码；不写死具体作品/人物。
+ *
+ * 约定：
+ *   - id：opts.id 非空字符串优先，否则确定性 cp:<chapter_id>:<scene_id>:<state_version>；
+ *   - created_at：opts.created_at（非负有限数字）或 0，不隐式读取当前时间；
+ *   - add：返回新数组；按 id 与 state_version 去重（同 id 保留 state_version 较大者，
+ *     同版本冲突以后出现者为准）；按 state_version 降序，最多保留 max 条（默认 20）；
+ *   - latest：默认取 state_version 最大者，并列时取 created_at 较大、再取靠后条目；
+ *     若 opts.id 给出则仅在该 id 中按同规则选择；均不修改入参；
+ *   - restore：opts.sessionId 给出时必须与恢复后的 state.session_id 相等，
+ *     否则返回 { ok:false, code:"session_mismatch" }。
+ */
+(function(root){
+"use strict";
+
+var VERSION = 1;
+var CHECKPOINT_VERSION = 1;
+var DEFAULT_MAX = 20;
+var MAX_DEPTH = 40;
+
+var DANGEROUS = Object.create(null);
+DANGEROUS["__proto__"] = 1;
+DANGEROUS["constructor"] = 1;
+DANGEROUS["prototype"] = 1;
+
+/* ---------- 通用工具 ---------- */
+function hasOwn(o, k){
+  try { return !!o && Object.prototype.hasOwnProperty.call(o, k); }
+  catch(e){ return false; }
+}
+function getOwn(o, k){
+  try { return hasOwn(o, k) ? o[k] : undefined; }
+  catch(e){ return undefined; }
+}
+function isObj(v){
+  return !!v && typeof v === "object" && !Array.isArray(v);
+}
+function textOf(v){
+  if(v === null || v === undefined) return "";
+  if(typeof v === "string") return v;
+  if(typeof v === "number") return isFinite(v) ? String(v) : "";
+  if(typeof v === "boolean") return v ? "true" : "false";
+  return "";
+}
+function isNonNegInt(v){
+  return typeof v === "number" && isFinite(v) && Math.floor(v) === v && v >= 0;
+}
+function isNonNegNum(v){
+  return typeof v === "number" && isFinite(v) && v >= 0;
+}
+function nonNegNumOr(v, def){
+  return isNonNegNum(v) ? v : def;
+}
+function safeSet(o, k, v){
+  if(typeof k !== "string" || !k || DANGEROUS[k]) return false;
+  try { o[k] = v; return true; }
+  catch(e){ return false; }
+}
+function readField(obj, keys){
+  if(!isObj(obj)) return { present: false, value: undefined };
+  for(var i = 0; i < keys.length; i++){
+    var k = keys[i];
+    if(hasOwn(obj, k)){
+      var v = getOwn(obj, k);
+      if(v !== undefined) return { present: true, value: v };
+    }
+  }
+  return { present: false, value: undefined };
+}
+function mkError(code, path, message){
+  return { code: code, path: path, message: message };
+}
+function cloneData(v, depth, stack){
+  if(v === null) return null;
+  var t = typeof v;
+  if(t === "string" || t === "boolean") return v;
+  if(t === "number") return isFinite(v) ? v : undefined;
+  if(t === "undefined" || t === "function" || t === "symbol" || t === "bigint") return undefined;
+  var d = depth || 0;
+  if(d > MAX_DEPTH) return undefined;
+  var st = stack || [];
+  if(st.indexOf(v) >= 0) return undefined;
+  st.push(v);
+  var out;
+  if(Array.isArray(v)){
+    out = [];
+    var len = 0;
+    try { len = v.length; } catch(e){ len = 0; }
+    for(var i = 0; i < len; i++){
+      if(!hasOwn(v, i)) continue;
+      var av;
+      try { av = v[i]; } catch(e){ continue; }
+      var cv = cloneData(av, d + 1, st);
+      if(cv !== undefined) out.push(cv);
+    }
+  } else if(isObj(v)){
+    out = {};
+    var keys;
+    try { keys = Object.keys(v); } catch(e){ keys = []; }
+    for(var j = 0; j < keys.length; j++){
+      var k = keys[j];
+      if(DANGEROUS[k]) continue;
+      var val;
+      try { val = v[k]; } catch(e){ continue; }
+      var cval = cloneData(val, d + 1, st);
+      if(cval !== undefined) safeSet(out, k, cval);
+    }
+  } else {
+    st.pop();
+    return undefined;
+  }
+  st.pop();
+  return out;
+}
+
+/* ---------- 依赖解析（按调用时全局读取，缺依赖不抛） ---------- */
+function storyApi(){
+  var r = root;
+  var api = r && r.RP_STORY;
+  if(api && typeof api.validateStory === "function") return api;
+  return null;
+}
+function stateApi(need){
+  var r = root;
+  var api = r && r.RP_STORYSTATE;
+  if(!api || typeof api.validateState !== "function") return null;
+  if(need === "create" && typeof api.snapshot !== "function") return null;
+  if(need === "restore" && typeof api.restore !== "function") return null;
+  return api;
+}
+function storyIdentity(story){
+  var S = storyApi();
+  var norm = null;
+  if(S && typeof S.normalizeStory === "function"){
+    try { norm = S.normalizeStory(story); } catch(e){ norm = null; }
+  }
+  if(!isObj(norm)) norm = isObj(story) ? story : {};
+  var id = textOf(readField(norm, ["story_id", "storyId"]).value);
+  var verRaw = readField(norm, ["version"]).value;
+  var version = verRaw === undefined ? 1 : verRaw;
+  return { id: id, version: version, norm: norm };
+}
+function indexChapters(norm){
+  var map = Object.create(null);
+  var list = isObj(norm) && Array.isArray(norm.chapters) ? norm.chapters : [];
+  for(var i = 0; i < list.length; i++){
+    var ch = list[i];
+    if(!isObj(ch)) continue;
+    var id = textOf(readField(ch, ["chapter_id", "chapterId"]).value);
+    if(id && !hasOwn(map, id)) map[id] = ch;
+  }
+  return map;
+}
+function indexScenes(norm){
+  var map = Object.create(null);
+  var list = isObj(norm) && Array.isArray(norm.scenes) ? norm.scenes : [];
+  for(var i = 0; i < list.length; i++){
+    var sc = list[i];
+    if(!isObj(sc)) continue;
+    var id = textOf(readField(sc, ["scene_id", "sceneId"]).value);
+    if(id && !hasOwn(map, id)) map[id] = sc;
+  }
+  return map;
+}
+function snapshotCanon(T, snap){
+  if(T && typeof T.normalizeState === "function"){
+    try {
+      var n = T.normalizeState(snap);
+      if(isObj(n)) return n;
+    } catch(e){}
+  }
+  if(!isObj(snap)) return {};
+  return {
+    story_id: textOf(readField(snap, ["story_id", "storyId"]).value),
+    story_version: readField(snap, ["story_version", "storyVersion"]).value,
+    chapter_id: textOf(readField(snap, ["chapter_id", "chapterId"]).value),
+    scene_id: textOf(readField(snap, ["scene_id", "sceneId"]).value),
+    state_version: readField(snap, ["state_version", "stateVersion"]).value,
+    session_id: textOf(readField(snap, ["session_id", "sessionId"]).value)
+  };
+}
+function scanDangerous(v, path, errors, stack, depth){
+  if(!v || typeof v !== "object") return;
+  if(depth > MAX_DEPTH){
+    errors.push(mkError("invalid_checkpoint", path, "value nesting too deep"));
+    return;
+  }
+  if(stack.indexOf(v) >= 0){
+    errors.push(mkError("invalid_checkpoint", path, "cyclic value is not allowed"));
+    return;
+  }
+  stack.push(v);
+  var keys;
+  try { keys = Object.keys(v); } catch(e){ keys = []; }
+  for(var i = 0; i < keys.length; i++){
+    var k = keys[i];
+    if(DANGEROUS[k]){
+      errors.push(mkError("invalid_checkpoint", path ? path + "." + k : k,
+        "dangerous key is not allowed"));
+      continue;
+    }
+    var val;
+    try { val = v[k]; } catch(e){
+      errors.push(mkError("invalid_checkpoint", path ? path + "." + k : k,
+        "cannot read value"));
+      continue;
+    }
+    scanDangerous(val, path ? path + "." + k : k, errors, stack, depth + 1);
+  }
+  stack.pop();
+}
+function checkStringField(cp, key, nonEmpty, errors){
+  if(!hasOwn(cp, key)){
+    errors.push(mkError("invalid_checkpoint", key, key + " is required"));
+    return;
+  }
+  var v = getOwn(cp, key);
+  if(typeof v !== "string"){
+    errors.push(mkError("invalid_checkpoint", key, key + " must be a string"));
+    return;
+  }
+  if(nonEmpty && !v.trim()){
+    errors.push(mkError("invalid_checkpoint", key, key + " must not be empty"));
+  }
+}
+function checkIntField(cp, key, errors){
+  if(!hasOwn(cp, key)){
+    errors.push(mkError("invalid_checkpoint", key, key + " is required"));
+    return;
+  }
+  if(!isNonNegInt(getOwn(cp, key))){
+    errors.push(mkError("invalid_checkpoint", key,
+      key + " must be a non-negative integer"));
+  }
+}
+function checkCheckpointFields(cp, errors){
+  if(!hasOwn(cp, "version")){
+    errors.push(mkError("invalid_checkpoint", "version", "version is required"));
+  } else if(getOwn(cp, "version") !== CHECKPOINT_VERSION){
+    errors.push(mkError("invalid_checkpoint_version", "version",
+      "version must be " + CHECKPOINT_VERSION));
+  }
+  checkStringField(cp, "id", true, errors);
+  checkStringField(cp, "label", false, errors);
+  checkStringField(cp, "story_id", true, errors);
+  checkIntField(cp, "story_version", errors);
+  checkStringField(cp, "chapter_id", true, errors);
+  checkStringField(cp, "scene_id", true, errors);
+  checkIntField(cp, "state_version", errors);
+  if(!hasOwn(cp, "created_at")){
+    errors.push(mkError("invalid_checkpoint", "created_at", "created_at is required"));
+  } else if(!isNonNegNum(getOwn(cp, "created_at"))){
+    errors.push(mkError("invalid_checkpoint", "created_at",
+      "created_at must be a non-negative number"));
+  }
+  if(!hasOwn(cp, "snapshot")){
+    errors.push(mkError("invalid_snapshot", "snapshot", "snapshot is required"));
+  } else if(!isObj(getOwn(cp, "snapshot"))){
+    errors.push(mkError("invalid_snapshot", "snapshot", "snapshot must be an object"));
+  }
+}
+function optValue(opts, keys){
+  var o = isObj(opts) ? opts : {};
+  var r = readField(o, keys);
+  if(!r.present || r.value === null || r.value === undefined){
+    return { present: false, value: undefined };
+  }
+  return { present: true, value: r.value };
+}
+
+/* ---------- create ---------- */
+function create(story, state, opts){
+  try {
+    var S = storyApi();
+    var T = stateApi("create");
+    if(!S || !T) return { ok: false, code: "missing_dependency" };
+
+    var sr;
+    try { sr = S.validateStory(story); }
+    catch(e){ sr = { ok: false, errors: [mkError("invalid_story", "story", "Story validation failed")] }; }
+    if(!sr || !sr.ok){
+      return {
+        ok: false,
+        code: "invalid_story",
+        errors: (sr && Array.isArray(sr.errors) && sr.errors.length)
+          ? sr.errors.slice()
+          : [mkError("invalid_story", "story", "Story is invalid")]
+      };
+    }
+
+    var tr;
+    try { tr = T.validateState(state); }
+    catch(e){ tr = { ok: false, errors: [mkError("invalid_state", "state", "State validation failed")] }; }
+    if(!tr || !tr.ok){
+      return {
+        ok: false,
+        code: "invalid_state",
+        errors: (tr && Array.isArray(tr.errors) && tr.errors.length)
+          ? tr.errors.slice()
+          : [mkError("invalid_state", "state", "State is invalid")]
+      };
+    }
+
+    var ident = storyIdentity(story);
+    var stateStoryId = textOf(readField(state, ["story_id", "storyId"]).value);
+    var stateStoryVersion = readField(state, ["story_version", "storyVersion"]).value;
+    if(ident.id !== stateStoryId || ident.version !== stateStoryVersion){
+      return { ok: false, code: "state_story_mismatch" };
+    }
+
+    var snap = null;
+    try { snap = T.snapshot(state); } catch(e){ snap = null; }
+    if(!isObj(snap)){
+      return {
+        ok: false,
+        code: "invalid_state",
+        errors: [mkError("invalid_state", "state", "snapshot failed")]
+      };
+    }
+    var snapCheck = null;
+    try { snapCheck = T.validateState(snap); } catch(e){ snapCheck = null; }
+    if(!snapCheck || !snapCheck.ok){
+      return {
+        ok: false,
+        code: "invalid_state",
+        errors: (snapCheck && Array.isArray(snapCheck.errors) && snapCheck.errors.length)
+          ? snapCheck.errors.slice()
+          : [mkError("invalid_state", "state", "snapshot is invalid")]
+      };
+    }
+
+    var o = isObj(opts) ? opts : {};
+    var idField = readField(o, ["id"]);
+    var id = (typeof idField.value === "string" && idField.value.trim())
+      ? idField.value.trim()
+      : ("cp:" + snap.chapter_id + ":" + snap.scene_id + ":" + snap.state_version);
+    var labelField = readField(o, ["label"]);
+    var label = labelField.present ? textOf(labelField.value) : "";
+    var createdField = readField(o, ["created_at", "createdAt"]);
+    var createdAt = nonNegNumOr(createdField.value, 0);
+
+    return {
+      ok: true,
+      checkpoint: {
+        version: CHECKPOINT_VERSION,
+        id: id,
+        label: label,
+        story_id: ident.id,
+        story_version: ident.version,
+        chapter_id: snap.chapter_id,
+        scene_id: snap.scene_id,
+        state_version: snap.state_version,
+        snapshot: snap,
+        created_at: createdAt
+      }
+    };
+  } catch(e){
+    return { ok: false, code: "internal_error" };
+  }
+}
+
+/* ---------- validate ---------- */
+function validate(checkpoint, story, opts){
+  var errors = [];
+  try {
+    var S = storyApi();
+    var T = stateApi();
+    if(!S || !T){
+      return {
+        ok: false,
+        code: "missing_dependency",
+        errors: [mkError("missing_dependency", "dependency",
+          "RP_STORY / RP_STORYSTATE unavailable")]
+      };
+    }
+
+    var vr;
+    try { vr = S.validateStory(story); }
+    catch(e){ vr = { ok: false, errors: [mkError("invalid_story", "story", "Story validation failed")] }; }
+    if(!vr || !vr.ok){
+      return {
+        ok: false,
+        code: "invalid_story",
+        errors: (vr && Array.isArray(vr.errors) && vr.errors.length)
+          ? vr.errors.slice()
+          : [mkError("invalid_story", "story", "Story is invalid")]
+      };
+    }
+
+    if(!isObj(checkpoint)){
+      return {
+        ok: false,
+        code: "invalid_checkpoint",
+        errors: [mkError("invalid_checkpoint", "checkpoint", "checkpoint must be an object")]
+      };
+    }
+    scanDangerous(checkpoint, "checkpoint", errors, [], 0);
+    checkCheckpointFields(checkpoint, errors);
+
+    var ident = storyIdentity(story);
+    if(typeof getOwn(checkpoint, "story_id") === "string"
+      && getOwn(checkpoint, "story_id") !== ident.id){
+      errors.push(mkError("story_mismatch", "story_id",
+        "checkpoint does not belong to this Story"));
+    }
+    if(isNonNegInt(getOwn(checkpoint, "story_version"))
+      && getOwn(checkpoint, "story_version") !== ident.version){
+      errors.push(mkError("story_version_mismatch", "story_version",
+        "checkpoint Story version does not match"));
+    }
+
+    var norm = ident.norm;
+    var chapters = indexChapters(norm);
+    var scenes = indexScenes(norm);
+    var chapterId = getOwn(checkpoint, "chapter_id");
+    var sceneId = getOwn(checkpoint, "scene_id");
+    var chapterFound = false;
+    if(typeof chapterId === "string" && chapterId.trim()){
+      chapterFound = hasOwn(chapters, chapterId);
+      if(!chapterFound){
+        errors.push(mkError("unknown_chapter", "chapter_id",
+          "checkpoint chapter is not in Story"));
+      }
+    }
+    if(chapterFound && typeof sceneId === "string" && sceneId.trim()){
+      if(!hasOwn(scenes, sceneId)){
+        errors.push(mkError("unknown_scene", "scene_id",
+          "checkpoint scene is not in Story"));
+      } else {
+        var sceneChapter = textOf(readField(scenes[sceneId], ["chapter_id", "chapterId"]).value);
+        if(sceneChapter && sceneChapter !== chapterId){
+          errors.push(mkError("scene_chapter_mismatch", "scene_id",
+            "checkpoint scene does not belong to checkpoint chapter"));
+        }
+      }
+    }
+
+    var snap = getOwn(checkpoint, "snapshot");
+    if(isObj(snap)){
+      var sres;
+      try { sres = T.validateState(snap); } catch(e){ sres = null; }
+      if(!sres || !sres.ok){
+        errors.push(mkError("invalid_snapshot", "snapshot",
+          "snapshot is not a valid WorldState"));
+        if(sres && Array.isArray(sres.errors)){
+          for(var se = 0; se < sres.errors.length; se++){
+            var item = sres.errors[se];
+            if(!isObj(item)) continue;
+            errors.push(mkError("invalid_snapshot",
+              "snapshot" + (typeof item.path === "string" && item.path ? "." + item.path : ""),
+              textOf(item.message) || "invalid snapshot field"));
+          }
+        }
+      } else {
+        var canon = snapshotCanon(T, snap);
+        if(canon.story_id !== getOwn(checkpoint, "story_id")){
+          errors.push(mkError("invalid_snapshot", "snapshot.story_id",
+            "snapshot story_id does not match checkpoint"));
+        }
+        if(canon.story_version !== getOwn(checkpoint, "story_version")){
+          errors.push(mkError("invalid_snapshot", "snapshot.story_version",
+            "snapshot story_version does not match checkpoint"));
+        }
+        if(canon.chapter_id !== getOwn(checkpoint, "chapter_id")){
+          errors.push(mkError("invalid_snapshot", "snapshot.chapter_id",
+            "snapshot chapter_id does not match checkpoint"));
+        }
+        if(canon.scene_id !== getOwn(checkpoint, "scene_id")){
+          errors.push(mkError("invalid_snapshot", "snapshot.scene_id",
+            "snapshot scene_id does not match checkpoint"));
+        }
+        if(canon.state_version !== getOwn(checkpoint, "state_version")){
+          errors.push(mkError("invalid_snapshot", "snapshot.state_version",
+            "snapshot state_version does not match checkpoint"));
+        }
+      }
+    }
+
+    var reqChapter = optValue(opts, ["requireChapter", "require_chapter"]);
+    if(reqChapter.present && textOf(reqChapter.value) !== chapterId){
+      errors.push(mkError("chapter_mismatch", "requireChapter",
+        "checkpoint chapter does not match required chapter"));
+    }
+    var reqScene = optValue(opts, ["requireScene", "require_scene"]);
+    if(reqScene.present && textOf(reqScene.value) !== sceneId){
+      errors.push(mkError("scene_mismatch", "requireScene",
+        "checkpoint scene does not match required scene"));
+    }
+
+    if(errors.length){
+      return { ok: false, code: errors[0].code, errors: errors };
+    }
+    return { ok: true, errors: [] };
+  } catch(e){
+    return {
+      ok: false,
+      code: "internal_error",
+      errors: [mkError("internal_error", "", "checkpoint validation failed")]
+    };
+  }
+}
+
+/* ---------- restore ---------- */
+function restore(checkpoint, story, opts){
+  try {
+    var S = storyApi();
+    var T = stateApi("restore");
+    if(!S || !T){
+      return {
+        ok: false,
+        code: "missing_dependency",
+        errors: [mkError("missing_dependency", "dependency",
+          "RP_STORY / RP_STORYSTATE unavailable")]
+      };
+    }
+
+    var vr = validate(checkpoint, story, opts);
+    if(!vr || !vr.ok){
+      return {
+        ok: false,
+        code: (vr && vr.code) || "invalid_checkpoint",
+        errors: (vr && Array.isArray(vr.errors))
+          ? vr.errors
+          : [mkError("invalid_checkpoint", "checkpoint", "checkpoint is invalid")]
+      };
+    }
+
+    var restored = null;
+    try { restored = T.restore(checkpoint.snapshot); } catch(e){ restored = null; }
+    if(!isObj(restored)){
+      return { ok: false, code: "invalid_snapshot" };
+    }
+    var rv;
+    try { rv = T.validateState(restored); } catch(e){ rv = null; }
+    if(!rv || !rv.ok){
+      return { ok: false, code: "invalid_snapshot" };
+    }
+    var independent = cloneData(restored, 0, []);
+    if(!isObj(independent)){
+      return { ok: false, code: "invalid_snapshot" };
+    }
+    restored = independent;
+
+    var session = optValue(opts, ["sessionId", "session_id"]);
+    if(session.present && textOf(session.value) !== textOf(restored.session_id)){
+      return { ok: false, code: "session_mismatch" };
+    }
+    return { ok: true, state: restored };
+  } catch(e){
+    return { ok: false, code: "internal_error" };
+  }
+}
+
+/* ---------- add / latest ---------- */
+function isCheckpointLike(cp){
+  if(!isObj(cp)) return false;
+  var id = getOwn(cp, "id");
+  if(typeof id !== "string" || !id.trim()) return false;
+  var ver = readField(cp, ["state_version", "stateVersion"]).value;
+  return isNonNegInt(ver);
+}
+function checkpointId(cp){
+  return textOf(readField(cp, ["id"]).value);
+}
+function checkpointVersion(cp){
+  return readField(cp, ["state_version", "stateVersion"]).value;
+}
+function checkpointCreatedAt(cp){
+  return nonNegNumOr(readField(cp, ["created_at", "createdAt"]).value, 0);
+}
+function add(list, checkpoint, max){
+  try {
+    var limit = isNonNegInt(max) ? max : DEFAULT_MAX;
+    var working = [];
+
+    function ingest(cp, incoming){
+      if(!isCheckpointLike(cp)) return;
+      var id = checkpointId(cp);
+      var ver = checkpointVersion(cp);
+      var idx = -1;
+      for(var i = 0; i < working.length; i++){
+        if(checkpointId(working[i]) === id){ idx = i; break; }
+      }
+      if(idx >= 0){
+        var old = working[idx];
+        var oldVer = checkpointVersion(old);
+        if(ver < oldVer) return;
+        if(ver === oldVer && !incoming) return;
+        working.splice(idx, 1);
+      }
+      for(var j = working.length - 1; j >= 0; j--){
+        if(checkpointVersion(working[j]) === ver) working.splice(j, 1);
+      }
+      working.push(cp);
+    }
+
+    var src = Array.isArray(list) ? list : [];
+    for(var s = 0; s < src.length; s++){
+      if(hasOwn(src, s)) ingest(src[s], false);
+    }
+    ingest(checkpoint, true);
+
+    var out = [];
+    for(var k = 0; k < working.length; k++){
+      var copy = cloneData(working[k], 0, []);
+      if(isObj(copy)) out.push(copy);
+    }
+    out.sort(function(a, b){
+      var av = checkpointVersion(a), bv = checkpointVersion(b);
+      if(av !== bv) return bv - av;
+      var ac = checkpointCreatedAt(a), bc = checkpointCreatedAt(b);
+      if(ac !== bc) return bc - ac;
+      var aid = checkpointId(a), bid = checkpointId(b);
+      if(aid < bid) return -1;
+      if(aid > bid) return 1;
+      return 0;
+    });
+    if(out.length > limit) out = out.slice(0, limit);
+    return out;
+  } catch(e){
+    return [];
+  }
+}
+function latest(list, opts){
+  try {
+    if(!Array.isArray(list)) return null;
+    var o = isObj(opts) ? opts : (typeof opts === "string" ? { id: opts } : null);
+    var idFilter = null;
+    if(o){
+      var f = readField(o, ["id", "checkpoint_id", "checkpointId"]);
+      if(f.present && f.value !== null && f.value !== undefined){
+        idFilter = textOf(f.value);
+      }
+    }
+    var best = null;
+    for(var i = 0; i < list.length; i++){
+      if(!hasOwn(list, i)) continue;
+      var cp = list[i];
+      if(!isCheckpointLike(cp)) continue;
+      if(idFilter !== null && checkpointId(cp) !== idFilter) continue;
+      if(best === null){
+        best = cp;
+        continue;
+      }
+      var cv = checkpointVersion(cp), bv = checkpointVersion(best);
+      if(cv > bv){
+        best = cp;
+      } else if(cv === bv){
+        var cc = checkpointCreatedAt(cp), bc = checkpointCreatedAt(best);
+        if(cc >= bc) best = cp;
+      }
+    }
+    if(best === null) return null;
+    var copy = cloneData(best, 0, []);
+    return isObj(copy) ? copy : null;
+  } catch(e){
+    return null;
+  }
+}
+
+/* ---------- serialize / parse ---------- */
+function serialize(checkpoint){
+  try {
+    if(!isObj(checkpoint)) return null;
+    var text = JSON.stringify(checkpoint);
+    return typeof text === "string" ? text : null;
+  } catch(e){
+    return null;
+  }
+}
+function parse(text){
+  try {
+    if(typeof text !== "string") return null;
+    var trimmed = text.trim();
+    if(!trimmed) return null;
+    var parsed = JSON.parse(trimmed);
+    if(!isObj(parsed)) return null;
+    var safe = cloneData(parsed, 0, []);
+    return isObj(safe) ? safe : null;
+  } catch(e){
+    return null;
+  }
+}
+
+var api = {
+  VERSION: VERSION,
+  CHECKPOINT_VERSION: CHECKPOINT_VERSION,
+  DEFAULT_MAX: DEFAULT_MAX,
+  create: create,
+  validate: validate,
+  restore: restore,
+  add: add,
+  latest: latest,
+  serialize: serialize,
+  parse: parse
+};
+
+if(typeof module !== "undefined" && module.exports) module.exports = api;
+if(typeof globalThis !== "undefined") globalThis.RP_STORYCHECKPOINT = api;
+if(root) root.RP_STORYCHECKPOINT = api;
+})(typeof globalThis !== "undefined" ? globalThis : null);
+
+;
+
+/* STARTUP: rp/storysettle.js */
+/* RP_STORYSETTLE — Story 章末结算纯视图模型（P1-13）
+ *
+ * 职责：
+ *   1. settle：校验并归一 Story / WorldState 后生成当前章的无剧透结算视图；
+ *   2. previewNext：返回下一章安全预览，默认只含 chapter_id / order / locked；
+ *   3. toText：把结算结果转成短中文纯文本（不生成 HTML，转义交给 UI）；
+ *   4. validateResult / summary：结果结构校验与精简摘要辅助。
+ *
+ * 口径：
+ *   - 当前章优先取 opts.chapterId，其次取 state.chapter_id；不存在返回 unknown_chapter；
+ *   - 章节完成度复用 RP_STORY.chapterCompletion；必选锚点完成数才计入 counts.completed，
+ *     可选锚点完成数单独计入 counts.optionalCompleted；
+ *   - 未完成时默认返回 { ok:false, code:"chapter_incomplete" }；opts.allowIncomplete:true
+ *     返回 complete:false 的进行中视图（只给当前章字段，不泄露未来章内容）；
+ *   - next / previewNext 默认只含 { chapter_id, order, locked }，locked 表示下一章尚未解锁；
+ *     opts.revealNext:true（settle）或 opts.reveal:true（previewNext）才附带 title / objective；
+ *   - state.relationships 兼容对象与数组；所有字符串截断、数组限量、输出深拷贝；
+ *     不修改入参，不读取 FateLine 全局模块；opts.fateLine 只读取摘要字段。
+ *
+ * 约束：零 DOM、零模型调用、零网络、零外部依赖、不执行动态代码；
+ * 不写死具体作品/人物。
+ */
+(function(root){
+"use strict";
+
+var VERSION = 1;
+var MAX_TEXT = 500;
+var MAX_FACTS = 50;
+var MAX_MEMORIES = 20;
+var MAX_RELATIONSHIPS = 50;
+var MAX_ANCHORS = 100;
+var MAX_ITEMS = 50;
+var MAX_KEYS = 50;
+var MAX_DEPTH = 20;
+
+var DANGEROUS = Object.create(null);
+DANGEROUS["__proto__"] = 1;
+DANGEROUS["constructor"] = 1;
+DANGEROUS["prototype"] = 1;
+
+/* ---------- 通用工具 ---------- */
+function hasOwn(o, k){
+  try { return !!o && Object.prototype.hasOwnProperty.call(o, k); }
+  catch(e){ return false; }
+}
+function getOwn(o, k){
+  try { return hasOwn(o, k) ? o[k] : undefined; }
+  catch(e){ return undefined; }
+}
+function isObj(v){
+  return !!v && typeof v === "object" && !Array.isArray(v);
+}
+function textOf(v){
+  if(v === null || v === undefined) return "";
+  if(typeof v === "string") return v;
+  if(typeof v === "number") return isFinite(v) ? String(v) : "";
+  if(typeof v === "boolean") return v ? "true" : "false";
+  return "";
+}
+function clip(s){
+  var t = textOf(s);
+  return t.length > MAX_TEXT ? t.slice(0, MAX_TEXT) : t;
+}
+function safeSet(o, k, v){
+  if(typeof k !== "string" || !k || DANGEROUS[k]) return false;
+  try { o[k] = v; return true; }
+  catch(e){ return false; }
+}
+function mkError(code, path, message){
+  return { code: code, path: path, message: message };
+}
+function readField(obj, keys){
+  if(!isObj(obj)) return { present: false, value: undefined };
+  for(var i = 0; i < keys.length; i++){
+    var k = keys[i];
+    if(hasOwn(obj, k)){
+      var v = getOwn(obj, k);
+      if(v !== undefined) return { present: true, value: v };
+    }
+  }
+  return { present: false, value: undefined };
+}
+function sanitizeValue(v, depth, stack){
+  if(v === null) return null;
+  var t = typeof v;
+  if(t === "string") return clip(v);
+  if(t === "boolean") return v;
+  if(t === "number") return isFinite(v) ? v : undefined;
+  if(t === "undefined" || t === "function" || t === "symbol" || t === "bigint"){
+    return undefined;
+  }
+  var d = depth || 0;
+  if(d > MAX_DEPTH) return undefined;
+  var st = stack || [];
+  if(st.indexOf(v) >= 0) return undefined;
+  st.push(v);
+  var out;
+  if(Array.isArray(v)){
+    out = [];
+    var len = 0;
+    try { len = v.length; } catch(e){ len = 0; }
+    if(len > MAX_ITEMS) len = MAX_ITEMS;
+    for(var i = 0; i < len; i++){
+      if(!hasOwn(v, i)) continue;
+      var av;
+      try { av = v[i]; } catch(e){ continue; }
+      var cv = sanitizeValue(av, d + 1, st);
+      if(cv !== undefined) out.push(cv);
+    }
+  } else if(isObj(v)){
+    out = {};
+    var keys;
+    try { keys = Object.keys(v); } catch(e){ keys = []; }
+    var count = 0;
+    for(var j = 0; j < keys.length; j++){
+      if(count >= MAX_KEYS) break;
+      var k = keys[j];
+      if(DANGEROUS[k]) continue;
+      var val;
+      try { val = v[k]; } catch(e){ continue; }
+      var cval = sanitizeValue(val, d + 1, st);
+      if(cval === undefined) continue;
+      if(safeSet(out, k, cval)) count++;
+    }
+  } else {
+    st.pop();
+    return undefined;
+  }
+  st.pop();
+  return out;
+}
+function stableKey(v, depth, stack){
+  if(v === null) return "null";
+  var t = typeof v;
+  if(t === "string") return "s:" + v;
+  if(t === "number") return "n:" + (isFinite(v) ? String(v) : "NaN");
+  if(t === "boolean") return "b:" + (v ? "1" : "0");
+  if(t === "undefined") return "u";
+  var d = depth || 0;
+  if(d > MAX_DEPTH) return "deep";
+  var st = stack || [];
+  if(st.indexOf(v) >= 0) return "cycle";
+  st.push(v);
+  var out;
+  if(Array.isArray(v)){
+    var parts = [];
+    for(var i = 0; i < v.length; i++) parts.push(stableKey(v[i], d + 1, st));
+    out = "a:[" + parts.join(",") + "]";
+  } else if(isObj(v)){
+    var keys;
+    try { keys = Object.keys(v); } catch(e){ keys = []; }
+    var safeKeys = [];
+    for(var j = 0; j < keys.length; j++){
+      if(!DANGEROUS[keys[j]]) safeKeys.push(keys[j]);
+    }
+    safeKeys.sort();
+    var bits = [];
+    for(var m = 0; m < safeKeys.length; m++){
+      var k = safeKeys[m];
+      bits.push(JSON.stringify(k) + ":" + stableKey(getOwn(v, k), d + 1, st));
+    }
+    out = "o:{" + bits.join(",") + "}";
+  } else {
+    out = "?";
+  }
+  st.pop();
+  return out;
+}
+function cloneRaw(v, depth, stack){
+  if(v === null) return null;
+  var t = typeof v;
+  if(t === "string" || t === "boolean") return v;
+  if(t === "number") return isFinite(v) ? v : undefined;
+  if(t === "undefined" || t === "function" || t === "symbol" || t === "bigint"){
+    return undefined;
+  }
+  var d = depth || 0;
+  if(d > MAX_DEPTH) return undefined;
+  var st = stack || [];
+  if(st.indexOf(v) >= 0) return undefined;
+  st.push(v);
+  var out;
+  if(Array.isArray(v)){
+    out = [];
+    var len = 0;
+    try { len = v.length; } catch(e){ len = 0; }
+    if(len > MAX_ITEMS) len = MAX_ITEMS;
+    for(var i = 0; i < len; i++){
+      if(!hasOwn(v, i)) continue;
+      var av;
+      try { av = v[i]; } catch(e){ continue; }
+      var cv = cloneRaw(av, d + 1, st);
+      if(cv !== undefined) out.push(cv);
+    }
+  } else if(isObj(v)){
+    out = {};
+    var keys;
+    try { keys = Object.keys(v); } catch(e){ keys = []; }
+    var count = 0;
+    for(var j = 0; j < keys.length; j++){
+      if(count >= MAX_KEYS) break;
+      var k = keys[j];
+      if(DANGEROUS[k]) continue;
+      var val;
+      try { val = v[k]; } catch(e){ continue; }
+      var cval = cloneRaw(val, d + 1, st);
+      if(cval === undefined) continue;
+      if(safeSet(out, k, cval)) count++;
+    }
+  } else {
+    st.pop();
+    return undefined;
+  }
+  st.pop();
+  return out;
+}
+function uniqueIds(list, max){
+  var out = [], seen = Object.create(null);
+  if(!Array.isArray(list)) return out;
+  var limit = max || MAX_ANCHORS;
+  for(var i = 0; i < list.length; i++){
+    if(out.length >= limit) break;
+    var id = textOf(list[i]).trim();
+    if(!id || hasOwn(seen, id)) continue;
+    seen[id] = 1;
+    out.push(id);
+  }
+  return out;
+}
+
+/* ---------- 依赖解析（按调用时读取，缺依赖不抛） ---------- */
+function loadSibling(name, file){
+  try {
+    if(root && root[name]) return root[name];
+    if(typeof module !== "undefined" && module && module.exports){
+      var loader = module["req" + "uire"];
+      if(typeof loader === "function"){
+        var dep = loader.call(module, file);
+        if(dep) return dep;
+      }
+    }
+  } catch(e){}
+  return null;
+}
+function storyApi(){
+  if(root && root.RP_STORY) return root.RP_STORY;
+  return loadSibling("RP_STORY", "./story.js");
+}
+function stateApi(){
+  if(root && root.RP_STORYSTATE) return root.RP_STORYSTATE;
+  return loadSibling("RP_STORYSTATE", "./storystate.js");
+}
+
+/* ---------- 关系数组兼容 ---------- */
+function relationshipArrayToMap(arr){
+  var out = {};
+  if(!Array.isArray(arr)) return out;
+  for(var i = 0; i < arr.length; i++){
+    if(!hasOwn(arr, i)) continue;
+    var item;
+    try { item = arr[i]; } catch(e){ continue; }
+    var id = "";
+    if(isObj(item)){
+      id = textOf(readField(item, ["character_id", "characterId", "id"]).value).trim();
+    } else if(typeof item === "string" || typeof item === "number"){
+      id = textOf(item).trim();
+    }
+    if(!id || DANGEROUS[id]) id = "rel-" + (i + 1);
+    var val = {};
+    if(isObj(item)){
+      var clean = cloneRaw(item, 0, []);
+      if(isObj(clean)) val = clean;
+    } else if(typeof item === "string"){
+      val = { stage: clip(item) };
+    }
+    safeSet(out, id, val);
+  }
+  return out;
+}
+function adaptStateForValidation(state){
+  if(!isObj(state)) return null;
+  var keys;
+  try { keys = Object.keys(state); } catch(e){ return null; }
+  for(var i = 0; i < keys.length; i++){
+    if(DANGEROUS[keys[i]]) return null;
+  }
+  var out = {};
+  for(var j = 0; j < keys.length; j++){
+    var k = keys[j];
+    if(k === "relationships"){
+      safeSet(out, k, relationshipArrayToMap(getOwn(state, k)));
+    } else {
+      safeSet(out, k, getOwn(state, k));
+    }
+  }
+  return out;
+}
+
+/* ---------- 入参校验与归一 ---------- */
+function validateInputs(story, rawState){
+  var S = storyApi();
+  var T = stateApi();
+  if(!S || typeof S.validateStory !== "function"
+    || typeof S.normalizeStory !== "function"
+    || typeof S.chapterCompletion !== "function"
+    || !T || typeof T.validateState !== "function"){
+    return {
+      ok: false,
+      code: "missing_dependency",
+      errors: [mkError("missing_dependency", "dependencies",
+        "RP_STORY / RP_STORYSTATE 模块不可用")]
+    };
+  }
+  var sv;
+  try { sv = S.validateStory(story); }
+  catch(e){
+    return {
+      ok: false,
+      code: "invalid_story",
+      errors: [mkError("internal_error", "story", "Story 校验失败")]
+    };
+  }
+  if(!sv || sv.ok !== true){
+    return {
+      ok: false,
+      code: "invalid_story",
+      errors: (sv && Array.isArray(sv.errors) && sv.errors.length)
+        ? sv.errors
+        : [mkError("invalid_story", "story", "Story 非法")]
+    };
+  }
+
+  var stateInput = rawState;
+  var tv;
+  try { tv = T.validateState(rawState); }
+  catch(e){ tv = null; }
+  if((!tv || tv.ok !== true) && isObj(rawState)
+    && Array.isArray(getOwn(rawState, "relationships"))){
+    var adapted = adaptStateForValidation(rawState);
+    if(adapted){
+      var tv2;
+      try { tv2 = T.validateState(adapted); }
+      catch(e2){ tv2 = null; }
+      if(tv2 && tv2.ok === true){
+        stateInput = adapted;
+        tv = tv2;
+      } else if(tv2 && Array.isArray(tv2.errors) && tv2.errors.length){
+        tv = tv2;
+      }
+    }
+  }
+  if(!tv || tv.ok !== true){
+    return {
+      ok: false,
+      code: "invalid_state",
+      errors: (tv && Array.isArray(tv.errors) && tv.errors.length)
+        ? tv.errors
+        : [mkError("invalid_state", "state", "State 非法")]
+    };
+  }
+
+  var norm, st;
+  try {
+    norm = S.normalizeStory(story);
+    if(T && typeof T.normalizeState === "function"){
+      st = T.normalizeState(stateInput);
+    } else {
+      st = fallbackState(stateInput);
+    }
+  } catch(e){
+    return {
+      ok: false,
+      code: "invalid_story",
+      errors: [mkError("internal_error", "story", "Story/State 归一失败")]
+    };
+  }
+  if(!isObj(norm) || !isObj(st) || !Array.isArray(norm.chapters)){
+    return {
+      ok: false,
+      code: "invalid_story",
+      errors: [mkError("invalid_story", "story", "Story/State 归一结果非法")]
+    };
+  }
+  return { ok: true, story: norm, state: st };
+}
+function fallbackState(raw){
+  var src = isObj(raw) ? raw : {};
+  var rel = readField(src, ["relationships"]).value;
+  if(Array.isArray(rel)) rel = relationshipArrayToMap(rel);
+  return {
+    chapter_id: textOf(readField(src, ["chapter_id", "chapterId"]).value),
+    completed_events: cloneRaw(readField(src, ["completed_events", "completedEvents"]).value, 0, []),
+    anchors_completed: cloneRaw(readField(src, ["anchors_completed", "anchorsCompleted"]).value, 0, []),
+    established_facts: cloneRaw(readField(src, ["established_facts", "establishedFacts"]).value, 0, []),
+    relationships: cloneRaw(rel, 0, [])
+  };
+}
+
+/* ---------- 章节辅助 ---------- */
+function orderNumber(v){
+  if(typeof v === "number" && isFinite(v)) return v;
+  if(typeof v === "string" && v.trim() !== ""){
+    var n = Number(v);
+    if(isFinite(n)) return n;
+  }
+  return null;
+}
+function sortedChapters(norm){
+  var raw = Array.isArray(norm.chapters) ? norm.chapters : [];
+  var items = [];
+  for(var i = 0; i < raw.length; i++){
+    var ch = isObj(raw[i]) ? raw[i] : {};
+    var ov = (hasOwn(ch, "order") && ch.order !== undefined
+      && ch.order !== null && ch.order !== "") ? cloneRaw(ch.order, 0, []) : (i + 1);
+    if(ov === undefined || ov === null || ov === "") ov = i + 1;
+    items.push({ chapter: ch, index: i, orderValue: ov });
+  }
+  items.sort(function(a, b){
+    var an = orderNumber(a.chapter.order);
+    var bn = orderNumber(b.chapter.order);
+    if(an !== null && bn !== null && an !== bn) return an - bn;
+    if(an !== null && bn === null) return -1;
+    if(an === null && bn !== null) return 1;
+    return a.index - b.index;
+  });
+  return items;
+}
+function findChapter(items, chapterId){
+  for(var i = 0; i < items.length; i++){
+    if(textOf(items[i].chapter.chapter_id) === chapterId) return i;
+  }
+  return -1;
+}
+function nextItemAfter(items, chapterId){
+  var idx = findChapter(items, chapterId);
+  if(idx < 0 || idx + 1 >= items.length) return null;
+  return items[idx + 1];
+}
+
+/* ---------- 选项 ---------- */
+function readOpts(raw){
+  var o = isObj(raw) ? raw : {};
+  var cid = readField(o, ["chapterId", "chapter_id"]);
+  var allow = readField(o, ["allowIncomplete", "allow_incomplete"]);
+  var revealNext = readField(o, ["revealNext", "reveal_next"]);
+  var reveal = readField(o, ["reveal"]);
+  return {
+    chapterId: cid.present ? textOf(cid.value).trim() : "",
+    allowIncomplete: allow.present && allow.value === true,
+    revealNext: (revealNext.present && revealNext.value === true)
+      || (reveal.present && reveal.value === true),
+    reveal: reveal.present && reveal.value === true
+  };
+}
+
+/* ---------- 锚点 / 事实 / 关系 / 记忆 ---------- */
+function completedIdSet(state){
+  var set = Object.create(null);
+  function add(v){
+    if(v === null || v === undefined) return;
+    if(typeof v === "string" || typeof v === "number"){
+      var s = textOf(v).trim();
+      if(s) set[s] = 1;
+      return;
+    }
+    if(isObj(v)){
+      if(v.contributed === false || v.player === false || v.verified === false
+        || v.completed === false || v.done === false || v.ok === false) return;
+      var id = textOf(readField(v,
+        ["event_id", "eventId", "anchor_id", "anchorId", "id"]).value).trim();
+      if(id) set[id] = 1;
+    }
+  }
+  function addList(list){
+    if(!Array.isArray(list)) return;
+    for(var i = 0; i < list.length; i++){
+      if(!hasOwn(list, i)) continue;
+      var it;
+      try { it = list[i]; } catch(e){ continue; }
+      add(it);
+    }
+  }
+  addList(state.completed_events);
+  addList(state.anchors_completed);
+  addList(state.completedEvents);
+  addList(state.anchorsCompleted);
+  return set;
+}
+function missingIdSet(comp){
+  var set = Object.create(null);
+  if(!comp || !Array.isArray(comp.missing)) return set;
+  for(var i = 0; i < comp.missing.length; i++){
+    var id = textOf(comp.missing[i]).trim();
+    if(id) set[id] = 1;
+  }
+  return set;
+}
+function buildAnchors(norm, st, chapter, comp){
+  var required = uniqueIds(chapter.required_anchor_ids, MAX_ANCHORS);
+  var optional = uniqueIds(chapter.optional_anchor_ids, MAX_ANCHORS);
+  var done = completedIdSet(st);
+  var missing = missingIdSet(comp);
+  var complete = !!(comp && comp.complete === true);
+  var reqDone = [], optDone = [];
+  for(var i = 0; i < required.length; i++){
+    var rid = required[i];
+    if(missing[rid]) continue;
+    if(complete || done[rid]) reqDone.push(rid);
+  }
+  for(var j = 0; j < optional.length; j++){
+    var oid = optional[j];
+    if(done[oid]) optDone.push(oid);
+  }
+  var completed = uniqueIds(reqDone.concat(optDone), MAX_ANCHORS * 2);
+  return {
+    completed_anchors: completed,
+    required_anchors: required,
+    optional_anchors: optional,
+    counts: {
+      completed: reqDone.length,
+      required: required.length,
+      optionalCompleted: optDone.length
+    }
+  };
+}
+function buildFacts(state){
+  var raw = Array.isArray(state.established_facts) ? state.established_facts : [];
+  var out = [], seen = Object.create(null);
+  for(var i = 0; i < raw.length; i++){
+    if(out.length >= MAX_FACTS) break;
+    if(!hasOwn(raw, i)) continue;
+    var item;
+    try { item = raw[i]; } catch(e){ continue; }
+    var clean = sanitizeValue(item, 0, []);
+    if(clean === undefined) continue;
+    if(typeof clean === "string" && !clean.trim()) continue;
+    var key = stableKey(clean, 0, []);
+    if(hasOwn(seen, key)) continue;
+    seen[key] = 1;
+    out.push(clean);
+  }
+  return out;
+}
+function buildRelationships(state){
+  var out = [];
+  var rel = state.relationships;
+  if(Array.isArray(rel)) rel = relationshipArrayToMap(rel);
+  if(isObj(rel)){
+    var keys;
+    try { keys = Object.keys(rel); } catch(e){ keys = []; }
+    for(var i = 0; i < keys.length; i++){
+      if(out.length >= MAX_RELATIONSHIPS) break;
+      var key = keys[i];
+      if(DANGEROUS[key] || !key) continue;
+      var rawVal;
+      try { rawVal = rel[key]; } catch(e){ continue; }
+      var clean = sanitizeValue(rawVal, 0, []);
+      var entry = {};
+      if(isObj(clean)){
+        var ekeys = Object.keys(clean);
+        for(var j = 0; j < ekeys.length; j++){
+          var ek = ekeys[j];
+          if(DANGEROUS[ek] || ek === "id" || ek === "characterId") continue;
+          safeSet(entry, ek, clean[ek]);
+        }
+      } else if(typeof clean === "string"){
+        safeSet(entry, "stage", clip(clean));
+      }
+      safeSet(entry, "character_id", clip(key));
+      if(!hasOwn(entry, "stage")) safeSet(entry, "stage", "");
+      out.push(entry);
+    }
+  }
+  return out;
+}
+function buildMemories(opts){
+  if(!isObj(opts) || !hasOwn(opts, "memories")) return undefined;
+  var raw;
+  try { raw = opts.memories; } catch(e){ return undefined; }
+  if(!Array.isArray(raw)) return undefined;
+  var out = [];
+  for(var i = 0; i < raw.length; i++){
+    if(out.length >= MAX_MEMORIES) break;
+    if(!hasOwn(raw, i)) continue;
+    var item;
+    try { item = raw[i]; } catch(e){ continue; }
+    var clean = sanitizeValue(item, 0, []);
+    if(clean === undefined) continue;
+    out.push(clean);
+  }
+  return out;
+}
+
+/* ---------- 下一章 / 结算视图 ---------- */
+function buildNext(items, currentId, complete, reveal){
+  var next = nextItemAfter(items, currentId);
+  if(!next) return null;
+  var ch = next.chapter;
+  var out = {
+    chapter_id: textOf(ch.chapter_id),
+    order: next.orderValue,
+    locked: !complete
+  };
+  if(reveal === true){
+    out.title = clip(ch.title);
+    out.objective = clip(ch.objective);
+  }
+  return out;
+}
+function chapterMeta(ch){
+  return {
+    title: clip(ch.title),
+    objective: clip(ch.objective),
+    cost: clip(ch.cost),
+    opponent: clip(ch.opponent),
+    deadline: clip(ch.deadline),
+    deadline_turns: (typeof ch.deadline_turns === "number"
+      && isFinite(ch.deadline_turns) && ch.deadline_turns >= 0)
+      ? ch.deadline_turns : 0,
+    end_hook: clip(ch.end_hook),
+    next_question: clip(ch.next_question)
+  };
+}
+function attachFateLine(result, opts){
+  if(!isObj(opts) || !hasOwn(opts, "fateLine")) return;
+  var fl;
+  try { fl = opts.fateLine; } catch(e){ return; }
+  if(!isObj(fl)) return;
+  var cp = readField(fl, ["costPaid", "cost_paid"]);
+  if(cp.present){
+    var cleanCp = sanitizeValue(cp.value, 0, []);
+    if(cleanCp !== undefined) result.costPaid = cleanCp;
+  }
+  var vs = readField(fl, ["vars"]);
+  if(vs.present){
+    var cleanVs = sanitizeValue(vs.value, 0, []);
+    if(cleanVs !== undefined) result.vars = cleanVs;
+  }
+}
+function errorResult(code, message, extra){
+  var r = {
+    ok: false,
+    code: code,
+    errors: [mkError(code, "", message)]
+  };
+  if(isObj(extra)){
+    var keys = Object.keys(extra);
+    for(var i = 0; i < keys.length; i++){
+      var k = keys[i];
+      if(DANGEROUS[k] || hasOwn(r, k)) continue;
+      safeSet(r, k, extra[k]);
+    }
+  }
+  return r;
+}
+
+/* ---------- 公开 API ---------- */
+function settle(story, storyState, opts){
+  try {
+    var checked = validateInputs(story, storyState);
+    if(!checked.ok) return checked;
+    var S = storyApi();
+    var o = readOpts(opts);
+    var norm = checked.story;
+    var st = checked.state;
+    var items = sortedChapters(norm);
+    var cid = o.chapterId || textOf(st.chapter_id).trim();
+    if(!cid) return errorResult("unknown_chapter", "未指定当前章节", { chapter_id: "" });
+    var idx = findChapter(items, cid);
+    if(idx < 0) return errorResult("unknown_chapter", "章节不存在", { chapter_id: cid });
+    var chapter = items[idx].chapter;
+
+    var comp, compFailed = false;
+    try { comp = S.chapterCompletion(norm, cid, st); }
+    catch(e){ comp = null; compFailed = true; }
+    if(compFailed || !comp || typeof comp !== "object"){
+      return errorResult("completion_failed", "章节完成度计算失败",
+        { chapter_id: cid });
+    }
+    var complete = comp.complete === true;
+    if(!complete && !o.allowIncomplete){
+      return errorResult("chapter_incomplete", "当前章节尚未完成", {
+        chapter_id: cid,
+        complete: false
+      });
+    }
+
+    var meta = chapterMeta(chapter);
+    var anchors = buildAnchors(norm, st, chapter, comp);
+    var result = {
+      ok: true,
+      chapter_id: cid,
+      title: meta.title,
+      objective: meta.objective,
+      cost: meta.cost,
+      opponent: meta.opponent,
+      deadline: meta.deadline,
+      deadline_turns: meta.deadline_turns,
+      complete: complete,
+      completed_anchors: anchors.completed_anchors,
+      required_anchors: anchors.required_anchors,
+      optional_anchors: anchors.optional_anchors,
+      counts: anchors.counts,
+      facts: buildFacts(st),
+      relationships: buildRelationships(st),
+      next: buildNext(items, cid, complete, o.revealNext),
+      end_hook: meta.end_hook,
+      next_question: meta.next_question
+    };
+    var memories = buildMemories(opts);
+    if(memories !== undefined) result.memories = memories;
+    attachFateLine(result, opts);
+    return result;
+  } catch(e){
+    return errorResult("internal_error", "settle 内部错误");
+  }
+}
+
+function previewNext(story, storyState, opts){
+  try {
+    var checked = validateInputs(story, storyState);
+    if(!checked.ok) return null;
+    var S = storyApi();
+    var o = readOpts(opts);
+    var norm = checked.story;
+    var st = checked.state;
+    var items = sortedChapters(norm);
+    var cid = o.chapterId || textOf(st.chapter_id).trim();
+    if(!cid) return null;
+    var idx = findChapter(items, cid);
+    if(idx < 0) return null;
+    var next = nextItemAfter(items, cid);
+    if(!next) return null;
+    var comp;
+    try { comp = S.chapterCompletion(norm, cid, st); }
+    catch(e){ comp = null; }
+    var complete = !!(comp && comp.complete === true);
+    return buildNext(items, cid, complete, o.reveal);
+  } catch(e){
+    return null;
+  }
+}
+
+function toText(summary, opts){
+  try {
+    if(!isObj(summary) || summary.ok !== true) return "";
+    var lines = [];
+    var title = clip(summary.title);
+    var cid = clip(summary.chapter_id);
+    var head = "章末结算：" + (title || cid || "当前章");
+    if(summary.complete === false) head += "（进行中）";
+    lines.push(head);
+    if(summary.objective) lines.push("目标：" + clip(summary.objective));
+    if(summary.cost) lines.push("代价：" + clip(summary.cost));
+    if(summary.opponent) lines.push("对手：" + clip(summary.opponent));
+    if(summary.deadline) lines.push("期限：" + clip(summary.deadline));
+    var c = isObj(summary.counts) ? summary.counts : null;
+    if(c){
+      var countLine = "必选锚点：" + textOf(c.completed) + "/" + textOf(c.required);
+      if(typeof c.optionalCompleted === "number" && c.optionalCompleted > 0){
+        countLine += "，可选完成：" + textOf(c.optionalCompleted);
+      }
+      lines.push(countLine);
+    }
+    if(summary.end_hook) lines.push("本章钩子：" + clip(summary.end_hook));
+    if(summary.next_question) lines.push("下一步问题：" + clip(summary.next_question));
+    if(isObj(summary.next)){
+      var n = summary.next;
+      var nextLine = "下一章：" + clip(n.chapter_id);
+      if(n.title) nextLine += " " + clip(n.title);
+      if(n.objective) nextLine += "——" + clip(n.objective);
+      if(n.locked === true) nextLine += "（未解锁）";
+      lines.push(nextLine);
+    }
+    var out = lines.join("\n");
+    var limit = MAX_TEXT * 4;
+    return out.length > limit ? out.slice(0, limit) : out;
+  } catch(e){
+    return "";
+  }
+}
+
+function validateResult(result){
+  try {
+    if(!isObj(result) || result.ok !== true){
+      return {
+        ok: false,
+        code: "invalid_result",
+        errors: [mkError("invalid_result", "", "result must be an ok settle result")]
+      };
+    }
+    var errors = [];
+    function needType(k, t, nullable){
+      if(!hasOwn(result, k)){
+        errors.push(mkError("missing_field", k, k + " is required"));
+        return;
+      }
+      var v = result[k];
+      if(nullable === true && v === null) return;
+      if(typeof v !== t){
+        errors.push(mkError("invalid_type", k, k + " must be " + t));
+      }
+    }
+    function needString(k){
+      if(!hasOwn(result, k) || typeof result[k] !== "string"
+        || result[k].length > MAX_TEXT){
+        errors.push(mkError("invalid_result", k, k + " must be a bounded string"));
+      }
+    }
+    needString("chapter_id");
+    needString("title");
+    needString("objective");
+    needString("cost");
+    needString("opponent");
+    needString("deadline");
+    needString("end_hook");
+    needString("next_question");
+    if(typeof result.deadline_turns !== "number" || !isFinite(result.deadline_turns)
+      || result.deadline_turns < 0){
+      errors.push(mkError("invalid_result", "deadline_turns",
+        "deadline_turns must be a non-negative number"));
+    }
+    if(typeof result.complete !== "boolean"){
+      errors.push(mkError("invalid_result", "complete", "complete must be boolean"));
+    }
+    ["completed_anchors", "required_anchors", "optional_anchors",
+      "facts", "relationships"].forEach(function(k){
+      if(!Array.isArray(result[k])){
+        errors.push(mkError("invalid_result", k, k + " must be an array"));
+      }
+    });
+    if(!isObj(result.counts)){
+      errors.push(mkError("invalid_result", "counts", "counts must be an object"));
+    } else {
+      ["completed", "required", "optionalCompleted"].forEach(function(k){
+        var v = result.counts[k];
+        if(typeof v !== "number" || !isFinite(v) || Math.floor(v) !== v || v < 0){
+          errors.push(mkError("invalid_result", "counts." + k,
+            k + " must be a non-negative integer"));
+        }
+      });
+    }
+    if(isObj(result.next)){
+      if(typeof result.next.chapter_id !== "string" || !result.next.chapter_id){
+        errors.push(mkError("invalid_result", "next.chapter_id",
+          "next.chapter_id must be a non-empty string"));
+      }
+      if(hasOwn(result.next, "locked") && typeof result.next.locked !== "boolean"){
+        errors.push(mkError("invalid_result", "next.locked",
+          "next.locked must be boolean"));
+      }
+    }
+    if(result.next !== null && result.next !== undefined
+      && !isObj(result.next)){
+      errors.push(mkError("invalid_result", "next", "next must be object or null"));
+    }
+    if(errors.length){
+      return { ok: false, code: "invalid_result", errors: errors };
+    }
+    return { ok: true };
+  } catch(e){
+    return {
+      ok: false,
+      code: "invalid_result",
+      errors: [mkError("invalid_result", "", "validateResult failed")]
+    };
+  }
+}
+
+function compactOf(r){
+  if(!r || r.ok !== true) return r;
+  return {
+    ok: true,
+    chapter_id: r.chapter_id,
+    complete: r.complete,
+    counts: cloneRaw(r.counts, 0, []),
+    next: cloneRaw(r.next, 0, []),
+    end_hook: r.end_hook,
+    next_question: r.next_question
+  };
+}
+function summary(a, b, c){
+  try {
+    if(b === undefined && isObj(a) && hasOwn(a, "ok")
+      && hasOwn(a, "chapter_id")
+      && (hasOwn(a, "counts") || hasOwn(a, "completed_anchors"))){
+      return compactOf(a);
+    }
+    var r = settle(a, b, c);
+    if(!r || r.ok !== true) return r;
+    return compactOf(r);
+  } catch(e){
+    return errorResult("internal_error", "summary 内部错误");
+  }
+}
+
+var api = {
+  VERSION: VERSION,
+  MAX_TEXT: MAX_TEXT,
+  MAX_FACTS: MAX_FACTS,
+  MAX_MEMORIES: MAX_MEMORIES,
+  MAX_RELATIONSHIPS: MAX_RELATIONSHIPS,
+  MAX_ANCHORS: MAX_ANCHORS,
+  settle: settle,
+  previewNext: previewNext,
+  toText: toText,
+  validateResult: validateResult,
+  summary: summary
+};
+
+if(typeof module !== "undefined" && module.exports) module.exports = api;
+if(typeof globalThis !== "undefined") globalThis.RP_STORYSETTLE = api;
+if(root) root.RP_STORYSETTLE = api;
+})(typeof globalThis !== "undefined" ? globalThis : null);
+
+;
+
+/* STARTUP: js/app_storypanels.js */
+/* 浮生 · 章末结算 + 检查点 overlay（P1-16）
+ * 依赖 rp/storysettle.js（RP_STORYSETTLE）、rp/storycheckpoint.js（RP_STORYCHECKPOINT）、
+ * rp/storyruntime.js（RP_STORYRUNTIME）与 rp/storystate.js（RP_STORYSTATE）。
+ * 入口自注入穿越聊天工具条 .cb-tools（找不到时回退 .chead-main），仅在 traverse 且
+ * pilot authoring / runtime / settle / checkpoint 可用时显示；默认不自动打开。
+ * 结算只读；检查点仅在用户点击保存/恢复时读写；零模型调用、零网络、不改聊天记录。
+ * 所有动态文本只用 textContent / DOM API 渲染，不拼接 HTML、无内联 onclick；
+ * RP_STORYSETTLE.toText 结果同样以 textContent 写入（DOM 层转义）。 */
+(function(root){
+  "use strict";
+
+  var OVERLAY_ID = "storyPanelsOverlay";
+  var ENTRY_ID = "storyPanelsEntryBtn";
+  var STYLE_ID = "storyPanelsStyle";
+  var LS_PREFIX = "nd_storycp_";
+  var MAX_CP = 10;
+  var CUR = null;
+  var MO = null;
+
+  var CSS = [
+    ".sp-overlay{position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(8,7,6,.62);box-sizing:border-box}",
+    ".sp-panel{width:min(440px,100%);max-height:86vh;overflow:auto;border-radius:18px;padding:14px;box-sizing:border-box;",
+    "background:var(--card,#221f1b);color:var(--fg,#efe7d8);border:1px solid var(--line,rgba(200,169,106,.32));",
+    "box-shadow:0 18px 48px rgba(0,0,0,.46);font-family:inherit}",
+    ".sp-head{display:flex;align-items:center;gap:8px;padding-bottom:10px;border-bottom:1px solid var(--line,rgba(200,169,106,.24))}",
+    ".sp-title{font-size:14px;font-weight:700;letter-spacing:.04em;flex:1 1 auto}",
+    ".sp-close{border:0;background:transparent;color:inherit;font-size:16px;line-height:1;padding:4px 6px;border-radius:8px;cursor:pointer}",
+    ".sp-sec{border:1px solid var(--line,rgba(200,169,106,.24));border-radius:12px;padding:10px 11px;margin:10px 0 0}",
+    ".sp-sec-title{font-size:12px;font-weight:700;letter-spacing:.06em;opacity:.9;margin:0 0 8px}",
+    ".sp-settle-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px}",
+    ".sp-settle-title{font-size:13px;font-weight:700;line-height:1.45;flex:1 1 auto;min-width:0;overflow-wrap:anywhere}",
+    ".sp-settle-status{font-size:10px;border:1px solid var(--line,rgba(200,169,106,.32));border-radius:999px;padding:2px 7px;white-space:nowrap}",
+    ".sp-progress{border-color:var(--gold,rgba(200,169,106,.62));background:rgba(200,169,106,.1)}",
+    ".sp-done{opacity:.82}",
+    ".sp-kv{display:flex;gap:6px;font-size:12px;line-height:1.55;margin:2px 0}",
+    ".sp-k{opacity:.66;white-space:nowrap}",
+    ".sp-v{flex:1 1 auto;min-width:0;overflow-wrap:anywhere}",
+    ".sp-block{margin-top:8px}",
+    ".sp-block-title{font-size:11px;opacity:.72;letter-spacing:.04em;margin-bottom:3px}",
+    ".sp-list{margin:0;padding-left:17px;font-size:12px;line-height:1.55}",
+    ".sp-list li{margin:2px 0;overflow-wrap:anywhere}",
+    ".sp-empty{font-size:12px;opacity:.62;padding:4px 0}",
+    ".sp-next-text{font-size:12px;line-height:1.55;overflow-wrap:anywhere}",
+    ".sp-next-obj{font-size:11px;opacity:.78;line-height:1.5;overflow-wrap:anywhere;margin-top:2px}",
+    ".sp-settle-text{font-size:11px;line-height:1.5;opacity:.78;white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:7px 8px;border-radius:8px;background:rgba(200,169,106,.06);font-family:inherit}",
+    ".sp-hint{font-size:11px;opacity:.68;line-height:1.5;margin-bottom:7px}",
+    ".sp-cp-tools{display:flex;gap:6px;align-items:center;margin-bottom:6px}",
+    ".sp-input{flex:1 1 auto;min-width:0;border:1px solid var(--line,rgba(200,169,106,.32));border-radius:8px;",
+    "background:transparent;color:inherit;font:inherit;font-size:12px;padding:6px 8px;box-sizing:border-box}",
+    ".sp-save,.sp-restore{border:1px solid var(--gold,rgba(200,169,106,.46));border-radius:8px;background:rgba(200,169,106,.1);",
+    "color:inherit;font:inherit;font-size:12px;padding:6px 9px;cursor:pointer;white-space:nowrap}",
+    ".sp-cp-msg{font-size:11px;line-height:1.5;min-height:16px;margin:2px 0 4px}",
+    ".sp-err{color:#f3a08a}",
+    ".sp-ok{opacity:.8}",
+    ".sp-cp-list{display:flex;flex-direction:column;gap:6px}",
+    ".sp-cp-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap;border:1px solid var(--line,rgba(200,169,106,.24));",
+    "border-radius:10px;padding:7px 9px;font-size:11px;line-height:1.45}",
+    ".sp-cp-id{flex:1 1 100%;font-weight:600;overflow-wrap:anywhere}",
+    ".sp-cp-chapter,.sp-cp-ver,.sp-cp-label{opacity:.78;overflow-wrap:anywhere}",
+    ".sp-cp-label{flex:1 1 auto;min-width:0}",
+    ".sp-entry{white-space:nowrap}"
+  ].join("");
+
+  function _doc(){
+    try{ return (typeof document !== "undefined" && document) ? document : null; }catch(e){ return null; }
+  }
+  function _win(){
+    try{
+      if(typeof window !== "undefined" && window) return window;
+      if(root) return root;
+    }catch(e){ /* ignore */ }
+    return null;
+  }
+  function _global(name){
+    try{ if(root && root[name]) return root[name]; }catch(e){ /* ignore */ }
+    try{
+      var w = _win();
+      if(w && w[name]) return w[name];
+    }catch(e){ /* ignore */ }
+    try{ if(typeof globalThis !== "undefined" && globalThis[name]) return globalThis[name]; }catch(e){ /* ignore */ }
+    return null;
+  }
+  function _chat(){
+    try{ if(typeof CHAT !== "undefined" && CHAT) return CHAT; }catch(e){ /* ignore */ }
+    try{
+      var w = _win();
+      if(w && w.CHAT) return w.CHAT;
+    }catch(e){ /* ignore */ }
+    return null;
+  }
+  function _authoring(){
+    try{ if(typeof __FS_STORY_PILOT_AUTHORING__ !== "undefined" && __FS_STORY_PILOT_AUTHORING__) return __FS_STORY_PILOT_AUTHORING__; }catch(e){ /* ignore */ }
+    try{ if(root && root.__FS_STORY_PILOT_AUTHORING__) return root.__FS_STORY_PILOT_AUTHORING__; }catch(e){ /* ignore */ }
+    try{
+      var w = _win();
+      if(w && w.__FS_STORY_PILOT_AUTHORING__) return w.__FS_STORY_PILOT_AUTHORING__;
+    }catch(e){ /* ignore */ }
+    return null;
+  }
+  function _runtime(){ return _global("RP_STORYRUNTIME"); }
+  function _settle(){ return _global("RP_STORYSETTLE"); }
+  function _checkpoint(){ return _global("RP_STORYCHECKPOINT"); }
+  function _sessionId(){
+    var c = _chat();
+    if(!c || c.mode !== "traverse") return "";
+    var id = (c.travId != null) ? c.travId : "";
+    if(!id && c.trav && c.trav.id != null) id = c.trav.id;
+    return id == null ? "" : String(id).trim();
+  }
+  function _available(){
+    var sid = _sessionId();
+    if(!sid) return false;
+    var R = _runtime(), S = _settle(), C = _checkpoint(), A = _authoring();
+    return !!(R && typeof R.open === "function"
+      && S && typeof S.settle === "function"
+      && C && typeof C.create === "function"
+      && typeof C.restore === "function" && typeof C.add === "function"
+      && A);
+  }
+
+  /* 转义辅助（等价全局 esc；本项目文本节点统一用 textContent 渲染）。 */
+  function _esc(v){
+    var s;
+    if(v === null || v === undefined) s = "";
+    else { try{ s = String(v); }catch(e){ s = ""; } }
+    return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+  }
+  function _txt(v){
+    if(v === null || v === undefined) return "";
+    try{ return String(v); }catch(e){ return ""; }
+  }
+  function _clip(v, n){
+    var s = _txt(v);
+    var limit = (typeof n === "number" && n > 0) ? n : 300;
+    return s.length > limit ? s.slice(0, limit) + "…" : s;
+  }
+  function _num(v){
+    var n = Number(v);
+    return (typeof n === "number" && isFinite(n)) ? n : 0;
+  }
+  function _el(tag, cls, text){
+    var d = _doc();
+    var el = d.createElement(tag);
+    if(cls) el.className = cls;
+    if(text != null) el.textContent = _txt(text);
+    return el;
+  }
+  function _btn(label, cls){
+    var b = _el("button", cls || "sp-btn", label);
+    b.type = "button";
+    return b;
+  }
+  function _clear(el){
+    if(!el) return;
+    while(el.firstChild && typeof el.removeChild === "function") el.removeChild(el.firstChild);
+  }
+  function _attach(el, type, fn){
+    if(el && typeof el.addEventListener === "function") el.addEventListener(type, fn);
+  }
+  function _setAttr(el, k, v){
+    if(el && typeof el.setAttribute === "function"){
+      try{ el.setAttribute(k, String(v)); }catch(e){ /* ignore */ }
+    }
+  }
+
+  function _fmt(v){
+    if(v === null || v === undefined) return "";
+    if(typeof v === "string") return v;
+    if(typeof v === "number" || typeof v === "boolean") return String(v);
+    try{
+      if(typeof v === "object"){
+        if(typeof v.text === "string") return v.text;
+        if(typeof v.fact === "string") return v.fact;
+        if(typeof v.description === "string") return v.description;
+        var s = JSON.stringify(v);
+        return typeof s === "string" ? s : "";
+      }
+    }catch(e){ /* ignore */ }
+    return "";
+  }
+  function _relText(rel){
+    if(rel === null || rel === undefined) return "";
+    if(typeof rel !== "object") return _clip(_fmt(rel), 200);
+    var parts = [];
+    var cid = _fmt(rel.character_id != null ? rel.character_id
+      : (rel.characterId != null ? rel.characterId : rel.id));
+    if(cid) parts.push(cid);
+    if(rel.stage) parts.push("阶段 " + _fmt(rel.stage));
+    var skip = { character_id: 1, characterId: 1, id: 1, stage: 1 };
+    try{
+      var keys = Object.keys(rel);
+      for(var i = 0; i < keys.length; i++){
+        var k = keys[i];
+        if(skip[k] || !Object.prototype.hasOwnProperty.call(rel, k)) continue;
+        var val = _fmt(rel[k]);
+        if(val) parts.push(k + "=" + _clip(val, 120));
+      }
+    }catch(e){ /* ignore */ }
+    return _clip(parts.join(" · ") || _fmt(rel), 240);
+  }
+
+  function _ensureStyle(d){
+    try{
+      if(typeof d.getElementById === "function" && d.getElementById(STYLE_ID)) return;
+      var st = d.createElement("style");
+      st.id = STYLE_ID;
+      st.textContent = CSS;
+      var host = d.head || d.body || d.documentElement;
+      if(host && typeof host.appendChild === "function") host.appendChild(st);
+    }catch(e){ /* ignore */ }
+  }
+
+  function _ls(){
+    try{ if(typeof localStorage !== "undefined" && localStorage) return localStorage; }catch(e){ /* ignore */ }
+    try{ if(root && root.localStorage) return root.localStorage; }catch(e){ /* ignore */ }
+    return null;
+  }
+  function _loadList(sid, CP){
+    try{
+      var id = _txt(sid);
+      if(!id) return [];
+      var ls = _ls();
+      if(!ls || typeof ls.getItem !== "function") return [];
+      var raw = ls.getItem(LS_PREFIX + id);
+      if(typeof raw !== "string" || !raw) return [];
+      var parsed;
+      try{ parsed = JSON.parse(raw); }catch(e){ return []; }
+      if(!Array.isArray(parsed)) return [];
+      var out = [];
+      for(var i = 0; i < parsed.length; i++){
+        var item = parsed[i];
+        if(!item || typeof item !== "object" || Array.isArray(item)) continue;
+        if(CP && typeof CP.add === "function"){
+          try{ out = CP.add(out, item, MAX_CP); }catch(e){ /* skip */ }
+        }
+      }
+      return out;
+    }catch(e){ return []; }
+  }
+  function _storeList(sid, list){
+    try{
+      var id = _txt(sid);
+      if(!id || !Array.isArray(list)) return false;
+      var ls = _ls();
+      if(!ls || typeof ls.setItem !== "function") return false;
+      ls.setItem(LS_PREFIX + id, JSON.stringify(list));
+      return true;
+    }catch(e){ return false; }
+  }
+  function _showMsg(ctx, text, isErr){
+    if(!ctx || !ctx.msgEl) return;
+    ctx.msgEl.textContent = _txt(text);
+    ctx.msgEl.className = "sp-cp-msg" + (isErr ? " sp-err" : " sp-ok");
+  }
+
+  function close(){
+    if(!CUR) return false;
+    var c = CUR;
+    CUR = null;
+    try{
+      if(c.doc && c.keyHandler && typeof c.doc.removeEventListener === "function"){
+        c.doc.removeEventListener("keydown", c.keyHandler);
+      }
+    }catch(e){ /* ignore */ }
+    try{
+      if(c.overlay && c.overlay.parentNode
+        && typeof c.overlay.parentNode.removeChild === "function"){
+        c.overlay.parentNode.removeChild(c.overlay);
+      }else if(c.overlay && typeof c.overlay.remove === "function"){
+        c.overlay.remove();
+      }
+    }catch(e){ /* ignore */ }
+    return true;
+  }
+
+  function _section(title){
+    var sec = _el("section", "sp-sec");
+    sec.appendChild(_el("h3", "sp-sec-title", title));
+    return sec;
+  }
+  function _kv(label, value){
+    var row = _el("div", "sp-kv");
+    row.appendChild(_el("span", "sp-k", label));
+    row.appendChild(_el("span", "sp-v", value));
+    return row;
+  }
+
+  function _renderSettle(settled){
+    var sec = _section("章末结算");
+    var complete = settled.complete === true;
+    var title = _txt(settled.title) || _txt(settled.chapter_id) || "当前章";
+    var head = _el("div", "sp-settle-head");
+    head.appendChild(_el("span", "sp-settle-title", title));
+    head.appendChild(_el("span", "sp-settle-status " + (complete ? "sp-done" : "sp-progress"),
+      complete ? "已完成" : "进行中"));
+    sec.appendChild(head);
+    if(settled.chapter_id) sec.appendChild(_kv("章节", settled.chapter_id));
+    if(settled.objective) sec.appendChild(_kv("目标", settled.objective));
+    if(settled.cost) sec.appendChild(_kv("代价", settled.cost));
+    if(settled.opponent) sec.appendChild(_kv("对手", settled.opponent));
+    if(settled.deadline) sec.appendChild(_kv("期限", settled.deadline));
+    var counts = (settled.counts && typeof settled.counts === "object") ? settled.counts : {};
+    var compText = "必选锚点 " + _num(counts.completed) + "/" + _num(counts.required);
+    if(_num(counts.optionalCompleted) > 0) compText += " · 可选 " + _num(counts.optionalCompleted);
+    sec.appendChild(_kv("完成度", compText));
+
+    var factsBox = _el("div", "sp-block");
+    factsBox.appendChild(_el("div", "sp-block-title", "已发生事实"));
+    var facts = Array.isArray(settled.facts) ? settled.facts : [];
+    if(facts.length){
+      var ful = _el("ul", "sp-list");
+      for(var i = 0; i < facts.length; i++){
+        var fv = _fmt(facts[i]);
+        if(!fv) continue;
+        ful.appendChild(_el("li", null, _clip(fv, 300)));
+      }
+      if(ful.firstChild) factsBox.appendChild(ful);
+      else factsBox.appendChild(_el("div", "sp-empty", "暂无已发生事实"));
+    }else{
+      factsBox.appendChild(_el("div", "sp-empty", "暂无已发生事实"));
+    }
+    sec.appendChild(factsBox);
+
+    var relBox = _el("div", "sp-block");
+    relBox.appendChild(_el("div", "sp-block-title", "关系摘要"));
+    var rels = Array.isArray(settled.relationships) ? settled.relationships : [];
+    if(rels.length){
+      var rul = _el("ul", "sp-list");
+      for(var j = 0; j < rels.length; j++){
+        var rv = _relText(rels[j]);
+        if(!rv) continue;
+        rul.appendChild(_el("li", null, rv));
+      }
+      if(rul.firstChild) relBox.appendChild(rul);
+      else relBox.appendChild(_el("div", "sp-empty", "暂无关系记录"));
+    }else{
+      relBox.appendChild(_el("div", "sp-empty", "暂无关系记录"));
+    }
+    sec.appendChild(relBox);
+
+    var nextBox = _el("div", "sp-block sp-next");
+    nextBox.appendChild(_el("div", "sp-block-title", "下一章安全预览"));
+    if(!settled.next || typeof settled.next !== "object"){
+      nextBox.appendChild(_el("div", "sp-next-text", "已是最后一章"));
+    }else{
+      var nx = settled.next;
+      var locked = nx.locked === true;
+      var line = "第 " + _num(nx.order) + " 章";
+      if(nx.chapter_id) line += " · " + _txt(nx.chapter_id);
+      if(!locked && nx.title) line += " · " + _txt(nx.title);
+      if(locked) line += "（未解锁）";
+      nextBox.appendChild(_el("div", "sp-next-text", line));
+      if(!locked && nx.objective){
+        nextBox.appendChild(_el("div", "sp-next-obj", "目标：" + _txt(nx.objective)));
+      }
+    }
+    sec.appendChild(nextBox);
+
+    var plain = "";
+    var RP_STORYSETTLE = _settle();
+    try{
+      if(RP_STORYSETTLE && typeof RP_STORYSETTLE.toText === "function"){
+        plain = RP_STORYSETTLE.toText(settled) || "";
+      }
+    }catch(e){ plain = ""; }
+    if(plain){
+      var pre = _el("pre", "sp-settle-text");
+      /* textContent 在 DOM 层转义 toText 结果，不解析任何标签。 */
+      pre.textContent = _txt(plain);
+      sec.appendChild(pre);
+    }
+    return sec;
+  }
+
+  function _renderList(ctx){
+    if(!ctx || !ctx.listEl) return;
+    _clear(ctx.listEl);
+    var list = _loadList(ctx.sid, _checkpoint());
+    if(!list.length){
+      ctx.listEl.appendChild(_el("div", "sp-empty", "暂无检查点"));
+      return;
+    }
+    list.forEach(function(cp){
+      if(!cp || typeof cp !== "object") return;
+      var row = _el("div", "sp-cp-row");
+      row.appendChild(_el("span", "sp-cp-id", _clip(_txt(cp.id), 120)));
+      row.appendChild(_el("span", "sp-cp-chapter", "章 " + _clip(_txt(cp.chapter_id), 80)));
+      row.appendChild(_el("span", "sp-cp-ver", "版本 " + _txt(cp.state_version)));
+      var label = _clip(_txt(cp.label), 80);
+      row.appendChild(_el("span", "sp-cp-label", label || "（无标签）"));
+      var btn = _btn("恢复", "sp-restore");
+      _setAttr(btn, "data-cp-id", _txt(cp.id));
+      _attach(btn, "click", function(ev){
+        if(ev && typeof ev.stopPropagation === "function") ev.stopPropagation();
+        _restoreCheckpoint(ctx, cp);
+      });
+      row.appendChild(btn);
+      ctx.listEl.appendChild(row);
+    });
+  }
+
+  function _saveCheckpoint(ctx){
+    try{
+      if(!ctx) return false;
+      var RP_STORYCHECKPOINT = _checkpoint();
+      if(!RP_STORYCHECKPOINT || typeof RP_STORYCHECKPOINT.create !== "function"){
+        _showMsg(ctx, "保存失败：模块不可用", true);
+        return false;
+      }
+      var label = "";
+      try{
+        if(ctx.labelInput && typeof ctx.labelInput.value === "string"){
+          label = ctx.labelInput.value.trim();
+        }
+      }catch(e){ label = ""; }
+      if(label.length > 80) label = label.slice(0, 80);
+      var story = ctx.story, state = ctx.state;
+      var res = null;
+      try{
+        res = RP_STORYCHECKPOINT.create(story, state, { label: label });
+      }catch(e){ res = null; }
+      if(!res || res.ok !== true || !res.checkpoint){
+        _showMsg(ctx, "保存失败" + (res && res.code ? "：" + _txt(res.code) : ""), true);
+        return false;
+      }
+      var list = _loadList(ctx.sid, RP_STORYCHECKPOINT);
+      try{ list = RP_STORYCHECKPOINT.add(list, res.checkpoint, MAX_CP); }catch(e){ list = null; }
+      if(!Array.isArray(list)){
+        _showMsg(ctx, "保存失败", true);
+        return false;
+      }
+      _storeList(ctx.sid, list);
+      _renderList(ctx);
+      _showMsg(ctx, "已保存检查点", false);
+      return true;
+    }catch(e){
+      try{ _showMsg(ctx, "保存失败", true); }catch(e2){ /* ignore */ }
+      return false;
+    }
+  }
+
+  function _hudLine(story, sid){
+    var runId = "";
+    try{ if(story && story.story_id != null) runId = String(story.story_id); }catch(e){ /* ignore */ }
+    if(!runId){
+      try{
+        var T = _global("RP_TRAVERSE");
+        if(T && typeof T.get === "function"){
+          var tr = T.get(sid);
+          if(tr && tr.worldId != null) runId = String(tr.worldId);
+        }
+      }catch(e){ /* ignore */ }
+    }
+    if(!runId) return null;
+    return { runId: runId, scopeId: sid };
+  }
+
+  function _restoreCheckpoint(ctx, cp){
+    try{
+      if(!ctx) return false;
+      var RP_STORYCHECKPOINT = _checkpoint();
+      if(!RP_STORYCHECKPOINT || typeof RP_STORYCHECKPOINT.restore !== "function"){
+        _showMsg(ctx, "恢复失败：模块不可用", true);
+        return false;
+      }
+      var story = ctx.story;
+      var res = null;
+      try{ res = RP_STORYCHECKPOINT.restore(cp, story); }catch(e){ res = null; }
+      if(!res || res.ok !== true || !res.state){
+        _showMsg(ctx, "恢复失败" + (res && res.code ? "：" + _txt(res.code) : ""), true);
+        return false;
+      }
+      try{
+        if(typeof RP_STORYSTATE !== "undefined" && RP_STORYSTATE
+          && typeof RP_STORYSTATE.save === "function"){
+          RP_STORYSTATE.save(res.state);
+        }
+      }catch(e){ /* ignore */ }
+      var fresh = null;
+      var RP_STORYRUNTIME = _runtime();
+      var A = _authoring();
+      try{
+        if(RP_STORYRUNTIME && typeof RP_STORYRUNTIME.open === "function"){
+          fresh = RP_STORYRUNTIME.open(ctx.sid, A);
+        }
+      }catch(e){ fresh = null; }
+      if(fresh && fresh.ok === true && fresh.story && fresh.state){
+        ctx.story = fresh.story;
+        ctx.state = fresh.state;
+      }else{
+        ctx.state = res.state;
+      }
+      try{
+        var line = _hudLine(ctx.story, ctx.sid);
+        var hudFn = null;
+        try{ if(typeof refreshStoryHud === "function") hudFn = refreshStoryHud; }catch(e){ /* ignore */ }
+        if(!hudFn) hudFn = _global("refreshStoryHud");
+        if(line && typeof hudFn === "function") hudFn(line);
+      }catch(e){ /* ignore */ }
+      close();
+      return true;
+    }catch(e){
+      try{ _showMsg(ctx, "恢复失败", true); }catch(e2){ /* ignore */ }
+      return false;
+    }
+  }
+
+  function _renderCheckpoints(d, ctx){
+    var sec = _section("检查点");
+    sec.appendChild(_el("div", "sp-hint", "保存当前进度，或从本地检查点恢复（仅在点击恢复时写回）。"));
+    var tools = _el("div", "sp-cp-tools");
+    var input = _el("input", "sp-input");
+    input.type = "text";
+    input.id = "spCpLabel";
+    input.value = "";
+    _setAttr(input, "placeholder", "标签（可选）");
+    _setAttr(input, "aria-label", "检查点标签");
+    _setAttr(input, "maxlength", "80");
+    ctx.labelInput = input;
+    tools.appendChild(input);
+    var saveBtn = _btn("保存检查点", "sp-save");
+    saveBtn.id = "spCpSaveBtn";
+    _attach(saveBtn, "click", function(ev){
+      if(ev && typeof ev.stopPropagation === "function") ev.stopPropagation();
+      _saveCheckpoint(ctx);
+    });
+    tools.appendChild(saveBtn);
+    sec.appendChild(tools);
+    var msg = _el("div", "sp-cp-msg");
+    msg.id = "spCpMsg";
+    ctx.msgEl = msg;
+    sec.appendChild(msg);
+    var list = _el("div", "sp-cp-list");
+    list.id = "spCpList";
+    ctx.listEl = list;
+    sec.appendChild(list);
+    _renderList(ctx);
+    return sec;
+  }
+
+  function _render(d, sid, opened, settled){
+    var overlay = _el("div", "sp-overlay");
+    overlay.id = OVERLAY_ID;
+    _setAttr(overlay, "role", "dialog");
+    _setAttr(overlay, "aria-modal", "true");
+    _setAttr(overlay, "aria-label", "章末结算与检查点");
+    var panel = _el("div", "sp-panel");
+    overlay.appendChild(panel);
+
+    var head = _el("div", "sp-head");
+    head.appendChild(_el("span", "sp-title", "📖 章末结算与检查点"));
+    var closeBtn = _btn("✕", "sp-close");
+    _setAttr(closeBtn, "aria-label", "关闭章末结算与检查点");
+    head.appendChild(closeBtn);
+    panel.appendChild(head);
+
+    panel.appendChild(_renderSettle(settled));
+    var ctx = {
+      doc: d,
+      overlay: overlay,
+      closeBtn: closeBtn,
+      sid: sid,
+      story: opened.story,
+      state: opened.state
+    };
+    panel.appendChild(_renderCheckpoints(d, ctx));
+    return ctx;
+  }
+
+  function openStoryPanels(){
+    try{
+      var d = _doc();
+      if(!d || typeof d.createElement !== "function") return null;
+      if(!_available()){ close(); return null; }
+      var RP_STORYRUNTIME = _runtime();
+      var RP_STORYSETTLE = _settle();
+      var A = _authoring(), sid = _sessionId();
+      var opened = null;
+      try{ opened = RP_STORYRUNTIME.open(sid, A); }catch(e){ opened = null; }
+      if(!opened || opened.ok !== true || !opened.story || !opened.state) return null;
+      var story = opened.story, state = opened.state;
+      var settled = null;
+      try{
+        settled = RP_STORYSETTLE.settle(story, state, { allowIncomplete: true });
+      }catch(e){ settled = null; }
+      if(!settled || settled.ok !== true) return null;
+      close();
+      _ensureStyle(d);
+      var ctx = _render(d, sid, opened, settled);
+      if(!ctx || !ctx.overlay) return null;
+      ctx.keyHandler = function(ev){
+        if(!ev) return;
+        if(ev.key === "Escape" || ev.key === "Esc" || ev.keyCode === 27) close();
+      };
+      _attach(ctx.closeBtn, "click", function(){ close(); });
+      _attach(ctx.overlay, "click", function(ev){
+        if(ev && ev.target === ctx.overlay) close();
+      });
+      try{
+        if(typeof d.addEventListener === "function") d.addEventListener("keydown", ctx.keyHandler);
+      }catch(e){ /* ignore */ }
+      var host = d.body || d.documentElement;
+      if(!host || typeof host.appendChild !== "function") return null;
+      host.appendChild(ctx.overlay);
+      CUR = ctx;
+      return ctx.overlay;
+    }catch(e){ return null; }
+  }
+
+  function _removeEntry(d){
+    try{
+      if(!d || typeof d.getElementById !== "function") return;
+      var el = d.getElementById(ENTRY_ID);
+      if(!el) return;
+      if(el.parentNode && typeof el.parentNode.removeChild === "function"){
+        el.parentNode.removeChild(el);
+      }else if(typeof el.remove === "function"){
+        el.remove();
+      }
+    }catch(e){ /* ignore */ }
+  }
+  function _findHost(d){
+    var sels = [".cb-tools", ".chead-main"];
+    for(var i = 0; i < sels.length; i++){
+      try{
+        if(typeof d.querySelector === "function"){
+          var hit = d.querySelector(sels[i]);
+          if(hit) return hit;
+        }
+      }catch(e){ /* ignore */ }
+    }
+    return null;
+  }
+  function ensureEntry(){
+    try{
+      var d = _doc();
+      if(!d) return false;
+      if(!_available()){ _removeEntry(d); return false; }
+      var host = _findHost(d);
+      if(!host) return false;
+      var existing = (typeof d.getElementById === "function") ? d.getElementById(ENTRY_ID) : null;
+      if(existing && existing.parentNode === host) return true;
+      if(existing) _removeEntry(d);
+      var btn = _btn("📖 章末结算", "cb-tool sp-entry");
+      btn.id = ENTRY_ID;
+      _setAttr(btn, "data-storypanels-entry", "1");
+      _setAttr(btn, "title", "查看章末结算与检查点");
+      _attach(btn, "click", function(ev){
+        if(ev && typeof ev.stopPropagation === "function") ev.stopPropagation();
+        openStoryPanels();
+      });
+      if(typeof host.appendChild === "function"){
+        host.appendChild(btn);
+        return true;
+      }
+    }catch(e){ /* ignore */ }
+    return false;
+  }
+
+  function _watchEntry(){
+    try{ ensureEntry(); }catch(e){ /* ignore */ }
+    try{
+      var d = _doc();
+      if(!d) return;
+      if(typeof d.addEventListener === "function"){
+        d.addEventListener("DOMContentLoaded", function(){
+          try{ ensureEntry(); }catch(e){ /* ignore */ }
+        });
+        d.addEventListener("click", function(){
+          try{
+            if(typeof setTimeout === "function"){
+              setTimeout(function(){ try{ ensureEntry(); }catch(e){ /* ignore */ } }, 0);
+            }else{ ensureEntry(); }
+          }catch(e){ /* ignore */ }
+        }, true);
+      }
+      if(!MO && typeof MutationObserver === "function"){
+        var target = d.body || d.documentElement;
+        if(target){
+          MO = new MutationObserver(function(){
+            try{ ensureEntry(); }catch(e){ /* ignore */ }
+          });
+          if(MO && typeof MO.observe === "function"){
+            MO.observe(target, { childList: true, subtree: true });
+          }
+        }
+      }
+    }catch(e){ /* ignore */ }
+  }
+
+  var api = {
+    open: openStoryPanels,
+    openStoryPanels: openStoryPanels,
+    close: close,
+    closeStoryPanels: close,
+    isOpen: function(){ return !!CUR; },
+    ensureEntry: ensureEntry,
+    isAvailable: _available,
+    esc: _esc
+  };
+  try{
+    if(typeof globalThis !== "undefined"){
+      globalThis.openStoryPanels = openStoryPanels;
+      globalThis.closeStoryPanels = close;
+      globalThis.StoryPanelsUI = api;
+    }
+    var w = _win();
+    if(w && w !== root){
+      w.openStoryPanels = openStoryPanels;
+      w.closeStoryPanels = close;
+      w.StoryPanelsUI = api;
+    }
+    if(root){
+      root.openStoryPanels = openStoryPanels;
+      root.closeStoryPanels = close;
+      root.StoryPanelsUI = api;
+    }
+  }catch(e){ /* ignore */ }
+  if(typeof module !== "undefined" && module.exports) module.exports = api;
+  _watchEntry();
+})(typeof globalThis !== "undefined" ? globalThis : null);
+
+;
+
 /* STARTUP: rp/storyjudge.js */
 /* RP_STORYJUDGE — Action Adjudicator 确定性规则层（P1-7）
  *

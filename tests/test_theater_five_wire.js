@@ -1,4 +1,5 @@
-/* 2027-01-01 P1-14 新增 +rp/storymap.js +js/app_storymap.js（加入 startup 源清单）后，静态脚本数门禁同步为 229（P1-6c 为 227，P1-5 四模块后为 224，物理脚本仍 82）。 */
+/* 2027-01-01 P1-16 新增 +rp/storycheckpoint.js +rp/storysettle.js +js/app_storypanels.js（加入 startup 源清单）后，静态脚本数门禁同步为 232、STARTUP-SOURCES 150（物理脚本仍 82）。 */
+/* 2027-01-01 P1-14 新增 +rp/storymap.js +js/app_storymap.js（加入 startup 源清单）后，静态脚本数门禁同步为 232（P1-6c 为 227，P1-5 四模块后为 224，物理脚本仍 82）。 */
 /* 2027-01-01 WP2 新增 +rp/fateline.js（P0 命运线目标层）后，静态脚本数门禁按真实值同步为 220。 */
 /* 小剧场「五幕开场」面板静态接线回归（纯 Node，无依赖、无网络）。
  * 覆盖：候选数 5 / 方向区（内置 chips+不选+自定义）/ direction 持久化 /
@@ -247,8 +248,8 @@ t("不写聊天历史/主线/直接 localStorage（方向 cfg 走既有 theatreC
   && !/\blocalStorage\.setItem\(/.test(combo)
   && !/\b(?:setLore|saveLore|RP_LOREBOOK\.save)\b/.test(combo));
 /* 2026-12-31 新增 +rp/smallphone.js +js/app_smallphone.js（小手机语音/转账/心声彩蛋纯模块 + 独立 overlay 原型）后，脚本数门禁按真实值同步为 220。 */
-t("index 脚本数同步 229（含 +rp/points.js / +rp/theater_light.js / +rp/worldtick.js）",
-  [...index.matchAll(/<script\s+src="([^"]+)"/g)].length === 229
+t("index 脚本数同步 232（含 +rp/points.js / +rp/theater_light.js / +rp/worldtick.js）",
+  [...index.matchAll(/<script\s+src="([^"]+)"/g)].length === 232
   && !/<script[^>]+src=["']\s*https?:/i.test(index));
 t("theater.js 仍为纯函数模块（无 DOM/网络/定时器，不写历史）",
   !/\b(?:document|window\.fetch|XMLHttpRequest|setTimeout|setInterval)\b/.test(theaterJs)
