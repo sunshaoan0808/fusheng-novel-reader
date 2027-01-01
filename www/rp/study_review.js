@@ -828,6 +828,7 @@ function applyReviewSchedule(card, signal, now, opts){
     card.lastReviewAt = now;
     card.lastSignal = String(signal || "");
     card.lastResult = "correct";
+    delete card.lastGrade;
     if(opts.attemptId) card.lastAttemptId = String(opts.attemptId);
     card.reviewCount = (parseInt(card.reviewCount, 10) || 0) + 1;
     var gh = Array.isArray(card.history) ? card.history : [];
@@ -847,8 +848,8 @@ function applyReviewSchedule(card, signal, now, opts){
   card.status = "pending";
   card.lastReviewAt = now;
   card.lastSignal = sig;
-  if(["remember", "fuzzy", "forgot"].indexOf(sig) >= 0) card.lastGrade = sig;
-  else if(["correct", "partial", "wrong"].indexOf(sig) >= 0) card.lastResult = sig;
+  if(["remember", "fuzzy", "forgot"].indexOf(sig) >= 0){ card.lastGrade = sig; delete card.lastResult; }
+  else if(["correct", "partial", "wrong"].indexOf(sig) >= 0){ card.lastResult = sig; delete card.lastGrade; }
   if(opts.attemptId) card.lastAttemptId = String(opts.attemptId);
   card.reviewCount = (parseInt(card.reviewCount, 10) || 0) + 1;
   var hist = Array.isArray(card.history) ? card.history : [];
