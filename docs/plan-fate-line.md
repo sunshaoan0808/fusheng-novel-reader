@@ -494,12 +494,14 @@ P0 不做自动推进；P1 再做，先保证关键决策停顿与状态提交�
   - P1-6b：新增 `www/rp/storyruntime.js`（`RP_STORYRUNTIME`）：`compile/open/status/chapterPrompt/commitEvidence/advance/getState`；按 session 复用/校验 state、只输出当前章 prompt、证据提交委托 StoryEngine 并仅成功后保存、显式切章；`test_storyruntime.js` 29 pass；
   - P1-6c：`data/story_pilot_olddebt.js` 与 `rp/storyruntime.js` 加入 index/startup（静态脚本 224→226、startup 源 142→144、物理 script 仍 82）；`app_plotline.js` fatecheck 传当前章锚点提示并解析 `completedEvents/anchorsCompleted/playerContributions`，经 `RP_STORYRUNTIME.commitEvidence` 收口；试点章节只有 `goalMet && costOk && StoryEngine chapter complete` 才 advance 并 resolve，最后一章 `no_next_chapter` 也收口；`window.__lastStory` 调试；`app.js` 同行 HUD 追加 `hudHTML`；`test_story_wire.js` 18、`test_story_p1_shell.js` 12、`test_fateline_wire.js` 53；`app.js` 保持 2998 行；
   - 四模块与 StoryRuntime 已接入 fatecheck/HUD，但仍是 P1 原型，未替换全量冻结 `RP_PLOTRUN`/关系/日历。
-- 基线提交：`f0e3133`（`feat/st-regex-compat`，已推送）。
+- 基线提交：`7aa60fd`（`feat/st-regex-compat`，已推送）。
 - 测试：`test_fateline.js` 15 pass、`test_fateline_wire.js` 53 pass、`test_fateline_shell.js` 14 pass、`test_story.js` 89 pass、`test_storystate.js` 24 pass、`test_storyengine.js` 25 pass、`test_storycompiler.js` 19 pass、`test_story_pilot.js` 13 pass、`test_storyruntime.js` 29 pass、`test_story_p1_shell.js` 12 pass、`test_story_wire.js` 18 pass；`npm test` 646/646。
 - dev 真实冒烟：
   - `fateplan` 把“骑马去美国”判为 `feasible:false / risk:high`，主 prompt 出现 `【导演裁决】`，正文以语义空气墙拦下；
   - P1-6c（session `tmyco7n4112b`，`?v=p1_6c_smoke`）：`RP_STORYRUNTIME` 被 `fatecheck` 调用，返回 `completedEvents/anchorsCompleted/playerContributions`（本轮均空）；`window.__lastStory.ok=true`、`commit.ok=true`、`state_version=1`、`turn_id=fate:1`；章节 `ch-1` 仍 `complete:false`（`missing:[A1,A2]`），未误切章；该 soul 聊天头部未出现 `story-hud`（仅 `showTraverseChat` 路径拼 HUD，后续需决定 soul 头部是否也接）。
   - 后续复测：模型连续轮次只返回旧字段（`vars/progressed/goalMet/failureMet/costPaid/note`），`parseFateCheck` 得到空锚点证据，`fate:2` 后无切章；已修 `fateCheckMessages` 把 `completedEvents/anchorsCompleted/playerContributions` 放进最终 JSON schema，并让 `parseFateCheck` 兼容 `evidence.*`；`window.__lastFate.checkRaw/checkError` 已可观测；修复后再次真机返回 `(空回复)`、`checkError=parse_failed`（模型侧空回复，非解析器异常），正向证据真机待再测；全量测试 646/646。
+  - 正向真机（同一 session）：`fatecheck` 返回 `completedEvents:["A1","A2"]`、`anchorsCompleted:["A1","A2"]`、`playerContributions:[{"event_id":"A1","role":"江柏"}]`，`commit.ok=true`、`state_version=5`、`chapterComplete=true`；下一轮 `costPaid=true`（童叶留家看珺珺）；再下一轮 `storyComplete && costOk` 通过持久状态收口，`advance.ok=true` 切到 `ch-2/sc-2`，`line.activeChapterId=ch-2`、`RP_STORYRUNTIME` 状态 `v=8`、`missing:["B1","B2"]`。修复 `advance` 不再要求当前轮 `goalMet`（仅要求 commitOk + storyComplete + costOk），并保留 `failureMet` 优先失败。
+  - 修复 fatecheck 空回复/解析失败：同一 turn 最多 2 次尝试（`checkAttempts`），`maxTokens` 1200→1800；频繁空回复属于模型侧不稳定，仍待观察。
   - `fatecheck` 返回 `goalMet:true, costPaid:false` 时保持 `ch-1`，不再误推进；
   - 连续无进展（`stalled>=3`）触发 `fatesteer`，生成一条 `escalate` 建议，下一轮才注入；
   - 同故事新穿越会话各自独立（旧会话 `address:1` 未污染新会话）。
