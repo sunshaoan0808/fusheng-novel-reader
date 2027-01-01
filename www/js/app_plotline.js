@@ -1051,6 +1051,60 @@ function shouldAutoOptCards(isTrav, travId, scenePlayOn, optMode){
   return !!scenePlayOn;
 }
 const NO_OPT_GUARD = "【输出格式】本轮到正文结束：只写场景、动作与对白，不要输出选项块（不要 <small>、<roleplay_options>、编号选项或“请选择你的下一步行动”），选项由系统另行处理。";
+/* 每轮自动修正：独立 critic 调用，只做纠错，不续写；通过返回 ok:true，否则给修订正文。 */
+function autoFixMessages(draft, recent, userText){
+  let hist = "";
+  try{
+    hist = (recent || []).filter(m => m && m.content).map(m => {
+      const who = m.role === "user" ? "玩家" : (m.role === "assistant" ? "叙述" : m.role);
+      return who + "：" + String(m.content || "").slice(-1000);
+    }).join("\n\n");
+    if(hist.length > 8000) hist = hist.slice(-8000);
+  }catch(e){}
+  return [
+    {role: "system", content: "你是连载小说的现场校对编辑。只检查并修正已写好的正文，严禁续写新剧情、新增人物或新增未铺垫的线索。只输出 JSON，不要 markdown。"},
+    {role: "user", content:
+      "【玩家刚做的行动】\n" + String(userText || "") + "\n\n" +
+      "【最近对话】\n" + hist + "\n\n" +
+      "【主模型刚写的正文】\n" + String(draft || "") + "\n\n" +
+      "检查这些硬问题：1) 是否跳回旧场景/开场/重演设定；2) 是否无视或改写了玩家刚做的关键行动；3) 是否与最近对话事实/人物关系矛盾；4) 是否机械重复倒计时或选项块；5) 是否出现元叙述/角色失忆。\n" +
+      "若都通过，返回 {\"ok\":true}。若存在问题，返回 {\"ok\":false,\"issues\":[\"具体问题\"],\"revised\":\"修订后的完整正文\"}。只改有问题部分，保持原有中文小说行文与人物语气；若原文含 <scene_notes>...</scene_notes>，原样保留该隐藏块；不要输出选项块。"}
+  ];
+}
+function parseAutoFix(raw){
+  try{
+    let s = String(raw || "").trim();
+    s = s.replace(/^```[a-zA-Z]*\s*/, "").replace(/\s*```$/, "");
+    const a = s.indexOf("{"), b = s.lastIndexOf("}");
+    if(a < 0 || b <= a) return null;
+    return JSON.parse(s.slice(a, b + 1));
+  }catch(e){ return null; }
+}
+async function autoFixNarrative(history, userText, cfg, rcfg){
+  try{
+    if(!rcfg || !rcfg.autoFix) return null;
+    if(typeof RP_NET === "undefined" || !RP_NET.complete) return null;
+    const h = history || [];
+    let idx = -1;
+    for(let i = h.length - 1; i >= 0; i--){
+      if(h[i] && h[i].role === "assistant" && !h[i].ghost){ idx = i; break; }
+    }
+    if(idx < 0) return null;
+    const m = h[idx];
+    const draft = String(m.content || "").trim();
+    if(draft.length < 40) return null;
+    const raw = await RP_NET.complete(cfg, autoFixMessages(draft, h.slice(Math.max(0, idx - 7), idx), userText), 0.2, null,
+      {maxTokens: 1800, tag: "autofix", reasoningEffort: rcfg.reasoningEffort || ""});
+    const o = parseAutoFix(raw);
+    if(!o) return null;
+    if(o.ok === true) return {ok: true};
+    const rev = String(o.revised || "").trim();
+    if(rev.length < 40) return null;
+    m.content = rev;
+    if(typeof window !== "undefined") window.__lastAutoFix = {ok: false, issues: o.issues || []};
+    return {ok: false, issues: o.issues || []};
+  }catch(e){ return null; }
+}
 async function supplementOptCards(k, mid, replyText, count, mood, pack, evilAdult){
   try{
     if(!mid || !replyText) return;
@@ -1424,6 +1478,19 @@ try{
   if(_lm && _lm.role === "assistant" && !_lm.ghost && typeof parseAnyOptCard === "function"){
     const _oc = parseAnyOptCard(_lm.content);
     if(_oc && _oc.full) _lm.content = String(_lm.content || "").replace(_oc.full, "").replace(/\s+$/g, "");
+  }
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
+/* 每轮自动修正：主请求落盘前跑独立 critic；失败静默保留原文，不阻塞选项后置。 */
+try{
+  if(!isGroupHost && r && !r.aborted && !r.failed && !r.stale && rcfg.autoFix && typeof autoFixNarrative === "function"){
+    const _af = await autoFixNarrative(r.history, text, sendOpts.cfg, rcfg);
+    if(_af && _af.ok === false){
+      const _alm = r.history && r.history[r.history.length - 1];
+      if(_alm && _alm.role === "assistant" && typeof parseAnyOptCard === "function"){
+        const _aoc = parseAnyOptCard(_alm.content);
+        if(_aoc && _aoc.full) _alm.content = String(_alm.content || "").replace(_aoc.full, "").replace(/\s+$/g, "");
+      }
+    }
   }
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 /* 主持单人提交已在 RP.sendGroupHost 内按 op/revision 写盘；旧回调不能再用自己的快照覆盖当前历史。 */

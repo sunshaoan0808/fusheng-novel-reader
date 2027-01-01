@@ -16,6 +16,7 @@ const t = (name, ok, extra) => {
 const ROOT = require("path").join(__dirname, "..");
 const plotSrc = fs.readFileSync(require("path").join(ROOT, "www", "js", "app_plotline.js"), "utf8");
 const chatSrc = fs.readFileSync(require("path").join(ROOT, "www", "rp", "chat.js"), "utf8");
+const appSrc = fs.readFileSync(require("path").join(ROOT, "www", "app.js"), "utf8");
 
 function extract(src, name) {
   const re = new RegExp("(?:function\\s+" + name + "|(?:let|const|var)\\s+" + name + "\\s*=\\s*function)\\s*\\(");
@@ -90,6 +91,30 @@ t("主请求追加无选项格式护栏 NO_OPT_GUARD", /const NO_OPT_GUARD =/.te
 t("主回复若仍带选项块，落盘前剥离", /_oc\.full[\s\S]{0,160}replace\(_oc\.full/.test(plotSrc));
 t("选项后置生成仍在独立函数中，失败静默", /async function supplementOptCards/.test(plotSrc)
   && /async function repairRoleplayOptCards/.test(plotSrc));
+
+/* 每轮自动修正：独立 critic 调用，只在 autoFix 开启时跑；解析失败/改写过短/异常都静默保留原文 */
+const afctx = { console };
+vm.createContext(afctx);
+vm.runInContext(extract(plotSrc, "parseAutoFix"), afctx);
+const parseFix = (s) => vm.runInContext(`parseAutoFix(${JSON.stringify(s)})`, afctx);
+t("parseAutoFix: 解析裸 JSON ok", parseFix('{"ok":true}') && parseFix('{"ok":true}').ok === true);
+t("parseAutoFix: 解析 fenced JSON 草案", (() => {
+  const o = parseFix('```json\n{"ok":false,"issues":["重复"],"revised":"新正文"}\n```');
+  return o && o.ok === false && o.revised === "新正文";
+})());
+t("parseAutoFix: 前后有杂字仍可解析", parseFix('结果如下：{"ok":true} 以上。').ok === true);
+t("parseAutoFix: 非法 JSON 返回 null", parseFix("not json") === null);
+t("autoFix: critic 只纠错不续写（system 约束存在）", /严禁续写新剧情、新增人物/.test(plotSrc));
+t("autoFix: 独立调用 tag=autofix", /tag:\s*"autofix"/.test(plotSrc));
+t("autoFix: 仅在 rcfg.autoFix 开启时调用", /r\.history, text, sendOpts\.cfg, rcfg\)/.test(plotSrc)
+  && /rcfg\.autoFix/.test(plotSrc));
+t("autoFix: 落盘前运行，不影响后续选项后置", (() => {
+  const i = plotSrc.indexOf("await autoFixNarrative");
+  return i > 0 && plotSrc.indexOf("saveHist(k, r.history)", i) > i;
+})());
+t("autoFix: 失败静默（异常返回 null，不丢正文）", /async function autoFixNarrative[\s\S]*?catch\(e\)\{ return null; \}/.test(plotSrc));
+t("autoFix: UI 有开关并写入配置", /id="r_autofix"/.test(appSrc) && /autoFix:!!\(\$\("#r_autofix"\)/.test(appSrc));
+t("autoFix: 设置页字段必含 r_autofix", /fields:\[[^\]]*"r_autofix"/.test(appSrc));
 
 /* 主请求去掉选项指令：RP 层 optCards=false 时不注入；保留 true 行为给其它显式调用方 */
 t("RP chat 仍有四个 optCardsInstr 注入点（供显式 optCards:true 调用方）",
