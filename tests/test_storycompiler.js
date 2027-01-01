@@ -428,5 +428,67 @@ t("缺 checkpoint 仍成功但透传 RP_STORY warning", function(){
   assert.ok(res.warnings.some(w => w && w.code === "missing_checkpoint"));
 });
 
+/* ---------- north_star / 章节目标元数据 ---------- */
+t("编译保留 north_star 与 snake/camel 章节元数据并统一为 snake_case", function(){
+  const authoring = fixture();
+  authoring.northStar = "北极星目标";
+  authoring.chapters[0].cost = "代价一";
+  authoring.chapters[0].opponent = "对手一";
+  authoring.chapters[0].deadline = "天亮前";
+  authoring.chapters[0].deadlineTurns = 12;
+  authoring.chapters[0].endHook = "结尾钩子";
+  authoring.chapters[0].nextQuestion = "下一问";
+  authoring.chapters[1].cost = "代价二";
+  authoring.chapters[1].opponent = "对手二";
+  authoring.chapters[1].deadline = "后半夜";
+  authoring.chapters[1].deadline_turns = 14;
+  authoring.chapters[1].end_hook = "升级";
+  authoring.chapters[1].next_question = "谁背锅";
+  const res = COMPILER.compile(authoring);
+  assert.strictEqual(res.ok, true, json(res));
+  const s = res.story;
+  assert.strictEqual(STORY.validateStory(s).ok, true);
+  assert.strictEqual(s.north_star, "北极星目标");
+  assert.ok(!hasOwn(s, "northStar"));
+  const ch1 = s.chapters[0];
+  assert.strictEqual(ch1.cost, "代价一");
+  assert.strictEqual(ch1.opponent, "对手一");
+  assert.strictEqual(ch1.deadline, "天亮前");
+  assert.strictEqual(ch1.deadline_turns, 12);
+  assert.strictEqual(ch1.end_hook, "结尾钩子");
+  assert.strictEqual(ch1.next_question, "下一问");
+  assert.ok(!hasOwn(ch1, "deadlineTurns"));
+  assert.ok(!hasOwn(ch1, "endHook"));
+  assert.ok(!hasOwn(ch1, "nextQuestion"));
+  const ch2 = s.chapters[1];
+  assert.strictEqual(ch2.deadline_turns, 14);
+  assert.strictEqual(ch2.end_hook, "升级");
+  assert.strictEqual(ch2.next_question, "谁背锅");
+  assert.ok(!hasOwn(ch2, "endHook"));
+  assert.ok(!hasOwn(ch2, "nextQuestion"));
+});
+
+t("缺省元数据不被自动补写，非法类型交给 RP_STORY.validateStory 报错", function(){
+  const base = fixture();
+  const r0 = COMPILER.compile(base);
+  assert.strictEqual(r0.ok, true, json(r0));
+  assert.ok(!hasOwn(r0.story, "north_star"));
+  assert.ok(!hasOwn(r0.story.chapters[0], "cost"));
+  assert.ok(!hasOwn(r0.story.chapters[0], "deadline_turns"));
+
+  const bad = fixture();
+  bad.northStar = ["x"];
+  bad.chapters[0].cost = { text: "x" };
+  bad.chapters[0].deadline_turns = 0;
+  const rb = COMPILER.compile(bad);
+  assert.strictEqual(rb.ok, false);
+  assert.strictEqual(rb.code, "validation_failed");
+  assert.ok(hasCode(rb, "invalid_type"));
+  assert.ok(rb.errors.some(e => e && e.path === "north_star"));
+  assert.ok(rb.errors.some(e => e && e.path === "chapters[0].cost"));
+  assert.ok(rb.errors.some(e => e && e.path === "chapters[0].deadline_turns"));
+  assert.ok(!hasOwn(rb, "story"));
+});
+
 console.log("storycompiler: " + pass + " pass, " + fail + " fail");
 process.exit(fail ? 1 : 0);
