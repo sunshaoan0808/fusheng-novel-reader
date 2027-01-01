@@ -1,3 +1,4 @@
+/* 2027-01-01 P1-5 新增 +rp/story.js +rp/storystate.js +rp/storyengine.js +rp/storycompiler.js（P1 纯模块）后，静态脚本数门禁按真实值同步为 224。 */
 /* 2027-01-01 WP2 新增 +rp/fateline.js（P0 命运线目标层）后，静态脚本数门禁按真实值同步为 220。 */
 /* 原著线 P1-f · 世界推进纯模块 RP_WORLDTICK 回归（纯 Node，无依赖、无网络）。
  * 覆盖：模块形态/纯边界、旧坏数据归一化与原型污染防护、人物知识账隔离/去重/更新、
@@ -550,14 +551,14 @@ const LIKUI_RULES = [{
     scripts.includes("rp/worldtick.js")
     && scripts.indexOf("rp/worldtick.js") === scripts.indexOf("rp/plotbranch.js") + 1);
 /* 2026-12-31 新增 +rp/smallphone.js +js/app_smallphone.js（小手机语音/转账/心声彩蛋纯模块 + 独立 overlay 原型）后，脚本数门禁按真实值同步为 220。 */
-  t("index 静态脚本数为 220（基线 203 + rp/worldtick.js）且全部本地",
-    scripts.length === 220 && scripts.every(s => !/^(?:https?:)?\/\//i.test(s)),
+  t("index 静态脚本数为 224（基线 203 + rp/worldtick.js）且全部本地",
+    scripts.length === 224 && scripts.every(s => !/^(?:https?:)?\/\//i.test(s)),
     "当前 " + scripts.length);
   const p1 = fs.readFileSync(path.join(ROOT, "tests", "test_p1_media.js"), "utf8");
   const pf6 = fs.readFileSync(path.join(ROOT, "tests", "test_pf6_lazy_groups.js"), "utf8");
-  t("脚本数门禁断言同步 220 并注明 +rp/worldtick.js",
-    p1.includes("<= 220") && p1.includes("+rp/worldtick.js")
-    && pf6.includes("<= 220") && pf6.includes("+rp/worldtick.js"));
+  t("脚本数门禁断言同步 224 并注明 +rp/worldtick.js",
+    p1.includes("<= 224") && p1.includes("+rp/worldtick.js")
+    && pf6.includes("<= 224") && pf6.includes("+rp/worldtick.js"));
 }
 
 console.log("worldtick: " + pass + " pass, " + fail + " fail");

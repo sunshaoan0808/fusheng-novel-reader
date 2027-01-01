@@ -1,3 +1,4 @@
+/* 2027-01-01 P1-5 新增 +rp/story.js +rp/storystate.js +rp/storyengine.js +rp/storycompiler.js（P1 纯模块）后，静态脚本数门禁按真实值同步为 224。 */
 /* RP_FATELINE P0 WP3 运行时接线回归：sendChatText 命运线上下文/Steer 消耗/fatecheck/fatesteer/
  * 选项生成目标约束，以及 app.js 行数、静态脚本数与解析失败静默行为（纯 Node，无浏览器/网络）。 */
 "use strict";
@@ -427,7 +428,7 @@ vm.createContext(fctx);
   const scripts = [...indexSrc.matchAll(/<script\s+src="([^"]+)"/g)].map(m => m[1]);
   const appLines = appSrc.endsWith("\n") ? appSrc.split("\n").length - 1 : appSrc.split("\n").length;
   t("app.js 行数仍 2998", appLines === 2998, "当前 " + appLines);
-  t("index 静态脚本数仍 220", scripts.length === 220, "当前 " + scripts.length);
+  t("index 静态脚本数仍 224", scripts.length === 224, "当前 " + scripts.length);
 
   console.log("fateline_wire: " + pass + " pass, " + fail + " fail");
   process.exit(fail ? 1 : 0);

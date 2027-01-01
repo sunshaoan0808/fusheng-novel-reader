@@ -1,3 +1,4 @@
+/* 2027-01-01 P1-5 新增 +rp/story.js +rp/storystate.js +rp/storyengine.js +rp/storycompiler.js（P1 纯模块）后，静态脚本数门禁按真实值同步为 224。 */
 /* RP_FATELINE P0 WP2 静态壳回归：设置开关 r_fate、配置读写、HUD 挂载、
  * index 加载顺序、backup 前缀与 app.js 行数红线（纯 Node，无依赖、无网络）。 */
 "use strict";
@@ -28,7 +29,7 @@ t("rp/fateline.js 位于 rp/plotrun.js 之后",
 t("rp/fateline.js 位于 rp/fate.js 之前",
   iFate >= 0 && iFateline < iFate,
   "fateline=" + iFateline + " fate=" + iFate);
-t("index 静态脚本数同步为 220（新增 rp/fateline.js）", scripts.length === 220, "当前 " + scripts.length);
+t("index 静态脚本数同步为 224（新增 rp/fateline.js）", scripts.length === 224, "当前 " + scripts.length);
 
 t("app.js 设置页含 r_fate 复选框与 P0 试点文案",
   app.includes('id="r_fate"') && app.includes("命运线目标（P0 试点）"));

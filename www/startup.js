@@ -40364,6 +40364,3548 @@ if(root) root.RP_FATELINE = api;
 
 ;
 
+/* STARTUP: rp/story.js */
+/* RP_STORY — Story / Arc / Chapter / Scene / Anchor 纯数据模型与依赖图校验模块（P1-1）
+ *
+ * 职责：
+ *   1. normalizeStory：统一 snake/camel 字段并深拷贝，不修改入参；
+ *   2. validateStory：校验 ID、引用、归属、锚点类型约束与前置 DAG（不抛异常）；
+ *   3. chapterById / anchorById / chapterRequiredAnchors：只读查询辅助；
+ *   4. chapterCompletion：依据已提交事件与玩家贡献证据判定章节完成。
+ *
+ * 约束：零 DOM、零模型调用、零网络、零外部依赖；不写死具体作品/人物；
+ * 不执行谓词字符串；字段读取兼容 snake_case 与 camelCase。
+ */
+(function(root){
+"use strict";
+
+var VERSION = 1;
+var ID_RE = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/;
+var DANGEROUS = Object.create(null);
+DANGEROUS["__proto__"] = 1;
+DANGEROUS["constructor"] = 1;
+DANGEROUS["prototype"] = 1;
+
+var MODES = Object.create(null);
+MODES.restore = 1;
+MODES.strict = 1;
+MODES.rewrite = 1;
+MODES.parallel = 1;
+
+var ANCHOR_TYPES = Object.create(null);
+ANCHOR_TYPES.fixed = 1;
+ANCHOR_TYPES.mandatory_participation = 1;
+ANCHOR_TYPES.variable = 1;
+ANCHOR_TYPES.optional = 1;
+ANCHOR_TYPES.world_event = 1;
+
+var GOAL_MODES = Object.create(null);
+GOAL_MODES.any = 1;
+GOAL_MODES.all = 1;
+
+var GOAL_OPS = Object.create(null);
+GOAL_OPS.gte = 1;
+GOAL_OPS.lte = 1;
+GOAL_OPS.eq = 1;
+GOAL_OPS.gt = 1;
+GOAL_OPS.lt = 1;
+GOAL_OPS.neq = 1;
+
+function hasOwn(o, k){
+  try { return !!o && Object.prototype.hasOwnProperty.call(o, k); }
+  catch(e){ return false; }
+}
+function getOwn(o, k){
+  try { return hasOwn(o, k) ? o[k] : undefined; }
+  catch(e){ return undefined; }
+}
+function isObj(v){
+  return !!v && typeof v === "object" && !Array.isArray(v);
+}
+function str(v){
+  if(v === null || v === undefined) return "";
+  if(typeof v === "string") return v;
+  try { return String(v); }
+  catch(e){ return ""; }
+}
+function idStr(v){
+  if(v === null || v === undefined) return "";
+  if(typeof v === "string" || typeof v === "number") return String(v);
+  return "";
+}
+function pick(obj, keys){
+  if(!isObj(obj)) return undefined;
+  for(var i = 0; i < keys.length; i++){
+    var k = keys[i];
+    if(hasOwn(obj, k)){
+      var v = getOwn(obj, k);
+      if(v !== undefined) return v;
+    }
+  }
+  return undefined;
+}
+function cloneValue(v, depth){
+  if(v === null || typeof v !== "object") return v;
+  var d = depth || 0;
+  if(d > 40) return null;
+  if(Array.isArray(v)){
+    var arr = [];
+    for(var i = 0; i < v.length; i++) arr.push(cloneValue(v[i], d + 1));
+    return arr;
+  }
+  var out = {};
+  var keys;
+  try { keys = Object.keys(v); }
+  catch(e){ return out; }
+  for(var j = 0; j < keys.length; j++){
+    var k = keys[j];
+    if(DANGEROUS[k]) continue;
+    var val;
+    try { val = v[k]; }
+    catch(e){ continue; }
+    out[k] = cloneValue(val, d + 1);
+  }
+  return out;
+}
+function cloneList(v){
+  var out = [];
+  if(!Array.isArray(v)) return out;
+  for(var i = 0; i < v.length; i++) out.push(cloneValue(v[i]));
+  return out;
+}
+function refListOf(v){
+  var out = [], seen = Object.create(null);
+  if(!Array.isArray(v)) return out;
+  for(var i = 0; i < v.length; i++){
+    var s = idStr(v[i]);
+    if(hasOwn(seen, s)) continue;
+    seen[s] = 1;
+    out.push(s);
+  }
+  return out;
+}
+function roleListOf(v){
+  var out = [], seen = Object.create(null);
+  if(!Array.isArray(v)) return out;
+  for(var i = 0; i < v.length; i++){
+    var s = str(v[i]).trim();
+    if(!s || hasOwn(seen, s)) continue;
+    seen[s] = 1;
+    out.push(s);
+  }
+  return out;
+}
+function copyExtras(src, dest, skip){
+  if(!isObj(src)) return;
+  var keys;
+  try { keys = Object.keys(src); }
+  catch(e){ return; }
+  for(var i = 0; i < keys.length; i++){
+    var k = keys[i];
+    if(DANGEROUS[k] || hasOwn(skip, k) || hasOwn(dest, k)) continue;
+    var v;
+    try { v = src[k]; }
+    catch(e){ continue; }
+    dest[k] = cloneValue(v);
+  }
+}
+function mkError(code, path, message){
+  return { code: code, path: path, message: message };
+}
+function isValidId(id){
+  return typeof id === "string" && id.length > 0
+    && !DANGEROUS[id] && ID_RE.test(id);
+}
+function hasCompletionPredicate(v){
+  if(typeof v === "string") return v.trim().length > 0;
+  if(Array.isArray(v)) return v.length > 0;
+  if(isObj(v)) return Object.keys(v).length > 0;
+  return false;
+}
+function isMandatoryType(type){
+  return type === "mandatory_participation" || type === "mandatory";
+}
+
+/* ---------- normalize ---------- */
+
+function normalizeArc(raw){
+  var src = isObj(raw) ? raw : {};
+  var out = {};
+  out.arc_id = idStr(pick(src, ["arc_id", "arcId"]));
+  out.title = str(pick(src, ["title"]));
+  out.chapter_ids = refListOf(pick(src, ["chapter_ids", "chapterIds"]));
+  copyExtras(src, out, {
+    arc_id: 1, arcId: 1, title: 1, chapter_ids: 1, chapterIds: 1
+  });
+  return out;
+}
+
+function normalizeScene(raw, embeddedChapterId){
+  var src = isObj(raw) ? raw : {};
+  var out = {};
+  out.scene_id = idStr(pick(src, ["scene_id", "sceneId"]));
+  out.chapter_id = idStr(pick(src, ["chapter_id", "chapterId"]));
+  if(!out.chapter_id && embeddedChapterId) out.chapter_id = embeddedChapterId;
+  out.location = str(pick(src, ["location"]));
+  out.time_window = str(pick(src, ["time_window", "timeWindow"]));
+  out.allowed_actions = cloneList(pick(src, ["allowed_actions", "allowedActions"]));
+  var sk = pick(src, ["skippable"]);
+  out.skippable = sk === undefined ? false : !!sk;
+  out.anchor_ids = refListOf(pick(src, ["anchor_ids", "anchorIds"]));
+  copyExtras(src, out, {
+    scene_id: 1, sceneId: 1, chapter_id: 1, chapterId: 1,
+    location: 1, time_window: 1, timeWindow: 1,
+    allowed_actions: 1, allowedActions: 1,
+    skippable: 1, anchor_ids: 1, anchorIds: 1
+  });
+  return out;
+}
+
+function normalizeAnchor(raw, embeddedChapterId){
+  var src = isObj(raw) ? raw : {};
+  var out = {};
+  out.event_id = idStr(pick(src, ["event_id", "eventId", "anchor_id", "anchorId"]));
+  var type = str(pick(src, ["type"])).trim();
+  if(type === "mandatory") type = "mandatory_participation";
+  out.type = type;
+  var req = pick(src, ["required"]);
+  out.required = req;
+  out.chapter_id = idStr(pick(src, ["chapter_id", "chapterId"]));
+  if(!out.chapter_id && embeddedChapterId) out.chapter_id = embeddedChapterId;
+  out.predecessors = refListOf(pick(src, ["predecessors", "predecessor_ids", "predecessorIds"]));
+  out.fixed_facts = cloneList(pick(src, ["fixed_facts", "fixedFacts"]));
+  out.required_player_roles = roleListOf(pick(src, ["required_player_roles", "requiredPlayerRoles"]));
+  var cp = pick(src, ["completion_predicate", "completionPredicate"]);
+  out.completion_predicate = cloneValue(cp);
+  out.recovery_policy = cloneList(pick(src, ["recovery_policy", "recoveryPolicy"]));
+  copyExtras(src, out, {
+    event_id: 1, eventId: 1, anchor_id: 1, anchorId: 1, type: 1,
+    required: 1, chapter_id: 1, chapterId: 1,
+    predecessors: 1, predecessor_ids: 1, predecessorIds: 1,
+    fixed_facts: 1, fixedFacts: 1,
+    required_player_roles: 1, requiredPlayerRoles: 1,
+    completion_predicate: 1, completionPredicate: 1,
+    recovery_policy: 1, recoveryPolicy: 1
+  });
+  return out;
+}
+
+function normalizeGoalChecks(raw){
+  if(raw === undefined || raw === null) return undefined;
+  if(!isObj(raw)) return cloneValue(raw);
+  var out = {};
+  var mode = pick(raw, ["mode"]);
+  if(mode !== undefined) out.mode = str(mode).trim();
+  var items = pick(raw, ["items"]);
+  if(Array.isArray(items)){
+    out.items = [];
+    for(var i = 0; i < items.length; i++){
+      var it = items[i];
+      if(!isObj(it)){
+        out.items.push(cloneValue(it));
+        continue;
+      }
+      var io = {};
+      io.key = str(pick(it, ["key"]));
+      io.op = str(pick(it, ["op", "operator"]));
+      if(hasOwn(it, "value")) io.value = cloneValue(getOwn(it, "value"));
+      copyExtras(it, io, { key: 1, op: 1, operator: 1, value: 1 });
+      out.items.push(io);
+    }
+  } else if(items !== undefined){
+    out.items = cloneValue(items);
+  }
+  copyExtras(raw, out, { mode: 1, items: 1 });
+  return out;
+}
+
+function normalizeStory(story){
+  var src = isObj(story) ? story : {};
+  var out = {};
+  out.story_id = idStr(pick(src, ["story_id", "storyId"]));
+  out.title = str(pick(src, ["title"]));
+  out.source_ref = str(pick(src, ["source_ref", "sourceRef"]));
+  var ver = pick(src, ["version"]);
+  out.version = ver === undefined ? 1 : cloneValue(ver);
+  var mode = str(pick(src, ["mode"])).trim();
+  out.mode = mode || "restore";
+
+  var rawArcs = pick(src, ["arcs"]);
+  out.arcs = [];
+  if(Array.isArray(rawArcs)){
+    for(var ai = 0; ai < rawArcs.length; ai++) out.arcs.push(normalizeArc(rawArcs[ai]));
+  }
+
+  var scenes = [];
+  var rawScenes = pick(src, ["scenes", "scene_list", "sceneList"]);
+  if(Array.isArray(rawScenes)){
+    for(var si = 0; si < rawScenes.length; si++){
+      scenes.push(normalizeScene(rawScenes[si], ""));
+    }
+  }
+
+  var anchors = [];
+  var topAnchorIds = Object.create(null);
+  var rawAnchors = pick(src, ["anchors", "events"]);
+  if(Array.isArray(rawAnchors)){
+    for(var an = 0; an < rawAnchors.length; an++){
+      var na0 = normalizeAnchor(rawAnchors[an], "");
+      anchors.push(na0);
+      if(na0.event_id) topAnchorIds[na0.event_id] = 1;
+    }
+  }
+
+  var chapters = [];
+  var embeddedScenes = [];
+  var embeddedAnchors = [];
+  var rawChapters = pick(src, ["chapters"]);
+  if(Array.isArray(rawChapters)){
+    for(var ci = 0; ci < rawChapters.length; ci++){
+      var r = isObj(rawChapters[ci]) ? rawChapters[ci] : {};
+      var chId = idStr(pick(r, ["chapter_id", "chapterId"]));
+      var ch = {};
+      ch.chapter_id = chId;
+      var order = pick(r, ["order"]);
+      if(order !== undefined) ch.order = cloneValue(order);
+      ch.arc_id = idStr(pick(r, ["arc_id", "arcId"]));
+      ch.title = str(pick(r, ["title"]));
+      ch.objective = str(pick(r, ["objective"]));
+
+      var hasSceneList = hasOwn(r, "scene_ids") || hasOwn(r, "sceneIds");
+      ch.scene_ids = refListOf(pick(r, ["scene_ids", "sceneIds"]));
+      var hasReq = hasOwn(r, "required_anchor_ids") || hasOwn(r, "requiredAnchorIds");
+      var hasOpt = hasOwn(r, "optional_anchor_ids") || hasOwn(r, "optionalAnchorIds");
+      ch.required_anchor_ids = refListOf(pick(r, ["required_anchor_ids", "requiredAnchorIds"]));
+      ch.optional_anchor_ids = refListOf(pick(r, ["optional_anchor_ids", "optionalAnchorIds"]));
+      ch.unlock_if = cloneList(pick(r, ["unlock_if", "unlockIf"]));
+      var chk = pick(r, ["checkpoint"]);
+      ch.checkpoint = chk === undefined ? "" : str(chk);
+      var gc = normalizeGoalChecks(pick(r, ["goal_checks", "goalChecks"]));
+      if(gc !== undefined) ch.goal_checks = gc;
+      copyExtras(r, ch, {
+        chapter_id: 1, chapterId: 1, order: 1, arc_id: 1, arcId: 1,
+        title: 1, objective: 1,
+        scene_ids: 1, sceneIds: 1, scenes: 1, scene_list: 1, sceneList: 1,
+        required_anchor_ids: 1, requiredAnchorIds: 1,
+        optional_anchor_ids: 1, optionalAnchorIds: 1,
+        unlock_if: 1, unlockIf: 1, checkpoint: 1,
+        goal_checks: 1, goalChecks: 1,
+        anchors: 1, events: 1
+      });
+
+      var embSceneList = [];
+      var rScenes = pick(r, ["scenes", "scene_list", "sceneList"]);
+      if(Array.isArray(rScenes)){
+        for(var es = 0; es < rScenes.length; es++){
+          var ns = normalizeScene(rScenes[es], chId);
+          embSceneList.push(ns);
+          embeddedScenes.push(ns);
+        }
+      }
+      if(!hasSceneList && embSceneList.length){
+        var sceneIds = [];
+        for(var es2 = 0; es2 < embSceneList.length; es2++){
+          if(embSceneList[es2].scene_id) sceneIds.push(embSceneList[es2].scene_id);
+        }
+        ch.scene_ids = refListOf(sceneIds);
+      }
+
+      var embAnchorList = [];
+      var rAnchors = pick(r, ["anchors", "events"]);
+      if(Array.isArray(rAnchors)){
+        for(var ea = 0; ea < rAnchors.length; ea++){
+          var na = normalizeAnchor(rAnchors[ea], chId);
+          embAnchorList.push(na);
+        }
+      }
+      if(!hasReq && !hasOpt && embAnchorList.length){
+        for(var ea2 = 0; ea2 < embAnchorList.length; ea2++){
+          var embA = embAnchorList[ea2];
+          if(!embA.event_id) continue;
+          if(embA.type === "optional" || embA.required === false){
+            if(ch.optional_anchor_ids.indexOf(embA.event_id) < 0) ch.optional_anchor_ids.push(embA.event_id);
+          } else if(embA.required === true || embA.type === "fixed" || isMandatoryType(embA.type)){
+            if(ch.required_anchor_ids.indexOf(embA.event_id) < 0) ch.required_anchor_ids.push(embA.event_id);
+          }
+        }
+      }
+      chapters.push(ch);
+
+      for(var ea3 = 0; ea3 < embAnchorList.length; ea3++){
+        var emb = embAnchorList[ea3];
+        if(emb.event_id && hasOwn(topAnchorIds, emb.event_id)){
+          for(var k = 0; k < anchors.length; k++){
+            if(anchors[k].event_id === emb.event_id && !anchors[k].chapter_id){
+              anchors[k].chapter_id = chId;
+              break;
+            }
+          }
+          continue;
+        }
+        embeddedAnchors.push(emb);
+      }
+    }
+  }
+
+  out.chapters = chapters;
+  out.scenes = scenes.concat(embeddedScenes);
+  out.anchors = anchors.concat(embeddedAnchors);
+
+  copyExtras(src, out, {
+    story_id: 1, storyId: 1, title: 1, source_ref: 1, sourceRef: 1,
+    version: 1, mode: 1, arcs: 1, chapters: 1,
+    scenes: 1, scene_list: 1, sceneList: 1, anchors: 1, events: 1
+  });
+
+  /* 补齐单一归属：scene.chapter_id / chapter.arc_id 仅在唯一引用时推断 */
+  var sceneCount = Object.create(null);
+  var sceneOwner = Object.create(null);
+  for(var cs = 0; cs < out.chapters.length; cs++){
+    var chS = out.chapters[cs];
+    for(var ss = 0; ss < chS.scene_ids.length; ss++){
+      var sid = chS.scene_ids[ss];
+      if(!hasOwn(sceneCount, sid)){
+        sceneCount[sid] = 0;
+        sceneOwner[sid] = chS.chapter_id;
+      }
+      sceneCount[sid]++;
+    }
+  }
+  for(var sc = 0; sc < out.scenes.length; sc++){
+    var scene = out.scenes[sc];
+    if(!scene.chapter_id && scene.scene_id && sceneCount[scene.scene_id] === 1){
+      scene.chapter_id = sceneOwner[scene.scene_id];
+    }
+  }
+
+  var arcCount = Object.create(null);
+  var arcOwner = Object.create(null);
+  for(var a2 = 0; a2 < out.arcs.length; a2++){
+    var arc = out.arcs[a2];
+    for(var ac = 0; ac < arc.chapter_ids.length; ac++){
+      var cid = arc.chapter_ids[ac];
+      if(!hasOwn(arcCount, cid)){
+        arcCount[cid] = 0;
+        arcOwner[cid] = arc.arc_id;
+      }
+      arcCount[cid]++;
+    }
+  }
+  for(var cc = 0; cc < out.chapters.length; cc++){
+    var chA = out.chapters[cc];
+    if(!chA.arc_id && chA.chapter_id && arcCount[chA.chapter_id] === 1){
+      chA.arc_id = arcOwner[chA.chapter_id];
+    }
+  }
+
+  return out;
+}
+
+/* ---------- validate ---------- */
+
+function indexBy(list, key){
+  var map = Object.create(null);
+  if(!Array.isArray(list)) return map;
+  for(var i = 0; i < list.length; i++){
+    var item = list[i];
+    var id = item ? item[key] : "";
+    if(typeof id === "string" && id && !hasOwn(map, id)) map[id] = item;
+  }
+  return map;
+}
+function refProblem(id, path, label, errors){
+  if(!isValidId(id)){
+    errors.push(mkError("invalid_reference", path, label + " 引用了非法 ID: " + JSON.stringify(id)));
+    return true;
+  }
+  return false;
+}
+function validateArrayField(story, key, label, errors){
+  if(!hasOwn(story, key)) return;
+  var v = getOwn(story, key);
+  if(v === undefined || v === null) return;
+  if(!Array.isArray(v)){
+    errors.push(mkError("invalid_type", key, label + " 必须是数组"));
+  }
+}
+function validateGoalChecks(ch, i, cid, errors){
+  if(ch.goal_checks === undefined) return;
+  var p = "chapters[" + i + "].goal_checks";
+  var gc = ch.goal_checks;
+  if(!isObj(gc)){
+    errors.push(mkError("invalid_goal_checks", p, "章节 " + cid + " 的 goal_checks 必须是对象"));
+    return;
+  }
+  if(gc.mode !== undefined && gc.mode !== "" && !GOAL_MODES[gc.mode]){
+    errors.push(mkError("invalid_goal_checks_mode", p + ".mode",
+      "章节 " + cid + " 的 goal_checks.mode 必须是 any 或 all: " + JSON.stringify(gc.mode)));
+  }
+  if(gc.items !== undefined && !Array.isArray(gc.items)){
+    errors.push(mkError("invalid_goal_checks_items", p + ".items",
+      "章节 " + cid + " 的 goal_checks.items 必须是数组"));
+    return;
+  }
+  var items = Array.isArray(gc.items) ? gc.items : [];
+  for(var k = 0; k < items.length; k++){
+    var it = items[k];
+    var pp = p + ".items[" + k + "]";
+    if(!isObj(it)){
+      errors.push(mkError("invalid_goal_check_item", pp,
+        "章节 " + cid + " 的 goal_checks 项必须是对象"));
+      continue;
+    }
+    if(it.all !== undefined || it.any !== undefined) continue;
+    if(typeof it.key !== "string" || !it.key.trim()){
+      errors.push(mkError("invalid_goal_check_item", pp + ".key",
+        "章节 " + cid + " 的 goal_checks 项缺少非空 key"));
+    }
+    if(typeof it.op !== "string" || !GOAL_OPS[it.op]){
+      errors.push(mkError("invalid_goal_check_op", pp + ".op",
+        "章节 " + cid + " 的 goal_checks 项 op 非法: " + JSON.stringify(it.op)));
+    }
+  }
+}
+
+function validateStory(story){
+  var errors = [];
+  var warnings = [];
+  try {
+    if(!isObj(story)){
+      errors.push(mkError("invalid_story", "story", "story 必须是非空对象"));
+      return { ok: false, errors: errors, warnings: warnings };
+    }
+    validateArrayField(story, "arcs", "arcs", errors);
+    validateArrayField(story, "chapters", "chapters", errors);
+    validateArrayField(story, "scenes", "scenes", errors);
+    validateArrayField(story, "anchors", "anchors", errors);
+    validateArrayField(story, "events", "events", errors);
+
+    var s = normalizeStory(story);
+    var seen = Object.create(null);
+
+    function registerId(id, path, label){
+      if(id === "" || id === null || id === undefined){
+        errors.push(mkError("missing_id", path, label + " 缺少 ID"));
+        return;
+      }
+      if(!isValidId(id)){
+        errors.push(mkError("invalid_id", path,
+          label + " ID 格式非法: " + JSON.stringify(id)));
+        return;
+      }
+      if(hasOwn(seen, id)){
+        errors.push(mkError("duplicate_id", path,
+          "重复的 " + label + " ID " + id + "（首次出现于 " + seen[id] + "）"));
+        return;
+      }
+      seen[id] = path;
+    }
+
+    registerId(s.story_id, "story_id", "Story");
+    for(var i = 0; i < s.arcs.length; i++){
+      registerId(s.arcs[i].arc_id, "arcs[" + i + "].arc_id", "Arc");
+    }
+    for(var j = 0; j < s.chapters.length; j++){
+      registerId(s.chapters[j].chapter_id, "chapters[" + j + "].chapter_id", "Chapter");
+    }
+    for(var k = 0; k < s.scenes.length; k++){
+      registerId(s.scenes[k].scene_id, "scenes[" + k + "].scene_id", "Scene");
+    }
+    for(var m = 0; m < s.anchors.length; m++){
+      registerId(s.anchors[m].event_id, "anchors[" + m + "].event_id", "Anchor");
+    }
+
+    if(!MODES[s.mode]){
+      errors.push(mkError("invalid_mode", "mode",
+        "Story mode 非法: " + JSON.stringify(s.mode) + "（允许 restore/strict/rewrite/parallel）"));
+    }
+
+    var arcById = indexBy(s.arcs, "arc_id");
+    var chapterByIdMap = indexBy(s.chapters, "chapter_id");
+    var sceneByIdMap = indexBy(s.scenes, "scene_id");
+    var anchorByIdMap = indexBy(s.anchors, "event_id");
+    var anchorIndex = Object.create(null);
+    for(var ai = 0; ai < s.anchors.length; ai++){
+      var aid0 = s.anchors[ai].event_id;
+      if(aid0 && !hasOwn(anchorIndex, aid0)) anchorIndex[aid0] = ai;
+    }
+
+    /* Arc 引用与归属 */
+    var arcOwnerSeen = Object.create(null);
+    for(var a = 0; a < s.arcs.length; a++){
+      var arc = s.arcs[a];
+      var arcLabel = arc.arc_id || ("arcs[" + a + "]");
+      for(var ac = 0; ac < arc.chapter_ids.length; ac++){
+        var cid = arc.chapter_ids[ac];
+        var pArc = "arcs[" + a + "].chapter_ids[" + ac + "]";
+        if(refProblem(cid, pArc, "Arc " + arcLabel, errors)) continue;
+        var chRef = chapterByIdMap[cid];
+        if(!chRef){
+          errors.push(mkError("unknown_arc_chapter", pArc,
+            "Arc " + arcLabel + " 引用了不存在的章节 " + cid));
+          continue;
+        }
+        if(chRef.arc_id && chRef.arc_id !== arc.arc_id){
+          errors.push(mkError("arc_chapter_mismatch", pArc,
+            "章节 " + cid + " 的 arc_id=" + chRef.arc_id + " 与 Arc " + arcLabel + " 不一致"));
+        }
+        if(hasOwn(arcOwnerSeen, cid) && arcOwnerSeen[cid] !== arc.arc_id){
+          errors.push(mkError("arc_chapter_mismatch", pArc,
+            "章节 " + cid + " 同时被 Arc " + arcOwnerSeen[cid] + " 与 Arc " + arcLabel + " 引用"));
+        } else {
+          arcOwnerSeen[cid] = arc.arc_id;
+        }
+      }
+    }
+
+    var requiredSet = Object.create(null);
+
+    /* Chapter 引用与必选/可选锚点关系 */
+    for(var c = 0; c < s.chapters.length; c++){
+      var ch = s.chapters[c];
+      var cLabel = ch.chapter_id || ("chapters[" + c + "]");
+      if(ch.arc_id){
+        var pArcId = "chapters[" + c + "].arc_id";
+        if(!refProblem(ch.arc_id, pArcId, "章节 " + cLabel, errors)){
+          var arcRef = arcById[ch.arc_id];
+          if(!arcRef){
+            errors.push(mkError("unknown_arc", pArcId,
+              "章节 " + cLabel + " 引用了不存在的 Arc " + ch.arc_id));
+          } else if(ch.chapter_id && arcRef.chapter_ids.indexOf(ch.chapter_id) < 0){
+            errors.push(mkError("arc_chapter_mismatch", pArcId,
+              "章节 " + cLabel + " 的 arc_id=" + ch.arc_id + "，但该 Arc 的 chapter_ids 不含此章节"));
+          }
+        }
+      }
+      for(var scn = 0; scn < ch.scene_ids.length; scn++){
+        var sid = ch.scene_ids[scn];
+        var pScene = "chapters[" + c + "].scene_ids[" + scn + "]";
+        if(refProblem(sid, pScene, "章节 " + cLabel, errors)) continue;
+        var scRef = sceneByIdMap[sid];
+        if(!scRef){
+          errors.push(mkError("unknown_scene", pScene,
+            "章节 " + cLabel + " 引用了不存在的 Scene " + sid));
+          continue;
+        }
+        if(scRef.chapter_id !== ch.chapter_id){
+          errors.push(mkError("scene_chapter_mismatch", pScene,
+            "Scene " + sid + " 的 chapter_id=" + (scRef.chapter_id || "(空)")
+            + " 与章节 " + cLabel + " 不一致"));
+        }
+      }
+      for(var req = 0; req < ch.required_anchor_ids.length; req++){
+        var raid = ch.required_anchor_ids[req];
+        var pReq = "chapters[" + c + "].required_anchor_ids[" + req + "]";
+        if(refProblem(raid, pReq, "章节 " + cLabel, errors)) continue;
+        var ra = anchorByIdMap[raid];
+        if(!ra){
+          errors.push(mkError("unknown_required_anchor", pReq,
+            "章节 " + cLabel + " 的 required_anchor_ids 引用了不存在的 Anchor " + raid));
+          continue;
+        }
+        requiredSet[raid] = 1;
+        if(ra.chapter_id && ra.chapter_id !== ch.chapter_id){
+          errors.push(mkError("anchor_chapter_mismatch", pReq,
+            "Anchor " + raid + " 属于章节 " + ra.chapter_id
+            + "，却被章节 " + cLabel + " 的 required_anchor_ids 引用"));
+        }
+        if(ra.type === "variable"){
+          errors.push(mkError("variable_in_required", pReq,
+            "variable 锚点 " + raid + " 不能出现在章节 " + cLabel + " 的 required_anchor_ids"));
+        }
+        if(ra.type === "optional"){
+          errors.push(mkError("optional_in_required", pReq,
+            "optional 锚点 " + raid + " 不能出现在章节 " + cLabel + " 的 required_anchor_ids"));
+        }
+      }
+      for(var opt = 0; opt < ch.optional_anchor_ids.length; opt++){
+        var oaid = ch.optional_anchor_ids[opt];
+        var pOpt = "chapters[" + c + "].optional_anchor_ids[" + opt + "]";
+        if(refProblem(oaid, pOpt, "章节 " + cLabel, errors)) continue;
+        var oa = anchorByIdMap[oaid];
+        if(!oa){
+          errors.push(mkError("unknown_optional_anchor", pOpt,
+            "章节 " + cLabel + " 的 optional_anchor_ids 引用了不存在的 Anchor " + oaid));
+          continue;
+        }
+        if(oa.chapter_id && oa.chapter_id !== ch.chapter_id){
+          errors.push(mkError("anchor_chapter_mismatch", pOpt,
+            "Anchor " + oaid + " 属于章节 " + oa.chapter_id
+            + "，却被章节 " + cLabel + " 的 optional_anchor_ids 引用"));
+        }
+      }
+    }
+
+    /* Scene 引用与所属章节 */
+    for(var sIdx = 0; sIdx < s.scenes.length; sIdx++){
+      var sc = s.scenes[sIdx];
+      var sLabel = sc.scene_id || ("scenes[" + sIdx + "]");
+      if(sc.chapter_id){
+        var pScCh = "scenes[" + sIdx + "].chapter_id";
+        if(!refProblem(sc.chapter_id, pScCh, "Scene " + sLabel, errors)){
+          if(!chapterByIdMap[sc.chapter_id]){
+            errors.push(mkError("unknown_chapter", pScCh,
+              "Scene " + sLabel + " 引用了不存在的章节 " + sc.chapter_id));
+          }
+        }
+      }
+      for(var sa = 0; sa < sc.anchor_ids.length; sa++){
+        var said = sc.anchor_ids[sa];
+        var pSa = "scenes[" + sIdx + "].anchor_ids[" + sa + "]";
+        if(refProblem(said, pSa, "Scene " + sLabel, errors)) continue;
+        var saa = anchorByIdMap[said];
+        if(!saa){
+          errors.push(mkError("unknown_anchor", pSa,
+            "Scene " + sLabel + " 引用了不存在的 Anchor " + said));
+          continue;
+        }
+        if(saa.chapter_id && sc.chapter_id && saa.chapter_id !== sc.chapter_id){
+          errors.push(mkError("anchor_chapter_mismatch", pSa,
+            "Anchor " + said + " 属于章节 " + saa.chapter_id
+            + "，却被章节 " + sc.chapter_id + " 的 Scene " + sLabel + " 引用"));
+        }
+      }
+    }
+
+    /* Anchor 属性、类型约束与前置引用 */
+    for(var an = 0; an < s.anchors.length; an++){
+      var anchor = s.anchors[an];
+      var aLabel = anchor.event_id || ("anchors[" + an + "]");
+      var pBase = "anchors[" + an + "]";
+      if(anchor.chapter_id){
+        var pACh = pBase + ".chapter_id";
+        if(!refProblem(anchor.chapter_id, pACh, "Anchor " + aLabel, errors)){
+          if(!chapterByIdMap[anchor.chapter_id]){
+            errors.push(mkError("unknown_chapter", pACh,
+              "Anchor " + aLabel + " 引用了不存在的章节 " + anchor.chapter_id));
+          }
+        }
+      }
+      var type = anchor.type;
+      if(!type || !ANCHOR_TYPES[type]){
+        errors.push(mkError("invalid_anchor_type", pBase + ".type",
+          "Anchor " + aLabel + " 的 type 非法: " + JSON.stringify(type)));
+      }
+      if(type === "fixed" && anchor.required !== true){
+        errors.push(mkError("fixed_required_false", pBase + ".required",
+          "fixed 锚点 " + aLabel + " 必须 required=true"));
+      }
+      if(type === "mandatory_participation" && anchor.required !== true){
+        errors.push(mkError("mandatory_required_false", pBase + ".required",
+          "mandatory_participation 锚点 " + aLabel + " 必须 required=true"));
+      }
+      if(type === "optional" && anchor.required === true){
+        errors.push(mkError("optional_required_true", pBase + ".required",
+          "optional 锚点 " + aLabel + " 不能 required=true"));
+      }
+      if(type === "mandatory_participation"){
+        var roles = anchor.required_player_roles;
+        var hasRole = false;
+        if(Array.isArray(roles)){
+          for(var rI = 0; rI < roles.length; rI++){
+            if(typeof roles[rI] === "string" && roles[rI].trim()){ hasRole = true; break; }
+          }
+        }
+        if(!hasRole){
+          errors.push(mkError("missing_required_player_roles", pBase + ".required_player_roles",
+            "mandatory_participation 锚点 " + aLabel + " 必须有非空 required_player_roles"));
+        }
+      }
+      var isRequired = anchor.required === true || hasOwn(requiredSet, aLabel);
+      var predOk = hasCompletionPredicate(anchor.completion_predicate);
+      if(type === "mandatory_participation"){
+        if(!predOk){
+          errors.push(mkError("missing_completion_predicate", pBase + ".completion_predicate",
+            "mandatory_participation 锚点 " + aLabel + " 缺少非空 completion_predicate"));
+        }
+      } else if(isRequired && !predOk){
+        errors.push(mkError("missing_completion_predicate", pBase + ".completion_predicate",
+          "required 锚点 " + aLabel + " 缺少非空 completion_predicate"));
+      }
+      for(var pr = 0; pr < anchor.predecessors.length; pr++){
+        var pid = anchor.predecessors[pr];
+        var pPred = pBase + ".predecessors[" + pr + "]";
+        if(!isValidId(pid)){
+          errors.push(mkError("invalid_reference", pPred,
+            "Anchor " + aLabel + " 的前置引用非法 ID: " + JSON.stringify(pid)));
+          continue;
+        }
+        if(pid === aLabel){
+          errors.push(mkError("self_predecessor", pPred,
+            "Anchor " + aLabel + " 的前置不能指向自身 " + pid));
+          continue;
+        }
+        if(!hasOwn(anchorByIdMap, pid)){
+          errors.push(mkError("unknown_predecessor", pPred,
+            "Anchor " + aLabel + " 引用了不存在的前置 " + pid));
+          continue;
+        }
+        if(isRequired && anchorByIdMap[pid].type === "optional"){
+          errors.push(mkError("optional_blocks_required", pPred,
+            "required 锚点 " + aLabel + " 依赖 optional 锚点 " + pid
+            + "，可选事件不能阻塞主线"));
+        }
+      }
+    }
+
+    /* 前置依赖图：检测环（跨章节依赖允许） */
+    var color = Object.create(null);
+    var stack = [];
+    var reported = Object.create(null);
+    function visit(id){
+      color[id] = 1;
+      stack.push(id);
+      var cur = anchorByIdMap[id];
+      var preds = cur && Array.isArray(cur.predecessors) ? cur.predecessors : [];
+      for(var x = 0; x < preds.length; x++){
+        var pid = preds[x];
+        if(pid === id || !isValidId(pid) || !hasOwn(anchorByIdMap, pid)) continue;
+        if(!color[pid]){
+          visit(pid);
+        } else if(color[pid] === 1){
+          var at = stack.indexOf(pid);
+          if(at >= 0){
+            var cycle = stack.slice(at);
+            var sorted = cycle.slice().sort();
+            var key = sorted.join("|");
+            if(!hasOwn(reported, key)){
+              reported[key] = 1;
+              var first = cycle[0];
+              var idx = hasOwn(anchorIndex, first) ? anchorIndex[first] : 0;
+              errors.push(mkError("dependency_cycle", "anchors[" + idx + "].predecessors",
+                "前置依赖存在环: " + cycle.concat(pid).join(" -> ")
+                + "（涉及 " + sorted.join(", ") + "）"));
+            }
+          }
+        }
+      }
+      color[id] = 2;
+      stack.pop();
+    }
+    for(var da = 0; da < s.anchors.length; da++){
+      var did = s.anchors[da].event_id;
+      if(isValidId(did) && !hasOwn(color, did)) visit(did);
+    }
+
+    /* 章节 order / checkpoint / goal_checks */
+    var orderSeen = Object.create(null);
+    for(var oc = 0; oc < s.chapters.length; oc++){
+      var och = s.chapters[oc];
+      var ocLabel = och.chapter_id || ("chapters[" + oc + "]");
+      if(och.order !== undefined && och.order !== null && och.order !== ""){
+        var orderKey = String(och.order);
+        if(hasOwn(orderSeen, orderKey)){
+          errors.push(mkError("duplicate_order", "chapters[" + oc + "].order",
+            "章节 " + ocLabel + " 的 order=" + orderKey
+            + " 与章节 " + orderSeen[orderKey] + " 重复"));
+        } else {
+          orderSeen[orderKey] = ocLabel;
+        }
+      }
+      if(typeof och.checkpoint !== "string" || !och.checkpoint.trim()){
+        warnings.push(mkError("missing_checkpoint", "chapters[" + oc + "].checkpoint",
+          "章节 " + ocLabel + " 缺少 checkpoint"));
+      }
+      validateGoalChecks(och, oc, ocLabel, errors);
+    }
+
+    return { ok: errors.length === 0, errors: errors, warnings: warnings };
+  } catch(e){
+    errors.push(mkError("internal_error", "story",
+      "validateStory 内部错误: " + (e && e.message ? e.message : "unknown")));
+    return { ok: false, errors: errors, warnings: warnings };
+  }
+}
+
+/* ---------- query helpers ---------- */
+
+function chapterById(story, id){
+  try {
+    var s = normalizeStory(story);
+    for(var i = 0; i < s.chapters.length; i++){
+      if(s.chapters[i].chapter_id === id) return s.chapters[i];
+    }
+    return null;
+  } catch(e){
+    return null;
+  }
+}
+
+function anchorById(story, id){
+  try {
+    var s = normalizeStory(story);
+    for(var i = 0; i < s.anchors.length; i++){
+      if(s.anchors[i].event_id === id) return s.anchors[i];
+    }
+    return null;
+  } catch(e){
+    return null;
+  }
+}
+
+function resolveRequiredAnchors(s, chapterId){
+  var ch = null;
+  for(var i = 0; i < s.chapters.length; i++){
+    if(s.chapters[i].chapter_id === chapterId){ ch = s.chapters[i]; break; }
+  }
+  if(!ch) return [];
+  var map = Object.create(null);
+  for(var j = 0; j < s.anchors.length; j++){
+    var aid = s.anchors[j].event_id;
+    if(aid && !hasOwn(map, aid)) map[aid] = s.anchors[j];
+  }
+  var out = [], seen = Object.create(null);
+  for(var k = 0; k < ch.required_anchor_ids.length; k++){
+    var id = ch.required_anchor_ids[k];
+    if(!id || hasOwn(seen, id)) continue;
+    seen[id] = 1;
+    if(hasOwn(map, id)) out.push(map[id]);
+  }
+  return out;
+}
+
+function chapterRequiredAnchors(story, chapterId){
+  try {
+    return resolveRequiredAnchors(normalizeStory(story), chapterId);
+  } catch(e){
+    return [];
+  }
+}
+
+/* ---------- completion evidence ---------- */
+
+function truthyFlag(v){
+  if(v === false || v === 0 || v === "" || v === null || v === undefined) return false;
+  if(typeof v === "string"){
+    var s = v.trim().toLowerCase();
+    if(s === "false" || s === "0" || s === "no" || s === "none") return false;
+  }
+  return true;
+}
+function isNegativeEvidence(v){
+  if(v === false || v === 0 || v === "" || v === null || v === undefined) return true;
+  if(typeof v === "number") return v <= 0;
+  if(Array.isArray(v)) return v.length === 0;
+  if(!isObj(v)) return false;
+  if(hasOwn(v, "contributed") && !truthyFlag(getOwn(v, "contributed"))) return true;
+  if(hasOwn(v, "player") && !truthyFlag(getOwn(v, "player"))) return true;
+  if(hasOwn(v, "real") && !truthyFlag(getOwn(v, "real"))) return true;
+  if(hasOwn(v, "verified") && !truthyFlag(getOwn(v, "verified"))) return true;
+  if(hasOwn(v, "byPlayer") && !truthyFlag(getOwn(v, "byPlayer"))) return true;
+  if(hasOwn(v, "by_player") && !truthyFlag(getOwn(v, "by_player"))) return true;
+  if(hasOwn(v, "completed") && !truthyFlag(getOwn(v, "completed"))) return true;
+  if(hasOwn(v, "done") && !truthyFlag(getOwn(v, "done"))) return true;
+  if(hasOwn(v, "ok") && !truthyFlag(getOwn(v, "ok"))) return true;
+  if(hasOwn(v, "count") && !(Number(getOwn(v, "count")) > 0)) return true;
+  if(hasOwn(v, "evidence")){
+    var ev2 = getOwn(v, "evidence");
+    if(ev2 === false || ev2 === null || ev2 === "" || (Array.isArray(ev2) && ev2.length === 0)){
+      return true;
+    }
+  }
+  return false;
+}
+function isPositiveCompletionValue(v){
+  if(v === false || v === 0 || v === "" || v === null || v === undefined) return false;
+  if(typeof v === "number") return v > 0;
+  if(Array.isArray(v)) return v.length > 0;
+  if(isObj(v)) return !isNegativeEvidence(v);
+  return true;
+}
+function addCompletedValue(v, out){
+  if(v === null || v === undefined) return;
+  if(Array.isArray(v)){
+    for(var i = 0; i < v.length; i++){
+      var item = v[i];
+      if(typeof item === "string" || typeof item === "number"){
+        var s = idStr(item);
+        if(s) out[s] = true;
+      } else if(isObj(item)){
+        var id = idStr(pick(item, ["event_id", "eventId", "anchor_id", "anchorId", "id"]));
+        if(id && isPositiveCompletionValue(item)) out[id] = true;
+      }
+    }
+    return;
+  }
+  if(typeof v === "string" || typeof v === "number"){
+    var s2 = idStr(v);
+    if(s2) out[s2] = true;
+    return;
+  }
+  if(isObj(v)){
+    if(isNegativeEvidence(v)) return;
+    var keys;
+    try { keys = Object.keys(v); }
+    catch(e){ return; }
+    for(var k = 0; k < keys.length; k++){
+      var key = keys[k];
+      if(DANGEROUS[key]) continue;
+      if(isPositiveCompletionValue(getOwn(v, key))) out[key] = true;
+    }
+  }
+}
+function collectCompleted(state){
+  var out = Object.create(null);
+  var keys = [
+    "completedEvents", "completed_events",
+    "completedAnchorIds", "completed_anchor_ids",
+    "anchorsCompleted", "anchors_completed",
+    "completedAnchors", "completed_anchors"
+  ];
+  for(var i = 0; i < keys.length; i++){
+    if(hasOwn(state, keys[i])) addCompletedValue(getOwn(state, keys[i]), out);
+  }
+  return out;
+}
+function collectContributionValue(v, tokens, depth){
+  if(depth > 10 || v === null || v === undefined) return;
+  if(typeof v === "string"){
+    var s = v.trim();
+    if(s) tokens[s] = true;
+    return;
+  }
+  if(typeof v === "number" || typeof v === "boolean") return;
+  if(Array.isArray(v)){
+    for(var i = 0; i < v.length; i++) collectContributionValue(v[i], tokens, depth + 1);
+    return;
+  }
+  if(!isObj(v) || isNegativeEvidence(v)) return;
+
+  var idKeys = ["event_id", "eventId", "anchor_id", "anchorId", "event", "id"];
+  for(var ik = 0; ik < idKeys.length; ik++){
+    if(!hasOwn(v, idKeys[ik])) continue;
+    var idv = idStr(getOwn(v, idKeys[ik]));
+    if(idv) tokens[idv] = true;
+  }
+  var roleKeys = ["role", "roles", "player_role", "playerRole"];
+  for(var rk = 0; rk < roleKeys.length; rk++){
+    if(!hasOwn(v, roleKeys[rk])) continue;
+    var rv = getOwn(v, roleKeys[rk]);
+    if(typeof rv === "string"){
+      var rs = rv.trim();
+      if(rs) tokens[rs] = true;
+    } else if(Array.isArray(rv) || isObj(rv)){
+      collectContributionValue(rv, tokens, depth + 1);
+    }
+  }
+
+  var meta = Object.create(null);
+  var allMeta = [
+    "event_id", "eventId", "anchor_id", "anchorId", "event", "id",
+    "role", "roles", "player_role", "playerRole",
+    "contributed", "player", "real", "verified", "byPlayer", "by_player",
+    "count", "evidence", "source", "ts", "turn_id", "turnId", "ok",
+    "note", "label", "text", "reason"
+  ];
+  for(var mi = 0; mi < allMeta.length; mi++) meta[allMeta[mi]] = 1;
+  var keys;
+  try { keys = Object.keys(v); }
+  catch(e){ return; }
+  for(var k = 0; k < keys.length; k++){
+    var key = keys[k];
+    if(DANGEROUS[key] || meta[key]) continue;
+    var val = getOwn(v, key);
+    if(val === false || val === 0 || val === "" || val === null || val === undefined) continue;
+    if(typeof val === "string"){
+      tokens[key] = true;
+      var sv = val.trim();
+      if(sv) tokens[sv] = true;
+    } else if(typeof val === "number" || typeof val === "boolean"){
+      tokens[key] = true;
+    } else if(Array.isArray(val) || isObj(val)){
+      if(!isNegativeEvidence(val)){
+        tokens[key] = true;
+        collectContributionValue(val, tokens, depth + 1);
+      }
+    }
+  }
+}
+function collectContributions(state){
+  var tokens = Object.create(null);
+  var keys = ["playerContributions", "player_contributions", "playerContribution", "player_contribution"];
+  for(var i = 0; i < keys.length; i++){
+    if(hasOwn(state, keys[i])) collectContributionValue(getOwn(state, keys[i]), tokens, 0);
+  }
+  return tokens;
+}
+function hasPlayerContribution(anchor, tokens){
+  if(!anchor) return false;
+  var id = anchor.event_id;
+  if(id && hasOwn(tokens, id)) return true;
+  var roles = Array.isArray(anchor.required_player_roles) ? anchor.required_player_roles : [];
+  for(var i = 0; i < roles.length; i++){
+    var r = str(roles[i]).trim();
+    if(r && hasOwn(tokens, r)) return true;
+  }
+  return false;
+}
+
+function chapterCompletion(story, chapterId, state){
+  try {
+    var s = normalizeStory(story);
+    var required = resolveRequiredAnchors(s, chapterId);
+    var chFound = false;
+    for(var i = 0; i < s.chapters.length; i++){
+      if(s.chapters[i].chapter_id === chapterId){ chFound = true; break; }
+    }
+    if(!chFound){
+      return { complete: false, missing: [], reasons: ["unknown chapter: " + str(chapterId)] };
+    }
+    var st = isObj(state) ? state : {};
+    var completed = collectCompleted(st);
+    var tokens = collectContributions(st);
+    var missing = [], reasons = [], seenMissing = Object.create(null);
+    function markMissing(id, reason){
+      if(id && !hasOwn(seenMissing, id)){
+        seenMissing[id] = 1;
+        missing.push(id);
+      }
+      if(reason) reasons.push(reason);
+    }
+    for(var a = 0; a < required.length; a++){
+      var anchor = required[a];
+      if(!isObj(anchor)) continue;
+      var id = anchor.event_id || "";
+      if(!id || !hasOwn(completed, id)){
+        markMissing(id, "required anchor not completed: " + (id || "(missing id)"));
+        continue;
+      }
+      if(isMandatoryType(anchor.type) && !hasPlayerContribution(anchor, tokens)){
+        markMissing(id, "mandatory anchor lacks player contribution: " + id);
+      }
+    }
+    return { complete: missing.length === 0, missing: missing, reasons: reasons };
+  } catch(e){
+    return { complete: false, missing: [], reasons: ["internal error"] };
+  }
+}
+
+var api = {
+  VERSION: VERSION,
+  normalizeStory: normalizeStory,
+  validateStory: validateStory,
+  chapterById: chapterById,
+  anchorById: anchorById,
+  chapterRequiredAnchors: chapterRequiredAnchors,
+  chapterCompletion: chapterCompletion
+};
+
+if(typeof module !== "undefined" && module.exports) module.exports = api;
+if(typeof globalThis !== "undefined") globalThis.RP_STORY = api;
+if(root) root.RP_STORY = api;
+})(typeof globalThis !== "undefined" ? globalThis : null);
+
+;
+
+/* STARTUP: rp/storystate.js */
+/* RP_STORYSTATE — WorldState / 幂等提交 / 乐观锁纯模块（P1-2）
+ *
+ * 职责：
+ *   1. create / normalizeState / validateState：最小 WorldState 模型（snake_case 输出，
+ *      读取兼容 snake/camel），深拷贝、去危险键、不修改入参；
+ *   2. commitProposal：纯函数，按 turn_id 幂等、state_version 乐观锁校验 delta 白名单并合并；
+ *   3. snapshot / restore：可恢复独立快照；
+ *   4. load / save / keyOf / storageKey：localStorage 会话隔离存取（全部 try/catch）。
+ *
+ * 约束：零 DOM、零模型调用、零网络、零外部依赖、不执行动态代码；不写死具体作品/人物。
+ * 判定顺序（commitProposal）：state 校验 → proposal 基础格式（turnId/baseVersion）→
+ *   turn_id 幂等命中 → baseVersion 乐观锁 → proposedDelta 白名单与类型校验 →
+ *   eventEvidence 格式校验 → 合并提交。重复提交先于版本冲突返回 duplicate。
+ */
+(function(root){
+"use strict";
+
+var VERSION = 1;
+var STORAGE_PREFIX = "nd_storystate_";
+var MODEL_VERSION = 1;
+var APPLIED_MAX = 100;
+var TURN_LOG_MAX = 50;
+var TEXT_MAX = 2000;
+var MAX_DEPTH = 40;
+
+var DANGEROUS = Object.create(null);
+DANGEROUS["__proto__"] = 1;
+DANGEROUS["constructor"] = 1;
+DANGEROUS["prototype"] = 1;
+
+var STATE_ALIASES = {
+  v: ["v"],
+  story_id: ["story_id", "storyId"],
+  story_version: ["story_version", "storyVersion"],
+  session_id: ["session_id", "sessionId"],
+  state_version: ["state_version", "stateVersion"],
+  chapter_id: ["chapter_id", "chapterId"],
+  scene_id: ["scene_id", "sceneId"],
+  time: ["time"],
+  location: ["location"],
+  inventory: ["inventory"],
+  character_states: ["character_states", "characterStates"],
+  completed_events: ["completed_events", "completedEvents"],
+  established_facts: ["established_facts", "establishedFacts"],
+  anchors_completed: ["anchors_completed", "anchorsCompleted"],
+  player_contributions: ["player_contributions", "playerContributions"],
+  relationships: ["relationships"],
+  flags: ["flags"],
+  applied_turn_ids: ["applied_turn_ids", "appliedTurnIds"],
+  turn_log: ["turn_log", "turnLog"],
+  checkpoint_id: ["checkpoint_id", "checkpointId"],
+  updated_at: ["updated_at", "updatedAt"]
+};
+
+var DELTA_ALIASES = {
+  chapterId: "chapter_id",
+  chapter_id: "chapter_id",
+  sceneId: "scene_id",
+  scene_id: "scene_id",
+  time: "time",
+  location: "location",
+  addItems: "add_items",
+  add_items: "add_items",
+  completedEvents: "completed_events",
+  completed_events: "completed_events",
+  establishedFacts: "established_facts",
+  established_facts: "established_facts",
+  anchorsCompleted: "anchors_completed",
+  anchors_completed: "anchors_completed",
+  playerContributions: "player_contributions",
+  player_contributions: "player_contributions",
+  relationships: "relationships",
+  characterStates: "character_states",
+  character_states: "character_states",
+  flags: "flags",
+  checkpointId: "checkpoint_id",
+  checkpoint_id: "checkpoint_id"
+};
+
+var DELTA_STRING_FIELDS = {
+  chapter_id: 1,
+  scene_id: 1,
+  time: 1,
+  location: 1,
+  checkpoint_id: 1
+};
+
+var DELTA_LIST_FIELDS = {
+  add_items: 1,
+  completed_events: 1,
+  established_facts: 1,
+  anchors_completed: 1,
+  player_contributions: 1
+};
+
+var DELTA_MAP_FIELDS = {
+  relationships: 1,
+  character_states: 1,
+  flags: 1
+};
+
+var KNOWN_STATE_KEYS = (function(){
+  var m = Object.create(null);
+  var names = Object.keys(STATE_ALIASES);
+  for(var i = 0; i < names.length; i++){
+    var arr = STATE_ALIASES[names[i]];
+    for(var j = 0; j < arr.length; j++) m[arr[j]] = 1;
+  }
+  return m;
+})();
+
+/* ---------- 通用工具 ---------- */
+function hasOwn(o, k){
+  try { return !!o && Object.prototype.hasOwnProperty.call(o, k); }
+  catch(e){ return false; }
+}
+function getOwn(o, k){
+  try { return hasOwn(o, k) ? o[k] : undefined; }
+  catch(e){ return undefined; }
+}
+function isObj(v){
+  return !!v && typeof v === "object" && !Array.isArray(v);
+}
+function protoOf(v){
+  try { return Object.getPrototypeOf(v); }
+  catch(e){ return null; }
+}
+function isPlain(v){
+  if(!isObj(v)) return false;
+  var p = protoOf(v);
+  if(p === null) return true;
+  try { return protoOf(p) === null; }
+  catch(e){ return false; }
+}
+function safeSet(o, k, v){
+  if(typeof k !== "string" || !k || DANGEROUS[k]) return false;
+  try { o[k] = v; return true; }
+  catch(e){ return false; }
+}
+function textOf(v){
+  if(v === null || v === undefined) return "";
+  if(typeof v === "string") return v;
+  if(typeof v === "number") return isFinite(v) ? String(v) : "";
+  if(typeof v === "boolean") return v ? "true" : "false";
+  return "";
+}
+function isNonNegInt(v){
+  return typeof v === "number" && isFinite(v) && Math.floor(v) === v && v >= 0;
+}
+function intOr(v, def){
+  return isNonNegInt(v) ? v : def;
+}
+function nonNegNumOr(v, def){
+  return (typeof v === "number" && isFinite(v) && v >= 0) ? v : def;
+}
+function mkError(code, path, message){
+  return { code: code, path: path, message: message };
+}
+function readField(obj, keys){
+  if(!isObj(obj)) return { present: false, value: undefined };
+  for(var i = 0; i < keys.length; i++){
+    var k = keys[i];
+    if(hasOwn(obj, k)){
+      var v = getOwn(obj, k);
+      if(v !== undefined) return { present: true, value: v };
+    }
+  }
+  return { present: false, value: undefined };
+}
+function pick(obj, keys){
+  return readField(obj, keys).value;
+}
+
+/* 深拷贝：剔除危险键、不支持类型与环；返回 undefined 表示该值不可用。 */
+function cloneData(v, depth, stack){
+  if(v === null) return null;
+  var t = typeof v;
+  if(t === "string" || t === "boolean") return v;
+  if(t === "number") return isFinite(v) ? v : undefined;
+  if(t === "undefined" || t === "function" || t === "symbol" || t === "bigint") return undefined;
+  var d = depth || 0;
+  if(d > MAX_DEPTH) return undefined;
+  var st = stack || [];
+  if(st.indexOf(v) >= 0) return undefined;
+  st.push(v);
+  var out;
+  if(Array.isArray(v)){
+    out = [];
+    var len = 0;
+    try { len = v.length; } catch(e){ len = 0; }
+    for(var i = 0; i < len; i++){
+      if(!hasOwn(v, i)) continue;
+      var av;
+      try { av = v[i]; } catch(e){ continue; }
+      var cv = cloneData(av, d + 1, st);
+      if(cv !== undefined) out.push(cv);
+    }
+  } else if(isObj(v)){
+    out = {};
+    var keys;
+    try { keys = Object.keys(v); } catch(e){ keys = []; }
+    for(var j = 0; j < keys.length; j++){
+      var k = keys[j];
+      if(DANGEROUS[k]) continue;
+      var val;
+      try { val = v[k]; } catch(e){ continue; }
+      var cval = cloneData(val, d + 1, st);
+      if(cval !== undefined) safeSet(out, k, cval);
+    }
+  } else {
+    st.pop();
+    return undefined;
+  }
+  st.pop();
+  return out;
+}
+function cloneState(state){
+  var c = cloneData(state);
+  return isObj(c) ? c : {};
+}
+function isSparseArray(arr){
+  if(!Array.isArray(arr)) return false;
+  var len;
+  try { len = arr.length; } catch(e){ return true; }
+  for(var i = 0; i < len; i++){
+    if(!hasOwn(arr, i)) return true;
+  }
+  return false;
+}
+
+/* 稳定值键：用于去重（对象键排序，不依赖原键序）。 */
+function valueKey(v, depth, stack){
+  if(v === null) return "null";
+  var t = typeof v;
+  if(t === "string") return "s:" + v;
+  if(t === "number") return "n:" + (isFinite(v) ? String(v) : "NaN");
+  if(t === "boolean") return "b:" + (v ? "1" : "0");
+  if(t === "undefined") return "u";
+  var d = depth || 0;
+  if(d > MAX_DEPTH) return "deep";
+  var st = stack || [];
+  if(st.indexOf(v) >= 0) return "cycle";
+  st.push(v);
+  var out;
+  if(Array.isArray(v)){
+    var parts = [];
+    for(var i = 0; i < v.length; i++) parts.push(valueKey(v[i], d + 1, st));
+    out = "a:[" + parts.join(",") + "]";
+  } else if(isObj(v)){
+    var keys;
+    try { keys = Object.keys(v); } catch(e){ keys = []; }
+    var safeKeys = [];
+    for(var j = 0; j < keys.length; j++){
+      if(!DANGEROUS[keys[j]]) safeKeys.push(keys[j]);
+    }
+    safeKeys.sort();
+    var bits = [];
+    for(var m = 0; m < safeKeys.length; m++){
+      var k = safeKeys[m];
+      bits.push(JSON.stringify(k) + ":" + valueKey(getOwn(v, k), d + 1, st));
+    }
+    out = "o:{" + bits.join(",") + "}";
+  } else {
+    out = "?";
+  }
+  st.pop();
+  return out;
+}
+function mergeUnique(existing, incoming){
+  var out = [], seen = Object.create(null);
+  function add(v){
+    if(v === undefined) return;
+    var c = cloneData(v, 0, []);
+    if(c === undefined) return;
+    var key = valueKey(c, 0, []);
+    if(hasOwn(seen, key)) return;
+    seen[key] = 1;
+    out.push(c);
+  }
+  if(Array.isArray(existing)){
+    for(var i = 0; i < existing.length; i++){
+      if(hasOwn(existing, i)) add(existing[i]);
+    }
+  }
+  if(Array.isArray(incoming)){
+    for(var j = 0; j < incoming.length; j++){
+      if(hasOwn(incoming, j)) add(incoming[j]);
+    }
+  }
+  return out;
+}
+function cloneMap(raw){
+  var out = {};
+  if(!isObj(raw)) return out;
+  var keys;
+  try { keys = Object.keys(raw); } catch(e){ keys = []; }
+  for(var i = 0; i < keys.length; i++){
+    var k = keys[i];
+    if(DANGEROUS[k] || !k) continue;
+    var v;
+    try { v = raw[k]; } catch(e){ continue; }
+    var cv = cloneData(v, 0, []);
+    if(cv !== undefined) safeSet(out, k, cv);
+  }
+  return out;
+}
+function normalizeTurnIds(raw){
+  var out = [], seen = Object.create(null);
+  if(!Array.isArray(raw)) return out;
+  for(var i = 0; i < raw.length; i++){
+    if(!hasOwn(raw, i)) continue;
+    var v;
+    try { v = raw[i]; } catch(e){ continue; }
+    var s = textOf(v).trim();
+    if(!s || hasOwn(seen, s)) continue;
+    seen[s] = 1;
+    out.push(s);
+  }
+  if(out.length > APPLIED_MAX) out = out.slice(-APPLIED_MAX);
+  return out;
+}
+function normalizeTurnLog(raw){
+  var out = [];
+  if(!Array.isArray(raw)) return out;
+  for(var i = 0; i < raw.length; i++){
+    if(!hasOwn(raw, i)) continue;
+    var it;
+    try { it = raw[i]; } catch(e){ continue; }
+    if(!isObj(it)) continue;
+    var tid = textOf(pick(it, ["turn_id", "turnId"])).trim();
+    var version = intOr(pick(it, ["version"]), 0);
+    var text = textOf(pick(it, ["text"]));
+    if(text.length > TEXT_MAX) text = text.slice(0, TEXT_MAX);
+    var evRaw = pick(it, ["event_evidence", "eventEvidence"]);
+    var ev = Array.isArray(evRaw) ? cloneData(evRaw, 0, []) : [];
+    if(!Array.isArray(ev)) ev = [];
+    var dkRaw = pick(it, ["delta_keys", "deltaKeys"]);
+    var dk = [];
+    if(Array.isArray(dkRaw)){
+      var dkSeen = Object.create(null);
+      for(var d = 0; d < dkRaw.length; d++){
+        if(!hasOwn(dkRaw, d)) continue;
+        var ks = textOf(dkRaw[d]);
+        if(!ks || hasOwn(dkSeen, ks)) continue;
+        dkSeen[ks] = 1;
+        dk.push(ks);
+      }
+    }
+    out.push({
+      turn_id: tid,
+      version: version,
+      text: text,
+      event_evidence: ev,
+      delta_keys: dk
+    });
+  }
+  if(out.length > TURN_LOG_MAX) out = out.slice(-TURN_LOG_MAX);
+  return out;
+}
+
+/* ---------- normalize / validate ---------- */
+function normalizeState(raw){
+  var src = isObj(raw) ? raw : {};
+  var out = {};
+  out.v = MODEL_VERSION;
+  out.story_id = textOf(pick(src, STATE_ALIASES.story_id));
+  out.story_version = intOr(pick(src, STATE_ALIASES.story_version), 1);
+  out.session_id = textOf(pick(src, STATE_ALIASES.session_id));
+  out.state_version = intOr(pick(src, STATE_ALIASES.state_version), 0);
+  out.chapter_id = textOf(pick(src, STATE_ALIASES.chapter_id));
+  out.scene_id = textOf(pick(src, STATE_ALIASES.scene_id));
+  out.time = textOf(pick(src, STATE_ALIASES.time));
+  out.location = textOf(pick(src, STATE_ALIASES.location));
+  var inv = pick(src, STATE_ALIASES.inventory);
+  out.inventory = mergeUnique([], Array.isArray(inv) ? inv : []);
+  out.character_states = cloneMap(pick(src, STATE_ALIASES.character_states));
+  var ce = pick(src, STATE_ALIASES.completed_events);
+  out.completed_events = mergeUnique([], Array.isArray(ce) ? ce : []);
+  var ef = pick(src, STATE_ALIASES.established_facts);
+  out.established_facts = mergeUnique([], Array.isArray(ef) ? ef : []);
+  var ac = pick(src, STATE_ALIASES.anchors_completed);
+  out.anchors_completed = mergeUnique([], Array.isArray(ac) ? ac : []);
+  var pc = pick(src, STATE_ALIASES.player_contributions);
+  out.player_contributions = mergeUnique([], Array.isArray(pc) ? pc : []);
+  out.relationships = cloneMap(pick(src, STATE_ALIASES.relationships));
+  out.flags = cloneMap(pick(src, STATE_ALIASES.flags));
+  out.applied_turn_ids = normalizeTurnIds(pick(src, STATE_ALIASES.applied_turn_ids));
+  out.turn_log = normalizeTurnLog(pick(src, STATE_ALIASES.turn_log));
+  out.checkpoint_id = textOf(pick(src, STATE_ALIASES.checkpoint_id));
+  out.updated_at = nonNegNumOr(pick(src, STATE_ALIASES.updated_at), 0);
+
+  var keys;
+  try { keys = Object.keys(src); } catch(e){ keys = []; }
+  for(var i = 0; i < keys.length; i++){
+    var k = keys[i];
+    if(DANGEROUS[k] || KNOWN_STATE_KEYS[k] || hasOwn(out, k)) continue;
+    var v;
+    try { v = src[k]; } catch(e){ continue; }
+    var cv = cloneData(v, 0, []);
+    if(cv !== undefined) safeSet(out, k, cv);
+  }
+  return out;
+}
+
+function scanDangerous(v, path, errors, stack, depth){
+  if(!v || typeof v !== "object" || depth > MAX_DEPTH) return;
+  if(stack.indexOf(v) >= 0){
+    errors.push(mkError("invalid_value", path, "cyclic value is not allowed"));
+    return;
+  }
+  stack.push(v);
+  if(Array.isArray(v)){
+    var len = 0;
+    try { len = v.length; } catch(e){ len = 0; }
+    for(var i = 0; i < len; i++){
+      if(!hasOwn(v, i)) continue;
+      scanDangerous(getOwn(v, i), path + "[" + i + "]", errors, stack, depth + 1);
+    }
+  } else {
+    var keys;
+    try { keys = Object.keys(v); } catch(e){ keys = []; }
+    for(var j = 0; j < keys.length; j++){
+      var k = keys[j];
+      if(DANGEROUS[k]){
+        errors.push(mkError("dangerous_key", path ? path + "." + k : k,
+          "dangerous key is not allowed"));
+        continue;
+      }
+      scanDangerous(getOwn(v, k), path ? path + "." + k : k, errors, stack, depth + 1);
+    }
+  }
+  stack.pop();
+}
+
+function validateState(state){
+  var errors = [];
+  try {
+    if(!isObj(state)){
+      return { ok: false, errors: [mkError("invalid_type", "", "state must be an object")] };
+    }
+    scanDangerous(state, "", errors, [], 0);
+
+    function checkString(canon){
+      var r = readField(state, STATE_ALIASES[canon]);
+      if(!r.present){
+        errors.push(mkError("missing_field", canon, canon + " is required"));
+        return;
+      }
+      if(typeof r.value !== "string"){
+        errors.push(mkError("invalid_type", canon, canon + " must be a string"));
+      }
+    }
+    function checkNonNegInt(canon, required){
+      var r = readField(state, STATE_ALIASES[canon]);
+      if(!r.present){
+        if(required) errors.push(mkError("missing_field", canon, canon + " is required"));
+        return;
+      }
+      if(!isNonNegInt(r.value)){
+        errors.push(mkError("invalid_type", canon, canon + " must be a non-negative integer"));
+      }
+    }
+    function checkNonNegNum(canon){
+      var r = readField(state, STATE_ALIASES[canon]);
+      if(!r.present){
+        errors.push(mkError("missing_field", canon, canon + " is required"));
+        return;
+      }
+      if(!(typeof r.value === "number" && isFinite(r.value) && r.value >= 0)){
+        errors.push(mkError("invalid_type", canon, canon + " must be a non-negative number"));
+      }
+    }
+    function checkArray(canon){
+      var r = readField(state, STATE_ALIASES[canon]);
+      if(!r.present){
+        errors.push(mkError("missing_field", canon, canon + " is required"));
+        return null;
+      }
+      if(!Array.isArray(r.value)){
+        errors.push(mkError("invalid_type", canon, canon + " must be an array"));
+        return null;
+      }
+      if(isSparseArray(r.value)){
+        errors.push(mkError("invalid_value", canon, canon + " must not contain holes"));
+      }
+      return r.value;
+    }
+    function checkMap(canon){
+      var r = readField(state, STATE_ALIASES[canon]);
+      if(!r.present){
+        errors.push(mkError("missing_field", canon, canon + " is required"));
+        return;
+      }
+      if(!isPlain(r.value)){
+        errors.push(mkError("invalid_type", canon, canon + " must be an object"));
+      }
+    }
+
+    var vr = readField(state, STATE_ALIASES.v);
+    if(!vr.present) errors.push(mkError("missing_field", "v", "v is required"));
+    else if(vr.value !== MODEL_VERSION){
+      errors.push(mkError("invalid_value", "v", "v must be " + MODEL_VERSION));
+    }
+    checkString("story_id");
+    checkNonNegInt("story_version", true);
+    checkString("session_id");
+    checkNonNegInt("state_version", true);
+    checkString("chapter_id");
+    checkString("scene_id");
+    checkString("time");
+    checkString("location");
+    checkArray("inventory");
+    checkMap("character_states");
+    checkArray("completed_events");
+    checkArray("established_facts");
+    checkArray("anchors_completed");
+    checkArray("player_contributions");
+    checkMap("relationships");
+    checkMap("flags");
+
+    var applied = checkArray("applied_turn_ids");
+    if(applied){
+      for(var a = 0; a < applied.length; a++){
+        if(!hasOwn(applied, a)) continue;
+        var id = getOwn(applied, a);
+        if(typeof id !== "string" || !id.trim()){
+          errors.push(mkError("invalid_type", "applied_turn_ids[" + a + "]",
+            "turn id must be a non-empty string"));
+        }
+      }
+    }
+
+    var log = checkArray("turn_log");
+    if(log){
+      for(var l = 0; l < log.length; l++){
+        if(!hasOwn(log, l)) continue;
+        var entry = getOwn(log, l);
+        var ep = "turn_log[" + l + "]";
+        if(!isPlain(entry)){
+          errors.push(mkError("invalid_type", ep, "turn_log entry must be an object"));
+          continue;
+        }
+        var tid = readField(entry, ["turn_id", "turnId"]);
+        if(!tid.present || typeof tid.value !== "string" || !tid.value.trim()){
+          errors.push(mkError("invalid_type", ep + ".turn_id", "turn_id must be a non-empty string"));
+        }
+        var ever = readField(entry, ["version"]);
+        if(!ever.present || !isNonNegInt(ever.value)){
+          errors.push(mkError("invalid_type", ep + ".version", "version must be a non-negative integer"));
+        }
+        var etxt = readField(entry, ["text"]);
+        if(!etxt.present || typeof etxt.value !== "string" || etxt.value.length > TEXT_MAX){
+          errors.push(mkError("invalid_type", ep + ".text", "text must be a string up to " + TEXT_MAX + " chars"));
+        }
+        var eev = readField(entry, ["event_evidence", "eventEvidence"]);
+        if(!eev.present || !Array.isArray(eev.value)){
+          errors.push(mkError("invalid_type", ep + ".event_evidence", "event_evidence must be an array"));
+        }
+        var edk = readField(entry, ["delta_keys", "deltaKeys"]);
+        if(!edk.present || !Array.isArray(edk.value)){
+          errors.push(mkError("invalid_type", ep + ".delta_keys", "delta_keys must be an array"));
+        }
+      }
+    }
+
+    checkString("checkpoint_id");
+    checkNonNegNum("updated_at");
+  } catch(e){
+    errors.push(mkError("internal_error", "", "state validation failed"));
+  }
+  return { ok: errors.length === 0, errors: errors };
+}
+
+/* ---------- 提交：delta / evidence 校验 ---------- */
+function checkSafeValue(v, path, errors, stack, depth){
+  if(v === null || typeof v === "string" || typeof v === "boolean") return true;
+  if(typeof v === "number"){
+    if(!isFinite(v)){
+      errors.push(mkError("invalid_value", path, "number must be finite"));
+      return false;
+    }
+    return true;
+  }
+  if(v === undefined || typeof v === "function" || typeof v === "symbol" || typeof v === "bigint"){
+    errors.push(mkError("invalid_type", path, "unsupported value type"));
+    return false;
+  }
+  var d = depth || 0;
+  if(d > MAX_DEPTH){
+    errors.push(mkError("invalid_value", path, "value nesting too deep"));
+    return false;
+  }
+  var st = stack || [];
+  if(st.indexOf(v) >= 0){
+    errors.push(mkError("invalid_value", path, "cyclic value is not allowed"));
+    return false;
+  }
+  st.push(v);
+  var ok = true;
+  if(Array.isArray(v)){
+    if(isSparseArray(v)){
+      errors.push(mkError("invalid_value", path, "array must not contain holes"));
+      ok = false;
+    }
+    var len = 0;
+    try { len = v.length; } catch(e){ len = 0; }
+    for(var i = 0; i < len; i++){
+      if(!hasOwn(v, i)) continue;
+      if(!checkSafeValue(getOwn(v, i), path + "[" + i + "]", errors, st, d + 1)) ok = false;
+    }
+  } else if(isPlain(v)){
+    var keys;
+    try { keys = Object.keys(v); } catch(e){ keys = []; }
+    if(!keys.length){
+      errors.push(mkError("invalid_value", path, "object must not be empty"));
+      ok = false;
+    }
+    for(var j = 0; j < keys.length; j++){
+      var k = keys[j];
+      if(DANGEROUS[k]){
+        errors.push(mkError("invalid_value", path + "." + k, "dangerous key is not allowed"));
+        ok = false;
+        continue;
+      }
+      if(!checkSafeValue(getOwn(v, k), path + "." + k, errors, st, d + 1)) ok = false;
+    }
+  } else {
+    errors.push(mkError("invalid_type", path, "unsupported value type"));
+    ok = false;
+  }
+  st.pop();
+  return ok;
+}
+
+function checkListValue(v, path, errors, stack, depth){
+  if(typeof v === "string"){
+    if(!v.trim()){
+      errors.push(mkError("invalid_value", path, "string value must not be empty"));
+      return false;
+    }
+    return true;
+  }
+  if(isPlain(v)) return checkSafeValue(v, path, errors, stack, depth);
+  errors.push(mkError("invalid_type", path, "list value must be a non-empty string or object"));
+  return false;
+}
+
+function validateDelta(raw){
+  var errors = [];
+  if(!isPlain(raw)){
+    return {
+      ok: false,
+      errors: [mkError("invalid_delta", "proposedDelta", "proposedDelta must be an object")]
+    };
+  }
+  var canonical = {};
+  var keysOut = [];
+  var seenCanon = Object.create(null);
+  var rawKeys;
+  try { rawKeys = Object.keys(raw); } catch(e){ rawKeys = []; }
+  for(var i = 0; i < rawKeys.length; i++){
+    var key = rawKeys[i];
+    if(DANGEROUS[key]){
+      errors.push(mkError("invalid_delta", key, "dangerous key is not allowed"));
+      continue;
+    }
+    if(!hasOwn(DELTA_ALIASES, key)){
+      errors.push(mkError("invalid_delta", key, "unknown delta field"));
+      continue;
+    }
+    var canon = DELTA_ALIASES[key];
+    if(hasOwn(seenCanon, canon)){
+      errors.push(mkError("invalid_delta", key, "duplicate delta field alias"));
+      continue;
+    }
+    seenCanon[canon] = 1;
+    var val;
+    try { val = raw[key]; } catch(e){
+      errors.push(mkError("invalid_delta", key, "cannot read delta field"));
+      continue;
+    }
+    var before = errors.length;
+    if(hasOwn(DELTA_STRING_FIELDS, canon)){
+      if(typeof val !== "string"){
+        errors.push(mkError("invalid_delta", key, canon + " must be a string"));
+      } else {
+        safeSet(canonical, canon, val);
+      }
+    } else if(hasOwn(DELTA_LIST_FIELDS, canon)){
+      if(!Array.isArray(val)){
+        errors.push(mkError("invalid_delta", key, canon + " must be an array"));
+      } else if(isSparseArray(val)){
+        errors.push(mkError("invalid_delta", key, canon + " must not contain holes"));
+      } else {
+        var listOk = true;
+        for(var li = 0; li < val.length; li++){
+          if(!hasOwn(val, li)){ listOk = false; continue; }
+          if(!checkListValue(getOwn(val, li), key + "[" + li + "]", errors, [], 0)){
+            listOk = false;
+          }
+        }
+        if(listOk && errors.length === before){
+          safeSet(canonical, canon, cloneData(val, 0, []));
+        }
+      }
+    } else if(hasOwn(DELTA_MAP_FIELDS, canon)){
+      if(!isPlain(val)){
+        errors.push(mkError("invalid_delta", key, canon + " must be an object"));
+      } else {
+        var mapOut = {};
+        var mapKeys;
+        try { mapKeys = Object.keys(val); } catch(e){ mapKeys = []; }
+        var mapOk = true;
+        for(var mi = 0; mi < mapKeys.length; mi++){
+          var mk = mapKeys[mi];
+          if(DANGEROUS[mk]){
+            errors.push(mkError("invalid_delta", key + "." + mk, "dangerous key is not allowed"));
+            mapOk = false;
+            continue;
+          }
+          if(typeof mk !== "string" || !mk.trim()){
+            errors.push(mkError("invalid_delta", key, "map key must be a non-empty string"));
+            mapOk = false;
+            continue;
+          }
+          var mv;
+          try { mv = val[mk]; } catch(e){
+            errors.push(mkError("invalid_delta", key + "." + mk, "cannot read map value"));
+            mapOk = false;
+            continue;
+          }
+          if(!checkSafeValue(mv, key + "." + mk, errors, [], 0)){
+            mapOk = false;
+            continue;
+          }
+          var cmv = cloneData(mv, 0, []);
+          if(cmv === undefined){
+            errors.push(mkError("invalid_delta", key + "." + mk, "invalid map value"));
+            mapOk = false;
+            continue;
+          }
+          safeSet(mapOut, mk, cmv);
+        }
+        if(mapOk && errors.length === before){
+          safeSet(canonical, canon, mapOut);
+        }
+      }
+    }
+    if(errors.length === before) keysOut.push(canon);
+  }
+  if(errors.length){
+    return { ok: false, errors: errors };
+  }
+  return { ok: true, delta: canonical, keys: keysOut };
+}
+
+function validateEvidence(raw){
+  var evidence = [];
+  var errors = [];
+  if(raw === undefined || raw === null) return { ok: true, evidence: evidence };
+  if(!Array.isArray(raw)){
+    return {
+      ok: false,
+      errors: [mkError("invalid_proposal", "eventEvidence", "eventEvidence must be an array")]
+    };
+  }
+  if(isSparseArray(raw)){
+    return {
+      ok: false,
+      errors: [mkError("invalid_proposal", "eventEvidence", "eventEvidence must not contain holes")]
+    };
+  }
+  for(var i = 0; i < raw.length; i++){
+    if(!hasOwn(raw, i)) continue;
+    var it;
+    try { it = raw[i]; } catch(e){
+      errors.push(mkError("invalid_proposal", "eventEvidence[" + i + "]", "cannot read evidence"));
+      continue;
+    }
+    if(typeof it === "string"){
+      if(!it.trim()){
+        errors.push(mkError("invalid_proposal", "eventEvidence[" + i + "]", "evidence string must not be empty"));
+        continue;
+      }
+      evidence.push(it);
+    } else if(isPlain(it)){
+      if(!checkSafeValue(it, "eventEvidence[" + i + "]", errors, [], 0)) continue;
+      var ci = cloneData(it, 0, []);
+      if(ci === undefined){
+        errors.push(mkError("invalid_proposal", "eventEvidence[" + i + "]", "invalid evidence object"));
+        continue;
+      }
+      evidence.push(ci);
+    } else {
+      errors.push(mkError("invalid_proposal", "eventEvidence[" + i + "]", "evidence entry must be a string or object"));
+    }
+  }
+  if(errors.length) return { ok: false, errors: errors };
+  return { ok: true, evidence: evidence };
+}
+
+/* ---------- 合并与提交 ---------- */
+function deepMergeObj(base, patch){
+  var out = cloneMap(base);
+  if(!isPlain(patch)) return out;
+  var keys;
+  try { keys = Object.keys(patch); } catch(e){ keys = []; }
+  for(var i = 0; i < keys.length; i++){
+    var k = keys[i];
+    if(DANGEROUS[k] || !k) continue;
+    var pv = getOwn(patch, k);
+    if(isPlain(getOwn(out, k)) && isPlain(pv)){
+      safeSet(out, k, deepMergeObj(getOwn(out, k), pv));
+    } else {
+      var cv = cloneData(pv, 0, []);
+      if(cv !== undefined) safeSet(out, k, cv);
+    }
+  }
+  return out;
+}
+function mergeDeepMap(base, incoming){
+  var out = cloneMap(base);
+  if(!isPlain(incoming)) return out;
+  var keys;
+  try { keys = Object.keys(incoming); } catch(e){ keys = []; }
+  for(var i = 0; i < keys.length; i++){
+    var k = keys[i];
+    if(DANGEROUS[k] || !k) continue;
+    var iv = getOwn(incoming, k);
+    if(isPlain(getOwn(out, k)) && isPlain(iv)){
+      safeSet(out, k, deepMergeObj(getOwn(out, k), iv));
+    } else {
+      var cv = cloneData(iv, 0, []);
+      if(cv !== undefined) safeSet(out, k, cv);
+    }
+  }
+  return out;
+}
+function overwriteMap(base, incoming){
+  var out = cloneMap(base);
+  if(!isPlain(incoming)) return out;
+  var keys;
+  try { keys = Object.keys(incoming); } catch(e){ keys = []; }
+  for(var i = 0; i < keys.length; i++){
+    var k = keys[i];
+    if(DANGEROUS[k] || !k) continue;
+    var cv = cloneData(getOwn(incoming, k), 0, []);
+    if(cv !== undefined) safeSet(out, k, cv);
+  }
+  return out;
+}
+function applyDeltaToState(state, delta){
+  if(hasOwn(delta, "chapter_id")) state.chapter_id = delta.chapter_id;
+  if(hasOwn(delta, "scene_id")) state.scene_id = delta.scene_id;
+  if(hasOwn(delta, "time")) state.time = delta.time;
+  if(hasOwn(delta, "location")) state.location = delta.location;
+  if(hasOwn(delta, "checkpoint_id")) state.checkpoint_id = delta.checkpoint_id;
+  if(hasOwn(delta, "add_items")) state.inventory = mergeUnique(state.inventory, delta.add_items);
+  if(hasOwn(delta, "completed_events")) state.completed_events = mergeUnique(state.completed_events, delta.completed_events);
+  if(hasOwn(delta, "established_facts")) state.established_facts = mergeUnique(state.established_facts, delta.established_facts);
+  if(hasOwn(delta, "anchors_completed")) state.anchors_completed = mergeUnique(state.anchors_completed, delta.anchors_completed);
+  if(hasOwn(delta, "player_contributions")) state.player_contributions = mergeUnique(state.player_contributions, delta.player_contributions);
+  if(hasOwn(delta, "relationships")) state.relationships = mergeDeepMap(state.relationships, delta.relationships);
+  if(hasOwn(delta, "character_states")) state.character_states = mergeDeepMap(state.character_states, delta.character_states);
+  if(hasOwn(delta, "flags")) state.flags = overwriteMap(state.flags, delta.flags);
+}
+function nextTimestamp(old){
+  var now = Date.now();
+  var prev = (typeof old === "number" && isFinite(old) && old >= 0) ? old : 0;
+  return now > prev ? now : prev + 1;
+}
+function makeFailure(code, base, extra){
+  var res = {
+    ok: false,
+    duplicate: false,
+    code: code,
+    state: cloneState(base),
+    version: base.state_version
+  };
+  if(isObj(extra)){
+    var keys = Object.keys(extra);
+    for(var i = 0; i < keys.length; i++){
+      var k = keys[i];
+      if(DANGEROUS[k]) continue;
+      safeSet(res, k, extra[k]);
+    }
+  }
+  return res;
+}
+
+function commitProposal(state, proposal){
+  var validation;
+  try {
+    validation = validateState(state);
+  } catch(e){
+    validation = { ok: false, errors: [mkError("internal_error", "", "state validation failed")] };
+  }
+  if(!validation.ok){
+    var invalidState = normalizeState(state);
+    return {
+      ok: false,
+      duplicate: false,
+      code: "invalid_state",
+      state: invalidState,
+      version: invalidState.state_version,
+      errors: validation.errors
+    };
+  }
+  var base = normalizeState(state);
+
+  if(!isPlain(proposal)){
+    return makeFailure("invalid_proposal", base, {
+      errors: [mkError("invalid_proposal", "proposal", "proposal must be an object")]
+    });
+  }
+  var turnField = readField(proposal, ["turnId", "turn_id"]);
+  if(!turnField.present || typeof turnField.value !== "string" || !turnField.value.trim()){
+    return makeFailure("invalid_proposal", base, {
+      errors: [mkError("invalid_proposal", "turnId", "turnId must be a non-empty string")]
+    });
+  }
+  var turnId = turnField.value.trim();
+  var baseField = readField(proposal, ["baseVersion", "base_version"]);
+  if(!baseField.present || typeof baseField.value !== "number"
+    || !isFinite(baseField.value) || Math.floor(baseField.value) !== baseField.value){
+    return makeFailure("invalid_proposal", base, {
+      errors: [mkError("invalid_proposal", "baseVersion", "baseVersion must be an integer")]
+    });
+  }
+  var baseVersion = baseField.value;
+  var currentVersion = base.state_version;
+
+  /* 幂等先于乐观锁：已提交过的 turn 重放（哪怕带旧 baseVersion）返回 duplicate。 */
+  if(base.applied_turn_ids.indexOf(turnId) >= 0){
+    var existingTurn = null;
+    for(var ti = base.turn_log.length - 1; ti >= 0; ti--){
+      var logged = base.turn_log[ti];
+      if(logged && logged.turn_id === turnId){
+        existingTurn = cloneData(logged, 0, []);
+        break;
+      }
+    }
+    var dup = {
+      ok: true,
+      duplicate: true,
+      state: cloneState(base),
+      version: currentVersion
+    };
+    if(existingTurn) dup.turn = existingTurn;
+    return dup;
+  }
+
+  /* 乐观锁：baseVersion 必须是当前 state_version。 */
+  if(baseVersion !== currentVersion){
+    return makeFailure("version_conflict", base, { currentVersion: currentVersion });
+  }
+
+  var deltaField = readField(proposal, ["proposedDelta", "proposed_delta"]);
+  var deltaCheck;
+  try {
+    deltaCheck = validateDelta(deltaField.present ? deltaField.value : undefined);
+  } catch(e){
+    deltaCheck = { ok: false, errors: [mkError("invalid_delta", "proposedDelta", "delta validation failed")] };
+  }
+  if(!deltaCheck.ok){
+    return makeFailure("invalid_delta", base, { errors: deltaCheck.errors });
+  }
+
+  var textRaw = pick(proposal, ["text"]);
+  var text = "";
+  if(textRaw !== undefined && textRaw !== null){
+    if(typeof textRaw !== "string"){
+      return makeFailure("invalid_proposal", base, {
+        errors: [mkError("invalid_proposal", "text", "text must be a string")]
+      });
+    }
+    text = textRaw;
+  }
+  if(text.length > TEXT_MAX) text = text.slice(0, TEXT_MAX);
+
+  var evidenceCheck;
+  try {
+    evidenceCheck = validateEvidence(pick(proposal, ["eventEvidence", "event_evidence"]));
+  } catch(e){
+    evidenceCheck = { ok: false, errors: [mkError("invalid_proposal", "eventEvidence", "evidence validation failed")] };
+  }
+  if(!evidenceCheck.ok){
+    return makeFailure("invalid_proposal", base, { errors: evidenceCheck.errors });
+  }
+
+  var next = cloneState(base);
+  applyDeltaToState(next, deltaCheck.delta);
+
+  var newVersion = currentVersion + 1;
+  next.state_version = newVersion;
+  next.applied_turn_ids = normalizeTurnIds(next.applied_turn_ids);
+  next.applied_turn_ids.push(turnId);
+  if(next.applied_turn_ids.length > APPLIED_MAX){
+    next.applied_turn_ids = next.applied_turn_ids.slice(-APPLIED_MAX);
+  }
+
+  var entry = {
+    turn_id: turnId,
+    version: newVersion,
+    text: text,
+    event_evidence: evidenceCheck.evidence,
+    delta_keys: deltaCheck.keys.slice()
+  };
+  next.turn_log = next.turn_log.concat([entry]);
+  if(next.turn_log.length > TURN_LOG_MAX){
+    next.turn_log = next.turn_log.slice(-TURN_LOG_MAX);
+  }
+  next.updated_at = nextTimestamp(next.updated_at);
+
+  return {
+    ok: true,
+    duplicate: false,
+    state: next,
+    version: newVersion,
+    turn: cloneData(entry, 0, [])
+  };
+}
+
+/* ---------- 快照 / 恢复 ---------- */
+function snapshot(state){
+  try {
+    var vr = validateState(state);
+    if(!vr.ok) return null;
+    return normalizeState(state);
+  } catch(e){ return null; }
+}
+
+function restore(snap){
+  try {
+    var src = snap;
+    if(typeof src === "string"){
+      try { src = JSON.parse(src); } catch(e){ return null; }
+    }
+    var vr = validateState(src);
+    if(!vr.ok) return null;
+    return normalizeState(src);
+  } catch(e){ return null; }
+}
+
+/* ---------- localStorage 存取（全部 try/catch） ---------- */
+function getLS(){
+  try {
+    if(typeof localStorage !== "undefined" && localStorage) return localStorage;
+  } catch(e){}
+  try {
+    if(root && root.localStorage) return root.localStorage;
+  } catch(e){}
+  return null;
+}
+function keyOf(sessionId){
+  return STORAGE_PREFIX + textOf(sessionId);
+}
+function storageKey(sessionId){
+  return keyOf(sessionId);
+}
+function load(sessionId){
+  try {
+    var id = textOf(sessionId);
+    if(!id.trim()) return null;
+    var ls = getLS();
+    if(!ls || typeof ls.getItem !== "function") return null;
+    var raw = ls.getItem(keyOf(id));
+    if(typeof raw !== "string" || !raw) return null;
+    var parsed;
+    try { parsed = JSON.parse(raw); } catch(e){ return null; }
+    var vr = validateState(parsed);
+    if(!vr.ok) return null;
+    return normalizeState(parsed);
+  } catch(e){ return null; }
+}
+function save(state){
+  try {
+    var vr = validateState(state);
+    if(!vr.ok) return null;
+    var norm = normalizeState(state);
+    var sid = textOf(norm.session_id);
+    if(!sid.trim()) return null;
+    var ls = getLS();
+    if(!ls || typeof ls.setItem !== "function") return null;
+    ls.setItem(keyOf(sid), JSON.stringify(norm));
+    return norm;
+  } catch(e){ return null; }
+}
+
+var api = {
+  VERSION: VERSION,
+  STORAGE_PREFIX: STORAGE_PREFIX,
+  APPLIED_TURN_IDS_MAX: APPLIED_MAX,
+  TURN_LOG_MAX: TURN_LOG_MAX,
+  TEXT_MAX: TEXT_MAX,
+  create: create,
+  normalizeState: normalizeState,
+  validateState: validateState,
+  commitProposal: commitProposal,
+  snapshot: snapshot,
+  restore: restore,
+  load: load,
+  save: save,
+  keyOf: keyOf,
+  storageKey: storageKey
+};
+
+function create(opts){
+  var src = isObj(opts) ? opts : {};
+  var storyId = textOf(readField(src, ["storyId", "story_id"]).value);
+  var svRaw = readField(src, ["storyVersion", "story_version"]).value;
+  var sessionId = textOf(readField(src, ["sessionId", "session_id"]).value);
+  var chapterId = textOf(readField(src, ["chapterId", "chapter_id"]).value);
+  var sceneId = textOf(readField(src, ["sceneId", "scene_id"]).value);
+  var checkpointId = textOf(readField(src, ["checkpointId", "checkpoint_id"]).value);
+  return {
+    v: MODEL_VERSION,
+    story_id: storyId,
+    story_version: intOr(svRaw, 1),
+    session_id: sessionId,
+    state_version: 0,
+    chapter_id: chapterId,
+    scene_id: sceneId,
+    time: tField(src, "time"),
+    location: tField(src, "location"),
+    inventory: [],
+    character_states: {},
+    completed_events: [],
+    established_facts: [],
+    anchors_completed: [],
+    player_contributions: [],
+    relationships: {},
+    flags: {},
+    applied_turn_ids: [],
+    turn_log: [],
+    checkpoint_id: checkpointId,
+    updated_at: 0
+  };
+}
+function tField(src, key){
+  var r = readField(src, [key]);
+  return r.present ? textOf(r.value) : "";
+}
+
+if(typeof module !== "undefined" && module.exports) module.exports = api;
+if(typeof globalThis !== "undefined") globalThis.RP_STORYSTATE = api;
+if(root) root.RP_STORYSTATE = api;
+})(typeof globalThis !== "undefined" ? globalThis : null);
+
+;
+
+/* STARTUP: rp/storyengine.js */
+/* RP_STORYENGINE — Story / Chapter / Scene / State 编排的纯规则层（P1-3）
+ *
+ * 职责：
+ *   1. init：校验 Story 并从首章首场景创建 WorldState；
+ *   2. currentChapter / currentScene / chapterUnlocked / chapterStatus：只读查询；
+ *   3. proposeTurn：校验候选事件/目标章场景/玩家贡献后幂等提交，并计算当前章完成；
+ *   4. advanceChapter：当前章完成后切到下一章首场景，幂等与乐观锁交给状态层；
+ *   5. getCurrentEvidence：当前章已完成事件/锚点/玩家贡献的只读副本，不泄露未来章。
+ *
+ * 约束：零 DOM、零模型调用、零网络、零外部依赖；不写死具体作品/人物；
+ * 不自动完成锚点，text/eventEvidence 只作日志，不能替代状态证据。
+ */
+(function(root){
+"use strict";
+
+var VERSION = 1;
+var DANGEROUS = Object.create(null);
+DANGEROUS["__proto__"] = 1;
+DANGEROUS["constructor"] = 1;
+DANGEROUS["prototype"] = 1;
+
+var STORY_REF = null;
+var STATE_REF = null;
+
+function hasOwn(o, k){
+  try { return !!o && Object.prototype.hasOwnProperty.call(o, k); }
+  catch(e){ return false; }
+}
+function getOwn(o, k){
+  try { return hasOwn(o, k) ? o[k] : undefined; }
+  catch(e){ return undefined; }
+}
+function isObj(v){
+  return !!v && typeof v === "object" && !Array.isArray(v);
+}
+function textOf(v){
+  if(v === null || v === undefined) return "";
+  if(typeof v === "string") return v;
+  if(typeof v === "number") return isFinite(v) ? String(v) : "";
+  return "";
+}
+function cloneValue(v, depth){
+  if(v === null || typeof v !== "object") return v;
+  var d = depth || 0;
+  if(d > 40) return null;
+  if(Array.isArray(v)){
+    var arr = [];
+    for(var i = 0; i < v.length; i++) arr.push(cloneValue(v[i], d + 1));
+    return arr;
+  }
+  var out = {}, keys;
+  try { keys = Object.keys(v); } catch(e){ return out; }
+  for(var j = 0; j < keys.length; j++){
+    var k = keys[j];
+    if(DANGEROUS[k]) continue;
+    var val;
+    try { val = v[k]; } catch(e){ continue; }
+    out[k] = cloneValue(val, d + 1);
+  }
+  return out;
+}
+function copyState(state){
+  return cloneValue(state);
+}
+function mkError(code, message){
+  return { code: code, message: message };
+}
+function readField(obj, keys){
+  if(!isObj(obj)) return { present: false, value: undefined };
+  for(var i = 0; i < keys.length; i++){
+    var k = keys[i];
+    if(hasOwn(obj, k)){
+      var v = getOwn(obj, k);
+      if(v !== undefined) return { present: true, value: v };
+    }
+  }
+  return { present: false, value: undefined };
+}
+function loadSibling(name, file){
+  try {
+    if(root && root[name]) return root[name];
+    if(typeof module !== "undefined" && module && module.exports){
+      var loader = module["req" + "uire"];
+      if(typeof loader === "function"){
+        var dep = loader.call(module, file);
+        if(dep) return dep;
+      }
+    }
+  } catch(e){}
+  return null;
+}
+function storyApi(){
+  if(STORY_REF) return STORY_REF;
+  if(root && root.RP_STORY){ STORY_REF = root.RP_STORY; return STORY_REF; }
+  STORY_REF = loadSibling("RP_STORY", "./story.js");
+  return STORY_REF;
+}
+function stateApi(){
+  if(STATE_REF) return STATE_REF;
+  if(root && root.RP_STORYSTATE){ STATE_REF = root.RP_STORYSTATE; return STATE_REF; }
+  STATE_REF = loadSibling("RP_STORYSTATE", "./storystate.js");
+  return STATE_REF;
+}
+function normStory(story){
+  var S = storyApi();
+  if(!S || typeof S.normalizeStory !== "function") return null;
+  try { return S.normalizeStory(story); } catch(e){ return null; }
+}
+function chapterIndex(norm, chapterId){
+  if(!norm || !Array.isArray(norm.chapters)) return -1;
+  for(var i = 0; i < norm.chapters.length; i++){
+    if(norm.chapters[i] && norm.chapters[i].chapter_id === chapterId) return i;
+  }
+  return -1;
+}
+function findScene(norm, sceneId){
+  if(!norm || !Array.isArray(norm.scenes)) return null;
+  for(var i = 0; i < norm.scenes.length; i++){
+    if(norm.scenes[i] && norm.scenes[i].scene_id === sceneId) return norm.scenes[i];
+  }
+  return null;
+}
+function firstSceneId(norm, ch){
+  if(!norm || !ch) return "";
+  var ids = Array.isArray(ch.scene_ids) ? ch.scene_ids : [];
+  for(var i = 0; i < ids.length; i++){
+    if(findScene(norm, ids[i])) return ids[i];
+  }
+  for(var j = 0; j < norm.scenes.length; j++){
+    var sc = norm.scenes[j];
+    if(sc && sc.chapter_id === ch.chapter_id && sc.scene_id) return sc.scene_id;
+  }
+  return ids.length ? ids[0] : "";
+}
+function stateChapterId(state){
+  if(!isObj(state)) return "";
+  return textOf(readField(state, ["chapter_id", "chapterId"]).value);
+}
+function stateSceneId(state){
+  if(!isObj(state)) return "";
+  return textOf(readField(state, ["scene_id", "sceneId"]).value);
+}
+
+/* ---------- init / 查询 ---------- */
+
+function init(story, opts){
+  try {
+    var S = storyApi(), T = stateApi();
+    if(!S || typeof S.validateStory !== "function"
+      || !T || typeof T.create !== "function"){
+      return { ok: false, errors: [mkError("missing_dependency", "Story/State 模块不可用")] };
+    }
+    var vr = S.validateStory(story);
+    if(!vr || !vr.ok){
+      return { ok: false, errors: (vr && vr.errors) || [mkError("invalid_story", "Story 非法")] };
+    }
+    var norm = S.normalizeStory(story);
+    if(!norm.chapters.length){
+      return { ok: false, errors: [mkError("missing_chapter", "Story 没有章节")] };
+    }
+    var ch = norm.chapters[0];
+    var sid = firstSceneId(norm, ch);
+    var scene = findScene(norm, sid);
+    if(!scene){
+      return { ok: false, errors: [mkError("missing_scene", "首章没有可用场景")] };
+    }
+    var o = isObj(opts) ? opts : {};
+    var st = T.create({
+      storyId: norm.story_id,
+      storyVersion: norm.version,
+      sessionId: readField(o, ["sessionId", "session_id"]).value,
+      chapterId: ch.chapter_id,
+      sceneId: scene.scene_id,
+      checkpointId: ch.checkpoint,
+      time: readField(o, ["time"]).value,
+      location: readField(o, ["location"]).value
+    });
+    return { ok: true, state: st };
+  } catch(e){
+    return { ok: false, errors: [mkError("internal_error", "init 失败")] };
+  }
+}
+
+function currentChapter(story, state){
+  var S = storyApi();
+  if(!S || typeof S.chapterById !== "function" || !isObj(state)) return null;
+  return S.chapterById(story, stateChapterId(state));
+}
+
+function currentScene(story, state){
+  if(!isObj(state)) return null;
+  var norm = normStory(story);
+  if(!norm) return null;
+  return findScene(norm, stateSceneId(state));
+}
+
+function chapterUnlocked(story, state, chapterId){
+  var S = storyApi();
+  if(!S || typeof S.chapterCompletion !== "function"
+    || typeof chapterId !== "string" || !chapterId) return false;
+  var norm = normStory(story);
+  if(!norm) return false;
+  var idx = chapterIndex(norm, chapterId);
+  if(idx < 0) return false;
+  if(idx === 0) return true;
+  var prev = norm.chapters[idx - 1];
+  var comp = S.chapterCompletion(story, prev.chapter_id, state);
+  return !!(comp && comp.complete);
+}
+
+function chapterStatus(story, state, chapterId){
+  var S = storyApi();
+  if(!S || typeof S.chapterCompletion !== "function"){
+    return { complete: false, missing: [], reasons: ["missing dependency"] };
+  }
+  try { return S.chapterCompletion(story, chapterId, state); }
+  catch(e){ return { complete: false, missing: [], reasons: ["internal error"] }; }
+}
+
+/* ---------- proposeTurn 预校验 ---------- */
+
+function knownEventMap(norm){
+  var map = Object.create(null);
+  if(!norm) return map;
+  for(var i = 0; i < norm.anchors.length; i++){
+    var id = norm.anchors[i] && norm.anchors[i].event_id;
+    if(id) map[id] = 1;
+  }
+  return map;
+}
+function knownRoleMap(norm){
+  var map = Object.create(null);
+  if(!norm) return map;
+  for(var i = 0; i < norm.anchors.length; i++){
+    var roles = norm.anchors[i] && norm.anchors[i].required_player_roles;
+    if(!Array.isArray(roles)) continue;
+    for(var j = 0; j < roles.length; j++){
+      var r = textOf(roles[j]).trim();
+      if(r) map[r] = 1;
+    }
+  }
+  return map;
+}
+function eventIdOf(v){
+  if(typeof v === "string" || typeof v === "number") return textOf(v);
+  if(!isObj(v)) return "";
+  return textOf(readField(v, ["event_id", "eventId", "anchor_id", "anchorId", "id"]).value);
+}
+function isKnownEventValue(v, known){
+  var id = eventIdOf(v);
+  return !!id && !!known[id];
+}
+function contributionItemOk(v, known, roles){
+  if(typeof v === "string"){
+    var s = v.trim();
+    return !!s && (!!known[s] || !!roles[s]);
+  }
+  if(!isObj(v)) return true;
+  var idField = readField(v, ["event_id", "eventId", "anchor_id", "anchorId", "id"]);
+  if(idField.present){
+    var id = textOf(idField.value);
+    return !!id && !!known[id];
+  }
+  var roleField = readField(v, ["role", "roles", "player_role", "playerRole"]);
+  if(roleField.present){
+    var raw = roleField.value;
+    var list = Array.isArray(raw) ? raw : [raw];
+    var found = false, any = false;
+    for(var i = 0; i < list.length; i++){
+      var r = textOf(list[i]).trim();
+      if(!r) continue;
+      any = true;
+      if(roles[r]){ found = true; break; }
+    }
+    return !any || found;
+  }
+  return true;
+}
+function sceneAllowed(norm, sceneId, chapterId, nextId, state){
+  if(stateSceneId(state) === sceneId) return true;
+  var sc = findScene(norm, sceneId);
+  if(!sc) return false;
+  if(sc.chapter_id === chapterId) return true;
+  if(nextId && sc.chapter_id === nextId) return true;
+  if(!sc.chapter_id){
+    var ci = chapterIndex(norm, chapterId);
+    if(ci >= 0 && norm.chapters[ci].scene_ids.indexOf(sceneId) >= 0) return true;
+    var ni = nextId ? chapterIndex(norm, nextId) : -1;
+    if(ni >= 0 && norm.chapters[ni].scene_ids.indexOf(sceneId) >= 0) return true;
+  }
+  return false;
+}
+function precheckProposal(story, state, proposal, norm){
+  if(!isObj(proposal)) return "";
+  var dField = readField(proposal, ["proposedDelta", "proposed_delta"]);
+  if(!dField.present || !isObj(dField.value)) return "";
+  var delta = dField.value;
+  var known = knownEventMap(norm);
+
+  var ce = readField(delta, ["completedEvents", "completed_events"]);
+  if(ce.present && Array.isArray(ce.value)){
+    for(var i = 0; i < ce.value.length; i++){
+      if(hasOwn(ce.value, i) && !isKnownEventValue(ce.value[i], known)) return "unknown_event";
+    }
+  }
+  var ac = readField(delta, ["anchorsCompleted", "anchors_completed"]);
+  if(ac.present && Array.isArray(ac.value)){
+    for(var j = 0; j < ac.value.length; j++){
+      if(hasOwn(ac.value, j) && !isKnownEventValue(ac.value[j], known)) return "unknown_event";
+    }
+  }
+
+  var curId = stateChapterId(state);
+  var curIdx = chapterIndex(norm, curId);
+  var nextId = "", nextUnlocked = false;
+  if(curIdx >= 0 && curIdx + 1 < norm.chapters.length){
+    nextId = norm.chapters[curIdx + 1].chapter_id;
+    nextUnlocked = chapterUnlocked(story, state, nextId);
+  }
+  var chField = readField(delta, ["chapterId", "chapter_id"]);
+  if(chField.present){
+    var chVal = textOf(chField.value);
+    if(!chVal || (chVal !== curId && !(nextUnlocked && chVal === nextId))){
+      return "invalid_target";
+    }
+  }
+  var scField = readField(delta, ["sceneId", "scene_id"]);
+  if(scField.present){
+    var scVal = textOf(scField.value);
+    if(!scVal || !sceneAllowed(norm, scVal, curId, nextUnlocked ? nextId : "", state)){
+      return "invalid_target";
+    }
+  }
+
+  var roles = knownRoleMap(norm);
+  var pc = readField(delta, ["playerContributions", "player_contributions"]);
+  if(pc.present && Array.isArray(pc.value)){
+    for(var k = 0; k < pc.value.length; k++){
+      if(!hasOwn(pc.value, k)) continue;
+      if(!contributionItemOk(pc.value[k], known, roles)) return "invalid_contribution";
+    }
+  }
+  return "";
+}
+
+function proposeTurn(story, state, proposal){
+  try {
+    var S = storyApi(), T = stateApi();
+    if(!S || !T || typeof T.commitProposal !== "function"){
+      return { ok: false, code: "missing_dependency", state: copyState(state) };
+    }
+    var norm = normStory(story);
+    if(!norm){
+      return { ok: false, code: "invalid_story", state: copyState(state) };
+    }
+    var bad = precheckProposal(story, state, proposal, norm);
+    if(bad){
+      return { ok: false, code: bad, state: copyState(state) };
+    }
+    var res = T.commitProposal(state, proposal);
+    if(!res || !res.ok) return res;
+    var cid = stateChapterId(res.state);
+    var chapter = S.chapterCompletion(story, cid, res.state);
+    return {
+      ok: true,
+      duplicate: !!res.duplicate,
+      state: res.state,
+      version: res.version,
+      chapter: chapter
+    };
+  } catch(e){
+    return { ok: false, code: "internal_error", state: copyState(state) };
+  }
+}
+
+/* ---------- advanceChapter ---------- */
+
+function makeAdvanceProposal(raw, turnId, stateVersion, chapterId, sceneId){
+  var p = isObj(raw) ? raw : {};
+  var bv = readField(p, ["baseVersion", "base_version"]);
+  var out = {
+    turnId: turnId,
+    baseVersion: bv.present ? bv.value : stateVersion,
+    proposedDelta: { chapterId: chapterId, sceneId: sceneId }
+  };
+  var text = readField(p, ["text"]);
+  if(text.present) out.text = text.value;
+  return out;
+}
+
+function advanceChapter(story, state, proposal){
+  try {
+    var S = storyApi(), T = stateApi();
+    if(!S || !T || typeof T.commitProposal !== "function"
+      || typeof T.normalizeState !== "function"){
+      return { ok: false, code: "missing_dependency", state: copyState(state) };
+    }
+    var norm = normStory(story);
+    if(!norm){
+      return { ok: false, code: "invalid_story", state: copyState(state) };
+    }
+    var st = T.normalizeState(state);
+    var curId = st.chapter_id;
+    var curIdx = chapterIndex(norm, curId);
+    var next = (curIdx >= 0 && curIdx + 1 < norm.chapters.length)
+      ? norm.chapters[curIdx + 1] : null;
+    var nextScene = next ? firstSceneId(norm, next) : "";
+    var raw = isObj(proposal) ? proposal : {};
+    var tf = readField(raw, ["turnId", "turn_id"]);
+    var hasTurn = tf.present && tf.value !== undefined;
+    var explicitTurn = hasTurn ? tf.value : undefined;
+    var explicitValid = hasTurn && typeof explicitTurn === "string"
+      && explicitTurn.trim() !== "";
+    var explicitId = explicitValid ? explicitTurn.trim() : "";
+
+    /* 已提交的推进重放：先让状态层按 turnId 返回 duplicate。 */
+    if(explicitValid && st.applied_turn_ids.indexOf(explicitId) >= 0){
+      return T.commitProposal(state, makeAdvanceProposal(raw, explicitId,
+        st.state_version,
+        next ? next.chapter_id : st.chapter_id,
+        next ? nextScene : st.scene_id));
+    }
+    var generated = (!hasTurn && next)
+      ? ("chapter:" + curId + ":" + next.chapter_id) : "";
+    if(generated && st.applied_turn_ids.indexOf(generated) >= 0){
+      return T.commitProposal(state, makeAdvanceProposal(raw, generated,
+        st.state_version, next.chapter_id, nextScene));
+    }
+
+    var comp = S.chapterCompletion(story, curId, state);
+    if(!comp || !comp.complete){
+      return {
+        ok: false, code: "chapter_incomplete",
+        state: copyState(state), chapter: comp
+      };
+    }
+    if(!next){
+      return { ok: false, code: "no_next_chapter", state: copyState(state) };
+    }
+
+    var turnId = hasTurn ? explicitTurn : generated;
+    return T.commitProposal(state, makeAdvanceProposal(raw, turnId,
+      st.state_version, next.chapter_id, nextScene));
+  } catch(e){
+    return { ok: false, code: "internal_error", state: copyState(state) };
+  }
+}
+
+/* ---------- getCurrentEvidence ---------- */
+
+function currentAnchorIds(norm, chapterId){
+  var set = Object.create(null);
+  if(!norm || !chapterId) return set;
+  for(var i = 0; i < norm.anchors.length; i++){
+    var a = norm.anchors[i];
+    if(a && a.event_id && a.chapter_id === chapterId) set[a.event_id] = 1;
+  }
+  var ci = chapterIndex(norm, chapterId);
+  if(ci >= 0){
+    var ch = norm.chapters[ci];
+    var lists = [ch.required_anchor_ids, ch.optional_anchor_ids];
+    for(var l = 0; l < lists.length; l++){
+      var arr = Array.isArray(lists[l]) ? lists[l] : [];
+      for(var j = 0; j < arr.length; j++){ if(arr[j]) set[arr[j]] = 1; }
+    }
+    var sids = Array.isArray(ch.scene_ids) ? ch.scene_ids : [];
+    for(var s = 0; s < sids.length; s++){
+      var sc = findScene(norm, sids[s]);
+      var aids = sc && Array.isArray(sc.anchor_ids) ? sc.anchor_ids : [];
+      for(var k = 0; k < aids.length; k++){ if(aids[k]) set[aids[k]] = 1; }
+    }
+  }
+  return set;
+}
+function currentRoleSet(norm, ids){
+  var set = Object.create(null);
+  if(!norm) return set;
+  for(var i = 0; i < norm.anchors.length; i++){
+    var a = norm.anchors[i];
+    if(!a || !ids[a.event_id]) continue;
+    var roles = Array.isArray(a.required_player_roles) ? a.required_player_roles : [];
+    for(var j = 0; j < roles.length; j++){
+      var r = textOf(roles[j]).trim();
+      if(r) set[r] = 1;
+    }
+  }
+  return set;
+}
+function filterEventList(list, ids){
+  var out = [];
+  if(!Array.isArray(list)) return out;
+  for(var i = 0; i < list.length; i++){
+    if(!hasOwn(list, i)) continue;
+    var id = eventIdOf(list[i]);
+    if(id && ids[id]) out.push(cloneValue(list[i]));
+  }
+  return out;
+}
+function roleTokensOf(v){
+  var out = [];
+  if(!isObj(v)) return out;
+  var keys = ["role", "roles", "player_role", "playerRole"];
+  for(var i = 0; i < keys.length; i++){
+    if(!hasOwn(v, keys[i])) continue;
+    var raw = getOwn(v, keys[i]);
+    if(typeof raw === "string"){
+      var s = raw.trim();
+      if(s) out.push(s);
+    } else if(Array.isArray(raw)){
+      for(var j = 0; j < raw.length; j++){
+        var t = textOf(raw[j]).trim();
+        if(t) out.push(t);
+      }
+    }
+  }
+  return out;
+}
+function filterContributionList(list, ids, roles){
+  var out = [];
+  if(!Array.isArray(list)) return out;
+  for(var i = 0; i < list.length; i++){
+    if(!hasOwn(list, i)) continue;
+    var v = list[i];
+    if(typeof v === "string"){
+      var s = v.trim();
+      if(s && (ids[s] || roles[s])) out.push(cloneValue(v));
+      continue;
+    }
+    if(!isObj(v)) continue;
+    var id = eventIdOf(v);
+    if(id){
+      if(ids[id]) out.push(cloneValue(v));
+      continue;
+    }
+    var rl = roleTokensOf(v);
+    if(!rl.length){
+      out.push(cloneValue(v));
+      continue;
+    }
+    for(var j = 0; j < rl.length; j++){
+      if(roles[rl[j]]){ out.push(cloneValue(v)); break; }
+    }
+  }
+  return out;
+}
+
+function getCurrentEvidence(story, state){
+  try {
+    var T = stateApi();
+    var norm = normStory(story);
+    var st = (T && typeof T.normalizeState === "function")
+      ? T.normalizeState(state) : (isObj(state) ? copyState(state) : {});
+    var cid = textOf(st.chapter_id);
+    var ids = currentAnchorIds(norm, cid);
+    var roles = currentRoleSet(norm, ids);
+    var ce = filterEventList(st.completed_events, ids);
+    var ac = filterEventList(st.anchors_completed, ids);
+    var pc = filterContributionList(st.player_contributions, ids, roles);
+    return {
+      chapterId: cid,
+      chapter_id: cid,
+      completedEvents: ce,
+      completed_events: ce,
+      anchorsCompleted: ac,
+      anchors_completed: ac,
+      playerContributions: pc,
+      player_contributions: pc
+    };
+  } catch(e){
+    return {
+      chapterId: "", chapter_id: "",
+      completedEvents: [], completed_events: [],
+      anchorsCompleted: [], anchors_completed: [],
+      playerContributions: [], player_contributions: []
+    };
+  }
+}
+
+var api = {
+  VERSION: VERSION,
+  init: init,
+  currentChapter: currentChapter,
+  currentScene: currentScene,
+  chapterUnlocked: chapterUnlocked,
+  chapterStatus: chapterStatus,
+  proposeTurn: proposeTurn,
+  advanceChapter: advanceChapter,
+  getCurrentEvidence: getCurrentEvidence
+};
+
+if(typeof module !== "undefined" && module.exports) module.exports = api;
+if(typeof globalThis !== "undefined") globalThis.RP_STORYENGINE = api;
+if(root) root.RP_STORYENGINE = api;
+})(typeof globalThis !== "undefined" ? globalThis : null);
+
+;
+
+/* STARTUP: rp/storycompiler.js */
+/* RP_STORYCOMPILER — 人工审核配置 → Story JSON 纯编译模块（P1-4）
+ *
+ * 职责：
+ *   1. 校验人工审核门（review.approved === true）及 authoring 顶层必填字段；
+ *   2. 将嵌套章节/场景/锚点或顶层 anchors + scene.anchor_ids 两种人工稿统一为
+ *      Story 的全局 anchors、章节 required/optional_anchor_ids 与场景 anchor_ids；
+ *   3. 从嵌套/引用关系补全 chapter_id、scene_ids、arc_id 等归属，保留人工稿原值，
+ *      不补写 completion_predicate / required_player_roles / fixed_facts；
+ *   4. 调用 RP_STORY.validateStory，返回确定性 Story 深拷贝与校验错误。
+ *
+ * 约束：零 DOM、零模型调用、零网络、零外部依赖、不执行动态代码；不写死作品/人物。
+ * 输出确定性：不写入当前时间，review 中的审核时间字段原样保留。
+ */
+(function(root){
+"use strict";
+
+var VERSION = 1;
+var DANGEROUS = Object.create(null);
+DANGEROUS["__proto__"] = 1;
+DANGEROUS["constructor"] = 1;
+DANGEROUS["prototype"] = 1;
+
+var MODES = Object.create(null);
+MODES.restore = 1;
+MODES.strict = 1;
+MODES.rewrite = 1;
+MODES.parallel = 1;
+
+var STORY_REF = null;
+
+function hasOwn(o, k){
+  try { return !!o && Object.prototype.hasOwnProperty.call(o, k); }
+  catch(e){ return false; }
+}
+function getOwn(o, k){
+  try { return hasOwn(o, k) ? o[k] : undefined; }
+  catch(e){ return undefined; }
+}
+function isObj(v){
+  return !!v && typeof v === "object" && !Array.isArray(v);
+}
+function str(v){
+  if(v === null || v === undefined) return "";
+  if(typeof v === "string") return v;
+  try { return String(v); }
+  catch(e){ return ""; }
+}
+function idStr(v){
+  if(v === null || v === undefined) return "";
+  if(typeof v === "string" || typeof v === "number") return String(v);
+  return "";
+}
+function cloneValue(v, depth){
+  if(v === null || typeof v !== "object") return v;
+  var d = depth || 0;
+  if(d > 40) return null;
+  if(Array.isArray(v)){
+    var arr = [];
+    for(var i = 0; i < v.length; i++) arr.push(cloneValue(v[i], d + 1));
+    return arr;
+  }
+  var out = {};
+  var keys;
+  try { keys = Object.keys(v); }
+  catch(e){ return out; }
+  for(var j = 0; j < keys.length; j++){
+    var k = keys[j];
+    if(DANGEROUS[k]) continue;
+    var val;
+    try { val = v[k]; }
+    catch(e){ continue; }
+    out[k] = cloneValue(val, d + 1);
+  }
+  return out;
+}
+function cloneList(v){
+  var out = [];
+  if(!Array.isArray(v)) return out;
+  for(var i = 0; i < v.length; i++) out.push(cloneValue(v[i]));
+  return out;
+}
+function refListOf(v){
+  var out = [], seen = Object.create(null);
+  if(!Array.isArray(v)) return out;
+  for(var i = 0; i < v.length; i++){
+    var s = idStr(v[i]);
+    if(hasOwn(seen, s)) continue;
+    seen[s] = 1;
+    out.push(s);
+  }
+  return out;
+}
+function addUnique(list, value){
+  if(!value) return;
+  if(list.indexOf(value) >= 0) return;
+  list.push(value);
+}
+function readField(obj, keys){
+  if(!isObj(obj)) return { present: false, value: undefined };
+  for(var i = 0; i < keys.length; i++){
+    var k = keys[i];
+    if(hasOwn(obj, k)){
+      var v = getOwn(obj, k);
+      if(v !== undefined) return { present: true, value: v };
+    }
+  }
+  return { present: false, value: undefined };
+}
+function arrayField(obj, keys){
+  var f = readField(obj, keys);
+  return f.present && Array.isArray(f.value) ? f.value : [];
+}
+function copyExtras(src, dest, skip){
+  if(!isObj(src)) return;
+  var keys;
+  try { keys = Object.keys(src); }
+  catch(e){ return; }
+  for(var i = 0; i < keys.length; i++){
+    var k = keys[i];
+    if(DANGEROUS[k] || hasOwn(skip, k) || hasOwn(dest, k)) continue;
+    var v;
+    try { v = src[k]; }
+    catch(e){ continue; }
+    dest[k] = cloneValue(v);
+  }
+}
+function mkError(code, path, message){
+  return { code: code, path: path, message: message };
+}
+function loadSibling(name, file){
+  try {
+    if(root && root[name]) return root[name];
+    if(typeof globalThis !== "undefined" && globalThis[name]) return globalThis[name];
+    if(typeof module !== "undefined" && module && module.exports){
+      var loader = module["req" + "uire"];
+      if(typeof loader === "function"){
+        var dep = loader.call(module, file);
+        if(dep) return dep;
+      }
+    }
+  } catch(e){}
+  return null;
+}
+function storyApi(){
+  if(STORY_REF) return STORY_REF;
+  if(root && root.RP_STORY){ STORY_REF = root.RP_STORY; return STORY_REF; }
+  STORY_REF = loadSibling("RP_STORY", "./story.js");
+  return STORY_REF;
+}
+
+/* ---------- authoring normalize ---------- */
+
+function normalizeGoalChecks(raw){
+  if(raw === undefined || raw === null) return undefined;
+  if(!isObj(raw)) return cloneValue(raw);
+  var out = {};
+  var mode = readField(raw, ["mode"]);
+  if(mode.present) out.mode = str(mode.value).trim();
+  var itemsF = readField(raw, ["items"]);
+  if(itemsF.present && Array.isArray(itemsF.value)){
+    out.items = [];
+    for(var i = 0; i < itemsF.value.length; i++){
+      var it = itemsF.value[i];
+      if(!isObj(it)){
+        out.items.push(cloneValue(it));
+        continue;
+      }
+      var io = {};
+      var key = readField(it, ["key"]);
+      var op = readField(it, ["op", "operator"]);
+      io.key = str(key.value);
+      io.op = op.present ? str(op.value) : "";
+      var val = readField(it, ["value"]);
+      if(val.present) io.value = cloneValue(val.value);
+      copyExtras(it, io, { key: 1, op: 1, operator: 1, value: 1 });
+      out.items.push(io);
+    }
+  } else if(itemsF.present){
+    out.items = cloneValue(itemsF.value);
+  }
+  copyExtras(raw, out, { mode: 1, items: 1 });
+  return out;
+}
+
+function normalizeArc(raw){
+  var src = isObj(raw) ? raw : {};
+  var out = {};
+  out.arc_id = idStr(readField(src, ["arc_id", "arcId"]).value);
+  out.title = str(readField(src, ["title"]).value);
+  out.chapter_ids = refListOf(readField(src, ["chapter_ids", "chapterIds"]).value);
+  copyExtras(src, out, {
+    arc_id: 1, arcId: 1, title: 1, chapter_ids: 1, chapterIds: 1
+  });
+  return out;
+}
+
+function normalizeChapter(raw){
+  var src = isObj(raw) ? raw : {};
+  var out = {};
+  out.chapter_id = idStr(readField(src, ["chapter_id", "chapterId"]).value);
+  var order = readField(src, ["order"]);
+  if(order.present) out.order = cloneValue(order.value);
+  out.arc_id = idStr(readField(src, ["arc_id", "arcId"]).value);
+  out.title = str(readField(src, ["title"]).value);
+  out.objective = str(readField(src, ["objective"]).value);
+  out.scene_ids = refListOf(readField(src, ["scene_ids", "sceneIds"]).value);
+  out.required_anchor_ids = [];
+  out.optional_anchor_ids = [];
+  out.unlock_if = cloneList(readField(src, ["unlock_if", "unlockIf"]).value);
+  out.checkpoint = str(readField(src, ["checkpoint"]).value);
+  var gc = readField(src, ["goal_checks", "goalChecks"]);
+  if(gc.present){
+    var n = normalizeGoalChecks(gc.value);
+    if(n !== undefined) out.goal_checks = n;
+  }
+  copyExtras(src, out, {
+    chapter_id: 1, chapterId: 1, order: 1, arc_id: 1, arcId: 1,
+    title: 1, objective: 1,
+    scene_ids: 1, sceneIds: 1, scenes: 1, scene_list: 1, sceneList: 1,
+    required_anchor_ids: 1, requiredAnchorIds: 1,
+    optional_anchor_ids: 1, optionalAnchorIds: 1,
+    unlock_if: 1, unlockIf: 1, checkpoint: 1,
+    goal_checks: 1, goalChecks: 1,
+    anchors: 1, events: 1
+  });
+  return out;
+}
+
+function normalizeScene(raw, defaultChapterId){
+  var src = isObj(raw) ? raw : {};
+  var out = {};
+  out.scene_id = idStr(readField(src, ["scene_id", "sceneId"]).value);
+  var chId = idStr(readField(src, ["chapter_id", "chapterId"]).value);
+  if(!chId && defaultChapterId) chId = defaultChapterId;
+  out.chapter_id = chId;
+  out.location = str(readField(src, ["location"]).value);
+  out.time_window = str(readField(src, ["time_window", "timeWindow"]).value);
+  out.allowed_actions = cloneList(readField(src, ["allowed_actions", "allowedActions"]).value);
+  var sk = readField(src, ["skippable"]);
+  out.skippable = sk.present ? !!sk.value : false;
+  out.anchor_ids = refListOf(readField(src, ["anchor_ids", "anchorIds"]).value);
+  copyExtras(src, out, {
+    scene_id: 1, sceneId: 1, chapter_id: 1, chapterId: 1,
+    location: 1, time_window: 1, timeWindow: 1,
+    allowed_actions: 1, allowedActions: 1,
+    skippable: 1, anchor_ids: 1, anchorIds: 1,
+    anchors: 1, events: 1
+  });
+  return out;
+}
+
+function normalizeAnchor(raw, defaultChapterId){
+  var src = isObj(raw) ? raw : {};
+  var out = {};
+  out.event_id = idStr(readField(src, ["event_id", "eventId", "anchor_id", "anchorId"]).value);
+  var type = str(readField(src, ["type"]).value).trim();
+  if(type === "mandatory") type = "mandatory_participation";
+  out.type = type;
+  var req = readField(src, ["required"]);
+  if(req.present) out.required = cloneValue(req.value);
+  var chId = idStr(readField(src, ["chapter_id", "chapterId"]).value);
+  if(!chId && defaultChapterId) chId = defaultChapterId;
+  out.chapter_id = chId;
+  out.predecessors = refListOf(readField(src, [
+    "predecessors", "predecessor_ids", "predecessorIds"
+  ]).value);
+  var ff = readField(src, ["fixed_facts", "fixedFacts"]);
+  if(ff.present) out.fixed_facts = cloneList(ff.value);
+  var roles = readField(src, ["required_player_roles", "requiredPlayerRoles"]);
+  if(roles.present) out.required_player_roles = cloneList(roles.value);
+  var cp = readField(src, ["completion_predicate", "completionPredicate"]);
+  if(cp.present) out.completion_predicate = cloneValue(cp.value);
+  var rp = readField(src, ["recovery_policy", "recoveryPolicy"]);
+  if(rp.present) out.recovery_policy = cloneList(rp.value);
+  copyExtras(src, out, {
+    event_id: 1, eventId: 1, anchor_id: 1, anchorId: 1, type: 1,
+    required: 1, chapter_id: 1, chapterId: 1,
+    predecessors: 1, predecessor_ids: 1, predecessorIds: 1,
+    fixed_facts: 1, fixedFacts: 1,
+    required_player_roles: 1, requiredPlayerRoles: 1,
+    completion_predicate: 1, completionPredicate: 1,
+    recovery_policy: 1, recoveryPolicy: 1
+  });
+  return out;
+}
+
+function anchorBucket(anchor){
+  var type = anchor ? anchor.type : "";
+  if(type === "optional") return "optional";
+  if(type === "fixed" || type === "mandatory_participation" || type === "mandatory"){
+    return "required";
+  }
+  if(anchor && anchor.required === true) return "required";
+  return "optional";
+}
+
+/* ---------- build canonical Story ---------- */
+
+function buildStory(src){
+  var rawArcs = arrayField(src, ["arcs"]);
+  var rawChapters = arrayField(src, ["chapters"]);
+  var rawTopScenes = arrayField(src, ["scenes", "scene_list", "sceneList"]);
+  var rawTopAnchors = arrayField(src, ["anchors", "events"]);
+
+  var arcs = [], arcHasChapterIds = [];
+  for(var ai = 0; ai < rawArcs.length; ai++){
+    var rawArc = rawArcs[ai];
+    arcs.push(normalizeArc(rawArc));
+    arcHasChapterIds.push(isObj(rawArc) && (
+      hasOwn(rawArc, "chapter_ids") || hasOwn(rawArc, "chapterIds")
+    ));
+  }
+
+  var chapters = [], chapterMeta = [];
+  for(var ci = 0; ci < rawChapters.length; ci++){
+    var rawCh = rawChapters[ci];
+    var rawChObj = isObj(rawCh) ? rawCh : {};
+    var ch = normalizeChapter(rawChObj);
+    var sceneIdsF = readField(rawChObj, ["scene_ids", "sceneIds"]);
+    var reqF = readField(rawChObj, ["required_anchor_ids", "requiredAnchorIds"]);
+    var optF = readField(rawChObj, ["optional_anchor_ids", "optionalAnchorIds"]);
+    chapterMeta.push({
+      raw: rawChObj,
+      hasSceneIds: sceneIdsF.present,
+      explicitSceneIds: sceneIdsF.present ? refListOf(sceneIdsF.value) : [],
+      explicitRequired: reqF.present ? refListOf(reqF.value) : [],
+      explicitOptional: optF.present ? refListOf(optF.value) : []
+    });
+    chapters.push(ch);
+  }
+
+  var scenes = [], anchors = [], nestedSceneIdsByCh = [];
+
+  for(var c = 0; c < chapters.length; c++){
+    var chObj = chapters[c];
+    var meta = chapterMeta[c];
+    var nestedIds = [];
+
+    var rawChAnchors = arrayField(meta.raw, ["anchors", "events"]);
+    for(var ca = 0; ca < rawChAnchors.length; ca++){
+      anchors.push(normalizeAnchor(rawChAnchors[ca], chObj.chapter_id));
+    }
+
+    var rawScenes = arrayField(meta.raw, ["scenes", "scene_list", "sceneList"]);
+    for(var si = 0; si < rawScenes.length; si++){
+      var rawSc = rawScenes[si];
+      var sc = normalizeScene(rawSc, chObj.chapter_id);
+      var rawScAnchors = arrayField(rawSc, ["anchors", "events"]);
+      for(var sa = 0; sa < rawScAnchors.length; sa++){
+        var scAnchor = normalizeAnchor(rawScAnchors[sa], chObj.chapter_id || sc.chapter_id);
+        anchors.push(scAnchor);
+        if(scAnchor.event_id) addUnique(sc.anchor_ids, scAnchor.event_id);
+      }
+      scenes.push(sc);
+      if(sc.scene_id) addUnique(nestedIds, sc.scene_id);
+    }
+    nestedSceneIdsByCh.push(nestedIds);
+  }
+
+  for(var ts = 0; ts < rawTopScenes.length; ts++){
+    var rawTopSc = rawTopScenes[ts];
+    var topSc = normalizeScene(rawTopSc, "");
+    var topScAnchors = arrayField(rawTopSc, ["anchors", "events"]);
+    for(var tsa = 0; tsa < topScAnchors.length; tsa++){
+      var topScAnchor = normalizeAnchor(topScAnchors[tsa], topSc.chapter_id);
+      anchors.push(topScAnchor);
+      if(topScAnchor.event_id) addUnique(topSc.anchor_ids, topScAnchor.event_id);
+    }
+    scenes.push(topSc);
+  }
+
+  for(var ta = 0; ta < rawTopAnchors.length; ta++){
+    anchors.push(normalizeAnchor(rawTopAnchors[ta], ""));
+  }
+
+  /* 顶层 scene 缺 chapter_id 时，从章节 scene_ids 的唯一引用补全 */
+  var sceneRefCount = Object.create(null);
+  var sceneRefOwner = Object.create(null);
+  for(var scHold = 0; scHold < chapters.length; scHold++){
+    var refs = chapterMeta[scHold].explicitSceneIds;
+    for(var r = 0; r < refs.length; r++){
+      var sid = refs[r];
+      if(!hasOwn(sceneRefCount, sid)){
+        sceneRefCount[sid] = 0;
+        sceneRefOwner[sid] = chapters[scHold].chapter_id;
+      }
+      sceneRefCount[sid]++;
+    }
+  }
+  for(var s2 = 0; s2 < scenes.length; s2++){
+    var curScene = scenes[s2];
+    if(!curScene.chapter_id && curScene.scene_id
+      && sceneRefCount[curScene.scene_id] === 1){
+      curScene.chapter_id = sceneRefOwner[curScene.scene_id];
+    }
+  }
+
+  /* 章节 scene_ids：显式列表优先，再补齐嵌套/归属本章的场景 */
+  for(var cc = 0; cc < chapters.length; cc++){
+    var chapterObj = chapters[cc];
+    var ids = [];
+    var explicit = chapterMeta[cc].explicitSceneIds;
+    for(var e = 0; e < explicit.length; e++) addUnique(ids, explicit[e]);
+    var nested = nestedSceneIdsByCh[cc];
+    for(var n = 0; n < nested.length; n++) addUnique(ids, nested[n]);
+    if(chapterObj.chapter_id){
+      for(var s3 = 0; s3 < scenes.length; s3++){
+        if(scenes[s3].chapter_id === chapterObj.chapter_id && scenes[s3].scene_id){
+          addUnique(ids, scenes[s3].scene_id);
+        }
+      }
+    }
+    chapterObj.scene_ids = ids;
+  }
+
+  /* 章节缺 arc_id 时按 Arc 的唯一引用补全；Arc 缺 chapter_ids 时按章节归属补全 */
+  for(var ca2 = 0; ca2 < chapters.length; ca2++){
+    var chArc = chapters[ca2];
+    if(chArc.arc_id || !chArc.chapter_id) continue;
+    var foundArc = "";
+    var multiArc = false;
+    for(var aa = 0; aa < arcs.length; aa++){
+      if(arcs[aa].chapter_ids.indexOf(chArc.chapter_id) >= 0){
+        if(!foundArc) foundArc = arcs[aa].arc_id;
+        else if(foundArc !== arcs[aa].arc_id) multiArc = true;
+      }
+    }
+    if(foundArc && !multiArc) chArc.arc_id = foundArc;
+  }
+  for(var aa2 = 0; aa2 < arcs.length; aa2++){
+    if(arcHasChapterIds[aa2]) continue;
+    var derived = [];
+    for(var ac = 0; ac < chapters.length; ac++){
+      if(chapters[ac].arc_id === arcs[aa2].arc_id && chapters[ac].chapter_id){
+        addUnique(derived, chapters[ac].chapter_id);
+      }
+    }
+    arcs[aa2].chapter_ids = derived;
+  }
+
+  /* 锚点缺 chapter_id 时，从场景 anchor_ids 与章节显式锚点引用的唯一归属补全 */
+  var anchorHints = Object.create(null);
+  function addAnchorHint(aid, cid){
+    if(!aid || !cid) return;
+    if(!hasOwn(anchorHints, aid)){
+      anchorHints[aid] = { list: [], seen: Object.create(null) };
+    }
+    var h = anchorHints[aid];
+    if(hasOwn(h.seen, cid)) return;
+    h.seen[cid] = 1;
+    h.list.push(cid);
+  }
+  for(var hs = 0; hs < scenes.length; hs++){
+    var hsScene = scenes[hs];
+    if(!hsScene.chapter_id) continue;
+    for(var ha = 0; ha < hsScene.anchor_ids.length; ha++){
+      addAnchorHint(hsScene.anchor_ids[ha], hsScene.chapter_id);
+    }
+  }
+  for(var hc = 0; hc < chapters.length; hc++){
+    var hcMeta = chapterMeta[hc];
+    if(!chapters[hc].chapter_id) continue;
+    for(var hr = 0; hr < hcMeta.explicitRequired.length; hr++){
+      addAnchorHint(hcMeta.explicitRequired[hr], chapters[hc].chapter_id);
+    }
+    for(var ho = 0; ho < hcMeta.explicitOptional.length; ho++){
+      addAnchorHint(hcMeta.explicitOptional[ho], chapters[hc].chapter_id);
+    }
+  }
+  for(var an = 0; an < anchors.length; an++){
+    var anchor = anchors[an];
+    if(anchor.chapter_id || !anchor.event_id) continue;
+    var hint = anchorHints[anchor.event_id];
+    if(hint && hint.list.length === 1) anchor.chapter_id = hint.list[0];
+  }
+
+  /* 章节 required_anchor_ids / optional_anchor_ids 由锚点 type/required 推导 */
+  for(var rc = 0; rc < chapters.length; rc++){
+    var rcCh = chapters[rc];
+    rcCh.required_anchor_ids = [];
+    rcCh.optional_anchor_ids = [];
+    if(!rcCh.chapter_id) continue;
+    for(var ra = 0; ra < anchors.length; ra++){
+      var raAnchor = anchors[ra];
+      if(raAnchor.chapter_id !== rcCh.chapter_id) continue;
+      if(!raAnchor.event_id) continue;
+      if(anchorBucket(raAnchor) === "required"){
+        addUnique(rcCh.required_anchor_ids, raAnchor.event_id);
+      } else {
+        addUnique(rcCh.optional_anchor_ids, raAnchor.event_id);
+      }
+    }
+  }
+
+  /* 保留人工审核元数据，不影响 RP_STORY 校验 */
+  var reviewRaw = readField(src, ["review"]).value;
+  var story = {};
+  story.story_id = idStr(readField(src, ["story_id", "storyId"]).value);
+  story.title = str(readField(src, ["title"]).value);
+  story.source_ref = str(readField(src, ["source_ref", "sourceRef"]).value);
+  story.version = cloneValue(readField(src, ["version"]).value);
+  story.mode = str(readField(src, ["mode"]).value).trim();
+  story.arcs = arcs;
+  story.chapters = chapters;
+  story.scenes = scenes;
+  story.anchors = anchors;
+  story.review = cloneValue(reviewRaw);
+  var compileMeta = { review: cloneValue(reviewRaw) };
+  if(isObj(reviewRaw)){
+    var reviewKeys;
+    try { reviewKeys = Object.keys(reviewRaw); }
+    catch(e){ reviewKeys = []; }
+    for(var rk = 0; rk < reviewKeys.length; rk++){
+      var key = reviewKeys[rk];
+      if(DANGEROUS[key] || key === "review" || hasOwn(compileMeta, key)) continue;
+      compileMeta[key] = cloneValue(getOwn(reviewRaw, key));
+    }
+  }
+  story.compile_meta = compileMeta;
+  copyExtras(src, story, {
+    story_id: 1, storyId: 1, title: 1, source_ref: 1, sourceRef: 1,
+    version: 1, mode: 1, arcs: 1, chapters: 1,
+    scenes: 1, scene_list: 1, sceneList: 1, anchors: 1, events: 1,
+    review: 1, compile_meta: 1, compileMeta: 1
+  });
+  return story;
+}
+
+/* ---------- pre-compile checks ---------- */
+
+function checkArrayAlias(src, label, keys, errors){
+  var f = readField(src, keys);
+  if(f.present && f.value !== undefined && f.value !== null
+    && !Array.isArray(f.value)){
+    errors.push(mkError("invalid_type", label, label + " 必须是数组"));
+  }
+}
+
+function validateAuthoringFields(src){
+  var errors = [];
+  var sid = idStr(readField(src, ["story_id", "storyId"]).value);
+  if(!sid){
+    errors.push(mkError("missing_id", "story_id", "Story 缺少 ID"));
+  }
+  var titleF = readField(src, ["title"]);
+  if(!titleF.present || typeof titleF.value !== "string"
+    || !titleF.value.trim()){
+    errors.push(mkError("missing_title", "title", "Story 缺少非空 title"));
+  }
+  var srF = readField(src, ["source_ref", "sourceRef"]);
+  if(!srF.present || !str(srF.value).trim()){
+    errors.push(mkError("missing_source_ref", "source_ref",
+      "Story 缺少非空 source_ref"));
+  } else if(typeof srF.value !== "string" && typeof srF.value !== "number"){
+    errors.push(mkError("invalid_source_ref", "source_ref",
+      "Story source_ref 必须是字符串"));
+  }
+  var verF = readField(src, ["version"]);
+  if(!verF.present){
+    errors.push(mkError("missing_version", "version", "Story 缺少 version"));
+  } else if(typeof verF.value !== "number" || !isFinite(verF.value)
+    || Math.floor(verF.value) !== verF.value || verF.value <= 0){
+    errors.push(mkError("invalid_version", "version",
+      "Story version 必须是正整数"));
+  }
+  var modeF = readField(src, ["mode"]);
+  var modeVal = str(modeF.value).trim();
+  if(!modeF.present || !modeVal){
+    errors.push(mkError("missing_mode", "mode", "Story 缺少 mode"));
+  } else if(!MODES[modeVal]){
+    errors.push(mkError("invalid_mode", "mode",
+      "Story mode 非法: " + JSON.stringify(modeVal)
+      + "（允许 restore/strict/rewrite/parallel）"));
+  }
+  checkArrayAlias(src, "arcs", ["arcs"], errors);
+  checkArrayAlias(src, "chapters", ["chapters"], errors);
+  checkArrayAlias(src, "scenes", ["scenes", "scene_list", "sceneList"], errors);
+  checkArrayAlias(src, "anchors", ["anchors", "events"], errors);
+  return errors;
+}
+
+function compileInternal(authoring, wantStory){
+  try {
+    var src = isObj(authoring) ? authoring : null;
+    var review = src ? getOwn(src, "review") : undefined;
+    if(!isObj(review) || getOwn(review, "approved") !== true){
+      return {
+        ok: false, code: "unapproved",
+        errors: [mkError("unapproved", "review.approved",
+          "authoring 必须先通过人工审核（review.approved === true）")],
+        warnings: []
+      };
+    }
+    var preErrors = validateAuthoringFields(src);
+    if(preErrors.length){
+      return {
+        ok: false, code: "validation_failed",
+        errors: preErrors, warnings: []
+      };
+    }
+    var story = buildStory(src);
+    var validator = storyApi();
+    var warnings = [];
+    if(validator && typeof validator.validateStory === "function"){
+      var vr = validator.validateStory(story);
+      if(!vr || vr.ok !== true){
+        var rpErrors = vr && Array.isArray(vr.errors) ? vr.errors : [];
+        if(!rpErrors.length){
+          rpErrors = [mkError("validation_failed", "story", "Story 校验失败")];
+        }
+        return {
+          ok: false, code: "validation_failed",
+          errors: rpErrors,
+          warnings: vr && Array.isArray(vr.warnings) ? vr.warnings : []
+        };
+      }
+      if(vr && Array.isArray(vr.warnings)) warnings = vr.warnings;
+    }
+    if(wantStory){
+      return { ok: true, story: story, errors: [], warnings: warnings };
+    }
+    return { ok: true, errors: [], warnings: warnings };
+  } catch(e){
+    var msg = e && e.message ? e.message : "unknown";
+    return {
+      ok: false, code: "validation_failed",
+      errors: [mkError("internal_error", "authoring",
+        "compile 内部错误: " + msg)],
+      warnings: []
+    };
+  }
+}
+
+function compile(authoring){
+  return compileInternal(authoring, true);
+}
+
+function validateAuthoring(authoring){
+  var res = compileInternal(authoring, false);
+  return {
+    ok: res.ok === true,
+    errors: Array.isArray(res.errors) ? res.errors : []
+  };
+}
+
+var api = {
+  VERSION: VERSION,
+  compile: compile,
+  validateAuthoring: validateAuthoring
+};
+
+if(typeof module !== "undefined" && module.exports) module.exports = api;
+if(typeof globalThis !== "undefined") globalThis.RP_STORYCOMPILER = api;
+if(root) root.RP_STORYCOMPILER = api;
+})(typeof globalThis !== "undefined" ? globalThis : null);
+
+;
+
 /* STARTUP: rp/fate.js */
 /* RP_FATE — 关键节点命运骰（2026-12-02 剧情一致性一期，纯逻辑）。
  * 已拍板口径：里程碑节点由系统自动掷骰；条件（好感阶段）只转成功率修正、
