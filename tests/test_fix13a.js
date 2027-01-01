@@ -21,4 +21,7 @@ if(mode==='switches'){
  delete e.data.nd_hb_cfg;e.reject(true);e.c.studySetHbRemind(false);assert(!e.c.__studyUI.notice.includes('已关闭'));
  e.c.ND_STUDY={setReviewChatOn:()=>({ok:false,durableSaved:false})};e.c.studySetReviewChat(false);assert(!e.c.__studyUI.notice.includes('已关闭'));
 }
+if(mode==='cards'){
+ const e=env('www/rp/cardwriter.js'),a=vm.runInContext('RP_WRITER',e.c);e.data.nd_custom_chars='[{"name":"A"}]';let synced=0;e.c.RP_STORE={cacheSet(){synced++},syncBig(){synced++}};e.reject(true);assert.throws(()=>a.saveCustomChars([{name:'B'}]),/保存失败/);assert.throws(()=>a.quickFinish('B',{fields:{}}),/保存失败/);assert.strictEqual(synced,0);assert.strictEqual(JSON.parse(e.data.nd_custom_chars)[0].name,'A');
+}
 console.log('PASS fix13a',mode);
