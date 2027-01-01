@@ -40411,6 +40411,14 @@ GOAL_OPS.gt = 1;
 GOAL_OPS.lt = 1;
 GOAL_OPS.neq = 1;
 
+var CHAPTER_META_STRINGS = [
+  { key: "cost", aliases: ["cost"] },
+  { key: "opponent", aliases: ["opponent"] },
+  { key: "deadline", aliases: ["deadline"] },
+  { key: "end_hook", aliases: ["end_hook", "endHook"] },
+  { key: "next_question", aliases: ["next_question", "nextQuestion"] }
+];
+
 function hasOwn(o, k){
   try { return !!o && Object.prototype.hasOwnProperty.call(o, k); }
   catch(e){ return false; }
@@ -40629,6 +40637,10 @@ function normalizeStory(story){
   out.version = ver === undefined ? 1 : cloneValue(ver);
   var mode = str(pick(src, ["mode"])).trim();
   out.mode = mode || "restore";
+  if(hasOwn(src, "north_star") || hasOwn(src, "northStar")){
+    var northStar = pick(src, ["north_star", "northStar"]);
+    if(northStar !== undefined) out.north_star = cloneValue(northStar);
+  }
 
   var rawArcs = pick(src, ["arcs"]);
   out.arcs = [];
@@ -40682,6 +40694,20 @@ function normalizeStory(story){
       ch.checkpoint = chk === undefined ? "" : str(chk);
       var gc = normalizeGoalChecks(pick(r, ["goal_checks", "goalChecks"]));
       if(gc !== undefined) ch.goal_checks = gc;
+      for(var cm = 0; cm < CHAPTER_META_STRINGS.length; cm++){
+        var metaDef = CHAPTER_META_STRINGS[cm];
+        var metaPresent = false;
+        for(var ma = 0; ma < metaDef.aliases.length; ma++){
+          if(hasOwn(r, metaDef.aliases[ma])){ metaPresent = true; break; }
+        }
+        if(!metaPresent) continue;
+        var metaVal = pick(r, metaDef.aliases);
+        if(metaVal !== undefined) ch[metaDef.key] = cloneValue(metaVal);
+      }
+      if(hasOwn(r, "deadline_turns") || hasOwn(r, "deadlineTurns")){
+        var deadlineTurns = pick(r, ["deadline_turns", "deadlineTurns"]);
+        if(deadlineTurns !== undefined) ch.deadline_turns = cloneValue(deadlineTurns);
+      }
       copyExtras(r, ch, {
         chapter_id: 1, chapterId: 1, order: 1, arc_id: 1, arcId: 1,
         title: 1, objective: 1,
@@ -40690,6 +40716,10 @@ function normalizeStory(story){
         optional_anchor_ids: 1, optionalAnchorIds: 1,
         unlock_if: 1, unlockIf: 1, checkpoint: 1,
         goal_checks: 1, goalChecks: 1,
+        cost: 1, opponent: 1, deadline: 1,
+        deadline_turns: 1, deadlineTurns: 1,
+        end_hook: 1, endHook: 1,
+        next_question: 1, nextQuestion: 1,
         anchors: 1, events: 1
       });
 
@@ -40754,6 +40784,7 @@ function normalizeStory(story){
   copyExtras(src, out, {
     story_id: 1, storyId: 1, title: 1, source_ref: 1, sourceRef: 1,
     version: 1, mode: 1, arcs: 1, chapters: 1,
+    north_star: 1, northStar: 1,
     scenes: 1, scene_list: 1, sceneList: 1, anchors: 1, events: 1
   });
 
@@ -40866,6 +40897,19 @@ function validateGoalChecks(ch, i, cid, errors){
   }
 }
 
+function validateOptionalMetadataString(value, path, label, errors){
+  if(typeof value !== "string"){
+    errors.push(mkError("invalid_type", path, label + " 必须是字符串"));
+  }
+}
+
+function validateOptionalDeadlineTurns(value, path, label, errors){
+  if(typeof value !== "number" || !isFinite(value)
+    || Math.floor(value) !== value || value <= 0){
+    errors.push(mkError("invalid_deadline_turns", path, label + " 必须是正整数"));
+  }
+}
+
 function validateStory(story){
   var errors = [];
   var warnings = [];
@@ -40882,6 +40926,11 @@ function validateStory(story){
 
     var s = normalizeStory(story);
     var seen = Object.create(null);
+
+    if(hasOwn(s, "north_star")){
+      validateOptionalMetadataString(s.north_star, "north_star",
+        "Story north_star", errors);
+    }
 
     function registerId(id, path, label){
       if(id === "" || id === null || id === undefined){
@@ -40964,6 +41013,18 @@ function validateStory(story){
     for(var c = 0; c < s.chapters.length; c++){
       var ch = s.chapters[c];
       var cLabel = ch.chapter_id || ("chapters[" + c + "]");
+      for(var cm = 0; cm < CHAPTER_META_STRINGS.length; cm++){
+        var metaKey = CHAPTER_META_STRINGS[cm].key;
+        if(!hasOwn(ch, metaKey)) continue;
+        validateOptionalMetadataString(ch[metaKey],
+          "chapters[" + c + "]." + metaKey,
+          "章节 " + cLabel + " 的 " + metaKey, errors);
+      }
+      if(hasOwn(ch, "deadline_turns")){
+        validateOptionalDeadlineTurns(ch.deadline_turns,
+          "chapters[" + c + "].deadline_turns",
+          "章节 " + cLabel + " 的 deadline_turns", errors);
+      }
       if(ch.arc_id){
         var pArcId = "chapters[" + c + "].arc_id";
         if(!refProblem(ch.arc_id, pArcId, "章节 " + cLabel, errors)){
@@ -43276,6 +43337,14 @@ MODES.strict = 1;
 MODES.rewrite = 1;
 MODES.parallel = 1;
 
+var CHAPTER_META_STRINGS = [
+  { key: "cost", aliases: ["cost"] },
+  { key: "opponent", aliases: ["opponent"] },
+  { key: "deadline", aliases: ["deadline"] },
+  { key: "end_hook", aliases: ["end_hook", "endHook"] },
+  { key: "next_question", aliases: ["next_question", "nextQuestion"] }
+];
+
 var STORY_REF = null;
 
 function hasOwn(o, k){
@@ -43463,6 +43532,12 @@ function normalizeChapter(raw){
     var n = normalizeGoalChecks(gc.value);
     if(n !== undefined) out.goal_checks = n;
   }
+  for(var cm = 0; cm < CHAPTER_META_STRINGS.length; cm++){
+    var meta = readField(src, CHAPTER_META_STRINGS[cm].aliases);
+    if(meta.present) out[CHAPTER_META_STRINGS[cm].key] = cloneValue(meta.value);
+  }
+  var dt = readField(src, ["deadline_turns", "deadlineTurns"]);
+  if(dt.present) out.deadline_turns = cloneValue(dt.value);
   copyExtras(src, out, {
     chapter_id: 1, chapterId: 1, order: 1, arc_id: 1, arcId: 1,
     title: 1, objective: 1,
@@ -43471,6 +43546,10 @@ function normalizeChapter(raw){
     optional_anchor_ids: 1, optionalAnchorIds: 1,
     unlock_if: 1, unlockIf: 1, checkpoint: 1,
     goal_checks: 1, goalChecks: 1,
+    cost: 1, opponent: 1, deadline: 1,
+    deadline_turns: 1, deadlineTurns: 1,
+    end_hook: 1, endHook: 1,
+    next_question: 1, nextQuestion: 1,
     anchors: 1, events: 1
   });
   return out;
@@ -43750,6 +43829,8 @@ function buildStory(src){
   story.source_ref = str(readField(src, ["source_ref", "sourceRef"]).value);
   story.version = cloneValue(readField(src, ["version"]).value);
   story.mode = str(readField(src, ["mode"]).value).trim();
+  var northStar = readField(src, ["north_star", "northStar"]);
+  if(northStar.present) story.north_star = cloneValue(northStar.value);
   story.arcs = arcs;
   story.chapters = chapters;
   story.scenes = scenes;
@@ -43770,6 +43851,7 @@ function buildStory(src){
   copyExtras(src, story, {
     story_id: 1, storyId: 1, title: 1, source_ref: 1, sourceRef: 1,
     version: 1, mode: 1, arcs: 1, chapters: 1,
+    north_star: 1, northStar: 1,
     scenes: 1, scene_list: 1, sceneList: 1, anchors: 1, events: 1,
     review: 1, compile_meta: 1, compileMeta: 1
   });
