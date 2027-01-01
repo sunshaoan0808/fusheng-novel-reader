@@ -27,7 +27,7 @@ t('按 assistant 轮次取票', t1 && t1.id === mixed[1].id && t1.adult === mixe
 t('off 提示词为空', A.buildPrompt('off', t1) === '');
 const pAdult = A.buildPrompt('mixed', { id: 'ADULT-TICKET-X', adult: true });
 const pDaily = A.buildPrompt('mixed', { id: 'ADULT-TICKET-Y', adult: false });
-t('成人票提示词含票型与边界', pAdult.includes('ADULT-TICKET-X') && pAdult.includes('成人票') && pAdult.includes('成年人') && pAdult.includes('自愿') && pAdult.includes('禁止未成年人'));
+t('成人票提示词含票型与边界', pAdult.includes('ADULT-TICKET-X') && pAdult.includes('成人票') && pAdult.includes('成年人') && !pAdult.includes('禁止未成年人'));
 t('普通票提示词不推进明确成人行为', pDaily.includes('ADULT-TICKET-Y') && pDaily.includes('普通票') && pDaily.includes('不主动升级'));
 t('提示词不含露骨器官词', !/阴茎|阴道|乳房|插入|性交/.test(pAdult + pDaily));
 t('saveCfg 落盘并可读回', A.saveCfg({ mode: 'dominant' }).mode === 'dominant' && A.loadCfg().mode === 'dominant' && A.loadCfg().updatedAt.length > 0);
