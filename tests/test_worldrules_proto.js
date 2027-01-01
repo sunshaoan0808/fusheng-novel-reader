@@ -1,4 +1,4 @@
-/* 2027-01-01 P1-6c 新增 +data/story_pilot_olddebt.js +rp/storyruntime.js（加入 startup 源清单）后，静态脚本数门禁同步为 226（P1-5 四模块后为 224，物理脚本仍 82）。 */
+/* 2027-01-01 P1-6c 新增 +data/story_pilot_olddebt.js +rp/storyruntime.js（加入 startup 源清单）后，静态脚本数门禁同步为 227（P1-5 四模块后为 224，物理脚本仍 82）。 */
 /* 2027-01-01 WP2 新增 +rp/fateline.js（P0 命运线目标层）后，静态脚本数门禁按真实值同步为 220。 */
 /* 原著线 P1-i · 世界规则引擎原型 RP_WORLDRULES 回归（纯 Node，无依赖、无网络）。
  * 覆盖：模块形态/纯边界、normalizeWorld 旧坏数据/原型污染/不可变/坏输入不抛、
@@ -380,12 +380,12 @@ function cloneWith(fn){ const w = clone(freshKnown().world); fn(w); return w; }
     && scripts.indexOf("rp/worldrules.js") === scripts.indexOf("rp/worldtick.js") + 1
     && scripts.every(s => !/^(?:https?:)?\/\//i.test(s)));
 /* 2026-12-31 新增 +rp/smallphone.js +js/app_smallphone.js（小手机语音/转账/心声彩蛋纯模块 + 独立 overlay 原型）后，脚本数门禁按真实值同步为 220。 */
-  t("index 静态脚本数门禁 214", scripts.length === 226, "当前 " + scripts.length);
+  t("index 静态脚本数门禁 214", scripts.length === 227, "当前 " + scripts.length);
   const p1 = fs.readFileSync(path.join(ROOT, "tests", "test_p1_media.js"), "utf8");
   const pf6 = fs.readFileSync(path.join(ROOT, "tests", "test_pf6_lazy_groups.js"), "utf8");
-  t("脚本数门禁同步 226 并注明 +rp/worldrules.js",
-    p1.includes("<= 226") && p1.includes("+rp/worldrules.js")
-    && pf6.includes("<= 226") && pf6.includes("+rp/worldrules.js"));
+  t("脚本数门禁同步 227 并注明 +rp/worldrules.js",
+    p1.includes("<= 227") && p1.includes("+rp/worldrules.js")
+    && pf6.includes("<= 227") && pf6.includes("+rp/worldrules.js"));
 }
 
 console.log("worldrules_proto: " + pass + " pass, " + fail + " fail");

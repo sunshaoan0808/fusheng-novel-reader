@@ -1412,6 +1412,33 @@ async function fatePlanNarrative(userText, __fline, history, cfg, rcfg){
     if(typeof RP_NET === "undefined" || !RP_NET.complete) return null;
     const ch = RP_FATELINE.activeChapter(__fline);
     if(!ch) return null;
+    const __srtx = storyRuntimeContext(__fline, rcfg);
+    if(__srtx && typeof RP_STORYJUDGE !== "undefined" && RP_STORYJUDGE
+      && typeof RP_STORYJUDGE.checkIntent === "function"){
+      const __rules = (__srtx.story && Array.isArray(__srtx.story.judge_rules)) ? __srtx.story.judge_rules : [];
+      let __verdict = null;
+      try{
+        __verdict = RP_STORYJUDGE.checkIntent(__srtx.story, __srtx.open.state, {text: String(userText || "")}, {rules: __rules});
+      }catch(e){ __verdict = null; }
+      if(typeof window !== "undefined"){
+        window.__lastFate = window.__lastFate || {};
+        window.__lastFate.judge = __verdict;
+      }
+      if(__verdict && __verdict.ok === true && __verdict.hardBlock === true){
+        const plan = {
+          intent: {action: String(userText || "").slice(0, 180), feasible: false, risk: "high"},
+          decisionLevel: __verdict.decisionLevel || "L3",
+          planNote: (__verdict.reasons || []).join("；").slice(0, 240),
+          alternative: "",
+          pauseReason: __verdict.code || "rule_block"
+        };
+        if(typeof window !== "undefined"){
+          window.__lastFate = window.__lastFate || {};
+          window.__lastFate.plan = plan;
+        }
+        return plan;
+      }
+    }
     const raw = await RP_NET.complete(cfg, fatePlanMessages(userText, __fline, ch, history), 0.1, null,
       {maxTokens: 600, tag: "fateplan", reasoningEffort: (rcfg && rcfg.reasoningEffort) || ""});
     const plan = parseFatePlan(raw);

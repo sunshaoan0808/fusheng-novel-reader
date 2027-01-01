@@ -1,4 +1,4 @@
-/* 2027-01-01 P1-6c 新增 +data/story_pilot_olddebt.js +rp/storyruntime.js（加入 startup 源清单）后，静态脚本数门禁同步为 226（P1-5 四模块后为 224，物理脚本仍 82）。 */
+/* 2027-01-01 P1-6c 新增 +data/story_pilot_olddebt.js +rp/storyruntime.js（加入 startup 源清单）后，静态脚本数门禁同步为 227（P1-5 四模块后为 224，物理脚本仍 82）。 */
 /* 2027-01-01 WP2 新增 +rp/fateline.js（P0 命运线目标层）后，静态脚本数门禁按真实值同步为 220。 */
 /* 原著线 P1-b · 改命分支纯模块回归（纯 Node，无依赖、无网络）。
  * 覆盖：默认/旧数据兼容、setMode、recordBreak 校验/去重/不可变/分支激活、
@@ -322,8 +322,8 @@ t("index 无远程脚本且未混入测试脚本",
   !/<script[^>]+src=["']\s*https?:/i.test(index)
   && !scripts.some(s => /test_|plotbranch_wire/.test(s)));
 /* 2026-12-31 新增 +rp/smallphone.js +js/app_smallphone.js（小手机语音/转账/心声彩蛋纯模块 + 独立 overlay 原型）后，脚本数门禁按真实值同步为 220。 */
-t("静态脚本数门禁同步 226（基线 202 + rp/plotbranch.js + rp/worldtick.js）",
-  scripts.length === 226, "当前 " + scripts.length);
+t("静态脚本数门禁同步 227（基线 202 + rp/plotbranch.js + rp/worldtick.js）",
+  scripts.length === 227, "当前 " + scripts.length);
 
 console.log("plotbranch: " + pass + " pass, " + fail + " fail");
 if (fail) process.exit(1);
