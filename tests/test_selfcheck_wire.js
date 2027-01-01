@@ -1,3 +1,4 @@
+/* 2027-01-01 WP2 新增 +rp/fateline.js（P0 命运线目标层）后，静态脚本数门禁按真实值同步为 220。 */
 /* RP_SELFCHECK 写作前自检接线回归：脚本加载顺序/上限、配置默认关闭、
  * prompt 注入（off/inline/无题/蓝图关闭/ST 路径）、响应剥离与 last 状态、
  * 档案页「写作自检」面板静态接线与转义/无内联事件。纯 Node + VM，不联网。 */
@@ -18,16 +19,16 @@ t("index 加载 rp/selfcheck.js", scripts.includes("rp/selfcheck.js"));
 t("rp/selfcheck.js 紧跟 rp/calendar.js",
   scripts.includes("rp/calendar.js")
   && scripts.indexOf("rp/selfcheck.js") === scripts.indexOf("rp/calendar.js") + 1);
-/* 2026-12-31 新增 +rp/smallphone.js +js/app_smallphone.js（小手机语音/转账/心声彩蛋纯模块 + 独立 overlay 原型）后，脚本数门禁按真实值同步为 219。 */
-t("index 静态脚本数 <= 219（+rp/blobstore.js / +rp/imgstore.js / +rp/space.js / +rp/theater.js / +rp/events.js +rp/darklines.js / +rp/imglook.js / +rp/bgm.js +js/app_bgm.js / +rp/bgm_auto.js / +rp/points.js / +rp/theater_light.js +js/app_theater_light.js / +rp/worldtick.js）", scripts.length <= 219);
+/* 2026-12-31 新增 +rp/smallphone.js +js/app_smallphone.js（小手机语音/转账/心声彩蛋纯模块 + 独立 overlay 原型）后，脚本数门禁按真实值同步为 220。 */
+t("index 静态脚本数 <= 220（+rp/blobstore.js / +rp/imgstore.js / +rp/space.js / +rp/theater.js / +rp/events.js +rp/darklines.js / +rp/imglook.js / +rp/bgm.js +js/app_bgm.js / +rp/bgm_auto.js / +rp/points.js / +rp/theater_light.js +js/app_theater_light.js / +rp/worldtick.js）", scripts.length <= 220);
 const p1 = fs.readFileSync("tests/test_p1_media.js", "utf8");
 const pf6 = fs.readFileSync("tests/test_pf6_lazy_groups.js", "utf8");
 const calTest = fs.readFileSync("tests/test_calendar_wire.js", "utf8");
-t("test_p1_media 脚本上限同步 219 且注明 +rp/blobstore.js / +rp/imgstore.js / +rp/space.js / +rp/theater.js / +rp/events.js +rp/darklines.js / +rp/imglook.js",
-  p1.includes("<= 219") && p1.includes("+rp/selfcheck.js") && p1.includes("+rp/lines.js") && p1.includes("+rp/blobstore.js") && p1.includes("+rp/imgstore.js") && p1.includes("+rp/space.js") && p1.includes("+rp/theater.js") && p1.includes("+rp/events.js") && p1.includes("+rp/darklines.js") && p1.includes("+rp/imglook.js"));
-t("test_pf6_lazy_groups 脚本上限同步 219 且注明 +rp/blobstore.js / +rp/imgstore.js / +rp/space.js / +rp/theater.js / +rp/events.js +rp/darklines.js / +rp/imglook.js",
-  pf6.includes("<= 219") && pf6.includes("+rp/selfcheck.js") && pf6.includes("+rp/lines.js") && pf6.includes("+rp/blobstore.js") && pf6.includes("+rp/imgstore.js") && pf6.includes("+rp/space.js") && pf6.includes("+rp/theater.js") && pf6.includes("+rp/events.js") && pf6.includes("+rp/darklines.js") && pf6.includes("+rp/imglook.js"));
-t("test_calendar_wire 脚本上限同步 219", calTest.includes("<= 219"));
+t("test_p1_media 脚本上限同步 220 且注明 +rp/blobstore.js / +rp/imgstore.js / +rp/space.js / +rp/theater.js / +rp/events.js +rp/darklines.js / +rp/imglook.js",
+  p1.includes("<= 220") && p1.includes("+rp/selfcheck.js") && p1.includes("+rp/lines.js") && p1.includes("+rp/blobstore.js") && p1.includes("+rp/imgstore.js") && p1.includes("+rp/space.js") && p1.includes("+rp/theater.js") && p1.includes("+rp/events.js") && p1.includes("+rp/darklines.js") && p1.includes("+rp/imglook.js"));
+t("test_pf6_lazy_groups 脚本上限同步 220 且注明 +rp/blobstore.js / +rp/imgstore.js / +rp/space.js / +rp/theater.js / +rp/events.js +rp/darklines.js / +rp/imglook.js",
+  pf6.includes("<= 220") && pf6.includes("+rp/selfcheck.js") && pf6.includes("+rp/lines.js") && pf6.includes("+rp/blobstore.js") && pf6.includes("+rp/imgstore.js") && pf6.includes("+rp/space.js") && pf6.includes("+rp/theater.js") && pf6.includes("+rp/events.js") && pf6.includes("+rp/darklines.js") && pf6.includes("+rp/imglook.js"));
+t("test_calendar_wire 脚本上限同步 220", calTest.includes("<= 220"));
 
 function mkCtx(files){
   const store = new Map();

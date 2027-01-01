@@ -1,3 +1,4 @@
+/* 2027-01-01 WP2 新增 +rp/fateline.js（P0 命运线目标层）后，静态脚本数门禁按真实值同步为 220。 */
 /* 小剧场交互面接线回归（纯 Node，无依赖、无网络）。
  * 覆盖：index 脚本顺序/数量与脚本数门禁同步；theater.js buildMessages face 选项与 piece face 保存；
  * app_character 面板 checkbox/cfg 合并/传递 face/parse+strip/候选与采用带 face/打开按钮/esc/无内联/不写历史；
@@ -40,11 +41,11 @@ t("index 加载 js/app_theater_face.js 且紧跟 js/app_bgm.js、后接 js/app_p
   && scripts.indexOf("js/app_theater_light.js") === scripts.indexOf("js/app_pcomments.js") + 1
   && scripts.indexOf("js/app_smallphone.js") === scripts.indexOf("js/app_theater_light.js") + 1
   && scripts.indexOf("app.js") === scripts.indexOf("js/app_smallphone.js") + 1);
-t("index 静态脚本数为 219（基线 193 + 2，另 +rp/points.js + 2，再 +rp/worldtick.js，2026-12-31 新增 +rp/smallphone.js +js/app_smallphone.js 同步 219）", scripts.length === 219, "当前 " + scripts.length);
+t("index 静态脚本数为 220（基线 193 + 2，另 +rp/points.js + 2，再 +rp/worldtick.js，2026-12-31 新增 +rp/smallphone.js +js/app_smallphone.js 同步 220）", scripts.length === 220, "当前 " + scripts.length);
 t("index 不引入远程脚本", !/<script[^>]+src=["']\s*https?:/i.test(index));
-t("脚本数门禁同步 219 且 p1/pf6 注明 +rp/theater_face.js +js/app_theater_face.js / +rp/points.js",
-  p1.includes("<= 219") && p1.includes("+rp/theater_face.js") && p1.includes("+js/app_theater_face.js") && p1.includes("+rp/points.js")
-  && pf6.includes("<= 219") && pf6.includes("+rp/theater_face.js") && pf6.includes("+js/app_theater_face.js") && pf6.includes("+rp/points.js"));
+t("脚本数门禁同步 220 且 p1/pf6 注明 +rp/theater_face.js +js/app_theater_face.js / +rp/points.js",
+  p1.includes("<= 220") && p1.includes("+rp/theater_face.js") && p1.includes("+js/app_theater_face.js") && p1.includes("+rp/points.js")
+  && pf6.includes("<= 220") && pf6.includes("+rp/theater_face.js") && pf6.includes("+js/app_theater_face.js") && pf6.includes("+rp/points.js"));
 t("app 分段 33 + INDEX.md 记录 app_theater_face.js",
   /^\/\* 浮生 · app 分段 33：/.test(appFace)
   && /分段 33/.test(indexMd) && indexMd.includes("js/app_theater_face.js"));

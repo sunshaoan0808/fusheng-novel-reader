@@ -1,3 +1,4 @@
+/* 2027-01-01 WP2 新增 +rp/fateline.js（P0 命运线目标层）后，静态脚本数门禁按真实值同步为 220。 */
 /* RP_SPACE「间 · 局外聊天」只读工作台回归（纯 Node，无依赖、无网络）。
  * 覆盖：UMD/globalThis 导出、scopeKey/load 损坏容错/save/clear、buildContext 截断与
  * 无世界书空块/不含 API key/extra 上限、buildMessages 系统约束/上下文/历史截取 12/
@@ -273,13 +274,13 @@ t("index 加载 rp/space.js 且在 rp/lines.js、rp/imgstore.js 之后",
   scripts.includes("rp/space.js")
   && scripts.indexOf("rp/space.js") > scripts.indexOf("rp/lines.js")
   && scripts.indexOf("rp/space.js") > scripts.indexOf("rp/imgstore.js"));
-/* 2026-12-31 新增 +rp/smallphone.js +js/app_smallphone.js（小手机语音/转账/心声彩蛋纯模块 + 独立 overlay 原型）后，脚本数门禁按真实值同步为 219。 */
-t("index 静态脚本数 <= 219（+rp/points.js / +rp/theater_light.js / +rp/worldtick.js）", scripts.length <= 219);
+/* 2026-12-31 新增 +rp/smallphone.js +js/app_smallphone.js（小手机语音/转账/心声彩蛋纯模块 + 独立 overlay 原型）后，脚本数门禁按真实值同步为 220。 */
+t("index 静态脚本数 <= 220（+rp/points.js / +rp/theater_light.js / +rp/worldtick.js）", scripts.length <= 220);
 const p1 = fs.readFileSync(path.join(__dirname, "test_p1_media.js"), "utf8");
 const pf6 = fs.readFileSync(path.join(__dirname, "test_pf6_lazy_groups.js"), "utf8");
-t("脚本数门禁同步 219 并注明 +rp/space.js / +rp/events.js +rp/darklines.js / +rp/imglook.js / +rp/bgm_auto.js / +rp/points.js / +rp/theater_light.js",
-  p1.includes("<= 219") && p1.includes("+rp/space.js") && p1.includes("+rp/events.js") && p1.includes("+rp/darklines.js") && p1.includes("+rp/imglook.js")
-  && pf6.includes("<= 219") && pf6.includes("+rp/space.js") && pf6.includes("+rp/events.js") && pf6.includes("+rp/darklines.js") && pf6.includes("+rp/imglook.js"));
+t("脚本数门禁同步 220 并注明 +rp/space.js / +rp/events.js +rp/darklines.js / +rp/imglook.js / +rp/bgm_auto.js / +rp/points.js / +rp/theater_light.js",
+  p1.includes("<= 220") && p1.includes("+rp/space.js") && p1.includes("+rp/events.js") && p1.includes("+rp/darklines.js") && p1.includes("+rp/imglook.js")
+  && pf6.includes("<= 220") && pf6.includes("+rp/space.js") && pf6.includes("+rp/events.js") && pf6.includes("+rp/darklines.js") && pf6.includes("+rp/imglook.js"));
 
 const ac = fs.readFileSync(path.join(__dirname, "..", "www", "js", "app_character.js"), "utf8");
 const panelStart = ac.indexOf("/* ============ 间 · 局外聊天");

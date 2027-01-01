@@ -1,3 +1,4 @@
+/* 2027-01-01 WP2 新增 +rp/fateline.js（P0 命运线目标层）后，静态脚本数门禁按真实值同步为 220。 */
 /* 原著线 P1-b · 改命分支纯模块回归（纯 Node，无依赖、无网络）。
  * 覆盖：默认/旧数据兼容、setMode、recordBreak 校验/去重/不可变/分支激活、
  * actor_dead 直接失效、dependsOn 多跳传播、未知事件容错、canAdvanceEvent/eventStatus、
@@ -319,9 +320,9 @@ t("index 加载 rp/plotbranch.js 且位于 rp/plotrun.js 之后",
 t("index 无远程脚本且未混入测试脚本",
   !/<script[^>]+src=["']\s*https?:/i.test(index)
   && !scripts.some(s => /test_|plotbranch_wire/.test(s)));
-/* 2026-12-31 新增 +rp/smallphone.js +js/app_smallphone.js（小手机语音/转账/心声彩蛋纯模块 + 独立 overlay 原型）后，脚本数门禁按真实值同步为 219。 */
-t("静态脚本数门禁同步 219（基线 202 + rp/plotbranch.js + rp/worldtick.js）",
-  scripts.length === 219, "当前 " + scripts.length);
+/* 2026-12-31 新增 +rp/smallphone.js +js/app_smallphone.js（小手机语音/转账/心声彩蛋纯模块 + 独立 overlay 原型）后，脚本数门禁按真实值同步为 220。 */
+t("静态脚本数门禁同步 220（基线 202 + rp/plotbranch.js + rp/worldtick.js）",
+  scripts.length === 220, "当前 " + scripts.length);
 
 console.log("plotbranch: " + pass + " pass, " + fail + " fail");
 if (fail) process.exit(1);

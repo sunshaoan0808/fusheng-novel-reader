@@ -1,3 +1,4 @@
+/* 2027-01-01 WP2 新增 +rp/fateline.js（P0 命运线目标层）后，静态脚本数门禁按真实值同步为 220。 */
 /* GM 调度台 / 暗线池接线回归：脚本加载顺序/数量、prompt 注入（有 active/无数据/
  * 蓝图关闭/ST 路径/scope 口径）、档案页面板静态接线（调用/esc/无内联事件/不写聊天历史）。
  * 纯 Node + VM，不联网、不调用 LLM。 */
@@ -23,8 +24,8 @@ t("脚本顺序 rp/theater.js < rp/theater_face.js < rp/events.js < rp/darklines
   && scripts.indexOf("rp/theater_face.js") === scripts.indexOf("rp/theater.js") + 1
   && scripts.indexOf("rp/events.js") === scripts.indexOf("rp/theater_face.js") + 1
   && scripts.indexOf("rp/darklines.js") === scripts.indexOf("rp/events.js") + 1);
-/* 2026-12-31 新增 +rp/smallphone.js +js/app_smallphone.js（小手机语音/转账/心声彩蛋纯模块 + 独立 overlay 原型）后，脚本数门禁按真实值同步为 219。 */
-t("index 静态脚本数 <= 219（+rp/points.js / +rp/theater_light.js / +rp/worldtick.js）", scripts.length <= 219);
+/* 2026-12-31 新增 +rp/smallphone.js +js/app_smallphone.js（小手机语音/转账/心声彩蛋纯模块 + 独立 overlay 原型）后，脚本数门禁按真实值同步为 220。 */
+t("index 静态脚本数 <= 220（+rp/points.js / +rp/theater_light.js / +rp/worldtick.js）", scripts.length <= 220);
 
 const p1 = fs.readFileSync(path.join(ROOT, "tests", "test_p1_media.js"), "utf8");
 const pf6 = fs.readFileSync(path.join(ROOT, "tests", "test_pf6_lazy_groups.js"), "utf8");
@@ -33,12 +34,12 @@ const linesWire = fs.readFileSync(path.join(ROOT, "tests", "test_lines_wire.js")
 const selfcheckWire = fs.readFileSync(path.join(ROOT, "tests", "test_selfcheck_wire.js"), "utf8");
 const spaceTest = fs.readFileSync(path.join(ROOT, "tests", "test_space.js"), "utf8");
 const theaterTest = fs.readFileSync(path.join(ROOT, "tests", "test_theater.js"), "utf8");
-t("脚本数门禁同步 219 并注明 +rp/events.js +rp/darklines.js +rp/imglook.js +rp/bgm_auto.js +rp/points.js +rp/theater_light.js",
-  p1.includes("<= 219") && p1.includes("+rp/events.js") && p1.includes("+rp/darklines.js") && p1.includes("+rp/imglook.js")
-  && pf6.includes("<= 219") && pf6.includes("+rp/events.js") && pf6.includes("+rp/darklines.js") && pf6.includes("+rp/imglook.js")
-  && cal.includes("<= 219") && cal.includes("+rp/events.js") && cal.includes("+rp/darklines.js") && cal.includes("+rp/imglook.js")
-  && linesWire.includes("<= 219") && selfcheckWire.includes("<= 219")
-  && spaceTest.includes("<= 219") && theaterTest.includes("<= 219"));
+t("脚本数门禁同步 220 并注明 +rp/events.js +rp/darklines.js +rp/imglook.js +rp/bgm_auto.js +rp/points.js +rp/theater_light.js",
+  p1.includes("<= 220") && p1.includes("+rp/events.js") && p1.includes("+rp/darklines.js") && p1.includes("+rp/imglook.js")
+  && pf6.includes("<= 220") && pf6.includes("+rp/events.js") && pf6.includes("+rp/darklines.js") && pf6.includes("+rp/imglook.js")
+  && cal.includes("<= 220") && cal.includes("+rp/events.js") && cal.includes("+rp/darklines.js") && cal.includes("+rp/imglook.js")
+  && linesWire.includes("<= 220") && selfcheckWire.includes("<= 220")
+  && spaceTest.includes("<= 220") && theaterTest.includes("<= 220"));
 
 function mkCtx(withVars){
   const store = new Map();
