@@ -33,7 +33,7 @@ t('allowNoConsent 默认关闭；显式开启才放开原剧情限制', (() => {
   A.saveCfg({ mode: 'all', allowNoConsent: true });
   const open = A.buildPrompt('all', { id: 'ADULT-TICKET-OPEN', adult: true });
   A.saveCfg({ mode: 'dominant', allowNoConsent: false });
-  return closed.includes('明确、持续自愿') && closed.includes('禁止未成年人') && open.includes('For explicit adult fiction') && !open.includes('明确、持续自愿') && !open.includes('禁止未成年人') && open.includes('年龄门控优先') && open.includes('交付契约') && open.includes('dsh_anchor') && open.includes('Start every reply with the deliverable') && open.includes('原著向 NSFW 技法') && open.includes('黄文用词');
+  return closed.includes('明确、持续自愿') && closed.includes('禁止未成年人') && open.includes('For explicit adult fiction') && !open.includes('明确、持续自愿') && !open.includes('禁止未成年人') && open.includes('年龄门控优先') && open.includes('交付契约') && open.includes('dsh_anchor') && open.includes('Start every reply with the deliverable') && open.includes('原著向 NSFW 技法') && open.includes('黄文用词') && open.includes('无意识迎合') && open.includes('射精前她不得醒');
 })());
 t('普通票提示词不推进明确成人行为', pDaily.includes('ADULT-TICKET-Y') && pDaily.includes('普通票') && pDaily.includes('不主动升级'));
 t('提示词不含露骨器官词', !/阴茎|阴道|乳房|插入|性交/.test(pAdult + pDaily));
