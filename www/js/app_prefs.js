@@ -1049,6 +1049,14 @@ if(stl.card){ body = stl.rest; if(!sceneCard) sceneCard = stl.card; }
 }
 return {body: body, cardHTML: cardHTML, oocTag: oocTag, sceneCard: sceneCard};
 }
+/* 只记录几何与判定，不记录聊天正文；沿用设置页默认关闭的诊断环形缓冲。 */
+function __chatScrollDiag(phase, log, details){
+  try{
+    if(typeof RP_DIAG === "undefined" || !RP_DIAG.enabled()) return;
+    RP_DIAG.record("chat-scroll", Object.assign({phase:phase, top:log.scrollTop,
+      height:log.scrollHeight, client:log.clientHeight}, details));
+  }catch(e){}
+}
 /* 聊天历史锚点：整段重建或图片/字体改变高度时，保持当前可见消息在原视口位置。 */
 let __chatAnchorCtl = null, __chatAnchorGen = 0, __chatAnchorTimer = 0;
 function __chatAnchorRead(log){
@@ -1173,6 +1181,10 @@ const h = getHistSafe(_k);
  * 否则 innerHTML 清空会把 scrollTop 归零，从此 chatNearBottom() 永远为 false → 每条都“回顶”。 */
 const log = $("#chatlog");
 if(!log) return;
+/* onUserMsg 已显式传 true：在等待首 token 前建立主动发送窗口，普通后台刷新不续期。 */
+if(forceBottom && typeof STREAMING !== "undefined" && STREAMING){
+  window.__forceBottomUntil = Math.max(window.__forceBottomUntil || 0, Date.now() + 30000);
+}
 let __prevScrollTop = 0, __prevScrollH = 0;
 try{ __prevScrollTop = log.scrollTop; __prevScrollH = log.scrollHeight; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 const __stDepthFlag = __chatStDepthDependent();
@@ -1185,9 +1197,11 @@ const _domFresh = !log.firstChild;
 if(_domFresh && typeof window.__chatEnterResetBars === "function"){
   try{ window.__chatEnterResetBars(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
+const __forceWin = !!(typeof window !== "undefined" && Date.now() < window.__forceBottomUntil);
 if(_sig === __chatRenderSig && !(_domFresh && h.length) && !opts.force){
   /* 数据未变：跳过整页重建（重复调用收敛为一次），仅按需保持滚动位置 */
-  if(forceBottom){ try{ markProgScroll(); }catch(e){ console.warn('[fusheng]', e && e.message || e); } try{ log.scrollTop = log.scrollHeight; }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
+  if(forceBottom || __forceWin){ try{ markProgScroll(); }catch(e){ console.warn('[fusheng]', e && e.message || e); } try{ log.scrollTop = log.scrollHeight; }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
+  __chatScrollDiag("unchanged", log, {stick:!!forceBottom || __forceWin, forceWindow:__forceWin});
   return;
 }
 twStop(); /* 真重建才取消旧帧；签名相同的重复刷新保留正在揭示的全文进度。 */
@@ -1196,8 +1210,8 @@ const __batchGen = ++__chatBatchGen;
 /* 用户上滑看历史时不强制回底(防抖动); 发出新消息等场景由调用方传 true。
  * 进聊天首屏（刚重建空 #chatlog）由入口显式传 true，免掉 chatNearBottom 读
  * scrollHeight 触发同步布局（手机档 x6 实测 ~64ms）。 */
-const __forceWin = (typeof window !== "undefined" && window.__forceBottomUntil && Date.now() < window.__forceBottomUntil);
 const stick = !!forceBottom || __forceWin || chatNearBottom();
+__chatScrollDiag("render", log, {stick:!!stick, forced:!!forceBottom, forceWindow:__forceWin});
 const __anchorBefore = stick ? null : __chatAnchorRead(log);
 const __topBefore = log.scrollTop;
 __chatAnchorStop();
@@ -1483,16 +1497,24 @@ const __INITIAL_MSGS = 12, __BATCH_MSGS = 30;
 /* 搜索定位时一次渲染全部：否则命中的早期消息不在首屏 12 条内, scrollToHit 找不到节点,
  * 异步回填也不会滚动到命中位置。 */
 const __firstFrom = (opts.all || (SEARCH.active && SEARCH.q.trim()) || __anchorBefore) ? 0 : Math.max(0, h.length - __INITIAL_MSGS);
-if(__anchorBefore && log.classList && log.classList.add) log.classList.add("noanchor", "anchor-layout");
+if(log.classList && log.classList.add){
+  if(__anchorBefore) log.classList.add("noanchor", "anchor-layout");
+  log.classList.toggle("follow-layout", !!stick);
+}
 const __initialHTML = (__arcBtn + __buildRange(__firstFrom, h.length))
 || `<div class="empty"><span class="empty-seal" aria-hidden="true">浮生</span>还没有对话，打个招呼吧<br><span style="font-size:calc(12px * var(--fs))">试试：你是谁？</span></div>`;
 if(!__chatDomCommit(log, __initialHTML, false)) log.innerHTML = __initialHTML;
 if(!stick){
   const __anchorCls = log.classList;
   if(__anchorCls && __anchorCls.add) __anchorCls.add("noanchor");
-  if(!__chatAnchorRestore(log, __anchorBefore) && Number.isFinite(__topBefore)) log.scrollTop = __topBefore;
+  const __restoreBefore = ()=>{
+    const restored = __chatAnchorRestore(log, __anchorBefore);
+    if(!restored && Number.isFinite(__topBefore)) log.scrollTop = __topBefore;
+    __chatScrollDiag("anchor", log, {restored:restored, fallback:!restored});
+  };
+  __restoreBefore();
   const __anchorRelease = ()=>{
-    try{ __chatAnchorRestore(log, __anchorBefore); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    __restoreBefore();
     __chatAnchorStart(log, __anchorBefore || __chatAnchorRead(log));
     if(__anchorCls && __anchorCls.remove) __anchorCls.remove("noanchor", "anchor-layout");
     if(__chatAnchorCtl) { __chatAnchorCtl.top = log.scrollTop; __chatAnchorCtl.locked = false; __chatAnchorCtl.observe(); }
@@ -1616,6 +1638,21 @@ TW.key = key;
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 /* v42-10: 流式中且还没有 live 气泡 → 末尾补上等待态（innerHTML 重建会冲掉它） */
 try{ showPenWait(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+if(stick && (forceBottom || __forceWin)){
+  markProgScroll(); log.scrollTop = log.scrollHeight;
+  __chatScrollDiag("settled", log, {stick:true});
+  /* replaceChildren 后 content-visibility 的消息可能尚未计入高度（实测
+   * scrollHeight==clientHeight）；布局完成再吸底，不能把这个临时 0 当用户意图。 */
+  const settleBottom = ()=>{
+    if(__batchGen !== __chatBatchGen || log.isConnected === false) return;
+    if(!forceBottom && !(Date.now() < window.__forceBottomUntil)) return;
+    markProgScroll(); log.scrollTop = log.scrollHeight;
+    if(typeof streamFollowResume === "function" && typeof STREAMING !== "undefined" && STREAMING) streamFollowResume(log);
+    __chatScrollDiag("layout-bottom", log, {stick:true});
+  };
+  if(typeof requestAnimationFrame === "function") requestAnimationFrame(()=>requestAnimationFrame(settleBottom));
+  setTimeout(settleBottom, 50);
+}
 }
 /* S-4 召回指示器 (对标 Kindroid 紫色脑图标): 点 🧠 展开"这次想起了什么" */
 window.toggleMemHits = (idx)=>{
