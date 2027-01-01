@@ -24,16 +24,11 @@ function _storeSet(key, json){
   return ok;
 }
 function _storeGet(key){
-  var s = null;
-  try{
-    if(typeof RP_STORE !== "undefined"){
-      s = (RP_STORE.getSync || RP_STORE.cacheGet).call(RP_STORE, key);
-    }
-  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  if(s == null){
-    try{ s = localStorage.getItem(key); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  if(typeof RP_STORE !== "undefined"){
+    var s = (RP_STORE.getSyncStrict || RP_STORE.getSync || RP_STORE.cacheGet).call(RP_STORE, key);
+    if(s != null) return s;
   }
-  return s;
+  return localStorage.getItem(key);
 }
 function _storeDel(key){
   try{ localStorage.removeItem(key); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -161,7 +156,7 @@ function createPackage(novelName, opts){
     // 角色卡、关系、剧情存分开的 key
   };
   if(o.builtin) pkg.builtin = true;
-  var idx = listPackages();
+  var idx = listPackages().filter(function(x){ return x.id !== id; });
   idx.push({id: id, novel: novelName, created: pkg.created, charCount: 0});
   saveIndex(idx);
   _storeSet(PREFIX + id + "_meta", JSON.stringify(pkg));
@@ -169,9 +164,8 @@ function createPackage(novelName, opts){
 }
 
 function getPackage(id){
-  try{
-    return JSON.parse(_storeGet(PREFIX + id + "_meta") || "null");
-  }catch(e){ return null; }
+  var raw = _storeGet(PREFIX + id + "_meta");
+  return JSON.parse(raw || "null");
 }
 
 function updatePackage(pkg){
