@@ -1,4 +1,5 @@
-/* 2027-01-01 P1-6c 新增 +data/story_pilot_olddebt.js +rp/storyruntime.js（加入 startup 源清单）后，静态脚本数门禁同步为 226、startup 源数 142 -> 144（物理脚本仍 82）。 */
+/* 2027-01-01 P1-6c 新增 +data/story_pilot_olddebt.js +rp/storyruntime.js（加入 startup 源清单），startup 源数 142 -> 144（物理脚本仍 82）。 */
+/* 2027-01-01 P1-8b 新增 +rp/storyjudge.js（加入 startup 源清单）后，静态脚本数门禁同步为 227、startup 源数 144 -> 145（物理脚本仍 82）。 */
 /* P1-5 静态壳回归：P1 四个纯模块接入 index 的 STARTUP-SOURCES 顺序、
  * P1-6c 试点 authoring 与 StoryRuntime 顺序、startup.js 生成物、backup prefs 前缀与
  * app.js 行数红线（纯 Node，无依赖、无网络）。 */
@@ -47,10 +48,10 @@ t("P1-6c 试点 authoring 与 StoryRuntime 紧跟 rp/storycompiler.js 之后并�
   "compiler=" + scripts.indexOf("rp/storycompiler.js")
     + " pilot=" + scripts.indexOf(storyPilot)
     + " runtime=" + scripts.indexOf(storyRuntime));
-t("index 静态脚本数同步为 226（P1-6c 新增试点 authoring 与 StoryRuntime 加入 startup 源清单）",
-  scripts.length === 226, "当前 " + scripts.length);
-t("STARTUP-SOURCES 源数同步为 144（142 -> 144，物理静态脚本仍 82）",
-  startupSources.length === 144, "当前 " + startupSources.length);
+t("index 静态脚本数同步为 227（P1-8b 新增 rp/storyjudge.js 加入 startup 源清单）",
+  scripts.length === 227, "当前 " + scripts.length);
+t("STARTUP-SOURCES 源数同步为 145（144 -> 145，物理静态脚本仍 82）",
+  startupSources.length === 145, "当前 " + startupSources.length);
 
 t("www/startup.js 可见标记合入四个 P1 源文件",
   p1Scripts.every(s => startup.includes("STARTUP: " + s)));

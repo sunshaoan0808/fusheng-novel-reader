@@ -71,8 +71,8 @@ const manifest = /<!-- STARTUP-SOURCES\n([\s\S]*?)\nEND-STARTUP-SOURCES -->/.exe
 const sources = manifest
   ? [...manifest[1].matchAll(/<script src="([^"]+)"><\/script>/g)].map(m => m[1])
   : [];
-t("不新增静态脚本：index 静态脚本 226、STARTUP-SOURCES 144，app_plotline 仍在列",
-  scripts.length === 226 && sources.length === 144 && scripts.includes("js/app_plotline.js"),
+t("不新增静态脚本：index 静态脚本 227、STARTUP-SOURCES 145，app_plotline 仍在列",
+  scripts.length === 227 && sources.length === 145 && scripts.includes("js/app_plotline.js"),
   "scripts=" + scripts.length + " sources=" + sources.length);
 
 /* ---------- 轻量 DOM 桩行为 ---------- */
