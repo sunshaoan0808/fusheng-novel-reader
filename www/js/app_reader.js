@@ -368,7 +368,7 @@ window.uploadShelfHTML = ()=>{
     </div>
   </div>
 </div>`).join("");
-  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  }catch(e){ cards = '<div class="empty">上传书目读取失败，请检查本地存储后重试</div>'; console.warn('[fusheng]', e && e.message || e); }
   return `<h2 class="sec">我的书架 · 上传与原著</h2>
 <div class="upbar"><button class="btn" onclick="document.getElementById('up_file').click()">${icon("upload")} 上传作品（.txt）</button>
 <span class="uphint">蒸馏也可以，不蒸馏也可以——上架就能读，助手也能读原文。</span></div>
