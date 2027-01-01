@@ -1,6 +1,7 @@
-/* 2027-01-01 P2 新增 +rp/plotending.js +rp/plotendingruntime.js +js/app_plotending.js（加入 startup 源清单）后，静态脚本数门禁同步为 235、STARTUP-SOURCES 153（物理脚本仍 82）。 */
-/* 2027-01-01 P1-16 新增 +rp/storycheckpoint.js +rp/storysettle.js +js/app_storypanels.js（加入 startup 源清单）后，静态脚本数门禁同步为 235、STARTUP-SOURCES 153（物理脚本仍 82）。 */
-/* 2027-01-01 P1-14 新增 +rp/storymap.js +js/app_storymap.js（加入 startup 源清单）后，静态脚本数门禁同步为 235（P1-6c 为 227，P1-5 四模块后为 224，物理脚本仍 82）。 */
+/* 2027-01-01 P2 新增 +rp/plotendinghook.js（加入 startup 源清单）后，静态脚本数门禁同步为 236、STARTUP-SOURCES 154（物理脚本仍 82）。 */
+/* 2027-01-01 P2 新增 +rp/plotending.js +rp/plotendingruntime.js +js/app_plotending.js（加入 startup 源清单）后，静态脚本数门禁同步为 236、STARTUP-SOURCES 154（物理脚本仍 82）。 */
+/* 2027-01-01 P1-16 新增 +rp/storycheckpoint.js +rp/storysettle.js +js/app_storypanels.js（加入 startup 源清单）后，静态脚本数门禁同步为 236、STARTUP-SOURCES 154（物理脚本仍 82）。 */
+/* 2027-01-01 P1-14 新增 +rp/storymap.js +js/app_storymap.js（加入 startup 源清单）后，静态脚本数门禁同步为 236（P1-6c 为 227，P1-5 四模块后为 224，物理脚本仍 82）。 */
 /* RP_FATELINE P0 WP3 运行时接线回归：sendChatText 命运线上下文/Steer 消耗/fatecheck/fatesteer/
  * 选项生成目标约束，以及 app.js 行数、静态脚本数与解析失败静默行为（纯 Node，无浏览器/网络）。 */
 "use strict";
@@ -529,7 +530,7 @@ vm.createContext(fctx);
   const scripts = [...indexSrc.matchAll(/<script\s+src="([^"]+)"/g)].map(m => m[1]);
   const appLines = appSrc.endsWith("\n") ? appSrc.split("\n").length - 1 : appSrc.split("\n").length;
   t("app.js 行数仍 2998", appLines === 2998, "当前 " + appLines);
-  t("index 静态脚本数仍 235", scripts.length === 235, "当前 " + scripts.length);
+  t("index 静态脚本数仍 236", scripts.length === 236, "当前 " + scripts.length);
 
   console.log("fateline_wire: " + pass + " pass, " + fail + " fail");
   process.exit(fail ? 1 : 0);

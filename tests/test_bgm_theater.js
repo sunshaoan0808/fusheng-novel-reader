@@ -1,6 +1,7 @@
-/* 2027-01-01 P2 新增 +rp/plotending.js +rp/plotendingruntime.js +js/app_plotending.js（加入 startup 源清单）后，静态脚本数门禁同步为 235、STARTUP-SOURCES 153（物理脚本仍 82）。 */
-/* 2027-01-01 P1-16 新增 +rp/storycheckpoint.js +rp/storysettle.js +js/app_storypanels.js（加入 startup 源清单）后，静态脚本数门禁同步为 235、STARTUP-SOURCES 153（物理脚本仍 82）。 */
-/* 2027-01-01 P1-14 新增 +rp/storymap.js +js/app_storymap.js（加入 startup 源清单）后，静态脚本数门禁同步为 235（P1-6c 为 227，P1-5 四模块后为 224，物理脚本仍 82）。 */
+/* 2027-01-01 P2 新增 +rp/plotendinghook.js（加入 startup 源清单）后，静态脚本数门禁同步为 236、STARTUP-SOURCES 154（物理脚本仍 82）。 */
+/* 2027-01-01 P2 新增 +rp/plotending.js +rp/plotendingruntime.js +js/app_plotending.js（加入 startup 源清单）后，静态脚本数门禁同步为 236、STARTUP-SOURCES 154（物理脚本仍 82）。 */
+/* 2027-01-01 P1-16 新增 +rp/storycheckpoint.js +rp/storysettle.js +js/app_storypanels.js（加入 startup 源清单）后，静态脚本数门禁同步为 236、STARTUP-SOURCES 154（物理脚本仍 82）。 */
+/* 2027-01-01 P1-14 新增 +rp/storymap.js +js/app_storymap.js（加入 startup 源清单）后，静态脚本数门禁同步为 236（P1-6c 为 227，P1-5 四模块后为 224，物理脚本仍 82）。 */
 /* 2027-01-01 WP2 新增 +rp/fateline.js（P0 命运线目标层）后，静态脚本数门禁按真实值同步为 220。 */
 /* 小剧场「棱」生成/采用后自动配乐回归（纯 Node，无依赖、无网络）。
  * 覆盖：theaterAutoBgm 守卫（自动开关/手动锁/已有曲目/缺模块/空文本）、fs:bgm-choice detail 形状、
@@ -205,8 +206,8 @@ function runAuto(opts){
 const scripts = [...index.matchAll(/<script\b[^>]*\bsrc="([^"]+)"/g)].map(m => m[1]);
 /* 2026-12-31 新增 +rp/smallphone.js +js/app_smallphone.js（小手机语音/转账/心声彩蛋纯模块 + 独立 overlay 原型）后，脚本数门禁按真实值同步为 220。 */
 /* 2026-12-19 新增 +rp/points.js（点 · 每日日程）后静态脚本数同步为 200；新增 +rp/theater_light.js +js/app_theater_light.js 后同步为 203；新增 +rp/worldtick.js 后同步为 220。 */
-t("不新增静态脚本（index 仍 235 且无远程脚本、不引入测试文件）",
-  scripts.length === 235
+t("不新增静态脚本（index 仍 236 且无远程脚本、不引入测试文件）",
+  scripts.length === 236
   && scripts.every(s => !/^(?:https?:)?\/\//i.test(s))
   && !scripts.some(s => /test_bgm_theater/.test(s)));
 

@@ -1,7 +1,8 @@
+/* 2027-01-01 P2 新增 +rp/plotendinghook.js（加入 startup 源清单）后，静态脚本数门禁同步为 236、STARTUP-SOURCES 154（物理脚本仍 82）。 */
 /* P2 小手机聊天隐藏块接线回归（源级 + VM，零依赖、无网络、无真实用户数据）。
  * 覆盖：合法 <fsphone-data> 在聊天显示前剥离并记入 UI 侧 latest；坏 JSON/未闭合/无块原样保留；
  * 不改聊天历史/不写本地存储/不联网/不调模型/不自动打开；open() 默认展示 latest 且保留粘贴/示例手动流程；
- * 流式渲染钩子同样不裸露合法隐藏块；app.js 行数 ≤2998、index 静态脚本数 235 不变（P2 plotending UI 合并后）。 */
+ * 流式渲染钩子同样不裸露合法隐藏块；app.js 行数 ≤2998、index 静态脚本数 236 不变（P2 plotending UI 合并后）。 */
 "use strict";
 const fs = require("fs");
 const path = require("path");
@@ -43,10 +44,10 @@ const VALID2 = {
   const appLines = APP_SRC.endsWith("\n") ? APP_SRC.split("\n").length - 1 : APP_SRC.split("\n").length;
   t("app.js 行数 ≤2998（当前未改仍 2998）", appLines <= 2998 && appLines === 2998, "当前 " + appLines);
   const scriptSrcs = [...INDEX_SRC.matchAll(/<script\b[^>]*\bsrc="([^"]+)"/g)].map(m => m[1]);
-  t("index 静态脚本数保持 235、未新增入口脚本", scriptSrcs.length === 235, "当前 " + scriptSrcs.length);
+  t("index 静态脚本数保持 236、未新增入口脚本", scriptSrcs.length === 236, "当前 " + scriptSrcs.length);
   const manifest = /<!-- STARTUP-SOURCES\n([\s\S]*?)\nEND-STARTUP-SOURCES -->/.exec(INDEX_SRC);
   const startupCount = manifest ? [...manifest[1].matchAll(/<script src="([^"]+)"><\/script>/g)].length : -1;
-  t("STARTUP-SOURCES 保持 153", startupCount === 153, "当前 " + startupCount);
+  t("STARTUP-SOURCES 保持 154", startupCount === 154, "当前 " + startupCount);
   t("入口仍由 app_smallphone 自注入 .asst_tools，未新增悬浮入口",
     UI_SRC.includes('.querySelector(".asst_tools")') &&
     UI_SRC.includes('btn.id = ENTRY_ID') &&

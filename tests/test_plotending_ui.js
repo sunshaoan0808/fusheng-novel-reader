@@ -1,6 +1,7 @@
+/* 2027-01-01 P2 新增 +rp/plotendinghook.js（加入 startup 源清单）后，静态脚本数门禁同步为 236、STARTUP-SOURCES 154（物理脚本仍 82）。 */
 /* 2027-01-01 P2 原著线结局 UI 接线回归（源级守卫 + 轻量 VM/DOM 桩，无网络/无模型）。
  * 直接运行：node tests/test_plotending_ui.js
- * 覆盖：index/startup 顺序与计数 235/153/82、RP_PLOTENDING/RP_PLOTENDINGRUNTIME/app_plotending 在列、
+ * 覆盖：index/startup 顺序与计数 236/154/82、RP_PLOTENDING/RP_PLOTENDINGRUNTIME/app_plotending 在列、
  * openPlotending / runtime.open / buildPlan / candidates / settle / prompt / status、
  * 不自动打开、不自动 settle、textContent 与 esc、无未转义 HTML、无模型/网络、
  * 关闭按钮/Esc/遮罩、空计划/空候选“暂无”、app.js 仍 2998 行。 */
@@ -38,10 +39,10 @@ const physical = indexSrc.replace(/<!--[\s\S]*?-->/g, "");
 const physicalScripts = [...physical.matchAll(/<script\b[^>]*\bsrc="([^"]+)"/g)].map(m => m[1]);
 
 /* ---------- 1. index / startup 计数与顺序 ---------- */
-t("index 静态脚本数同步为 235（P2 新增 rp/plotending.js + rp/plotendingruntime.js + js/app_plotending.js 加入 startup 源清单）",
-  scripts.length === 235, "当前 " + scripts.length);
-t("STARTUP-SOURCES 源数同步为 153（150 -> 153，物理脚本仍 82）",
-  sources.length === 153, "当前 " + sources.length);
+t("index 静态脚本数同步为 236（P2 新增 rp/plotending.js + rp/plotendingruntime.js + js/app_plotending.js 加入 startup 源清单）",
+  scripts.length === 236, "当前 " + scripts.length);
+t("STARTUP-SOURCES 源数同步为 154（150 -> 154，物理脚本仍 82）",
+  sources.length === 154, "当前 " + sources.length);
 t("物理脚本数仍为 82（三脚本随 startup 打包，不新增物理请求）",
   physicalScripts.length === 82, "当前 " + physicalScripts.length);
 t("index 按依赖顺序加载 plotending 模块与 app_plotending（模块在前、UI 在 app.js 前）",

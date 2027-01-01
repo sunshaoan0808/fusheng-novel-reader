@@ -1,6 +1,7 @@
-/* 2027-01-01 P2 新增 +rp/plotending.js +rp/plotendingruntime.js +js/app_plotending.js（加入 startup 源清单）后，静态脚本数门禁同步为 235、STARTUP-SOURCES 153（物理脚本仍 82）。 */
-/* 2027-01-01 P1-16 新增 +rp/storycheckpoint.js +rp/storysettle.js +js/app_storypanels.js（加入 startup 源清单）后，静态脚本数门禁同步为 235、STARTUP-SOURCES 153（物理脚本仍 82）。 */
-/* 2027-01-01 P1-14 新增 +rp/storymap.js +js/app_storymap.js（加入 startup 源清单）后，静态脚本数门禁同步为 235（P1-6c 为 227，P1-5 四模块后为 224，物理脚本仍 82）。 */
+/* 2027-01-01 P2 新增 +rp/plotendinghook.js（加入 startup 源清单）后，静态脚本数门禁同步为 236、STARTUP-SOURCES 154（物理脚本仍 82）。 */
+/* 2027-01-01 P2 新增 +rp/plotending.js +rp/plotendingruntime.js +js/app_plotending.js（加入 startup 源清单）后，静态脚本数门禁同步为 236、STARTUP-SOURCES 154（物理脚本仍 82）。 */
+/* 2027-01-01 P1-16 新增 +rp/storycheckpoint.js +rp/storysettle.js +js/app_storypanels.js（加入 startup 源清单）后，静态脚本数门禁同步为 236、STARTUP-SOURCES 154（物理脚本仍 82）。 */
+/* 2027-01-01 P1-14 新增 +rp/storymap.js +js/app_storymap.js（加入 startup 源清单）后，静态脚本数门禁同步为 236（P1-6c 为 227，P1-5 四模块后为 224，物理脚本仍 82）。 */
 /* 2027-01-01 WP2 新增 +rp/fateline.js（P0 命运线目标层）后，静态脚本数门禁按真实值同步为 220。 */
 /* 小剧场交互面接线回归（纯 Node，无依赖、无网络）。
  * 覆盖：index 脚本顺序/数量与脚本数门禁同步；theater.js buildMessages face 选项与 piece face 保存；
@@ -44,11 +45,11 @@ t("index 加载 js/app_theater_face.js 且紧跟 js/app_bgm.js、后接 js/app_p
   && scripts.indexOf("js/app_theater_light.js") === scripts.indexOf("js/app_pcomments.js") + 1
   && scripts.indexOf("js/app_smallphone.js") === scripts.indexOf("js/app_theater_light.js") + 1
   && scripts.indexOf("app.js") === scripts.indexOf("js/app_smallphone.js") + 1);
-t("index 静态脚本数为 235（基线 193 + 2，另 +rp/points.js + 2，再 +rp/worldtick.js，2026-12-31 新增 +rp/smallphone.js +js/app_smallphone.js 同步 235）", scripts.length === 235, "当前 " + scripts.length);
+t("index 静态脚本数为 236（基线 193 + 2，另 +rp/points.js + 2，再 +rp/worldtick.js，2026-12-31 新增 +rp/smallphone.js +js/app_smallphone.js 同步 236）", scripts.length === 236, "当前 " + scripts.length);
 t("index 不引入远程脚本", !/<script[^>]+src=["']\s*https?:/i.test(index));
-t("脚本数门禁同步 235 且 p1/pf6 注明 +rp/theater_face.js +js/app_theater_face.js / +rp/points.js",
-  p1.includes("<= 235") && p1.includes("+rp/theater_face.js") && p1.includes("+js/app_theater_face.js") && p1.includes("+rp/points.js")
-  && pf6.includes("<= 235") && pf6.includes("+rp/theater_face.js") && pf6.includes("+js/app_theater_face.js") && pf6.includes("+rp/points.js"));
+t("脚本数门禁同步 236 且 p1/pf6 注明 +rp/theater_face.js +js/app_theater_face.js / +rp/points.js",
+  p1.includes("<= 236") && p1.includes("+rp/theater_face.js") && p1.includes("+js/app_theater_face.js") && p1.includes("+rp/points.js")
+  && pf6.includes("<= 236") && pf6.includes("+rp/theater_face.js") && pf6.includes("+js/app_theater_face.js") && pf6.includes("+rp/points.js"));
 t("app 分段 33 + INDEX.md 记录 app_theater_face.js",
   /^\/\* 浮生 · app 分段 33：/.test(appFace)
   && /分段 33/.test(indexMd) && indexMd.includes("js/app_theater_face.js"));
