@@ -472,6 +472,59 @@ vm.createContext(fctx);
     && fctx.window.__lastFate.check && fctx.window.__lastFate.check.salvaged === true
     && fctx.window.__lastFate.checkRaw === badCheckRaw);
 
+  /* ---------- P1-18：fatecheck 前两轮空回复/解析失败追加缩窄上下文第三次 ---------- */
+  const __origSRT = fctx.storyRuntimeContext;
+  const __origRT = fctx.RP_STORYRUNTIME;
+  fctx.storyRuntimeContext = () => ({sessionId: "fateline-third", authoring: {}});
+  fctx.RP_STORYRUNTIME = {
+    chapterPrompt: () => "【当前章节】ch-1 | title=验纸\nCH-ANCHOR-" + "锚".repeat(2000) + "-TAIL-MARKER",
+    commitEvidence: () => ({ok: true}),
+    status: () => ({ok: true, chapterStatus: {complete: true}}),
+    advance: () => ({ok: true})
+  };
+  const line3rd = F.create("distill_pkg_my43x5m2_bqf0", undefined, "fateline-third-scope");
+  const calls3rd = [];
+  fctx.RP_NET.complete = async (cfg, msgs, temp, mod, extra) => {
+    calls3rd.push({msgs: msgs, extra: extra});
+    return calls3rd.length <= 2 ? "(空回复)"
+      : '{"vars":{"ledger":1},"progressed":true,"goalMet":true,"failureMet":false,"costPaid":true,"note":"第三次成功","completedEvents":["A1"],"anchorsCompleted":["A1"],"playerContributions":[]}';
+  };
+  const r3rd = await fctx.fateCheckNarrative("正文内容", line3rd, {}, {fateLine: true, canonReplay: false});
+  t("fatecheck 前两轮空回复后第三次成功：共 3 次调用/checkAttempts=3 且正常提交并判章节",
+    calls3rd.length === 3 && r3rd && r3rd.goalMet === true && r3rd.costPaid === true
+    && fctx.window.__lastFate && fctx.window.__lastFate.checkAttempts === 3
+    && fctx.window.__lastFate.checkError === ""
+    && line3rd.history && line3rd.history.length === 1
+    && line3rd.history[0].status === "resolved" && line3rd.activeChapterId === "ch-2");
+  t("fatecheck 第三次使用缩窄 prompt：前两次 maxTokens=1800，第三次 1600 且 storyBlock 截到约 1200",
+    calls3rd[0].extra && calls3rd[0].extra.maxTokens === 1800
+    && calls3rd[1].extra && calls3rd[1].extra.maxTokens === 1800
+    && calls3rd[2].extra && calls3rd[2].extra.maxTokens === 1600
+    && calls3rd[2].extra.tag === "fatecheck"
+    && String(calls3rd[0].msgs[1].content).includes("-TAIL-MARKER")
+    && !String(calls3rd[2].msgs[1].content).includes("-TAIL-MARKER")
+    && String(calls3rd[2].msgs[1].content).includes("CH-ANCHOR-")
+    && String(calls3rd[2].msgs[1].content).length < String(calls3rd[0].msgs[1].content).length
+    && String(calls3rd[2].msgs[1].content).length < String(calls3rd[1].msgs[1].content).length);
+  t("fatecheck 第三次 system 明确只输出 JSON 且无证据返回空数组，仍保留目标/代价/证据字段要求",
+    /只输出 JSON，不要任何解释/.test(String(calls3rd[2].msgs[0].content))
+    && /无证据返回空数组/.test(String(calls3rd[2].msgs[0].content))
+    && ["当前章节", "当前目标", "代价", "检查条件", "当前进度变量", "completedEvents", "anchorsCompleted", "playerContributions"]
+      .every(k => String(calls3rd[2].msgs[1].content).includes(k)));
+
+  const lineAllEmpty = F.create("distill_pkg_my43x5m2_bqf0");
+  const beforeAllEmpty = JSON.stringify(lineAllEmpty);
+  let emptyCalls = 0;
+  fctx.RP_NET.complete = async () => { emptyCalls++; return "(空回复)"; };
+  const rAllEmpty = await fctx.fateCheckNarrative("正文内容", lineAllEmpty, {}, {fateLine: true, canonReplay: false});
+  t("fatecheck 三次都空回复：返回 null、checkAttempts=3、parse_failed 且状态不变",
+    emptyCalls === 3 && rAllEmpty === null
+    && JSON.stringify(lineAllEmpty) === beforeAllEmpty
+    && fctx.window.__lastFate && fctx.window.__lastFate.checkAttempts === 3
+    && fctx.window.__lastFate.checkError === "parse_failed");
+  fctx.storyRuntimeContext = __origSRT;
+  fctx.RP_STORYRUNTIME = __origRT;
+
   /* ---------- 计数门禁 ---------- */
   const scripts = [...indexSrc.matchAll(/<script\s+src="([^"]+)"/g)].map(m => m[1]);
   const appLines = appSrc.endsWith("\n") ? appSrc.split("\n").length - 1 : appSrc.split("\n").length;
