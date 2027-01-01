@@ -50,4 +50,7 @@ if(mode==='reviewKeys'){
 if(mode==='reviewStorage'){
  const src=fs.readFileSync('www/rp/study_settle.js','utf8');const c={console,rawGetKey:()=>null,rawSetKey:()=>{throw Error('must not fallback')},getHist:()=>{throw Error('not warmed')},saveHist:()=>({durableSaved:false})};vm.createContext(c);vm.runInContext(src.slice(src.indexOf('function reviewHistRead('),src.indexOf('/* 群聊建群')),c);assert.strictEqual(c.reviewHistRead('k'),null);assert.strictEqual(c.reviewHistWrite('k',[]),false);
 }
+if(mode==='recent'){
+ const src=fs.readFileSync('www/js/app_chat_settings.js','utf8');const e=env('www/rp/checkin.js');e.c.__DATA__={index:[{run_id:'shuihu_full'}]};vm.runInContext(src.slice(src.indexOf('const LASTCHAT_IDX_KEY'),src.indexOf('function usernameOf()')),e.c);const k='nd_chat_shuihu_full_A_B',h=[{ts:123}];e.c.lastChatIndexUpdate(k,h,JSON.stringify(h));assert.strictEqual(JSON.parse(e.data.nd_lastchat_idx).name,'A_B');e.c.RP_STORE={getSync:()=>JSON.stringify(h)};assert.strictEqual(e.c.lastChatInfo().key,k);
+}
 console.log('PASS fix13a',mode);
