@@ -1862,7 +1862,7 @@ function retryWrongEntry(entryId, now){
   s.wrongRetries.push(retry);
   if(s.wrongRetries.length > 30) s.wrongRetries = s.wrongRetries.slice(-30);
   var w = save(s);
-  return { ok: true, retry: clone(retry), entry: entry, durableSaved: w.durableSaved, error: null };
+  return { ok: w.ok, retry: w.ok ? clone(retry) : null, entry: entry, durableSaved: w.durableSaved, conflict: !!w.conflict, error: w.error || null };
 }
 
 function buildWrongRetryJudgePrompt(L, kp, retry, answerText){
