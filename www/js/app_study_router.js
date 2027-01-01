@@ -1205,7 +1205,7 @@ function studyRouteCardsHTML(){
   try{ ov = ND_STUDY.deckOverview(now); }catch(e){ ov = null; }
   var cards = [];
   if(selected){
-    try{ cards = ND_STUDY.deckCardsOf(selected, now) || []; }catch(e){ cards = []; }
+    try{ cards = ND_STUDY.deckCardsOf(selected, now) || []; }catch(e){ cards = []; ov = null; }
   }
   if(!ov){
     studyRouteMount(studyRouteBackHTML("手札") + `<div class="study-route"><div class="empty">卡组读取失败，请稍后重试。</div></div>`);

@@ -1680,6 +1680,10 @@ function renderStudyReview(){
     view.innerHTML = h + `<div class="empty">同修引擎未加载<br><span style="font-size:calc(12px * var(--fs))">请检查 index.html 的 rp/study.js</span></div>`;
     return;
   }
+  if(ui.readError){
+    view.innerHTML = h + `<div class="study-msg bad" role="status">${esc(ui.readError)}</div>`;
+    return;
+  }
   if(ui.done){
     h += `<div class="study-review card"><div class="study-review-h">本轮复习完成</div>`
       + `<div class="study-review-sum">共 ${ui.total} 张 · 记得 ${ui.stats.remember} · 模糊 ${ui.stats.fuzzy} · 忘了 ${ui.stats.forgot}</div>`
@@ -1706,7 +1710,7 @@ function studyReviewTakeCards(target){
   }catch(e){ /* 兼容旧引擎，继续使用只读到期卡回退 */ }
   let due = [];
   try{ if(typeof ND_STUDY !== "undefined" && typeof ND_STUDY.dueReviewCards === "function") due = ND_STUDY.dueReviewCards(now) || []; }
-  catch(e){ due = []; }
+  catch(e){ return { cards: [], remaining: 0, readError: "复习卡读取失败，请稍后重试或恢复数据。" }; }
   const budget = (typeof ND_STUDY !== "undefined" && ND_STUDY.REVIEW_DAILY_BUDGET) || 5;
   let picked = due.slice();
   if(targetId){
@@ -1738,6 +1742,7 @@ function showStudyReview(target){
   __studyReviewUI.total = picked.cards.length;
   __studyReviewUI.done = false;
   __studyReviewUI.error = "";
+  __studyReviewUI.readError = picked.readError || "";
   __studyReviewUI.mount = (__studyReviewUI.mount || 0) + 1;
   renderStudyReview();
 }
@@ -1861,6 +1866,7 @@ window.studyReviewAgain = ()=>{
   __studyReviewUI.total = picked.cards.length;
   __studyReviewUI.done = false;
   __studyReviewUI.error = "";
+  __studyReviewUI.readError = picked.readError || "";
   renderStudyReview();
 };
 

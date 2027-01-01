@@ -171,12 +171,22 @@ function cardCurrentVersionOf(L, card, s){
     ? String(card.front) : reviewTaskOf(kp).question;
   return cardContentVersion(s.kpVersion, kpConclusion(L, kp), q);
 }
+function reviewReadLessons(){
+  var state = ext.readCoursesState();
+  if(state.status === "unavailable" || state.status === "corrupt") throw new Error("课程库读取失败或损坏，请先恢复数据。");
+  return lessonList();
+}
+function reviewReadSession(id){
+  try{
+    return peekSession(id, true);
+  }catch(e){ throw new Error("课程进度读取失败或损坏，请先恢复数据。"); }
+}
 function deckCardsOf(lessonId, now){
   now = now || Date.now();
   var L = lessonById(String(lessonId || ""));
   if(!L) return [];
-  var s = null;
-  try{ s = peekSession(L.id); }catch(e){ s = null; }
+  reviewReadLessons();
+  var s = reviewReadSession(L.id);
   if(!s) return [];
   return (s.reviews || []).filter(Boolean).map(function(c){
     var kp = null;
@@ -195,10 +205,9 @@ function deckCardsOf(lessonId, now){
 function deckOverview(now){
   now = now || Date.now();
   var decks = [];
-  (lessonList() || []).forEach(function(L){
+  reviewReadLessons().forEach(function(L){
     if(!L || !L.id) return;
-    var s = null;
-    try{ s = peekSession(L.id); }catch(e){ s = null; }
+    var s = reviewReadSession(L.id);
     var cards = (s && Array.isArray(s.reviews)) ? s.reviews : [];
     if(!cards.length) return;
     var counts = { classroom: 0, mistake: 0, manual: 0 };
@@ -1074,9 +1083,9 @@ function buildReviewCard(L, s, r){
 function dueReviewCards(now){
   now = now == null ? Date.now() : now;
   var out = [];
-  lessonList().forEach(function(L){
+  reviewReadLessons().forEach(function(L){
     if(!L.kps || !L.kps.length) return;
-    var s = readSession(L.id);
+    var s = reviewReadSession(L.id);
     if(!s) return;
     (s.reviews || []).forEach(function(r){
       if(!r || r.status !== "pending" || r.suspended || !(r.due <= now)) return;
@@ -1728,10 +1737,9 @@ function wrongbookEntries(now, opts){
   opts = opts || {};
   var includeResolved = opts.includeResolved !== false;
   var groups = {};
-  (lessonList() || []).forEach(function(L){
+  reviewReadLessons().forEach(function(L){
     if(!L || !L.id) return;
-    var s = null;
-    try{ s = readSession(L.id); }catch(e){ s = null; }
+    var s = reviewReadSession(L.id);
     if(!s || !Array.isArray(s.evidence)) return;
     (s.evidence || []).forEach(function(e){
       if(!e || !e.kpId) return;
