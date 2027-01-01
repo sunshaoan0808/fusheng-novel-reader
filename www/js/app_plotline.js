@@ -1634,6 +1634,40 @@ async function fateCheckNarrative(reply, __fline, cfg, rcfg, playerText){
         if(typeof window !== "undefined"){ window.__lastFate = window.__lastFate || {}; window.__lastFate.checkAttempts = __try; window.__lastFate.checkError = "request_failed:" + String(e && e.message || e).slice(0, 200); }
       }
     }
+    /* 前两次仍空回复/解析失败时，追加一次缩窄上下文的 JSON 重试；不改前两次 prompt/maxTokens。 */
+    if(!check){
+      const __try = 3;
+      try{
+        let __checksText = "", __varsText = "";
+        try{ __checksText = JSON.stringify(ch && ch.checks != null ? ch.checks : null); }catch(e){ __checksText = ""; }
+        try{ __varsText = JSON.stringify(__fline && __fline.vars ? __fline.vars : {}); }catch(e){ __varsText = "{}"; }
+        const __blockText = (typeof storyBlock === "string") ? storyBlock.trim() : "";
+        const __storyPart = __blockText ? ("\n\n【当前章锚点与场景提示】\n" + __blockText.slice(0, 1200)
+          + "\n\n【章节证据输出要求】\n只依据本轮正文里明确写出的事实提交章节证据，严禁把玩家消息、玩家声明、玩家意图或此前轮次当作证据，不得凭空完成锚点，不得把没有根据的文本当作证据。\n"
+          + "必须同时返回本节新字段：completedEvents（字符串数组，已完成事件/锚点 id）、anchorsCompleted（字符串数组，已完成锚点 id）、playerContributions（数组，元素为 {\"event_id\":\"事件或锚点 id\",\"role\":\"玩家角色\"}）。本轮正文没有章节锚点证据时返回空数组，不得推测。"
+          + "playerContributions 可依据本轮玩家明确写出的行动填写（仅用于 mandatory_participation 贡献判定）；但 completedEvents/anchorsCompleted 仍必须由本轮正文中的实际结果支撑，不能用玩家自述替代。") : "";
+        const __storyFields = __blockText ? ", \"completedEvents\":[\"...\"], \"anchorsCompleted\":[\"...\"], \"playerContributions\":[{\"event_id\":\"...\",\"role\":\"...\"}]" : "";
+        const __msgs = [
+          {role:"system", content:"你是命运线目标层的提交校验员。只根据本轮正文里明确写出的事实，判断目标变量增量、是否有进展、目标是否达成、失败条件是否触发、代价是否支付。严禁把玩家消息、玩家声明、玩家意图或此前轮次当作完成证据；正文没有证据就返回空增量与 false。只输出 JSON，不要任何解释；无证据返回空数组。"},
+          {role:"user", content:
+            "当前章节：" + String(ch && (ch.id || ch.chapterId) || "") + (ch && ch.title ? " " + ch.title : "") + "\n" +
+            "当前目标：" + String(ch && ch.objective || "") + "\n" +
+            "代价：" + String(ch && ch.cost || "") + "\n" +
+            "检查条件：" + __checksText + "\n" +
+            "当前进度变量：" + __varsText + "\n\n" +
+            "本轮正文：\n" + String(reply || "").slice(-3000)
+            + (playerText ? ("\n\n【玩家本轮行动（仅用于 mandatory_participation 贡献判定，不能单独作为事件完成证据）】\n" + String(playerText || "").slice(-1200)) : "")
+            + __storyPart + "\n\n" +
+            "只输出 JSON：{\"vars\":{...}（本轮相对当前变量的数字增量，没有就给 {}）, \"progressed\":boolean, \"goalMet\":boolean, \"failureMet\":boolean, \"costPaid\":boolean, \"note\":\"简短证据说明\"" + __storyFields + "}。只输出 JSON，不要任何解释。"}
+        ];
+        raw = await RP_NET.complete(cfg, __msgs, 0.1, null,
+          {maxTokens: 1600, tag: "fatecheck", reasoningEffort: (rcfg && rcfg.reasoningEffort) || ""});
+        check = parseFateCheck(raw);
+        if(typeof window !== "undefined"){ window.__lastFate = window.__lastFate || {}; window.__lastFate.checkRaw = String(raw || "").slice(0, 4000); window.__lastFate.checkAttempts = __try; window.__lastFate.checkError = check ? "" : "parse_failed"; }
+      }catch(e){
+        if(typeof window !== "undefined"){ window.__lastFate = window.__lastFate || {}; window.__lastFate.checkAttempts = __try; window.__lastFate.checkError = "request_failed:" + String(e && e.message || e).slice(0, 200); }
+      }
+    }
     if(!check) return null;
     const delta = check.vars;
     let hasDelta = false;
