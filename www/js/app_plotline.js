@@ -1224,24 +1224,25 @@ function fateCheckMessages(reply, line, ch){
       "只输出 JSON：{\"vars\":{...}（本轮相对当前变量的数字增量，没有就给 {}）, \"progressed\":boolean, \"goalMet\":boolean, \"failureMet\":boolean, \"costPaid\":boolean, \"note\":\"简短证据说明\"}。只输出 JSON。"}
   ];
 }
-async function fateCheckNarrative(reply, line, cfg, rcfg){
+async function fateCheckNarrative(reply, __fline, cfg, rcfg){
   try{
-    if(!line || typeof RP_FATELINE === "undefined" || !RP_FATELINE.activeChapter) return null;
+    if(!__fline || typeof RP_FATELINE === "undefined" || !RP_FATELINE.activeChapter) return null;
     if(typeof RP_NET === "undefined" || !RP_NET.complete) return null;
-    const ch = RP_FATELINE.activeChapter(line);
+    const ch = RP_FATELINE.activeChapter(__fline);
     if(!ch) return null;
-    const raw = await RP_NET.complete(cfg, fateCheckMessages(reply, line, ch), 0.1, null,
+    const raw = await RP_NET.complete(cfg, fateCheckMessages(reply, __fline, ch), 0.1, null,
       {maxTokens: 1200, tag: "fatecheck", reasoningEffort: (rcfg && rcfg.reasoningEffort) || ""});
     const check = parseFateCheck(raw);
     if(!check) return null;
     const delta = check.vars;
     const progressed = check.progressed === true;
-    RP_FATELINE.applyDelta(line, delta, progressed);
-    if(!line.outcome){
-      if(check.goalMet) RP_FATELINE.resolveChapter(line, "resolved", check.note);
-      else if(check.failureMet) RP_FATELINE.resolveChapter(line, "failed", check.note || "failureMet");
+    const note = check.note;
+    RP_FATELINE.applyDelta(__fline, delta, progressed);
+    if(!__fline.outcome){
+      if(check.goalMet) RP_FATELINE.resolveChapter(__fline, "resolved", note);
+      else if(check.failureMet) RP_FATELINE.resolveChapter(__fline, "failed", note || "failureMet");
     }
-    RP_FATELINE.save(line);
+    RP_FATELINE.save(__fline);
     if(typeof window !== "undefined"){
       window.__lastFate = window.__lastFate || {};
       window.__lastFate.check = check;
@@ -1278,18 +1279,18 @@ function fateSteerMessages(line, ch){
       "只输出 JSON：{\"missing\":\"缺什么\",\"text\":\"下一步叙事提示（简短、可执行）\",\"pacing\":\"escalate|resolve|hold|twist 之一\"}。pacing 只能是 escalate、resolve、hold、twist 之一。只输出 JSON。"}
   ];
 }
-async function fateSteerNarrative(line, cfg, rcfg){
+async function fateSteerNarrative(__fline, cfg, rcfg){
   try{
-    if(!line || typeof RP_FATELINE === "undefined" || !RP_FATELINE.activeChapter) return null;
+    if(!__fline || typeof RP_FATELINE === "undefined" || !RP_FATELINE.activeChapter) return null;
     if(typeof RP_NET === "undefined" || !RP_NET.complete) return null;
-    const ch = RP_FATELINE.activeChapter(line);
+    const ch = RP_FATELINE.activeChapter(__fline);
     if(!ch) return null;
-    const raw = await RP_NET.complete(cfg, fateSteerMessages(line, ch), 0.2, null,
+    const raw = await RP_NET.complete(cfg, fateSteerMessages(__fline, ch), 0.2, null,
       {maxTokens: 500, tag: "fatesteer", reasoningEffort: (rcfg && rcfg.reasoningEffort) || ""});
     const steer = parseFateSteer(raw);
     if(!steer) return null;
-    RP_FATELINE.setSteer(line, steer);
-    RP_FATELINE.save(line);
+    RP_FATELINE.setSteer(__fline, steer);
+    RP_FATELINE.save(__fline);
     if(typeof window !== "undefined"){
       window.__lastFate = window.__lastFate || {};
       window.__lastFate.steer = steer;
@@ -1767,13 +1768,20 @@ try{
   if(_flOk && typeof RP_NET !== "undefined" && RP_NET.complete && typeof fateCheckNarrative === "function"){
     await fateCheckNarrative(_flLast.content, __fline, sendOpts.cfg, rcfg);
   }
-  if(_flOk && typeof RP_FATELINE !== "undefined" && RP_FATELINE.needsSteer(__fline, 3)
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
+/* 主持单人提交已在 RP.sendGroupHost 内按 op/revision 写盘；旧回调不能再用自己的快照覆盖当前历史。 */
+if(!isGroupHost) saveHist(k, r.history);
+/* 命运线 fatesteer：正文落盘后再判断连续无进展，生成一条下一轮才注入的 Steer；
+ * 网络/解析失败静默，不影响正文保存，也不阻塞本轮提示注入。 */
+try{
+  const _flLastS = r && r.history && r.history[r.history.length - 1];
+  const _flOkS = !!(__fline && rcfg.fateLine && !rcfg.canonReplay && r && !r.aborted && !r.failed && !r.stale
+    && _flLastS && _flLastS.role === "assistant" && !_flLastS.ghost);
+  if(_flOkS && typeof RP_FATELINE !== "undefined" && RP_FATELINE.needsSteer(__fline, 3)
     && typeof fateSteerNarrative === "function"){
     await fateSteerNarrative(__fline, sendOpts.cfg, rcfg);
   }
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-/* 主持单人提交已在 RP.sendGroupHost 内按 op/revision 写盘；旧回调不能再用自己的快照覆盖当前历史。 */
-if(!isGroupHost) saveHist(k, r.history);
 /* 主持取消/失败在提交边界结束，不能继续触发配图、心跳、成就、统计或其它轮后动作。 */
 if(isGroupHost && (r.aborted || r.stale || r.failed)) return false;
 /* 场景自动配图：仅在正文成功提交后触发，不阻塞阅读与输入。 */
