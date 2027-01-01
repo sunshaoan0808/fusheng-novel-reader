@@ -126,7 +126,17 @@ function a4(){
   faults.write = () => false;
   assert.equal(s.AGENT_CARDEVO.reject('book','甲',0).status,'rejected');
 }
-const cases = {a1,a2,a3,a4};
+function bundled(){
+  const text = fs.readFileSync('www/startup.js','utf8');
+  for(const file of ['rp/agent_lorekeeper.js','rp/agent_cardevo.js']){
+    const marker = '/* STARTUP: '+file+' */\n';
+    const start = text.indexOf(marker) + marker.length;
+    const end = text.indexOf('\n;\n\n/* STARTUP:',start);
+    assert.ok(start >= marker.length && end > start);
+    assert.equal(text.slice(start,end).trim(),fs.readFileSync('www/'+file,'utf8').trim(),file+' startup parity');
+  }
+}
+const cases = {a1,a2,a3,a4,bundled};
 (async()=>{for(const name of process.argv.slice(2).length ? process.argv.slice(2) : Object.keys(cases)){
   await cases[name](); console.log('PASS '+name);
 }})().catch(e=>{console.error(e);process.exitCode=1;});
