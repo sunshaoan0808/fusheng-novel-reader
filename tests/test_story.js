@@ -816,5 +816,175 @@ function fixture(){
     }));
 }
 
+/* ---------- judge_rules：归一 / 浅校验 / 旧 Story 兼容 ---------- */
+{
+  const s = fixture();
+  s.judge_rules = [
+    {
+      id: "r1", kind: "forbidden_terms",
+      terms: ["去美国", "离开本市"], mode: "hard",
+      code: "forbidden_action", reason: "不能离开",
+      decision_level: "L3"
+    },
+    {
+      id: "r2", type: "required_terms",
+      terms: ["验纸"], mode: "soft",
+      code: "must_verify", reason: "需要验纸",
+      decisionLevel: "L2"
+    },
+    {
+      id: "r3", kind: "allowed_actions",
+      actions: ["验纸", "追问"], mode: "soft",
+      code: "action_not_allowed", reason: "只能留在本地",
+      decision_level: "L2"
+    }
+  ];
+  const snap = json(s);
+  const ns = STORY.normalizeStory(s);
+  t("normalizeStory 统一输出 judge_rules（snake_case）并支持 kind/type 与 decisionLevel 别名",
+    Array.isArray(ns.judge_rules) && ns.judge_rules.length === 3
+    && ns.judge_rules[0].id === "r1"
+    && ns.judge_rules[0].kind === "forbidden_terms"
+    && ns.judge_rules[0].terms.join(",") === "去美国,离开本市"
+    && ns.judge_rules[0].mode === "hard"
+    && ns.judge_rules[0].code === "forbidden_action"
+    && ns.judge_rules[0].reason === "不能离开"
+    && ns.judge_rules[0].decision_level === "L3"
+    && ns.judge_rules[0].decisionLevel === undefined
+    && ns.judge_rules[1].kind === "required_terms"
+    && ns.judge_rules[1].type === undefined
+    && ns.judge_rules[1].decision_level === "L2"
+    && ns.judge_rules[1].decisionLevel === undefined
+    && ns.judge_rules[2].kind === "allowed_actions"
+    && ns.judge_rules[2].actions.join(",") === "验纸,追问", json(ns.judge_rules));
+  t("normalizeStory 对 judge_rules 深拷贝、去危险键且不修改入参",
+    json(s) === snap
+    && (() => {
+      const x = fixture();
+      x.judgeRules = [{
+        kind: "forbidden_terms", terms: ["a"], mode: "hard", decisionLevel: "L3"
+      }];
+      const n = STORY.normalizeStory(x);
+      n.judge_rules[0].terms.push("b");
+      const dirty = JSON.parse('{"story_id":"s","judge_rules":[{"kind":"forbidden_terms","terms":["x"],"__proto__":{"bad":1},"constructor":"x"}]}');
+      const dn = STORY.normalizeStory(dirty);
+      const item = dn.judge_rules[0];
+      return x.judgeRules[0].terms.length === 1
+        && !Object.prototype.hasOwnProperty.call(item, "__proto__")
+        && !Object.prototype.hasOwnProperty.call(item, "constructor")
+        && item.kind === "forbidden_terms";
+    })());
+  const vr = STORY.validateStory(s);
+  t("合法 judge_rules 通过 validateStory 且不修改入参",
+    vr.ok === true && vr.errors.length === 0 && json(s) === snap, json(vr));
+  t("judgeRules 驼峰输入经 normalize 转为 judge_rules 且校验通过",
+    (() => {
+      const x = fixture();
+      x.judgeRules = [{ type: "forbidden_terms", terms: ["a"], decisionLevel: "L3" }];
+      const n = STORY.normalizeStory(x);
+      return !("judgeRules" in n) && n.judge_rules[0].kind === "forbidden_terms"
+        && n.judge_rules[0].decision_level === "L3"
+        && STORY.validateStory(x).ok === true;
+    })());
+
+  const badArray = fixture();
+  badArray.judge_rules = { kind: "forbidden_terms", terms: ["x"] };
+  const rArray = STORY.validateStory(badArray);
+  t("judge_rules 非数组报 invalid_type 且 path 清晰",
+    rArray.ok === false
+    && rArray.errors.some(e => e.code === "invalid_type" && e.path === "judge_rules"));
+
+  const badItem = fixture();
+  badItem.judge_rules = ["not-object"];
+  const rItem = STORY.validateStory(badItem);
+  t("judge_rules 非对象项报 invalid_judge_rule 且 path 清晰",
+    rItem.ok === false
+    && rItem.errors.some(e => e.code === "invalid_judge_rule"
+      && e.path === "judge_rules[0]"));
+
+  const badKinds = ["unknown", "", "forbidden"];
+  t("非法 judge_rules kind 报 invalid_judge_rule_kind 且 path 清晰",
+    badKinds.every(function(k){
+      const x = fixture();
+      x.judge_rules = [{ kind: k, terms: ["x"] }];
+      if(k === ""){
+        x.judge_rules = [{ terms: ["x"] }];
+      }
+      const r = STORY.validateStory(x);
+      return r.ok === false
+        && r.errors.some(e => e.code === "invalid_judge_rule_kind"
+          && e.path === "judge_rules[0].kind");
+    }));
+
+  t("forbidden_terms/required_terms 缺空或非字符串 terms 报错且允许空 actions",
+    (() => {
+      const variants = [
+        { kind: "forbidden_terms" },
+        { kind: "forbidden_terms", terms: [] },
+        { kind: "forbidden_terms", terms: ["  "] },
+        { kind: "required_terms", terms: ["ok", 123] }
+      ];
+      return variants.every(function(rule){
+        const x = fixture();
+        x.judge_rules = [rule];
+        const r = STORY.validateStory(x);
+        return r.ok === false
+          && r.errors.some(e => e.code === "invalid_judge_rule_terms"
+            && e.path === "judge_rules[0].terms");
+      });
+    })());
+
+  t("allowed_actions 缺空或非字符串 actions 报错且 path 清晰",
+    (() => {
+      const variants = [
+        { kind: "allowed_actions" },
+        { kind: "allowed_actions", actions: [] },
+        { kind: "allowed_actions", actions: ["x", ""] }
+      ];
+      return variants.every(function(rule){
+        const x = fixture();
+        x.judge_rules = [rule];
+        const r = STORY.validateStory(x);
+        return r.ok === false
+          && r.errors.some(e => e.code === "invalid_judge_rule_actions"
+            && e.path === "judge_rules[0].actions");
+      });
+    })());
+
+  t("非法 judge_rules mode 报 invalid_judge_rule_mode 且 path 清晰",
+    (() => {
+      return ["strict", "", "HARD"].every(function(mode){
+        const x = fixture();
+        x.judge_rules = [{ kind: "forbidden_terms", terms: ["x"], mode: mode }];
+        const r = STORY.validateStory(x);
+        return r.ok === false
+          && r.errors.some(e => e.code === "invalid_judge_rule_mode"
+            && e.path === "judge_rules[0].mode");
+      });
+    })());
+
+  t("非法 judge_rules decision_level/decisionLevel 报错且 path 清晰",
+    (() => {
+      const levels = ["L5", "L9", "high", "l3"];
+      return levels.every(function(lv, idx){
+        const x = fixture();
+        const rule = { kind: "forbidden_terms", terms: ["x"] };
+        rule[idx % 2 === 0 ? "decision_level" : "decisionLevel"] = lv;
+        x.judge_rules = [rule];
+        const r = STORY.validateStory(x);
+        return r.ok === false
+          && r.errors.some(e => e.code === "invalid_judge_rule_decision_level"
+            && e.path === "judge_rules[0].decision_level");
+      });
+    })());
+
+  const oldStory = fixture();
+  const oldNorm = STORY.normalizeStory(oldStory);
+  t("旧 Story 缺省 judge_rules 兼容：校验通过且 normalize 不伪造该字段",
+    STORY.validateStory(oldStory).ok === true
+    && !("judge_rules" in oldNorm)
+    && !("judgeRules" in oldNorm));
+}
+
 console.log("story: " + pass + " pass, " + fail + " fail");
 process.exit(fail ? 1 : 0);

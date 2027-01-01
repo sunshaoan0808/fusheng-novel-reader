@@ -11,6 +11,17 @@ var AUTHORING = {
   version: 1,
   mode: "restore",
   north_star: "天亮前弄清 87 万旧账，把珺珺安全带回来",
+  judge_rules: [
+    {
+      id: "pilot_forbidden_absences",
+      kind: "forbidden_terms",
+      terms: ["去美国", "骑马去美国", "离开本市"],
+      mode: "hard",
+      code: "forbidden_action",
+      reason: "当前章行动必须留在旧账与旧码头线内，不能离开本市",
+      decision_level: "L3"
+    }
+  ],
   review: {
     approved: true,
     reviewer: "human",

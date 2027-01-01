@@ -520,6 +520,8 @@ function buildStory(src){
   story.mode = str(readField(src, ["mode"]).value).trim();
   var northStar = readField(src, ["north_star", "northStar"]);
   if(northStar.present) story.north_star = cloneValue(northStar.value);
+  var judgeRules = readField(src, ["judge_rules", "judgeRules"]);
+  if(judgeRules.present) story.judge_rules = cloneValue(judgeRules.value);
   story.arcs = arcs;
   story.chapters = chapters;
   story.scenes = scenes;
@@ -541,6 +543,7 @@ function buildStory(src){
     story_id: 1, storyId: 1, title: 1, source_ref: 1, sourceRef: 1,
     version: 1, mode: 1, arcs: 1, chapters: 1,
     north_star: 1, northStar: 1,
+    judge_rules: 1, judgeRules: 1,
     scenes: 1, scene_list: 1, sceneList: 1, anchors: 1, events: 1,
     review: 1, compile_meta: 1, compileMeta: 1
   });
