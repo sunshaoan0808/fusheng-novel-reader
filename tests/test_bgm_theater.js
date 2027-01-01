@@ -1,3 +1,4 @@
+/* 2027-01-01 WP2 新增 +rp/fateline.js（P0 命运线目标层）后，静态脚本数门禁按真实值同步为 220。 */
 /* 小剧场「棱」生成/采用后自动配乐回归（纯 Node，无依赖、无网络）。
  * 覆盖：theaterAutoBgm 守卫（自动开关/手动锁/已有曲目/缺模块/空文本）、fs:bgm-choice detail 形状、
  * 单候选保存与多候选采用两路径触发、未采用/失败/空内容不触发、不写聊天历史、无内联事件、XSS 基线不增长。 */
@@ -199,10 +200,10 @@ function runAuto(opts){
 
 /* ================= 4. 脚本数门禁 / XSS 基线 / 相关测试仍过 ================= */
 const scripts = [...index.matchAll(/<script\b[^>]*\bsrc="([^"]+)"/g)].map(m => m[1]);
-/* 2026-12-31 新增 +rp/smallphone.js +js/app_smallphone.js（小手机语音/转账/心声彩蛋纯模块 + 独立 overlay 原型）后，脚本数门禁按真实值同步为 219。 */
-/* 2026-12-19 新增 +rp/points.js（点 · 每日日程）后静态脚本数同步为 200；新增 +rp/theater_light.js +js/app_theater_light.js 后同步为 203；新增 +rp/worldtick.js 后同步为 219。 */
-t("不新增静态脚本（index 仍 219 且无远程脚本、不引入测试文件）",
-  scripts.length === 219
+/* 2026-12-31 新增 +rp/smallphone.js +js/app_smallphone.js（小手机语音/转账/心声彩蛋纯模块 + 独立 overlay 原型）后，脚本数门禁按真实值同步为 220。 */
+/* 2026-12-19 新增 +rp/points.js（点 · 每日日程）后静态脚本数同步为 200；新增 +rp/theater_light.js +js/app_theater_light.js 后同步为 203；新增 +rp/worldtick.js 后同步为 220。 */
+t("不新增静态脚本（index 仍 220 且无远程脚本、不引入测试文件）",
+  scripts.length === 220
   && scripts.every(s => !/^(?:https?:)?\/\//i.test(s))
   && !scripts.some(s => /test_bgm_theater/.test(s)));
 

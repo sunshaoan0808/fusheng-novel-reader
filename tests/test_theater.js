@@ -1,3 +1,4 @@
+/* 2027-01-01 WP2 新增 +rp/fateline.js（P0 命运线目标层）后，静态脚本数门禁按真实值同步为 220。 */
 /* RP_THEATER「小剧场 · 棱」独立番外工作台回归（纯 Node，无依赖、无网络）。
  * 覆盖：UMD/globalThis 导出、scopeKey/load 损坏容错/save/clear、buildContext 截断/空、
  * buildMessages 空输入/系统约束/上下文/风格、makePiece 默认标题与 trim、
@@ -403,15 +404,15 @@ const scripts = [...html.matchAll(/<script\s+src="([^"]+)"/g)].map(m => m[1]);
 t("index 加载 rp/theater.js 且在 rp/space.js 之后",
   scripts.includes("rp/theater.js")
   && scripts.indexOf("rp/theater.js") > scripts.indexOf("rp/space.js"));
-/* 2026-12-31 新增 +rp/smallphone.js +js/app_smallphone.js（小手机语音/转账/心声彩蛋纯模块 + 独立 overlay 原型）后，脚本数门禁按真实值同步为 219。 */
-t("index 静态脚本数 <= 219（+rp/points.js / +rp/theater_light.js / +rp/worldtick.js）", scripts.length <= 219);
+/* 2026-12-31 新增 +rp/smallphone.js +js/app_smallphone.js（小手机语音/转账/心声彩蛋纯模块 + 独立 overlay 原型）后，脚本数门禁按真实值同步为 220。 */
+t("index 静态脚本数 <= 220（+rp/points.js / +rp/theater_light.js / +rp/worldtick.js）", scripts.length <= 220);
 const p1 = fs.readFileSync(path.join(__dirname, "test_p1_media.js"), "utf8");
 const pf6 = fs.readFileSync(path.join(__dirname, "test_pf6_lazy_groups.js"), "utf8");
 const cal = fs.readFileSync(path.join(__dirname, "test_calendar_wire.js"), "utf8");
-t("脚本数门禁同步 219 并注明 +rp/theater.js / +rp/events.js +rp/darklines.js / +rp/imglook.js / +rp/bgm_auto.js / +rp/points.js / +rp/theater_light.js",
-  p1.includes("<= 219") && p1.includes("+rp/theater.js") && p1.includes("+rp/events.js") && p1.includes("+rp/darklines.js") && p1.includes("+rp/imglook.js")
-  && pf6.includes("<= 219") && pf6.includes("+rp/theater.js") && pf6.includes("+rp/events.js") && pf6.includes("+rp/darklines.js") && pf6.includes("+rp/imglook.js")
-  && cal.includes("<= 219") && cal.includes("+rp/theater.js") && cal.includes("+rp/events.js") && cal.includes("+rp/darklines.js") && cal.includes("+rp/imglook.js"));
+t("脚本数门禁同步 220 并注明 +rp/theater.js / +rp/events.js +rp/darklines.js / +rp/imglook.js / +rp/bgm_auto.js / +rp/points.js / +rp/theater_light.js",
+  p1.includes("<= 220") && p1.includes("+rp/theater.js") && p1.includes("+rp/events.js") && p1.includes("+rp/darklines.js") && p1.includes("+rp/imglook.js")
+  && pf6.includes("<= 220") && pf6.includes("+rp/theater.js") && pf6.includes("+rp/events.js") && pf6.includes("+rp/darklines.js") && pf6.includes("+rp/imglook.js")
+  && cal.includes("<= 220") && cal.includes("+rp/theater.js") && cal.includes("+rp/events.js") && cal.includes("+rp/darklines.js") && cal.includes("+rp/imglook.js"));
 t("index 不引入远程脚本",
   !/<script[^>]+src=["']\s*https?:/i.test(html));
 

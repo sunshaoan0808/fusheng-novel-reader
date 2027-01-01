@@ -1,3 +1,4 @@
+/* 2027-01-01 WP2 新增 +rp/fateline.js（P0 命运线目标层）后，静态脚本数门禁按真实值同步为 220。 */
 /* RP_PCOMMENTS 接线回归：index/顺序/214 门禁（含 +rp/points.js / +rp/theater_light.js / +rp/worldtick.js）、prompt 注入与关闭零变化、chat 四路径静态与 helper VM、
  * app_prefs 渲染挂载、app_pcomments DOM/面板/XSS/主题、app_character 面板、XSS 基线不增长。 */
 "use strict";
@@ -43,8 +44,8 @@ function extractBetween(src, startNeedle, endNeedle){
 
 /* ================= 1. index 与分段 ================= */
 const scriptSrcs = [...indexSrc.matchAll(/<script\b[^>]*\bsrc="([^"]+)"/g)].map(m => m[1]);
-t("index 静态脚本数为 219 且全部本地（无远程 script；+rp/points.js / +rp/theater_light.js / +rp/worldtick.js）", () => {
-  assert.strictEqual(scriptSrcs.length, 219);
+t("index 静态脚本数为 220 且全部本地（无远程 script；+rp/points.js / +rp/theater_light.js / +rp/worldtick.js）", () => {
+  assert.strictEqual(scriptSrcs.length, 220);
   assert.ok(scriptSrcs.every(s => !/^(?:https?:)?\/\//i.test(s)));
 });
 t("rp/pcomments.js 位于 rp/bgm_auto.js 之后、rp/fileio.js 之前", () => {
@@ -73,8 +74,8 @@ t("index 注释/门禁说明包含 RP_PCOMMENTS（+rp/pcomments.js +js/app_pcomm
   assert.ok(indexSrc.includes("RP_PCOMMENTS"));
   const p1 = read("tests/test_p1_media.js");
   const pf6 = read("tests/test_pf6_lazy_groups.js");
-  assert.ok(p1.includes("<= 219") && p1.includes("+rp/pcomments.js") && p1.includes("+js/app_pcomments.js"));
-  assert.ok(pf6.includes("<= 219") && pf6.includes("+rp/pcomments.js") && pf6.includes("+js/app_pcomments.js"));
+  assert.ok(p1.includes("<= 220") && p1.includes("+rp/pcomments.js") && p1.includes("+js/app_pcomments.js"));
+  assert.ok(pf6.includes("<= 220") && pf6.includes("+rp/pcomments.js") && pf6.includes("+js/app_pcomments.js"));
 });
 
 /* ================= 2. prompt VM：开启注入 / 关闭逐字不变 ================= */
