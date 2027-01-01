@@ -1722,7 +1722,7 @@ try{
             CHAT && CHAT.travId === _ts2.id && RP_TRAVERSE.get(CHAT.travId)?.plotrunId === _st2.id});
         if(_adv.recoveryCard && __roundAlive()) rpToast(_adv.recoveryCard.title+'：'+_adv.recoveryCard.options.join(' / '));
         progressFailed = _adv.reason === 'commit-failed' || _adv.reason === 'read-failed' || _adv.reason === 'missing' || _adv.reason === 'stale';
-        if(_adv.ok && plotMode()==='guide' && __roundAlive()){
+        if(_adv.ok && _adv.reason !== 'branch_intent' && plotMode()==='guide' && __roundAlive()){
         const _wasFin = RP_PLOTRUN.isFinished(_st2);
         const _doneNodeId = _st2.currentNodeId;
         const _commit = RP_PLOTRUN.completeNode(_st2, _st2.currentNodeId, text, true, r.history?.slice(-1)[0]?.mid);

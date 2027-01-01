@@ -872,6 +872,19 @@ async function judgeAdvance(state, nodeId, history, opts){
   }
   /* 玩家明确改命/确认分岔：直接认账进入既有 branch 语义，不计偏离。 */
   if(verdictStatus === "branch" || verdict.branchIntent){
+    /* A director intent is a confirmation request. Only an already-confirmed
+     * caller may activate the branch; the normal director path returns ok=false. */
+    if(!verdict || verdict.ok !== true){
+      var branchPending = _res(ruleId, false, {reason:"branch_confirmation_required", status:"pending_confirmation", counted:false,
+        needsConfirmation:true, retry:"confirm_branch", evidence:Object.assign({}, base, {source:"player", quote:quote})});
+      branchPending.branchIntent = true;
+      branchPending.intervention = "confirm";
+      branchPending.recoveryCard = {title:"请确认是否改走分支", options:["回主线","走分支","继续观察"], nodeId:nodeId,
+        evidence:quote, reason:"检测到分岔意图，等待确认"};
+      _recordDirectorLedger(state, node, {status:"branch", evidence:quote, reason:"branch_intent", source:"player"}, "confirm_branch", false,
+        state.lastNarrativeEvent && state.lastNarrativeEvent.event_id);
+      return commit(branchPending, verdict);
+    }
     // 台账确认的是玩家意图，不代表已执行分岔；已失效节点在入口处已 redirected。
     _activateUserBranch(state, node);
     var branchResult = _res(ruleId, true, {reason:"branch_intent", status:"branch", counted:false,
