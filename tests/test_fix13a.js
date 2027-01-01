@@ -41,4 +41,7 @@ if(mode==='traces'){
 if(mode==='letters'){
  const e=env('www/rp/ambient.js'),a=vm.runInContext('RP_LETTERS',e.c);e.data.nd_letters_v1=JSON.stringify({chats:{k:{list:[{id:'L',text:'hello'}]}}});let hist=[],writes=0;e.c.CHAT={mode:'single',runId:'r',name:'A'};e.c.chatHistKey=()=> 'k';e.c.getHist=()=>hist;e.c.saveHist=(k,h)=>{hist=h;writes++;return {durableSaved:true}};e.reject(true);assert.strictEqual(a.markAccepted('k','L'),false);assert.strictEqual(a.acceptLetter('L'),false);assert.strictEqual(a.acceptLetter('L'),false);assert.strictEqual(hist.length,1);assert.strictEqual(writes,1);
 }
+if(mode==='groupHeartbeat'){
+ const src=fs.readFileSync('www/js/app_chat_settings.js','utf8');const part=src.slice(src.indexOf('function hbTargetChat()'),src.indexOf('function renderHbLog()'));let history=[{role:'user',content:'hi'}];const key='nd_group_v2:'+encodeURIComponent(JSON.stringify(['book_full',['A','B']]));const c={console,Date,CHAT:{mode:'group',runId:'book_full',members:['A','B']},chatHistKey:()=>key,getHist:()=>history,getHistSafe:()=>history,saveHist(k,h){history=h;return {durableSaved:true}}};c.window=c;vm.createContext(c);vm.runInContext(part,c);const t=c.hbTargetChat();assert.strictEqual(t.name,'A');assert.strictEqual(c.hbDeliver(t,{ok:true,need:true,message:'hello'}),true);assert.strictEqual(history.at(-1).speaker,'A');
+}
 console.log('PASS fix13a',mode);

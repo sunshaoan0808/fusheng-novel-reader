@@ -1891,7 +1891,11 @@ function hbTargetChat(){
 try{
 if(typeof CHAT!=="undefined" && CHAT && (CHAT.name || CHAT.mode==="group") && typeof chatHistKey==="function"){
 const k = chatHistKey(); const h = (typeof getHist==="function") ? getHistSafe(k) : [];
-if(h && h.length) return {key:k, runId:CHAT.runId||"", name: CHAT.mode==="group" ? (CHAT.members||[]).join("、") : CHAT.name};
+if(h && h.length){
+  const members = CHAT.mode === 'group' ? (CHAT.members || []).filter(n=>typeof RP_GROUP === 'undefined' || !RP_GROUP.isMuted(CHAT.runId,n)) : [];
+  if(CHAT.mode === 'group' && !members.length) return null;
+  return {key:k, runId:CHAT.runId||"", name: CHAT.mode==='group' ? members[0] : CHAT.name, speaker:CHAT.mode==='group' ? members[0] : ''};
+}
 }
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 const last = (typeof lastChatInfo==="function") ? lastChatInfo() : null;
@@ -1937,6 +1941,10 @@ function hbDeliver(target, r){
       && String(last.content || "") === text && Date.now() - (parseInt(last.ts, 10) || 0) < 60000) return false;
     var msg = {role: "assistant", content: text, proactive: true, ts: Date.now(),
       hbType: r.type || "", hbDie: parseInt(r.die, 10) || 0};
+    if(target.speaker) msg.speaker = target.speaker;
+    else if(String(target.key).indexOf('nd_group_v2:') === 0){
+      try{ var identity = JSON.parse(decodeURIComponent(target.key.slice('nd_group_v2:'.length))); msg.speaker = identity[1][0]; }catch(e){ return false; }
+    }
     if(rid){ msg.hbReminderId = rid; msg.hbMessageId = String(r.messageId || ("msg-" + rid)); }
     if(r.taskId) msg.hbTaskId = String(r.taskId);
     if(r.tutor) msg.hbTutor = r.tutor;
