@@ -214,7 +214,7 @@ function promptGalleryCopy(){
   var done = function(){ if(typeof rpToast === "function") rpToast("prompt 已复制"); };
   try{
     if(navigator.clipboard && navigator.clipboard.writeText){ navigator.clipboard.writeText(text).then(done); return; }
-  }catch(e){}
+  }catch(e){ /* Clipboard API unavailable; use the DOM fallback below. */ }
   try{
     var ta = document.createElement("textarea"); ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
     document.body.appendChild(ta); ta.select(); document.execCommand("copy"); ta.remove(); done();

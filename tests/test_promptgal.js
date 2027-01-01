@@ -80,7 +80,7 @@ t("懒加载接线：模板数据不在 startup，入口和动态 script 在位"
   assert(!startup.includes("prompt_gallery.js"));
   assert(html.includes('<script src="js/app_promptgal.js"></script>'));
   assert(UI.includes('script.src = "data/prompt_gallery.js"'));
-  assert(fs.readFileSync("www/app.js", "utf8").includes('onclick="showPromptGallery()"'));
+  assert(fs.readFileSync("www/js/app_gallery.js", "utf8").includes('onclick="showPromptGallery()"'));
 });
 
 console.log("PASS:", n, "项");
