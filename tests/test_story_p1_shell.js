@@ -1,5 +1,7 @@
+/* 2027-01-01 P1-6c 新增 +data/story_pilot_olddebt.js +rp/storyruntime.js（加入 startup 源清单）后，静态脚本数门禁同步为 226、startup 源数 142 -> 144（物理脚本仍 82）。 */
 /* P1-5 静态壳回归：P1 四个纯模块接入 index 的 STARTUP-SOURCES 顺序、
- * startup.js 生成物、backup prefs 前缀与 app.js 行数红线（纯 Node，无依赖、无网络）。 */
+ * P1-6c 试点 authoring 与 StoryRuntime 顺序、startup.js 生成物、backup prefs 前缀与
+ * app.js 行数红线（纯 Node，无依赖、无网络）。 */
 "use strict";
 const fs = require("fs");
 const path = require("path");
@@ -18,6 +20,12 @@ const app = read("www/app.js");
 
 const scripts = [...index.matchAll(/<script\s+src="([^"]+)"/g)].map(m => m[1]);
 const p1Scripts = ["rp/story.js", "rp/storystate.js", "rp/storyengine.js", "rp/storycompiler.js"];
+const storyPilot = "data/story_pilot_olddebt.js";
+const storyRuntime = "rp/storyruntime.js";
+const manifest = /<!-- STARTUP-SOURCES\n([\s\S]*?)\nEND-STARTUP-SOURCES -->/.exec(index);
+const startupSources = manifest
+  ? [...manifest[1].matchAll(/<script src="([^"]+)"><\/script>/g)].map(m => m[1])
+  : [];
 const iFateline = scripts.indexOf("rp/fateline.js");
 const iFate = scripts.indexOf("rp/fate.js");
 
@@ -31,13 +39,30 @@ t("P1 四脚本全部位于 rp/fateline.js 之后、rp/fate.js 之前",
   iFateline >= 0 && iFate >= 0
   && p1Scripts.every(s => scripts.indexOf(s) > iFateline && scripts.indexOf(s) < iFate),
   "fateline=" + iFateline + " fate=" + iFate + " p1=" + p1Scripts.map(s => scripts.indexOf(s)).join(","));
-t("index 静态脚本数同步为 224（新增四个 P1 模块）", scripts.length === 224, "当前 " + scripts.length);
+t("P1-6c 试点 authoring 与 StoryRuntime 紧跟 rp/storycompiler.js 之后并按 pilot → runtime 顺序、位于 rp/fate.js 之前",
+  scripts.indexOf("rp/storycompiler.js") >= 0
+  && scripts.indexOf(storyPilot) === scripts.indexOf("rp/storycompiler.js") + 1
+  && scripts.indexOf(storyRuntime) === scripts.indexOf(storyPilot) + 1
+  && scripts.indexOf(storyRuntime) < iFate,
+  "compiler=" + scripts.indexOf("rp/storycompiler.js")
+    + " pilot=" + scripts.indexOf(storyPilot)
+    + " runtime=" + scripts.indexOf(storyRuntime));
+t("index 静态脚本数同步为 226（P1-6c 新增试点 authoring 与 StoryRuntime 加入 startup 源清单）",
+  scripts.length === 226, "当前 " + scripts.length);
+t("STARTUP-SOURCES 源数同步为 144（142 -> 144，物理静态脚本仍 82）",
+  startupSources.length === 144, "当前 " + startupSources.length);
 
 t("www/startup.js 可见标记合入四个 P1 源文件",
   p1Scripts.every(s => startup.includes("STARTUP: " + s)));
+t("www/startup.js 可见标记合入试点 authoring 与 StoryRuntime",
+  startup.includes("STARTUP: " + storyPilot)
+  && startup.includes("STARTUP: " + storyRuntime));
 t("www/startup.js 暴露 RP_STORY/RP_STORYSTATE/RP_STORYENGINE/RP_STORYCOMPILER",
   ["RP_STORY", "RP_STORYSTATE", "RP_STORYENGINE", "RP_STORYCOMPILER"]
     .every(k => startup.includes("globalThis." + k + " = api")));
+t("www/startup.js 暴露 RP_STORYRUNTIME 与试点 authoring",
+  startup.includes("globalThis.RP_STORYRUNTIME = api")
+  && startup.includes("globalThis.__FS_STORY_PILOT_AUTHORING__ = AUTHORING"));
 
 t("backup.js 的 prefs 前缀含 nd_storystate_",
   /id:\s*"prefs"[^\n]*nd_storystate_/.test(backup));

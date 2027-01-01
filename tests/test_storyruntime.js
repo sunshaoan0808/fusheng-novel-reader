@@ -39,7 +39,7 @@ function makeStub(){
 /* ---------- 模块形态 / 边界 / 无 localStorage ---------- */
 t("导出 API 与 VERSION，并挂到 globalThis.RP_STORYRUNTIME", function(){
   assert.strictEqual(typeof RUNTIME.VERSION, "number");
-  ["compile", "open", "status", "chapterPrompt", "commitEvidence", "advance", "getState", "clearCache"]
+  ["compile", "open", "status", "chapterPrompt", "commitEvidence", "advance", "getState", "hudHTML", "clearCache"]
     .forEach(k => assert.strictEqual(typeof RUNTIME[k], "function", "缺少 API: " + k));
   assert.strictEqual(globalThis.RP_STORYRUNTIME, RUNTIME);
 });
@@ -383,6 +383,56 @@ t("localStorage stub 下 save/load 正常，clearCache 后从存储恢复只读�
   loaded.completed_events.push("B1");
   const again = RUNTIME.getState("rt-commit-1");
   assert.strictEqual(again.chapter_id, "ch-1"); assert.ok(!again.completed_events.includes("B1"));
+});
+/* ---------- hudHTML ---------- */
+t("hudHTML：runId 不匹配/无 state/非法 authoring 返回空串", function(){
+  assert.strictEqual(RUNTIME.hudHTML("rt-commit-1", PILOT, "other_run"), "");
+  assert.strictEqual(RUNTIME.hudHTML("rt-commit-1", PILOT, ""), "");
+  assert.strictEqual(RUNTIME.hudHTML("", PILOT, PILOT.story_id), "");
+  assert.strictEqual(RUNTIME.hudHTML("rt-none", PILOT, PILOT.story_id), "");
+  const bad = clone(PILOT); bad.review.approved = false;
+  assert.strictEqual(RUNTIME.hudHTML("rt-commit-1", bad, PILOT.story_id), "");
+  assert.strictEqual(RUNTIME.hudHTML("rt-commit-1", null, PILOT.story_id), "");
+});
+t("hudHTML：只显示当前章/场景、当前章必选锚点完计数与状态，不泄露未来章/隐藏事实", function(){
+  RUNTIME.open("rt-hud-1", PILOT);
+  const h0 = RUNTIME.hudHTML("rt-hud-1", PILOT, PILOT.story_id);
+  assert.ok(h0.includes("ch-1") && h0.includes("验纸"));
+  assert.ok(h0.includes("sc-1") && h0.includes("老季的铺子"));
+  assert.ok(h0.includes("完 0/2"), h0); assert.ok(h0.includes("进行中"));
+  const c1 = RUNTIME.commitEvidence("rt-hud-1", PILOT, {
+    turnId: "hud-ev-1", completedEvents: ["A2"], anchorsCompleted: ["A2"]
+  });
+  assert.strictEqual(c1.ok, true, json(c1));
+  const h1 = RUNTIME.hudHTML("rt-hud-1", PILOT, PILOT.story_id);
+  assert.ok(h1.includes("完 1/2"), h1); assert.ok(h1.includes("进行中"));
+  ["ch-2", "ch-3", "对账", "收束", "B1", "B2", "C1", "C2", "底册缺页，地址指向城南",
+   "江柏", "player_contributed", "A1", "A2", "O1"].forEach(s => {
+    assert.ok(!h1.includes(s), "HUD 泄露: " + s);
+  });
+  const c2 = RUNTIME.commitEvidence("rt-hud-1", PILOT, {
+    turnId: "hud-ev-2", completedEvents: ["A1"], anchorsCompleted: ["A1"],
+    playerContributions: [{ event_id: "A1", role: "江柏" }]
+  });
+  assert.strictEqual(c2.ok, true, json(c2)); assert.strictEqual(c2.chapterStatus.complete, true);
+  const h2 = RUNTIME.hudHTML("rt-hud-1", PILOT, PILOT.story_id);
+  assert.ok(h2.includes("完 2/2"), h2); assert.ok(h2.includes("已完成"));
+});
+t("hudHTML：标题/场景中的 HTML 特殊字符全部转义，不产生注入", function(){
+  const evil = clone(PILOT);
+  evil.story_id = "pilot_hud_escape";
+  evil.title = "T <img src=x onerror=\"x\"> & 'q'";
+  evil.chapters[0].title = "章 <script>alert(\"x\")</script> & 'q'";
+  evil.chapters[0].scenes[0].location = "地 <b onmouseover=\"x\"> & 'q'";
+  const opened = RUNTIME.open("rt-hud-xss", evil);
+  assert.strictEqual(opened.ok, true, json(opened));
+  const h = RUNTIME.hudHTML("rt-hud-xss", evil, evil.story_id);
+  assert.ok(h && !h.includes("<script>alert"), h);
+  assert.ok(!h.includes("<img src=x"), h);
+  assert.ok(!h.includes("<b onmouseover"), h);
+  assert.ok(h.includes("&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt;"), h);
+  assert.ok(h.includes("&lt;b onmouseover=&quot;x&quot;&gt;"), h);
+  assert.ok(h.includes("&amp; &#39;q&#39;"), h);
 });
 if(hadLS) global.localStorage = prevLS;
 else delete global.localStorage;

@@ -2442,7 +2442,7 @@ async function showTraverseChat(cfg){
   const _comps0 = (typeof RP_TRAVERSE2!=="undefined")? RP_TRAVERSE2.getCompanions(trav.id):[];
   const modeName = _comps0.length? "组团穿越" : RP_TRAVERSE.modeLabel(trav);
   const _plotHud = ((trav.plotrunId && typeof RP_PLOTRUN!=="undefined") ? RP_PLOTRUN.hudHTML(RP_PLOTRUN.load(trav.plotrunId)) : "")
-    + ((typeof plotlineBranchHeaderHTML === "function") ? plotlineBranchHeaderHTML(trav) : "") + ((getRpCfg().fateLine && !getRpCfg().canonReplay && typeof RP_FATELINE!=="undefined" && RP_FATELINE.load(trav.worldId, trav.id)) ? RP_FATELINE.hudHTML(RP_FATELINE.load(trav.worldId, trav.id)) : "");
+    + ((typeof plotlineBranchHeaderHTML === "function") ? plotlineBranchHeaderHTML(trav) : "") + ((getRpCfg().fateLine && !getRpCfg().canonReplay)?(((typeof RP_FATELINE!=="undefined"&&RP_FATELINE.load(trav.worldId, trav.id))?RP_FATELINE.hudHTML(RP_FATELINE.load(trav.worldId, trav.id)):"")+((typeof RP_STORYRUNTIME!=="undefined"&&RP_STORYRUNTIME&&typeof __FS_STORY_PILOT_AUTHORING__!=="undefined"&&RP_STORYRUNTIME.hudHTML)?RP_STORYRUNTIME.hudHTML(trav.id, __FS_STORY_PILOT_AUTHORING__, trav.worldId):"")):"");
   const title = travPlayerName();
   await warmFonts(); /* 先把字体等回来再画历史，避免整页换字重排闪烁 */ if(__navGone()) return;
   await warmWallpaper(); await warmGlobalWall(); await warmChatMedia(); /* 先读用户壁纸与本聊天图片，避免连环 pop-in */ if(__navGone()){ try{ if(NAV !== "chat") document.body.classList.remove("chatmode"); }catch(e){ console.warn('[fusheng]', e && e.message || e); } return; }

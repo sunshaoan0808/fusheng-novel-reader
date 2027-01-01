@@ -1,4 +1,4 @@
-/* 2027-01-01 P1-5 新增 +rp/story.js +rp/storystate.js +rp/storyengine.js +rp/storycompiler.js（P1 纯模块）后，静态脚本数门禁按真实值同步为 224。 */
+/* 2027-01-01 P1-6c 新增 +data/story_pilot_olddebt.js +rp/storyruntime.js（加入 startup 源清单）后，静态脚本数门禁同步为 226（P1-5 四模块后为 224，物理脚本仍 82）。 */
 /* 2027-01-01 WP2 新增 +rp/fateline.js（P0 命运线目标层）后，静态脚本数门禁按真实值同步为 220。 */
 /* RP_IMGLOOK 场景生图接线回归：index 加载顺序/脚本数、sceneimg prompt 约束门控与
  * 身高/排除、app_rundata 浮层 chips/自定义 prompt 保留/自动配图 exclusions、
@@ -26,16 +26,16 @@ t("rp/imglook.js 紧跟 rp/darklines.js",
   scripts.includes("rp/darklines.js")
   && scripts.indexOf("rp/imglook.js") === scripts.indexOf("rp/darklines.js") + 1);
 /* 2026-12-31 新增 +rp/smallphone.js +js/app_smallphone.js（小手机语音/转账/心声彩蛋纯模块 + 独立 overlay 原型）后，脚本数门禁按真实值同步为 220。 */
-t("index 静态脚本数 <= 224（+rp/points.js / +rp/theater_light.js / +rp/worldtick.js）", scriptTagCount <= 224, "当前 " + scriptTagCount);
-t("index 静态脚本数恰为 224（本单新增 imglook）", scriptTagCount === 224, "当前 " + scriptTagCount);
+t("index 静态脚本数 <= 226（+rp/points.js / +rp/theater_light.js / +rp/worldtick.js）", scriptTagCount <= 226, "当前 " + scriptTagCount);
+t("index 静态脚本数恰为 226（本单新增 imglook）", scriptTagCount === 226, "当前 " + scriptTagCount);
 
 const p1Src = R("tests/test_p1_media.js");
 const pf6Src = R("tests/test_pf6_lazy_groups.js");
 const calSrc = R("tests/test_calendar_wire.js");
-t("脚本数门禁同步 224 且注明 +rp/imglook.js / +rp/bgm_auto.js / +rp/points.js / +rp/theater_light.js",
-  p1Src.includes("<= 224") && p1Src.includes("+rp/imglook.js")
-  && pf6Src.includes("<= 224") && pf6Src.includes("+rp/imglook.js")
-  && calSrc.includes("<= 224") && calSrc.includes("+rp/imglook.js"));
+t("脚本数门禁同步 226 且注明 +rp/imglook.js / +rp/bgm_auto.js / +rp/points.js / +rp/theater_light.js",
+  p1Src.includes("<= 226") && p1Src.includes("+rp/imglook.js")
+  && pf6Src.includes("<= 226") && pf6Src.includes("+rp/imglook.js")
+  && calSrc.includes("<= 226") && calSrc.includes("+rp/imglook.js"));
 
 /* ---------- 2. sceneimg.js：buildPrompt 特征门控 / 排除 / 身高 ---------- */
 function loadSceneimg(withLook, extra) {
