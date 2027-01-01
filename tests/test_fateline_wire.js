@@ -292,9 +292,15 @@ vm.createContext(fctx);
       intent: {action: "x", feasible: true, risk: "extreme"},
       decisionLevel: "L1", planNote: "", alternative: "", pauseReason: ""
     }));
+    const flat = fctx.parseFatePlan(JSON.stringify({
+      intent: "骑马去美国", feasible: false, risk: "high", decisionLevel: "L3",
+      planNote: "拦下", alternative: "先走船行", pauseReason: "不可行"
+    }));
     return ok
       && badFeasible === null
       && badRisk === null
+      && flat && flat.intent.action === "骑马去美国" && flat.intent.feasible === false
+      && flat.intent.risk === "high" && flat.decisionLevel === "L3"
       && fctx.parseFatePlan(mk("L5")) === null
       && fctx.parseFatePlan(mk("l3")) === null
       && fctx.parseFatePlan("not json") === null

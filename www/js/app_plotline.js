@@ -1215,12 +1215,25 @@ function parseFatePlan(raw){
     const o = parseAutoFix(raw);
     if(!o || typeof o !== "object" || Array.isArray(o)) return null;
     const it = o.intent;
-    if(!it || typeof it !== "object" || Array.isArray(it)) return null;
-    if(typeof it.feasible !== "boolean") return null;
-    if(typeof it.action !== "string") return null;
-    const action = it.action.trim();
+    let action = "", feasible = null, riskRaw = null;
+    if(it && typeof it === "object" && !Array.isArray(it)){
+      action = (typeof it.action === "string") ? it.action : "";
+      feasible = it.feasible;
+      riskRaw = it.risk;
+    } else if(typeof it === "string"){
+      /* 兼容模型把 intent 压平成动作字符串、把 feasible/risk 放到顶层的情况 */
+      action = it;
+      feasible = o.feasible;
+      riskRaw = o.risk;
+    } else if(typeof o.action === "string"){
+      action = o.action;
+      feasible = o.feasible;
+      riskRaw = o.risk;
+    }
+    if(typeof feasible !== "boolean") return null;
+    action = action.trim();
     if(!action) return null;
-    const risk = (it.risk == null) ? "medium" : String(it.risk).trim().toLowerCase();
+    const risk = (riskRaw == null) ? "medium" : String(riskRaw).trim().toLowerCase();
     if(risk !== "low" && risk !== "medium" && risk !== "high") return null;
     const lvl = (o.decisionLevel == null) ? "" : String(o.decisionLevel).trim();
     if(lvl !== "L0" && lvl !== "L1" && lvl !== "L2" && lvl !== "L3" && lvl !== "L4") return null;
@@ -1228,7 +1241,7 @@ function parseFatePlan(raw){
     const alternative = (o.alternative == null) ? "" : String(o.alternative).trim();
     const pauseReason = (o.pauseReason == null) ? "" : String(o.pauseReason).trim();
     return {
-      intent: {action: action, feasible: it.feasible, risk: risk},
+      intent: {action: action, feasible: feasible, risk: risk},
       decisionLevel: lvl,
       planNote: planNote,
       alternative: alternative,
