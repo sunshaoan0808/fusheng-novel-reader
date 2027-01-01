@@ -48152,10 +48152,12 @@ if(root) root.RP_STORYSETTLE = api;
     return sec;
   }
 
-  function _renderList(ctx){
+  function _renderList(ctx, listOverride){
     if(!ctx || !ctx.listEl) return;
     _clear(ctx.listEl);
-    var list = _loadList(ctx.sid, _checkpoint());
+    var list = Array.isArray(listOverride)
+      ? listOverride.slice()
+      : _loadList(ctx.sid, _checkpoint());
     if(!list.length){
       ctx.listEl.appendChild(_el("div", "sp-empty", "暂无检查点"));
       return;
@@ -48210,7 +48212,7 @@ if(root) root.RP_STORYSETTLE = api;
         return false;
       }
       _storeList(ctx.sid, list);
-      _renderList(ctx);
+      _renderList(ctx, list);
       _showMsg(ctx, "已保存检查点", false);
       return true;
     }catch(e){
@@ -48275,7 +48277,10 @@ if(root) root.RP_STORYSETTLE = api;
         var hudFn = null;
         try{ if(typeof refreshStoryHud === "function") hudFn = refreshStoryHud; }catch(e){ /* ignore */ }
         if(!hudFn) hudFn = _global("refreshStoryHud");
-        if(line && typeof hudFn === "function") hudFn(line);
+        if(line && typeof hudFn === "function"){
+          if(typeof refreshStoryHud === "function") refreshStoryHud(line);
+          else hudFn(line);
+        }
       }catch(e){ /* ignore */ }
       close();
       return true;
