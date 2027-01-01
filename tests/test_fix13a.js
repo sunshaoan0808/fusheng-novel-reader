@@ -32,4 +32,7 @@ if(mode==='cancel'){
 if(mode==='group'){
  const e=env('www/rp/group.js'),a=vm.runInContext('RP_GROUP',e.c);e.reject(true);assert.strictEqual(a.setMuted('r','A',true),false);assert.strictEqual(a.setOrder('r','g','list'),false);assert.strictEqual(a.addRel('r','g','A','B','friend'),false);e.reject(false);e.data.nd_grel_r_g='{broken';assert.strictEqual(a.addRel('r','g','C','D','friend'),false);assert.strictEqual(e.data.nd_grel_r_g,'{broken');delete e.data.nd_grel_r_g;assert.strictEqual(a.addRel('r','g','C','D','friend'),true);
 }
+if(mode==='achievements'){
+ const e=env('www/rp/achieve.js'),a=vm.runInContext('RP_ACHV',e.c);e.data.nd_achv='{broken';assert.strictEqual(a.count(),null);assert(a.list().every(x=>x.unlocked===null));assert.strictEqual(e.data.nd_achv,'{broken');
+}
 console.log('PASS fix13a',mode);

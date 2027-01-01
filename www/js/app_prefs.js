@@ -352,7 +352,8 @@ function dailyStripHTML(){
     if(!hasCk && !hasAc) return "";
     const done = hasCk && RP_CHECKIN.hasToday();
     const st = hasCk ? RP_CHECKIN.streak() : 0;
-    const ac = hasAc ? `${RP_ACHV.count()}/${RP_ACHV.DEFS.length}` : "";
+    const acCount = hasAc ? RP_ACHV.count() : null;
+    const ac = hasAc ? (acCount === null ? "记录读取失败" : `${acCount}/${RP_ACHV.DEFS.length}`) : "";
     return `<div class="dailystrip">`
       + (hasCk ? `<button class="ds${done?" done":""}" onclick="checkinQuick()">${icon("calendar",14)} ${done?"今日已签到 ✓":"签到"+(st?` · 连${st}天`:"")}</button>` : "")
       + (hasAc ? `<button class="ds" onclick="showAchv('picker')">${icon("star",14)} 成就 ${ac} ›</button>` : "")
@@ -404,13 +405,14 @@ window.showAchv = (from)=>{
 window._achvFrom = (from==="picker") ? "picker" : "settings";
 const backFn = window._achvFrom==="picker" ? "showChatPicker()" : "showSettings()";
 __backAction = ()=>{ if(window._achvFrom==="picker") showChatPicker(); else showSettings(); };
-titleEl.textContent = "成就"; subEl.textContent = `已解锁 ${RP_ACHV.count()}/${RP_ACHV.DEFS.length}`;
+const achvCount = RP_ACHV.count();
+titleEl.textContent = "成就"; subEl.textContent = achvCount === null ? "成就记录读取失败，原记录未修改" : `已解锁 ${achvCount}/${RP_ACHV.DEFS.length}`;
 document.body.classList.remove("chatmode","immersive"); /* P2-1: 切页同时清 immersive, 不留残 */
 view.innerHTML = `<button class="back" onclick="${backFn}">${icon("back")} 返回${window._achvFrom==="picker"?"选人":"设置"}</button>
 <button class="btn" onclick="showEndingAlbum()">结局图鉴 ›</button>
 <div class="hint">本地记录, 无数值无排行, 纯粹纪念。</div>`
 + RP_ACHV.list().map(a=>`<div class="card ${a.unlocked?"":"dimmed"}"><div class="row"><div class="avatar">${icon(a.icon,20)}</div>
-<div><div class="name">${esc(a.name)} ${a.unlocked?"":`<span class="badge">未解锁</span>`}</div>
+<div><div class="name">${esc(a.name)} ${a.unlocked?"":`<span class="badge">${a.unlocked===null?"读取失败":"未解锁"}</span>`}</div>
 <div class="kv">${esc(a.desc)}${a.unlocked&&a.ts?` · ${new Date(a.ts).toLocaleDateString("zh-CN")}`:""}</div></div></div></div>`).join("")
 + `<div style="height:40px"></div>`;
 window.scrollTo(0,0);
