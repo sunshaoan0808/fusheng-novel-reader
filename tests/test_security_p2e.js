@@ -2,7 +2,7 @@
 const fs=require("fs"),path=require("path");
 let pass=0,fail=0;const ok=(c,m)=>{c?pass++:(fail++,console.log("FAIL:",m))};
 const R=p=>fs.readFileSync(path.join(__dirname,"..",p),"utf8");
-ok(R("www/js/app_character.js").includes("bad field"),"F-C1 field白名单");
+ok(R("www/rp/agent_cardevo.js").includes('/^[a-z][a-z0-9_]{0,39}$/') && !R("www/js/app_character.js").includes('"nd_cardfield_"'),"F-C1 接受前字段白名单且无冗余字段键写入");
 ok((R("www/rp/ailog.js").match(/200000/g)||[]).length>=3,"F-L4 单段截断");
 ok(R("www/js/app_ailog.js").includes("聊天原文再发给当前模型"),"F-L5 外发提示");
 ok(R("www/js/app_chat_core.js").includes("F-J1"),"F-J1 兜底jq");

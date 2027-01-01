@@ -9,12 +9,16 @@ var AGENT_CARDEVO = (function(){
 
 function keyOf(runId, name){ return "nd_cardevo_" + runId + "_" + name; }
 
-function getSuggestions(runId, name){
-  try{ return JSON.parse(localStorage.getItem(keyOf(runId, name)) || "[]"); }
-  catch(e){ return []; }
+function getSuggestions(runId, name, strict){
+  try{
+    var arr = JSON.parse(localStorage.getItem(keyOf(runId, name)) || "[]");
+    if(!Array.isArray(arr)) throw new Error("invalid suggestions snapshot");
+    return arr;
+  }catch(e){ if(strict) throw e; return []; }
 }
 function setSuggestions(runId, name, arr){
-  try{ localStorage.setItem(keyOf(runId, name), JSON.stringify(arr)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{ localStorage.setItem(keyOf(runId, name), JSON.stringify(arr)); return true; }
+  catch(e){ console.warn('[fusheng]', e && e.message || e); return false; }
 }
 function pendingCount(runId, name){
   return getSuggestions(runId, name).filter(function(s){ return s.status === "pending"; }).length;
@@ -84,15 +88,23 @@ async function audit(runId, name, card, history, callChat, cfg){
 }
 
 /* 用户接受/拒绝 */
-function accept(runId, name, idx){
-  var arr = getSuggestions(runId, name);
-  if(arr[idx]){ arr[idx].status = "accepted"; setSuggestions(runId, name, arr); }
-  return arr[idx];
+function setStatus(runId, name, idx, status){
+  try{
+    var arr = getSuggestions(runId, name, true);
+    var s = arr[idx];
+    if(!s) return null;
+    if(status === "accepted"){
+      // accepted is the sole source consumed by chat.js; validate before committing.
+      if(!/^[a-z][a-z0-9_]{0,39}$/.test(String(s.field))) return null;
+      s.newVal = String(s.newVal == null ? "" : s.newVal).slice(0, 4000);
+      if(!s.newVal) return null;
+    }
+    s.status = status;
+    return setSuggestions(runId, name, arr) ? s : null;
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); return null; }
 }
-function reject(runId, name, idx){
-  var arr = getSuggestions(runId, name);
-  if(arr[idx]){ arr[idx].status = "rejected"; setSuggestions(runId, name, arr); }
-}
+function accept(runId, name, idx){ return setStatus(runId, name, idx, "accepted"); }
+function reject(runId, name, idx){ return setStatus(runId, name, idx, "rejected"); }
 
 function setEnabled(on){
   try{

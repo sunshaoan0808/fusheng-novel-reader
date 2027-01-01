@@ -23,7 +23,7 @@ function a1(){
       if(kind === 'copy') data.set('nd_idbcopied_'+key,'1');
       else {
         data.set('nd_fileidx_'+key,'1');
-        s.NDFILE = {available: () => true, getItemSync(){throw Error('FILE_READ_FAIL');}};
+        s.NDFILE = {SUPPORTED: () => true, getItemSync(){throw Error('FILE_READ_FAIL');}};
       }
       load('rp/store.js'); load('rp/assistant.js');
       assert.throws(() => s.RP_STORE.getSyncStrict(key));
@@ -89,7 +89,44 @@ async function a3(){
   const ok = await s.AGENT_LOREKEEPER.onReply('book','甲',[],async()=> '[{"title":"新条目","content":"新事实"}]',{});
   assert.equal(ok.added,1); assert.equal(JSON.parse(data.get('nd_lore_book'))[0].title,'新条目');
 }
-const cases = {a1,a2,a3};
+function a4(){
+  for(const mode of ['pool','field','read','json','badfield','ok']){
+    const {s,data,faults,load} = sandbox();
+    const key = 'nd_cardevo_book_甲';
+    const original = JSON.stringify([{field:mode === 'badfield' ? '__proto__' : 'core_traits',newVal:'新性格',status:'pending'}]);
+    data.set(key,mode === 'json' ? '{bad' : original);
+    faults.write = k => mode === 'pool' ? k === key : mode === 'field' && k.startsWith('nd_cardfield_');
+    faults.read = k => mode === 'read' && k === key;
+    load('rp/agent_cardevo.js');
+    const messages = [];
+    s.CHAT = {runId:'book',name:'甲'}; s.uiMessage = (...a) => messages.push(a.join(' / '));
+    load('js/app_character.js'); s.showCardEvo = () => {};
+    s.acceptCardEvo(0);
+    const failed = ['pool','read','json','badfield'].includes(mode);
+    assert.equal(messages.length > 0, failed, mode+' feedback');
+    if(failed) assert.equal(data.get(key),mode === 'json' ? '{bad' : original);
+    else assert.equal(JSON.parse(data.get(key))[0].status,'accepted');
+    // Execute the real chat consumer, not a hand-written approximation.
+    s.runId = 'book'; s.name = '甲'; s.card = {fields:{core_traits:'原性格'}};
+    const chat = fs.readFileSync('www/rp/chat.js','utf8');
+    const start = chat.indexOf('  /* Card Evolution:');
+    const end = chat.indexOf('  /* S-6 按卡温度', start);
+    assert.ok(start > 0 && end > start);
+    vm.runInContext(chat.slice(start,end),s);
+    assert.equal(s.card.fields.core_traits,failed ? '原性格' : '新性格',mode+' prompt');
+    assert.equal([...data.keys()].some(k => k.startsWith('nd_cardfield_')),false);
+  }
+  const {s,data,faults,load} = sandbox(); load('rp/agent_cardevo.js');
+  const key = 'nd_cardevo_book_甲';
+  data.set(key,'[{"field":"core_traits","newVal":"新性格","status":"pending"}]');
+  faults.write = k => k === key;
+  assert.equal(s.AGENT_CARDEVO.accept('book','甲',0),null);
+  assert.equal(s.AGENT_CARDEVO.reject('book','甲',0),null);
+  assert.equal(JSON.parse(data.get(key))[0].status,'pending');
+  faults.write = () => false;
+  assert.equal(s.AGENT_CARDEVO.reject('book','甲',0).status,'rejected');
+}
+const cases = {a1,a2,a3,a4};
 (async()=>{for(const name of process.argv.slice(2).length ? process.argv.slice(2) : Object.keys(cases)){
   await cases[name](); console.log('PASS '+name);
 }})().catch(e=>{console.error(e);process.exitCode=1;});

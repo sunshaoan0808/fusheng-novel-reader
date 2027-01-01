@@ -149,11 +149,9 @@ const runIn = (sb, expr) => vm.runInContext(expr, sb);
 {
   const { sb, rec, localStorage } = makeSandbox();
   sb.CHAT = { runId: "r1", name: "林冲" };
-  sb.AGENT_CARDEVO = {
-    getSuggestions: () => [],
-    accept: () => ({ field: "personality", newVal: "新的性格", status: "applied" }),
-    reject: () => {},
-  };
+  vm.runInContext(fs.readFileSync(path.join(WWW, "rp", "agent_cardevo.js"), "utf8"), sb);
+  const poolKey = "nd_cardevo_r1_林冲";
+  sb.localStorage.setItem(poolKey, JSON.stringify([{field:"personality",newVal:"新的性格",status:"pending"}]));
   localStorage.__fail = true;
   runIn(sb, "acceptCardEvo(0)");
   t("#5 写入失败给出可见提示(不再静默丢建议)",
@@ -161,7 +159,7 @@ const runIn = (sb, expr) => vm.runInContext(expr, sb);
   localStorage.__fail = false;
   rec.uiMessages.length = 0;
   runIn(sb, "acceptCardEvo(0)");
-  t("#5 正常写入不误报", rec.uiMessages.length === 0 && sb.localStorage.getItem("nd_cardfield_r1_%E6%9E%97%E5%86%B2_personality") === "新的性格",
+  t("#5 正常提交到聊天消费的建议池，不再写无消费者的字段副本", rec.uiMessages.length === 0 && sb.AGENT_CARDEVO.getSuggestions("r1", "林冲")[0].status === "accepted" && sb.localStorage.getItem("nd_cardfield_r1_%E6%9E%97%E5%86%B2_personality") === null,
     rec.uiMessages);
 }
 
