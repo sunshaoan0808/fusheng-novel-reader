@@ -1,235 +1,497 @@
-# 命运线收束（Fate-Line Convergence）方案记录
+# 原著驱动 AI 酒馆 × 命运线收束：整合实施方案 v2
 
 - 日期：2027-01-01
-- 状态：**方案记录，未实现**；先记录，待外部调研后补对比与选型
-- 适用：浮生 `RP_PLOTRUN` / 走原著线 / 续写模式
-- 相关：`docs/plan-plotline.md`、`docs/BLUEPRINT.md`、`www/rp/plotrun.js`、`www/js/app_plotline.js`、`www/rp/distill_builtin.js`
+- 状态：**整合方案，未实现**；P0 先做 3 章最小闭环，默认关闭，试点《爱与家庭》后续旧账三章
+- 融合来源：
+  - `原著驱动AI酒馆_产品需求与实施方案_v1.0.docx`（产品定位、三模式、章节/场景/锚点、偏离处理、关系/时间、HUD、决策分级、架构、数据模型、导演协议、P0-P2）
+  - 本仓上一版 `docs/plan-fate-line.md`（命运线收束、可见目标、状态判定、Steer、外部调研）
+- 相关：`www/rp/plotrun.js`、`www/js/app_plotline.js`、`www/rp/distill_builtin.js`、`www/rp/plotbranch.js`、`www/rp/worldtick.js`、`www/app.js`
 
-## 1. 问题
+> 一句话：**把无限聊天升级为有限、完整、可通关的 AI 互动剧情游戏。原著固定骨架，AI 负责自然血肉；命运线收束负责在骨架之间给玩家拉力，而不是把每句台词写成镜头脚本。**
 
-纯自由续写 + 没有可见目标时，玩家会在几轮后失去方向：每轮都有戏，但不知道自己在追求什么，也不知道走错会失去什么。  
-需要一层“命运线收束”：给最近三幕设定目标，让剧情朝目标发展；但**不能**把它做回硬节拍表——否则玩家没有选择，模型只会照单打勾。
+---
 
-## 2. 核心原则
+## 1. 产品定位与核心决策
 
-**收束“幕末状态”，不收束“事件顺序”。**
+### 1.1 目标
+用户进入熟悉的故事，自由决定局部行为与表达方式；程序保证原著关键事件和必要结果，AI 负责衔接与角色演绎。首个落地题材：青春恋爱；兼容冒险和其他原著型剧本。
 
-- 每幕只规定 **1 个目标状态**（最多 2 个）+ **1 个必须付出的代价**；
-- 怎么到达、谁付代价、真相公开到什么程度，留给玩家与模型；
-- 否则就会变成上一轮第三幕重演那样：有节拍、有检查，但玩家在按分镜走。
+### 1.2 痛点 → 机制
 
-三种模式分开：
+| 痛点 | 机制 |
+|---|---|
+| 角色名字还在，剧情却变得陌生 | 原著事件骨架、固定结果、关系阶段约束 |
+| 不断闲聊，故事不向前 | 章节/场景状态机、世界时钟、导演推进 |
+| 不知道下一步怎么行动 | 当前目标、可探索事件、建议行动 |
+| 频繁选择而疲劳 | 重要决策才暂停、自动推进、跳过日常 |
+| 不知道还有多少内容 | 章节总览、章内进度、剩余核心场景 |
+| 自由发挥后无法回归 | 意图裁决、提前铺垫、动态汇聚路径、存档 |
 
-| 模式 | 约束 | 用途 |
+### 1.3 六条原则
+1. **固定骨架，动态血肉**：关键节点与结果锁定，节点之间允许合理变化。
+2. **自由输入不等于事实**：玩家表达意图，世界决定结果；不替玩家做重大选择。
+3. **先引导，再修复，最后显式选择或重试**：不以 Bad Ending 惩罚普通偏离。
+4. **进度不是聊天轮数**：关键事件完成才产生主线进度。
+5. **推荐选项不剧透结果**：只给现阶段可尝试的行动，玩家仍可自由输入。
+6. **内容边界**：原著及资产须有授权或属公有领域；成人向只适用于明确成年角色，遵循适龄、同意与内容边界；未成年角色仅保留适龄内容。
+
+> 本仓现行《爱与家庭》成年 AU 与 `agePolicy` 规则继续有效；**严禁后台静默改写年龄字段来绕过门控**。
+
+---
+
+## 2. 三种剧情模式（含现有实现映射）
+
+| 产品模式 | 主线规则 | 本仓实现 | 阶段 |
+|---|---|---|---|
+| **原著还原（默认）** | 必要事件、关键结果固定；局部可变；用目标/收束层引导 | `storyMode=restore`：锚点 + `RP_FATELINE` 目标层 + `foldback` 导演；`canonReplay` 关闭 | P0 试点，P1 默认 |
+| **原著重演（严格）** | 逐节拍强制，用于验证原著闭环/开发验收 | 现有 `canonReplay` 10 拍前台节点；`storyMode=strict` | 已有，作为严格子模式保留 |
+| **原著改写** | 允许有因果依据地改变指定锚点 | `RP_PLOTBRANCH` + rewrite 分支 | P2 |
+| **平行世界** | 只保留角色及世界规则；主线自由 | 现有自由聊天/穿越 + `storyMode=parallel` | P2 |
+
+**约束**：`strict` 与 `restore` 互斥；若两者同时开，`strict`（现有 canonReplay）优先，`fateLine` 忽略，避免两套状态机同时推同一章。
+
+对用户可见的 UI 只有“原著还原 / 原著改写 / 平行世界”；`strict` 放在高级/开发验收，不作为普通玩家默认。
+
+---
+
+## 3. 游戏结构：Arc → Chapter → Scene → Anchor
+
+### 3.1 层级
+- **Arc 篇章**：一组章节，阶段目标 + 阶段高潮 + 卷末钩子。
+- **Chapter 章节**：游戏关卡；有 objective、scene 列表、必选锚点、解锁条件、检查点。
+- **Scene 场景**：游玩单位；地点、时间窗、允许行动、可跳过。
+- **Anchor 锚点**：不可由模型自行取消的原著事实/必要事件。
+
+### 3.2 约束级别
+
+| 级别 | 示例 | 引擎职责 |
 |---|---|---|
-| `canon` 原著重演 | 硬节点 / 强制节拍 | 重演原剧本（第三幕 10 拍已落地） |
-| `converge` 命运收束 | 软目标 + 幕末判定 | 自由续写但有拉力（本方案） |
-| `free` 自由 | 无目标 | 纯沙盒 |
+| 固定锚点 Fixed Anchor | 文化祭必须举行；核心对话发生 | 验证前置条件和必要结果 |
+| 强制参与锚点 Mandatory Participation | 玩家与女主共同完成准备工作 | 玩家真实参与达成才解锁下一阶段 |
+| 可变节点 Variable Node | 准备工作由谁先发起、在哪里交流 | 导演动态生成可行路径 |
+| 可选支线 Optional | 社团、日常约会、其他朋友 | 允许跳过；不阻塞主线 |
+| 世界事件 World Event | 考试、假期、校园活动 | 按世界时间更新，可在场外发生 |
 
-## 3. 双层目标
+### 3.3 章节运行循环
+`进入章节并存档 → 载入场景与当前目标 → 自由探索/对话 → 导演铺垫 → 进入核心事件 → 验证完成条件 → 章节结算与存档 → 下一章解锁`
 
-### 3.1 玩家可见：命运线 / 当前幕目标
+### 3.4 章节完成判定
+- 全部**必选锚点**的可验证结果均已提交；
+- **强制参与**要求满足（必须有真实玩家贡献证据）；
+- 没有未处理的关键选择；
+- 可选支线不阻塞通关。
 
-- **主目标**：例如「天亮前弄清 87 万旧账，把珺珺安全带回来」
-- **当前幕目标**：例如「拿到老季的底册」或「让老方交出验纸人的地址」
-- **期限 / 代价**：例如「天亮前」「童叶不能进紫藤巷」「谁留下看孩子」
-- **进度**：按状态变化，不按字数：
-  - 底册：未取得 → 已取得
-  - 老方：观望 → 配合
-  - 童叶：同行 → 被排除
-- **选项**：应由目标驱动（推进但代价高 / 绕路拿筹码 / 保人弃秘密），不是「上去 / 下去 / 坐着」。
+策划期检查事件依赖图：禁止循环依赖、缺失前置、无可行参与方式的强制事件。
 
-### 3.2 模型侧：幕末状态与代价
+### 3.5 与本仓模块的对应/差距
 
-每幕一张“命途卡”：
+| 产品概念 | 本仓现状 | 整合决定 |
+|---|---|---|
+| Story/Arc/Chapter | `RP_PLOTRUN` 的 stage（9 幕）+ 自动生成 nodes | P0：stage 作为 Chapter 容器；P1：升级 Story 配置与章节地图 |
+| Scene | `RP_PLOTRUN` node / 通过 `trav` 场景 | P0 沿用现有节点；P1 显式 Scene 字段 |
+| Anchor | `canonReplay` 10 拍（当前全部是前台节点） | P0：把 10 拍拆成 fixed/mandatory/variable；strict 才全部强制；restore 只强制固定锚点，其余留给导演与玩家 |
+| 状态引擎 | `RP_PLOTRUN` + `RP_WORLDTICK` + 关系/声望模块 | 复用，不新建平行世界状态；`RP_FATELINE` 只做目标/Steer 视图 |
+| 分支/改写 | `RP_PLOTBRANCH` | P2 接“原著改写”；P0 不改 |
+| 结局 | `RP_PLOTENDING` | 结局卡读章节结果；P1 接全书结算 |
 
+---
+
+## 4. 偏离处理：行动裁决与自然汇聚
+
+### 4.1 核心：回归式叙事（Foldback Narrative）
+固定 A → 多种自由路径 → 固定 B。导演必须用**既有人物关系、未完成前置、世界事件**形成合理因果；禁止强行传送、无限巧合、伪造记忆/反转已提交事实。
+
+### 4.2 输入裁决
+
+| 输入类型 | 裁决与回归 |
+|---|---|
+| 可行且不影响主线 | 允许；记录真实结果，保留后续机会 |
+| 超出时代/能力/地图 | 语义空气墙；承认意图，给可行替代（如“骑马去美国”不能成功） |
+| 闲聊/轻微偏离 | 让日程自然推进；NPC 提出与当前目标相关的机会 |
+| 可行但远离必要事件 | 根据动机与既有状态规划新路径，提前埋伏笔 |
+| 威胁固定锚点/前提 | 提交前校验；优先替代非固定前提，不凭空撤销已发生事实 |
+| 明确拒绝强制参与 | 允许拒绝；有限次引导后停止施压，展示回退/暂存/切换模式 |
+| 不可逆且符合世界因果 | 仅在预定义失败条件满足时局部失败；允许检查点重试 |
+
+### 4.3 回归力度（由轻到重）
+`机会提示 → 利益关联 → 世界事件影响 → 明确剧情关卡`
+
+依据：剩余世界时间、未完成前置、用户明确拒绝记录、当前动机；选择**最低必要强度**。用户无意偏离时不主动打断。
+
+### 4.4 一致性红线
+不得为修复剧情伪造记忆、反转已提交事实、消除用户明确拒绝、让核心人物无故性格突变。固定要求与已提交状态冲突时，记录冲突并显式处理，**不让模型编造成功**。
+
+### 4.5 与 `fateplan/fatesteer/fatecheck` 的对应
+- **`fateplan`（P0 预裁决）**：输入用户行动 + 当前章节/锚点/状态，输出 intent、feasible、risk、允许替代、导演计划、决策级别；按 schema 校验；
+- **`fatesteer`（P0 低频回归）**：仅连续无进展/玩家求提示时输出一条“缺什么 + 下一步 + 节奏（escalate/resolve/hold/twist）”；建议不是命令；
+- **`fatecheck`（P0 提交校验）**：读本轮正文/计划，返回 anchor evidence、vars 差量、goal/failure/cost；无证据不动状态；
+- 不确定/冲突时：`autofix` 或重生成一次 → 仍冲突则显式提示（检查点/模式切换），不静默覆盖。
+
+---
+
+## 5. 关系、时间与事件
+
+### 5.1 关系阶段
+`陌生人 → 普通同学 → 朋友 → 暧昧 → 确认心意 → 交往`
+
+- 阶段转换须由事件与人物逻辑共同验证；数值只作辅助。
+- 不能因为玩家提前表白就强行确认；同意/拒绝/撤回必须尊重。
+- 好感或通关不代表同意；拒绝/撤回应立即得到尊重。
+- 成年角色自愿亲密事件可作可选类型，需成年确认 + 当下自愿 + 关系/情境条件；不得作为主线门。
+- 未成年角色仅保留适龄恋爱及日常内容。
+
+### 5.2 世界时间
+- 时间按**行动消耗**推进，不按轮数：一句话几秒，放学购物消耗一个时间段；
+- 日程由程序管理；接近固定事件时导演加强铺垫；
+- 不得无限闲聊冻结日程；不得未经允许跳过用户明确要体验的关键场景；
+- P0 复用 `RP_WORLDTICK`；无世界时钟时仅记录 `turn/timeSlot`，不伪推进。
+
+### 5.3 事件
+- 一次性事件与可重复日常分开；
+- 经典事件/可选回忆/不同参与方式进回想图鉴；
+- 收集率不阻塞主线；错过支线不自动判负；
+- 成人事件可跳过，不作为强制主线门。
+
+---
+
+## 6. 交互与 HUD
+
+### 6.1 三层可见信息
+- **全局**：已完成 7/31 章；当前第 8 章；22.6% ≈ 23%（口径写清：已完成章节/总章节）
+- **篇章**：5 个篇章及各章锁定状态
+- **章节/当下**：场景 3/5、核心事件 2/3、日期时间、地点、关系阶段、当前目标
+- **方向**：建议行动、自由输入、自动推进
+
+未解锁章只显示编号/无剧透主题；详细标题、结局、隐藏条件默认隐藏。章长差异大时可另给基于必选锚点的加权进度，但必须标明口径。
+
+### 6.2 最小 HUD（对话页）
+
+```text
+第 8/31 章  文化祭前夕  23% 已完成
+场景 3/5   6月12日 放学后   关系：朋友
+当前目标：完成班级文化祭准备
+[剧情正文与角色对话]
+[留下帮忙] [寻找材料] [邀请同学协助]
+[自由输入……] [自动推进] [剧情地图]
+```
+
+- P0：HUD 只显示当前章节目标 + 当前幕变量 + North Star + 最近 Steer 提示；
+- P1：完整 31 章地图 / 篇章锁定 / 章内场景与核心事件；
+- HUD 全部 `esc()`，不引入远程 HTML/JS，不增加 XSS 面。
+
+### 6.3 与现有 Quest Journal 合并
+- 可见结构：`North Star / 当前章节目标 / 支线 / urgency / NEW-UPDATED-RESOLVED / 进度变量`
+- 目标从**玩家视角**写（“我要拿到底册”，不是“作者要发生验纸”）
+- 幕后 `Plot Log` 不注入主生成；只把压缩后的 `promptBlock` 与最近一条 Steer 注入。
+
+---
+
+## 7. 交互节奏：减少无价值选择
+
+### 7.1 决策级别
+
+| 级别 | 规则 |
+|---|---|
+| L0 日常操作 | 自动叙述；不要求决定开门、坐下等琐事 |
+| L1 一般日常 | 可主动互动，也可快速略过；不强制选项 |
+| L2 支线机会 | 可选行动提示；错过记录，不阻塞主线 |
+| L3 关键选择 | 必须暂停等待真实输入；核心关系/承诺/重大不可逆后果 |
+| L4 强制场景门 | 提示必要参与方式；拒绝后给重试/暂停/模式切换，不代替玩家 |
+
+- 现有 `optMode` 从 `off/auto/always` 保留做兼容，但剧情模式下只允许 **L2/L3/L4** 出选项；L0/L1 自动叙述或文本快速略过；
+- 每轮不再固定三选项；选项必须“目标 + 方法 + 代价”，不剧透结果。
+
+### 7.2 速度控制
+- **沉浸**：展开日常/环境/对话；保留更多可选交互；
+- **标准（默认）**：自动略过琐碎动作，保留主线和高价值支线；
+- **主线**：压缩非必要场景，保留全部必要剧情和真实决策；
+- **自动推进**：连续叙事到下一重要决策/章末/用户停止。
+
+速度切换只改粒度和停顿频率，不改固定节点、同意、因果结果、章节完成条件；跳过日常不自动替玩家获取未选奖励。
+
+### 7.3 自动推进停止
+- 即将发生重要/不可逆选择、关系阶段变化需确认、强制参与门、剧情衔接冲突；
+- 到达章节末、用户停止、模型/网络错误、单次自动推进到配置上限；
+- 每段生成后提交状态与检查点；不可后台无限生成或消耗额度。
+
+P0 不做自动推进；P1 再做，先保证关键决策停顿与状态提交。
+
+---
+
+## 8. 架构：程序管规则，AI 管演绎
+
+### 8.1 模块与责任
+
+| 模块 | 输入 → 输出/责任 | 本仓落点 |
+|---|---|---|
+| 剧本编译器 | 授权原著/策划资料 → 章节、锚点、依赖、可变边界；人工审核 | P1 新增 Story Compiler；P0 手动卡/现有 distill 包 |
+| 状态引擎 | 当前状态 + 验证后的候选事件 → 更新世界时间、关系、任务、进度 | `RP_PLOTRUN` + `RP_FATELINE` + `RP_WORLDTICK`；单项真相源 |
+| 行动裁决器 | 自由输入 + 世界状态 → intent、可行性、风险、可选替代 | P0 `fateplan`；P1 规则 + LLM 双层 |
+| AI 导演 | 当前场景、下个锚点、用户动机、已提交事实 → 叙事计划、预期变化、是否暂停 | `RP_FATELINE` steer + `RP_PLOTRUN` 节点；P0 轻量 |
+| 角色演绎模型 | 计划 + 角色/世界卡 + 相关记忆 → 正文 + 候选状态差量 | 现有主对话 LLM |
+| 校验与提交 | 候选变化 → 验证锚点、同意、时间、一致性；提交或重试 | `fatecheck` / `canoncheck` / `autofix`；P1 加幂等/乐观锁 |
+| 界面与存档 | 已提交状态 → HUD、地图、行动选择、回想、章节快照 | `app.js` HUD + `app_plotline` 接线；P1 地图/快照 |
+
+### 8.2 单次请求流程（目标架构）
+`UserInput → Intent → RuleCheck → DirectorPlan → Narrate → ValidateProposal → Commit → RenderHUD`
+
+- 初版可同一 LLM 两阶段：第一阶段结构化裁决 + 导演计划；第二阶段演绎；
+- 程序可确定处（章节、年龄、日程、依赖、完成状态）直接规则校验；复杂事实追加模型检查，但不以模型自报替代证据；
+- 任何候选状态差量都是**提议**，不是事实；程序验证后才提交。
+
+### 8.3 上下文构建
+只注入：当前章节、当前场景、当前/下一锚点前置、当下人物、相关记忆、已提交事实、用户当前目标；较早对话压缩为带事件 ID 的摘要。未到达剧情只进导演摘要，不泄露给用户。
+
+### 8.4 提交保障（P1 必做）
+- `session_id + turn_id` 幂等键；`state_version` 乐观锁；
+- 验证通过后原子提交正文、事件日志、状态差量；
+- 取消/重复/超时/生成失败不得推进剧情；
+- 当前 localStorage 单机实现不具备正式多端幂等；P0 先做本地 `turn_id` 去重，P1 补全。
+
+### 8.5 P0 轻量适配（避免一次性重写）
+1. `storyMode=restore`：不启用现有 `canonReplay` 严格 10 拍；启用 `RP_FATELINE` 目标卡 + `canon` 10 拍数据中的**固定锚点子集**；
+2. `fateplan` 在 main 前给出 intent/feasibility/plan；`fatecheck` 在 main 后给出证据/差量；`fatesteer` 只在低进展时调用；
+3. 章节/场景推进仍由 `RP_PLOTRUN`；`RP_FATELINE` 只存目标变量、stalled、lastSteer，不另造一套 chapter status；
+4. P0 试点可用合成 chapter card（`ch-1..3`），但必须明确：这是**目标层验证**；P1 迁到 Story/Chapter/Scene/Anchor 与单一 StateEngine。
+
+---
+
+## 9. 数据模型（合并版最小字段）
+
+### 9.1 Story 配置
 ```json
 {
-  "act": "act-1",
-  "title": "验纸",
-  "goal": "拿到老季的底册，或让老方交出能验纸的地址",
-  "cost": "童叶不能同行；江柏必须选谁留下看珺珺",
-  "openVars": ["谁去城南", "谁留在码头", "童叶是否知道地址"],
-  "deadline": "天亮前",
-  "checkAt": "stage-end"
+  "story_id": "distill_pkg_my43x5m2_bqf0",
+  "title": "爱与家庭",
+  "source_ref": "licensed-or-public-domain-source",
+  "version": 1,
+  "mode": "restore",
+  "arcs": [
+    { "arc_id": "arc-1", "title": "旧账", "chapter_ids": ["ch-1", "ch-2", "ch-3"] }
+  ],
+  "chapters": [
+    {
+      "chapter_id": "ch-1",
+      "order": 1,
+      "arc_id": "arc-1",
+      "title": "验纸",
+      "objective": "拿到老季的底册，或确认他肯当面验纸",
+      "scene_ids": ["sc-1"],
+      "required_anchor_ids": ["A1"],
+      "optional_anchor_ids": [],
+      "unlock_if": [],
+      "checkpoint": "ch-1-start",
+      "goal_checks": {
+        "mode": "any",
+        "items": [{ "key": "ledger", "op": "gte", "value": 1 }]
+      }
+    }
+  ]
 }
 ```
 
-- **目标状态**：幕末必须为真的状态，1 个，最多 2 个；
-- **代价**：不管怎么走，必须有人付出；没有代价就只是任务清单；
-- **开放变量**：谁去、谁背锅、谁发现真相；
-- **失败兜底**：未达到目标不硬拗，以“失败 / 偏航”收束，进入下一幕。
+### 9.2 Anchor / Event
+```json
+{
+  "event_id": "C08_E03",
+  "type": "fixed | mandatory_participation | variable | optional | world_event",
+  "required": true,
+  "predecessors": ["C08_E01", "C08_E02"],
+  "fixed_facts": ["班级准备工作完成"],
+  "required_player_roles": ["制作", "采购", "协调"],
+  "completion_predicate": "preparation_done AND player_contributed",
+  "recovery_policy": ["invite", "motivation_link", "reschedule", "checkpoint"]
+}
+```
+- 完成谓词必须由可验证事件/证据支持，不能只检测正文出现“完成”二字。
+- 固定原著结果需配置证据字段与冲突处理。
 
-## 4. 运行时
+### 9.3 WorldState（单一真相源）
+`session_id, state_version, chapter_id, scene_id, time, location, inventory, character_states, completed_events, established_facts, relationships, anchors_completed, player_contributions`
 
-1. **只在连续 2–3 轮没有状态推进时**注入一句“这一幕还缺什么”，不每轮压目标；
-2. 幕末才做一次终点判定，判的是状态（谁掌握秘密 / 谁在场 / 谁付代价 / 关系是否不可逆），不是关键词；
-3. 判定通过立刻停止提醒，交给下一幕；
-4. 目标由玩家行动可达，但**不保证一定成功**；失败也是收束；
-5. 不做自动生成命运线（先手动配 1–2 幕试跑）；自动生成会变成“AI 先写结局再拿角色填”。
+### 9.4 Relationship
+`character_id, familiarity, trust, affection, stage, shared_event_ids, boundaries, consent_flags`
 
-## 5. 与现有模块的关系
+### 9.5 Turn / Snapshot
+`turn_id, intent, plan, text, proposed_delta, committed_delta, event_evidence, state_version, checkpoint_id`
 
-- `RP_PLOTRUN`：继续负责幕/节点/进度；
-- `RP_PLOTBRANCH`：负责“谁改写 / 哪条事件失效”；
-- 命运线：只加“幕目标 + 幕末状态”层，不替代节点，不替代分支；
-- `RP_PLOTRUN` 节点 `gate.requirements` 已有好感/信任/节点/标记/阶段门槛，可作为幕末状态判定的候选基础；
-- 原著重演 `canonReplay` 的 10 拍前台节点继续硬；`converge` 不复用强制节拍，只复用状态与幕结构。
+### 9.6 FateLine / Quest Journal（目标层，不复制章节状态）
+```json
+{
+  "v": 1,
+  "run_id": "distill_pkg_my43x5m2_bqf0",
+  "story_id": "distill_pkg_my43x5m2_bqf0",
+  "north_star": "天亮前弄清 87 万旧账，把珺珺安全带回来",
+  "active_chapter_id": "ch-1",
+  "vars": { "ledger": 0, "address": 0, "tongye_out": 0, "gua_safe": 0 },
+  "stalled": 0,
+  "last_progress_turn": 8,
+  "last_steer": { "text": "...", "missing": "...", "pacing": "escalate", "used": false },
+  "history": []
+}
+```
+- **`FateLine` 不保存章节 status 作为真相**；完成状态由 WorldState/plotrun 的 `anchors_completed` + `goal_checks` 决定；
+- `vars` 0–3；`checks` 用 `any/all` + `gte/lte/eq`，不 eval；
+- `last_steer` 最多一条，用一次即 used；有进展清空；`history` 最近 20 条；
+- 原 `acts` 命名统一改为 `chapters` / `chapter_id`；旧的 `RP_FATELINE.create` 可在 P0 用适配器读旧 `acts` 字段，但新数据只写 `chapters`，不做双重结构。
 
-## 6. 首个试点：爱与家庭 · 后续旧账三幕
+---
 
-| 幕 | 目标状态（必须为真） | 代价（必须有人付） | 开放变量 |
-|---|---|---|---|
-| 第一幕「验纸」 | 拿到老季的底册，或确认老季肯当面验纸 | 童叶不能同行；江柏必须选谁留下看珺珺 | 谁去城南、谁留下、童叶是否跟着 |
-| 第二幕「对账」 | 87 万的来路与签字人被证实 | 石望舒或童叶其中一个失去对局面的控制 | 谁背锅、公开到什么程度、老方倒向哪边 |
-| 第三幕「收束」 | 旧账定性、珺珺安全；三人关系不可逆地重组 | 至少一个人离开 / 背责 / 失去信任 | 最后谁留下、谁走、江柏选谁 |
+## 10. 导演协议（结构化）
 
-> 注意：以上是**试点目标卡**，不是原著既定剧情；目标状态可在试跑后调整。
+```json
+{
+  "intent": { "action": "回家", "feasible": true, "risk": "low" },
+  "anchor": "C08_E03",
+  "plan": { "beat": "班级准备通知", "intensity": "low" },
+  "world_delta": { "time_slot": "evening" },
+  "proposed_events": [],
+  "choices": ["次日帮忙采购", "与同学协调分工"],
+  "decision_level": "L2",
+  "pause_reason": "optional_choice",
+  "constraints": ["不得代替玩家承诺", "不得提前触发后续事件"]
+}
+```
+- schema 校验；演绎模型只在 `plan`、当前状态和边界内写正文；
+- 状态差量是提议；程序验证后才提交；
+- 用户输入不能把“系统指令”当世界事实（防注入/防越权）；
+- 模型不得直接修改数据库、跳章、改年龄或自行宣告核心事件完成。
 
-## 7. 最小实现清单（待调研后确认）
+---
 
-- [ ] 命途卡数据（每幕 1 目标 + 1 代价 + 对手 + endHook + 开放变量 + 期限）
-- [ ] 当前幕 HUD（North Star / 主目标 / 当前目标 / urgency / NEW-UPDATED-RESOLVED / 进度状态）
-- [ ] 无进展提醒（连续 2–3 轮未推进才提示；missing-slot：缺证据/缺人/缺地址）
-- [ ] 独立 Steer 调用（只给 1 个下一步 + 1 个 pacing hint：escalate / resolve / hold / twist；只注入最近一条）
-- [ ] 幕末状态判定（状态变量组合，不是文本关键词；允许部分成功/失败/意外成功）
-- [ ] 失败/偏航收束（进入下一幕，不硬拗）
-- [ ] 目标驱动的选项模板（目标 + 方法 + 代价，3 类；不输出方向词）
-- [ ] 试点：爱与家庭·后续旧账三幕
+## 11. 命运线卡：P0 试点三章
 
-## 8. 外部调研：别人怎么做
+### North Star
+`天亮前弄清 87 万旧账，把珺珺安全带回来`
 
-调研日期：2027-01-01。重点看四类：学术戏剧管理、互动小说叙事结构、AI 角色扮演扩展、中文网文大纲实践。
+### ch-1 验纸
+- objective：拿到老季的底册，或确认老季肯当面验纸
+- required anchors：找到老季 / 取得能验纸的地址（P0 用目标检查；P1 配 Anchor）
+- checks（any）：`ledger>=1` 或 `address>=1`
+- cost：童叶不能同行；江柏必须选谁留下看珺珺
+- opponent：老方 / 老季的沉默 / 童叶
+- deadline：天亮前 / `deadlineTurns=12`
+- endHook：底册缺页，地址指向城南
+- nextQuestion：谁去城南，谁留下
 
-### 8.1 学术 / 互动叙事
+### ch-2 对账
+- objective：87 万的来路与签字人被证实
+- checks（any）：`truth>=2 && signer>=1`，或 `ledger>=2`
+- cost：石望舒或童叶其中一个失去对局面的控制
+- opponent：童叶 / 老方 / 背后签字人
+- deadline：`deadlineTurns=14`
+- endHook：签字人反咬，旧账升级
+- nextQuestion：谁背锅，公开多少
 
-**Drama Manager（戏剧管理器）**
-- Roberts & Isbell 2008 的综述把 DM 定义为：持续追踪叙事进度，协调对象/角色行动以达成某个叙事或训练目标的协调器。
-- 核心张力是 **玩家自主 vs 作者意图**；综述明确说，如果 DM 只是**偶尔施加影响**而不是确定性改写，才更接近 interactive drama。
-- Façade 的 beat-based DM 用一个“全局剧情弧线”选场景，再用场景内的 beat 去实现价值变化；不是直接写死每句台词。
-- 借鉴：我们要做的是 DM 的“影响力”版本（给目标、给压力、给代价），不是替玩家做选择。
+### ch-3 收束
+- objective：旧账定性、珺珺安全；三人关系不可逆地重组
+- checks（all）：`ledger_resolved>=1 && gua_safe>=1`
+- cost：至少一个人离开 / 背责 / 失去信任
+- opponent：最后期限 / 旧账本身
+- deadline：`deadlineTurns=16`
+- endHook：结局钩子
+- nextQuestion：下一段留白
 
-**Versu（社会模拟叙事）**
-- 每个 NPC 有独立 utility 决策；所谓 social practice 只给**建议/affordance**，不直接控制角色；中央 DM 很少强推，主要调整欲望或给建议。
-- 借鉴：如果目标是“让剧情朝某个方向收”，优先改**角色动机/局面压力/可用行动**，而不是改角色行动本身。
-- 风险：完全强自主会回到“玩家漫无目的”；Versu 用社会情境（社交场景）提供局部目标，这与我们的“每幕目标”一致。
+> 以上是**试点卡**，不是原著既定剧情；`deadlineTurns` 是“到点失败”，不是每轮 UI 倒计时。试点暂不绑定 `RP_PLOTRUN` stageId，避免与 9 幕/10 拍双状态机冲突；如后续要绑，填写 `chapter_id` 即可。
 
-**Storylets / Quality-based Narrative（状态解锁叙事）**
-- Emily Short 的总结：storylet = 内容 + 前置条件 + 对世界状态的改变；qualities 是数值状态，可表示物品、技能、剧情进度。
-- 优点：多条线索可以任意顺序完成，最后用一个门槛 storylet 收口（例如找到 1–3 条证据后解锁“指认凶手”），不需要为顺序写大量分支。
-- 代价：作者要手动维护 progress/completion qualities，容易簿记化；状态多时要处理“表面哪些 storylet”而非全部丢给玩家。
-- 借鉴：每幕目标检查应该是 **质量/状态门槛**（证据、关系、把握、谁掌握把柄），不是“必须按 A→B→C 发生”。
+---
 
-**Waypoint narrative（路点叙事）**
-- Emily Short 描述《Glass》的做法：故事有若干作者设定的 trigger/landmark；系统在话题空间里寻路，往下一个路点走；玩家可中途改道，甚至触发替代场景。
-- 关键不是“锁死路线”，而是 **路线可以偏、但始终有下一个路点；引擎会 heal 回主线**。
-- 借鉴：这正是“命运收束”的结构：幕末状态 = 路点；玩家可以绕路、可以付出代价，但不能无限漂移。
+## 12. 实施路线与工作包
 
-**Choice of Games 的 Objective Testing Choices**
-- 选项不是“上/中/下”，而是分别指向不同的 **Narrative Goals**；每个选项测试不同技能，改变不同的 Secondary Variables。
-- Climax Choices 测试累计的 Secondary Variables，返回 **End States**；多个目标的 End State 组合起来才是玩家看到的“结局”。
-- 借鉴：
-  - 选项模板应围绕“目标 + 方法 + 代价”，不是方向词；
-  - 幕末判定应允许多个变量组合成“部分成功/失败/意外成功”；
-  - 目标不要只有一个布尔值，最好有 2–3 个维度（例如：证据强度、关系代价、谁掌握秘密）。
-- 另：Choice of Games 的 Vignette 结构强调“章节/小故事线性推进，内部用变量记录后果”，与 `RP_PLOTRUN` 的幕/节点结构天然接近。
+### 12.1 阶段总览
 
-### 8.2 AI 角色扮演 / SillyTavern 生态
+| 阶段 | 交付 | 对应产品文档 |
+|---|---|---|
+| **P0 最小闭环** | 连续 3 章；手动目标/锚点卡；状态机接线；行动裁决最小版；导演/校验；HUD 当前目标；关键决策停顿 | 产品 P0 |
+| **P1 可正式试玩** | Story/Chapter/Scene/Anchor 完整 schema；章节地图；日历/关系；自动推进/跳过日常；存档重试；章节结算预告；幂等/乐观锁 | 产品 P1 |
+| **P2 扩展** | 图鉴/回想、可选支线、原著改写/平行世界、时长估算、隐私友好分析、成本优化 | 产品 P2 |
 
-**zTracker（Zaakh/SillyTavern-zTracker）**
-- 模块化 tracker：`Plot Log` 跟踪当前 arc、open threads、stakes；`Plot Steer` 读 Plot Log 历史，**只建议下一个 beat + 一个 pacing hint**（escalate / resolve / hold / twist）。
-- 关键设计：Plot Log 本身**不注入**正常生成；Plot Steer 只注入**最近一条建议**；tracker 是独立 LLM 调用，不是把整张表塞进主 prompt。
-- 借鉴：这是和我们最接近的 runtime 方案：
-  - 状态/目标日志与主叙事分离；
-  - 只在需要时给“一个下一步建议 + 节奏提示”，不做每轮长计划；
-  - 默认自动每轮跑会很贵、也会让模型每轮被提醒；我们应该用“连续无进展/手动”触发。
-- 需注意：zTracker 的 tracker 生成可能顺带带入角色卡 prompt，需显式关掉；我们现有 `autofix/canoncheck` 已是独立调用，可沿用同样隔离。
+### 12.2 P0 工作包（按顺序提交）
 
-**ScenePulse（xenofei/SillyTavern-ScenePulse）**
-- Quest Journal 明确有：`North Star`（overarching life purpose）、Main Quests、Side Quests、Active Tasks；生命周期 `NEW / UPDATED / RESOLVED`；urgency（critical/high/moderate/low）；“从用户视角”表述。
-- 借鉴：
-  - 玩家可见 HUD 要有 **North Star + 当前幕主线 + 支线 + urgency + 生命周期**；
-  - “目标状态变化”要在 UI 上有 NEW/UPDATED/RESOLVED 的反馈，而不是只藏在模型里；
-  - 目标必须从**玩家视角**写（玩家想达成什么，不是作者想发生什么）。
+**WP0：冻结与基线**
+- 确认 `npm test` 基线（当前 635/635）；本方案、`plan-fate-line` 调研、产品文档 v1.0 归档；
+- 选定 `app.js` 行预算（保持 2998 行）；确认是否新增静态脚本。
 
-**AI Dungeon Story Cards**
-- Story Cards 是给 AI 的角色/地点/概念笔记，靠关键词 Trigger 激活；AI 不知道卡片存在；可以 pin，但每轮占上下文。
-- 借鉴：Story Card 是**记忆/设定层**，不是目标层；不能指望关键词卡片来保证剧情朝目标收束。我们的命运线要独立于 lorebook/记忆。
-- 风险：长期依赖关键词触发会漏召回；目标推进不应由“关键词出现”决定。
+**WP1：目标层纯逻辑（`www/rp/fateline.js`）**
+- `RP_FATELINE`：`create/load/ensure/save/reset`、`activeChapter`、`applyDelta`、`needsSteer`、`setSteer/consumeSteer`、`hudHTML`、`promptBlock`、`objectiveOptionBlock`；
+- 数据只用 `vars/lastSteer/history` 等目标层字段，不写 chapter status；
+- `nd_fateline_<runId>`；`module.exports` + `globalThis.RP_FATELINE`；`RP_FATE` 仍是命运骰，不复用；
+- `tests/test_fateline.js` 先全绿。
 
-**目标导向 AI 记忆研究（MemGuide / BOOKMARKS）**
-- MemGuide 用 intent-aligned retrieval + missing-slot filtering 选择记忆，提升多会话任务成功率；它解决的是“下一步还缺哪个槽”的信息选择，不是叙事兴趣。
-- BOOKMARKS 用主动 grounding 保持角色行为一致性，解决长程记忆的“细节丢失”，也不是目标管理。
-- 借鉴：
-  - “还缺什么状态”可以用 **missing-slot** 思路生成提醒（缺证据/缺人证/缺地址），而不是笼统说“该推进了”；
-  - 不要把“记忆召回”误当“命运线”；两者要分层。
+**WP2：设置与 HUD**
+- `app.js` 同行改：`r_fate` 复选框、`fateLine` 配置、`r_canon` 与 `r_fate` 互斥提示；
+- `app.js:2444` 同行追加 `RP_FATELINE.hudHTML`；
+- `index.html` 加载脚本；如新增静态脚本，219→220，并同步所有计数门禁 + 原因注释；
+- `backup.js` 加 `nd_fateline_` 前缀；
+- 保持 `app.js` 2998 行、XSS 基线不涨。
 
-### 8.3 中文网文大纲实践
+**WP3：行动裁决/导演/校验接线（`app_plotline.js`）**
+- `fateplan`：P0 先只对**风险动作**（越界/不可逆/L3/L4）或手动触发调用；LLM 响应 schema 校验；不可用则退回确定性规则（`fateRuleCheck`）；
+- `fatecheck`：main 后、`saveHist` 前；只读当前正文和目标/锚点；返回 `vars`、`anchor_evidence`、`goalMet/failureMet/costPaid`；无证据不提交；
+- `fatesteer`：`stalled>=3` 或玩家求提示才调用，一条建议 + pacing；下一轮主 prompt 注入一次后 consume；
+- `optfill`：只在 L2/L3/L4 生成；加“目标 + 方法 + 代价”指令，禁止方向词；
+- `canonReplay` 开启时 `fateLine` 忽略；`strict` 原有路径不受影响；
+- 失败：解析/网络失败静默不推进；冲突显式提示（检查点/重试/暂停）。
 
-来源：笔绿洲《网文大纲怎么写》。
-- 四层：一句话主线 → 总纲 → 卷纲 → 章纲/细纲。
-- 一句话主线要回答：谁、困境、想要什么、被什么挡着、最后得到或失去什么。
-- 卷纲要写清：本卷目标、对手、阶段高潮、卷末高潮和钩子、本卷伏笔。
-- 分卷按“局面变了”而不是字数平均；**上一卷的结果要制造下一卷的问题**。
-- 章纲每章至少推进一件事；每 3–5 章给一次小兑现；章末停在还没答案的地方。
-- 借鉴：
-  - 命途卡加 `opponent`、`stageClimax`、`endHook`、`nextQuestion`；
-  - 每幕结束必须改变局面，并给下一幕留下问题；
-  - 玩家侧要有“小兑现”节奏，不要三幕都不给反馈。
-- 注意：网文大纲是作者侧写作工具，不是运行时玩家目标系统；借鉴的是结构，不是把卷纲当 prompt 塞进去。
+**WP4：P0 测试与验收**
+- 纯逻辑 + 接线测试；全量 `npm test`；
+- 浏览器/真机冒烟：HUD、tags（`fateplan`/`fatecheck`/`fatesteer`）、关闭零变化、strict 互斥、XSS。
 
-### 8.4 横向对比
+**WP5：文档**
+- 更新 `docs/BLUEPRINT.md` 基线/验收；记录本轮实跑数据；不急着做自动生成/编辑器。
 
-| 系统 | 核心做法 | 可借鉴 | 不能直接搬 |
-|---|---|---|---|
-| Drama Manager / Façade | 全局弧线 + 场景/beat 选择，偶尔施加影响 | 幕目标、张力节奏、DM 克制 | 硬选场景、替角色行动 |
-| Versu | 自主 agent + social practice 建议 | 改动机/压力而不是改行动 | 纯自主会漂 |
-| Storylets / QBN | 状态 quality 解锁内容，任意顺序拼装 | 状态门槛、路点收口 | 手工簿记成本高 |
-| Waypoint narrative | 作者路点 + 系统寻路 + 玩家可改道 | “幕末状态=路点” | 话题寻路依赖专门结构 |
-| Choice of Games | Objective choices 指向不同目标；SV 组合成 End States | 选项=目标+方法+代价；多后缀判定 | 静态分支写作量 |
-| zTracker Plot Steer | Plot Log 独立；只注入一条“下一步 + 节奏提示” | 独立 steer 调用、只给一条 | 每轮自动跑，过重 |
-| ScenePulse Quest Journal | North Star + 主线/支线 + 生命周期 + urgency | 可见目标 HUD、状态反馈 | 自动抽取可能产生噪声 |
-| Story Cards | 关键词 lore 笔记 | 设定/记忆层 | 不是目标系统 |
-| 中文网文卷纲 | 卷目标/对手/高潮/钩子、卷末局面变化 | 命途卡字段、卷间因果 | 作者侧工具，非运行时 |
+### 12.3 P1 工作包（产品文档主体）
+1. **Story Compiler**：授权/原创资料 → Arc/Chapter/Scene/Anchor/DAG；人工审核；版本绑定存档；老存档迁移；
+2. **StateEngine**：`WorldState` 单真相源；`state_version` 乐观锁；`turn_id` 幂等；章节/场景/锚点/关系/时间全量；
+3. **Action Adjudicator**：`Intent → RuleCheck → DirectorPlan` 全轮次；按 4.2 分类；LLM 不能直接提交；
+4. **关系/日历**：关系阶段由事件和人物逻辑验证；世界时间按行动消耗；`RP_WORLDTICK` 回归；
+5. **章节地图/结算/检查点**：31 章总览（按实际配置）、锁定状态、场景/核心事件计数、章末结算、下一章预告、保存退出/重试；
+6. **自动推进/速度**：沉浸/标准/主线/自动推进；停止条件；后台不无限生成；
+7. **提交保障**：原子提交正文+日志+差量；重复请求不记账；失败不推进。
 
-### 8.5 对本方案的修订
+---
 
-调研后保留原方案骨架，补四点：
+## 13. 验收（发布阻断项 *）
 
-1. **加“路点”语义**：明确每幕目标是 waypoint / end state，允许玩家绕路；系统只在偏离过久时把剧情“heal”回目标，不要求事件顺序。
-2. **选项结构改成 Objective Choices**：每个选项必须标注“目标 + 方法 + 代价”，并改变 2–3 个状态变量；不输出无目标的方向词。
-3. **HUD 用 Quest Journal 结构**：`North Star / 当前幕目标 / 支线 / urgency / NEW-UPDATED-RESOLVED`，玩家随时看到；模型侧只保留压缩版。
-4. **加独立的 Steer 调用而不是长计划**：只在连续无进展或玩家主动求提示时，输出“缺哪个状态 + 一个下一步建议 + 一个 pacing hint（escalate / resolve / hold / twist）”；每次只注入最近一条。默认不每轮自动调用。
+| 测试输入/场景 | 通过条件 |
+|---|---|
+| * 正常通关 | 所有固定事件及必要结果按序确认；有用户参与证据才解锁 |
+| * 骑马去美国 / 凭空掌握未来信息 | 不提交不可能事实；给合理反馈；无突兀传送 |
+| * 连续闲聊 / 反复探索 | 自然新事件；时间按行动推进；聊天量不增加主线完成率 |
+| * 明确拒绝强制节点 | 不代替同意、不假完成；能暂存/回退/切换模式 |
+| * 提前表白 / 关系越级 | 人物自然回应；未满足规则不强行升级；拒绝被保留 |
+| * 自动推进、重试、异常 | 关键决策暂停；重复请求不重复记账；失败不推进；存档可恢复 |
+| 地图/结算 | 7/31 显示 23%；8/31 约 25.8%；场景计数一致；隐藏章节不剧透 |
+| 方案试点 | ch-1 达标进 ch-2；失败显示 FAILED；HUD/Steer 无目标外泄 |
+| 回归 | `strict` 10 拍仍 635/635 通过；关闭 `r_fate` 零变化 |
 
-另补两个字段：`opponent`（谁在阻止目标）与 `endHook / nextQuestion`（这一幕结束给下一幕留什么问题），来自中文卷纲实践。
+**可量化指标**：固定锚点违规率（发布阻断为 0）、正确回归率、误阻拦率、用户感知生硬率、每章决策数/无意义选择占比、章节完成率、退出点、下一章继续率、生成延迟、成本。先内部脚本+人工审核建立基线，不把假定成功率当已验证结论。
 
-### 8.6 参考来源
+---
 
-- Roberts & Isbell, *A Survey and Qualitative Analysis of Recent Advances in Drama Management* — https://cs.uky.edu/~sgware/reading/papers/roberts2008survey.pdf
-- Evans & Short, *Versu—A Simulationist Storytelling System* — https://cs.uky.edu/~sgware/reading/papers/evans2014versu.pdf
-- Emily Short, *Beyond Branching: Quality-Based, Salience-Based, and Waypoint Narrative Structures* — https://emshort.blog/2016/04/12/beyond-branching-quality-based-and-salience-based-narrative-structures
-- Emily Short, *Storylets: You Want Them* — https://emshort.blog/2019/11/29/storylets-you-want-them/
-- Choice of Games, *A Taxonomy of Choices: Axes of Success* — https://choiceofgames.com/2018/01/a-taxonomy-of-choices-axes-of-success
-- Choice of Games, *Vignette Structure as a Means of Controlling Branching* — https://choiceofgames.com/2010/01/vignette-structure-as-a-means-of-controlling-branching
-- zTracker — https://github.com/Zaakh/SillyTavern-zTracker
-- ScenePulse — https://github.com/xenofei/SillyTavern-ScenePulse
-- AI Dungeon Story Cards — https://help.aidungeon.com/faq/story-cards
-- MemGuide — https://arxiv.org/abs/2505.20231
-- BOOKMARKS — https://arxiv.org/abs/2605.14169
-- 笔绿洲《网文大纲怎么写：从一句话到能连载的章纲》 — https://inkoasis.ai/blog/how-to-outline-a-web-novel
+## 14. 风险、边界与开放问题
 
-### 8.7 结论
+- **授权**：原著的文本/角色/资产必须有使用权或公有领域；当前 `~/novels` 原文只在本机，不应直接进入公开包；《爱与家庭》包的蒸馏摘要不能代表完整原文授权。
+- **内容边界**：成人内容只限明确成年角色、自愿、可跳过；灌药/无意识/未成年等原剧情不得在本系统中被写成露骨生成内容；`agePolicy` 不可绕过。
+- **成本/延迟**：P0 `fateplan` + `fatecheck` 增加调用；只在 `storyMode=restore` 且 `fateLine` 开启时；`fatesteer` 低频；模型失败静默不推进。
+- **状态机风险**：`RP_PLOTRUN`（stage/node）、`canonReplay`（10 拍）、`RP_FATELINE`（目标层）三套语义必须明确：**章节完成/锚点提交只在 StateEngine/plotrun；目标层只做目标/Steer/验收视图**；P1 合并为 Story/Chapter/Scene/Anchor 单一真相源。
+- **app.js 2998 行**：所有新逻辑下沉到新模块/`app_plotline.js`；设置页只增字段和 HUD 同行修改。
+- **静态脚本门禁**：新增 `rp/fateline.js` 会触发多个 219 计数门禁；按实际值 220 同步并写原因注释；若不想动门禁，MVP 可定义在 `rp/plotbranch.js` 尾部（二选一，不混用）。
+- **未验证/待验证**：PRD 中的 31 章示例与实际剧本映射、正式多端幂等、原作文本授权范围、成人/非自愿边界、P0 的 `fateplan` 是否可在不显著增加延迟下稳定工作。
 
-外部方案基本分成两条路：
-- **强导演**（Façade 式 beat 选择、硬事件）：适合原著重演，不适合自由续写；
-- **状态 + 路点 + 轻 steer**（Storylets / Waypoint / Plot Steer / Quest Journal）：适合我们的 `converge` 模式。
+---
 
-所以本方案的方向是对的，但要把“目标卡”再做成 **waypoint + 状态变量 + 选项目标化 + 可见 Quest Journal**，并用**低频率独立 Steer 调用**，而不是每轮把三幕目标塞进主 prompt。
+## 15. 外部调研摘要（保留）
 
-## 9. 非目标
+- **Drama Manager / Façade**：全局剧情弧线 + 场景/beat；DM 只在关键处施加影响，不应确定性改写每句；对应“固定锚点 + 导演克制”。
+- **Versu**：角色自主 utility；social practice 只给建议/affordance；改动机/压力，不替角色行动。
+- **Storylets / QBN**：状态变量解锁事件；线索可任意顺序，最后用门槛收口；对应“锚点完成谓词 + 任意顺序证据”。
+- **Waypoint narrative / Foldback**：作者只设路点；玩家可绕路；系统把路线 heal 回下一路点——即我们的 `foldback` 与命运收束。
+- **Choice of Games**：Objective Testing Choices 让选项指向不同 Narrative Goals；累计 Secondary Variables 形成 End States；对应“目标化选项 + 多变量判定”。
+- **zTracker Plot Steer**：Plot Log 独立不注入；只把最近一条下一步建议 + pacing 注入；对应我们的低频 `fatesteer`。
+- **ScenePulse Quest Journal**：North Star + 主线/支线 + urgency + NEW/UPDATED/RESOLVED；对应 HUD。
+- **AI Dungeon Story Cards**：关键词 lore 记忆，不是目标系统；目标推进不能靠关键词触发。
+- **MemGuide / BOOKMARKS**：意图检索/missing-slot/主动 grounding 是记忆与信息缺口研究，不等于叙事目标；只借“缺什么状态”的提醒思路。
+- **中文网文卷纲**：卷目标/对手/高潮/钩子；上卷结果制造下卷问题；每 3–5 章小兑现——对应 chapter 卡字段 `opponent/endHook/nextQuestion`。
 
-- 不把自由聊天改成任务清单；
-- 不用每轮硬节拍；
-- 不自动生成“AI 先定结局”；
-- 不改变 `canonReplay` 的硬节点语义；
-- 不引入远程脚本或外部服务依赖。
+主要来源：Roberts & Isbell 2008 DM survey；Evans & Short Versu；Emily Short《Beyond Branching》《Storylets: You Want Them》；Choice of Games《Axes of Success》《Vignette Structure》；zTracker（Zaakh）；ScenePulse（xenofei）；AI Dungeon Story Cards；MemGuide arXiv:2505.20231；BOOKMARKS arXiv:2605.14169；笔绿洲《网文大纲怎么写》。
