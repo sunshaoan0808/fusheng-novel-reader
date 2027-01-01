@@ -506,6 +506,14 @@ return (kind === "portrait")
 function styleList(kind, classic){
 return _styleArr(kind, !!classic).map(function(x){ return {id: x.id, name: x.name}; });
 }
+/* P2：完整预设样例（含实际 prompt 前缀），供 16+14+16+12 样例/测试/对照使用。 */
+function styleCatalog(kind, classic){
+var k = kind === "portrait" ? "portrait" : "scene";
+var cl = !!classic;
+var prefix = (k === "portrait") ? (cl ? "工笔国风插画风格，" : "") : "细腻叙事插画，";
+return _styleArr(k, cl).map(function(x){ return {id:x.id, name:x.name, prefix:prefix, manualOnly:!!x.manualOnly,
+  prompt:styleFor(k, cl, "", x.id)}; });
+}
 var STYLE_KEY = "nd_img_style_v1";
 function selectedStyle(kind){
 try{
@@ -599,9 +607,15 @@ return ap ? nm + "（" + String(ap).slice(0, 320) + "）" : nm;
 }).join("、");
 /* 人物锚点放在场景画面之后并加硬约束，避免被画面/正文摘录冲掉 */
 parts.push("在场：" + pres);
-parts.push("人物设定优先于画面描述：严格保持每个人的性别、年龄、发型发色、纹身位置与图案等标志特征，不得更改或省略");
+/* 配图人数/名单硬约束：正文摘录里出现「我/一家三口/他」等，模型容易自己加人（在场只有爸妈却画出三口）。 */
+if(names.length){
+  parts.push("画面人物只有以下" + names.length + "人：" + names.join("、") + "；只画这" + names.length + "人，不得添加任何未列出的角色、孩子、旁观者或第三人；即使正文摘录写了其他人或第一人称「我/我们」，不在名单里的也绝不画出来");
+}
+parts.push("人物设定优先于画面描述：严格保持每个人的性别、年龄、发型发色、纹身位置与图案等标志特征，不得更改或省略；括号里的「性别：男/女」是硬约束，严禁把男性画成女性或改变任何人的性别");
 if(__ageCues.length) parts.push("人物年龄感：" + __ageCues.join("；"));
 parts.push("人物比例：年龄、丰腴/丰满等体态描写不等于矮壮；所有成年人物保持正常成人的身高与人体比例，身形舒展匀称，不要五短身材、不要矮胖敦实、不要Q版短身、不要压缩腿长");
+}else{
+parts.push("画面中不要出现任何人物，只画场景");
 }
 var sceneText = cleanExcerpt(opts.excerpt||"") + " " + String(scene.diary||"") + " " + String(scene.place||"");
 if(typeof RP_IMGLOOK !== "undefined"){
@@ -652,6 +666,33 @@ return shared && cfg.key ? "api" : null;
 return "pollinations";
 }
 
+/* P2 provider 决策：把「用哪个生图源」从 channelOf 的布尔式判断升级为可解释矩阵。
+ * - 显式 imgSrc=api 且地址/Key/模型齐 → api；缺配置返回 null（保持旧 generate 抛错语义）
+ * - imgSrc=auto：api 齐先用 api，否则 pollinations（allowPollinations=false 时不兜底）
+ * - 默认/未知 → pollinations（兼容旧默认）；可传 fallback:"none" 禁止兜底
+ * 返回 {provider, primary, fallback, configured, model, reason}，不触网。 */
+function providerDecision(cfg, rpCfg, opts){
+cfg = cfg || {}; rpCfg = rpCfg || {}; opts = opts || {};
+var src = String((cfg.imgSrc || rpCfg.imgSrc || "pollinations"));
+var allowPoll = opts.allowPollinations !== false;
+var fallbackOn = opts.fallback !== "none" && opts.fallback !== false;
+var eb = cfg.imgBase || cfg.base || "", ek = cfg.imgKey || cfg.key || "", em = cfg.imgModel || "";
+var apiReady = !!(eb && ek && em);
+var apiReason = apiReady ? "自定义生图端点地址/Key/模型已配齐" : "自定义生图端点缺少地址/Key/模型";
+if(src === "api"){
+  if(apiReady) return {provider:"api", primary:"api", fallback:allowPoll? "pollinations" : null, configured:true, model:em, reason:apiReason};
+  return {provider:null, primary:"api", fallback:(allowPoll && fallbackOn)? "pollinations" : null, configured:false, model:em, reason:"imgSrc=api 但" + apiReason};
+}
+if(src === "auto"){
+  if(apiReady) return {provider:"api", primary:"auto", fallback:allowPoll? "pollinations" : null, configured:true, model:em, reason:"auto：api 已配齐，优先 api"};
+  return {provider:allowPoll? "pollinations" : null, primary:"auto", fallback:null, configured:false, model:em, reason:"auto：api 未配齐，走免费 pollinations"};
+}
+if(src === "pollinations"){
+  return {provider:allowPoll? "pollinations" : null, primary:"pollinations", fallback:null, configured:true, model:"flux", reason:"显式选择 pollinations 免费通道"};
+}
+return {provider:allowPoll? "pollinations" : null, primary:String(src||"unknown"), fallback:null, configured:false, model:"flux", reason:"未知 imgSrc=" + String(src) + "，回落 pollinations"};
+}
+
 function pollinationsUrl(prompt, seed){
 return "https://image.pollinations.ai/prompt/" + encodeURIComponent(String(prompt || ""))
 + "?width=1024&height=640&seed=" + (seed == null ? 42 : seed) + "&model=flux";
@@ -694,12 +735,15 @@ return out;
 
 /* 返回图片引用：api 通道是 data URL（b64），pollinations 是 https URL。
  * 界面层落盘前会把 data URL 压成 768 宽 JPEG（见 app_rundata shrinkImgForStore）。 */
-async function generate(cfg, rpCfg, prompt, seed, signal){
-var ch = channelOf(cfg, rpCfg);
-if(!ch) throw new Error("生图未配置：请检查生图地址和模型，跨站点请单独设置生图 Key。");
+async function generate(cfg, rpCfg, prompt, seed, opts){
+/* 兼容既有第五参 AbortSignal 和新的 provider 选项。 */
+var signal = opts && typeof opts.addEventListener === "function" ? opts : opts && opts.signal;
+var dec = providerDecision(cfg, rpCfg, opts || {});
+var ch = dec.provider;
+if(!ch) throw new Error("生图未配置：请在设置里选生图来源（自定义端点需填生图模型）");
 if(ch === "api"){
 if(typeof RP_NET === "undefined" || !RP_NET.generateImage) throw new Error("生图通道不可用");
-return await RP_NET.generateImage(cfg, prompt, cfg.imgModel, signal ? {signal: signal} : undefined);
+return await RP_NET.generateImage(cfg, prompt, dec.model || cfg.imgModel, signal ? {signal: signal} : undefined);
 }
 var en = await translatePrompt(cfg, prompt, signal);
 return pollinationsUrl(en, seed);
@@ -1232,7 +1276,7 @@ buildPrompt: buildPrompt, portraitPromptFor: portraitPromptFor, styleFor: styleF
 parseNewspaperScene: parseNewspaperScene, parseSceneFields: parseSceneFields,
 revisionIdOf: revisionIdOf, ensureRevisionId: ensureRevisionId, invalidateMessageImages: invalidateMessageImages, reviseMessage: reviseMessage,
 isBindingCurrent: isBindingCurrent, framingContext: framingContext, framingSummary: framingSummary, bindingFor: bindingFor,
-hashSeed: hashSeed, channelOf: channelOf,
+hashSeed: hashSeed, channelOf: channelOf, providerDecision: providerDecision, styleCatalog: styleCatalog,
 pollinationsUrl: pollinationsUrl, generate: generate, probeImage: _probeImage,
 translatePrompt: translatePrompt,
 cgAutoOn: cgAutoOn, autoCgImage: autoCgImage,

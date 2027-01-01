@@ -67,7 +67,7 @@
 ### 8. 成人票（借鉴构画 Adult Ticket，独立实现）
 - `RP_ADULT`：off/mixed/dominant、14 轮固定票序、按 assistant 轮次取票、单聊/群聊/穿越 prompt 尾注入
 - 明确边界：仅成年人且持续自愿；禁止未成年/非自愿；不存成人正文/历史
-- **未做（TODO）**：年龄门控——未成年/年龄不明角色不得签发成人票，命中自动降级普通票；不做后台改写年龄
+- ✅ **年龄门控（2026-12-22 已完成）**：`RP_ADULT.ageInfo/ageGate` 只读解析卡字段/群成员/穿越身份，未成年或年龄不明强制降级普通票并提示；`points.markAdultTicket` 按真票序映射且门控失败不签发成人票；不后台改写年龄（`5d24584`）
 
 ### 9. 小助手工具平台
 - 工具注册/契约/确认策略、工具条入口（背景音乐/段评设置/小剧场/成人票）
@@ -104,25 +104,46 @@
 
 ### 下一步 · 2026-12-20 第四轮刷新
 
-1. **P0｜流式中断自动恢复（最优先）**
-   - 分类 `io_error` / HTTP 401/429/5xx / 中途 EOF；单帧 64KB 单独提示
-   - 已收部分 token 后断流：自动非流式重试或续写一次；保留已生成正文
-   - 重试不重复写用户消息/聊天历史；页面提示「已自动重试」，不再直接抛致命 `io_error`
-   - 超时/网关断流统一退避；回归验证 mock SSE 中断、无 token 失败、空回复、超时
-2. **P1｜通用防剧透与人物知识层（把《网调》特例引擎化）**
-   - 剧本包元数据：`revealAt` / `knower` / `secret`；按当前幕过滤世界书、角色卡、事实、ledger、timeline，未到阶段不注入 prompt
-   - 每个角色维护「知道 / 怀疑 / 不知道」；旁白、选项与角色行动同受知识边界约束
-   - 迁移《网调》硬编码；新剧本包无需改代码；以第1~5章、第28~29章做回归
-3. **P1｜《网调》第1~6章可玩样本线**
-   - 节点节拍、关键场景触发、连续章节标签、第5章揭示点；验证不剧透、不中断、身份不重置
-   - 先验收这一条，再扩更多剧本包
-4. **P2｜酒馆卡深兼容**：MVU `varSchema`→`RP_VARS` 实时状态栏；ST 宏安全实现；长字段入库截断放宽；仍不执行外部 JS
-5. **P2｜原著线真模型闭环**：两轮劝服→action 校验→事件 `invalidated`；与知识层一起用真模型复验
-6. **P2｜生图下一轮 / ST 镜子对照**：16+14+16+12 预设样例、provider 决策、同卡同预设对照
+1. ✅ **P0｜流式中断自动恢复（已完成）**
+   - 流式读取空闲超时（默认 120s，`cfg.streamIdleMs` 可调）打断僵死连接，不再永久挂起
+   - 已收部分 token 后断流：`error.partial` 携带半截正文，单聊/穿越自动非流式续写一次并拼接；续写 token 追加到 UI
+   - 续写失败仍保留半截正文，不落致命 ghost；401/402/400 不重试，429/5xx/网络/超时按重试路径
+   - 回复消息带 `autoRetry`，名牌显示「续写」；不重复写用户消息/历史
+   - `test_stream_recovery.js` 14 断言；`npm test` 607/607
+2. ✅ **P1｜通用防剧透与人物知识层（已完成）**
+   - 新增 `RP_KNOWLEDGE`（随 `rp/prompt.js` 启动）：读取包 `knowledge` 元数据或内置注册表，不按包 id 写死
+   - 元数据：`secrets[{id,label,revealAt,clue,pair,rewrites,knowers{suspectAt,knowAt}}]`、`prompts[{min,max,stages,text}]`
+   - 按当前幕遮罩世界书/角色卡/记忆/城市场景，过滤带 `revealAt` 或 `{secret,knower}` 的对象（世界书/ledger/timeline 同构可用）；未到阶段不注入 prompt
+   - 每个角色按幕计算「知道/怀疑/不知道」，与 `prompts` 一起约束旁白、选项与角色行动
+   - 《网调》硬编码（`_SPOILER_PKG`/`_maskEarlyStage`/`plotSpoilerRule`）已迁到 `data/distill_pkg_wangdiao.js` 的 `__FS_PKG_KNOWLEDGE__`；seed 时写入 `pkg.knowledge`，随导出携带
+   - `test_knowledge_layer.js` 23 断言；`npm test` 608/608
+3. ✅ **P1｜《网调》第1~6章可玩样本线（已完成）**
+   - `distill_builtin` 节点节拍改为按句号/问叹号/分号切分（第1~6章 10/10/10/8/4/3 拍），限制 3~10 拍
+   - `tests/test_wangdiao_sample_line.js`：同一 state 从第1章连续滚到第6章，不跳幕、不重置身份、落盘可恢复；第5章节点含“搜查/证据/衣柜”；逐幕校验第1~4章不泄露确认句、第5章进入揭示点、第5~6章不提前泄第28章主人身份
+   - dev 真实 fast 模型冒烟：第4章逼问“你是不是冰蝶”只给防备/转移，无确认句；第5章进入揭示点
+   - `npm test` 609/609
+4. ✅ **P2｜酒馆卡深兼容（已完成）**
+   - `RP_VARS.statusBarModel` + 聊天页 `renderVarStatusBar`：按 card `tavernStructure.varSchema`（bounds/enums）和变量更新规则输出数值/上限/阶段/结局路线，随 `renderChat` 刷新；dev 实测注入 MVU 卡状态栏显示“母亲·亲密度 85/200 · 动摇期 …”，变量改为 130 后立即变“越界期”；无变量卡不出现空栏
+   - ST 宏安全白名单（`RP_PROMPT.subMacros`）：`char/user`、`newline/trim`、日期时间、`random/pick/roll`、`getvar`、`format_message_variable::stat_data`；不 eval/不递归/输入截断/原型键拒绝，char/user 值不二次展开
+   - 长字段入库：`FIELD_MAX 20000→60000`、`WB_MAX 500→800`、`LIST_MAX 200→400`、`mes_example` 120k；raw 副本仍 20k 限长
+   - 仍不执行酒馆卡外部 JS；测试 `test_var_statusbar.js` 9、`test_st_macros_safe.js` 11、`test_card_long_fields.js` 6；`npm test` 612/612
+5. ✅ **P2｜原著线真模型闭环（已完成）**
+   - dev 真实 `deepseek-v4.1-flash-fast`（水浒 `stage-11` / `event-e707`，知识层已加载）：一轮警告「沂岭有虎、岭下王婆家借宿」→ 模型回复质疑/防备 → 自动判定/行动校验通过 → `branch.active=true`、`invalidated=['event-e707','event-e708']`（上限 2）、`at_risk` 5 个、总事件 2014 不爆
+   - 发现并修日志口径：`wt.tick` 在 `_plotRestoreBoundedInvalidation` 之前写入全图传播 changes，导致 `worldTick.log` 记 80 条 invalidated 而实际状态只有 2 条；`runWorldTick/syncWorldTick/advanceWorldTick` 现在把最后一条 tick log 替换为收回后的 changes
+   - 配合知识层真模型复验：第4章“你是不是冰蝶”无确认句，第5章进入揭示点；全量 `npm test` 612/612
+6. ✅ **P2｜生图下一轮 / ST 镜子对照（完成一轮实跑）**
+   - ✅ `RP_SCENEIMG.styleCatalog` 导出 16+14+16+12 完整预设样例；`docs/reports/img-style-presets.md` 由 `tools/dump_img_styles.js` 生成
+   - ✅ `RP_SCENEIMG.providerDecision` provider 决策矩阵：默认/显式 pollinations、api 齐备→api、api 缺配置→null 并给原因/可兜底、auto 优先 api、`allowPollinations:false` 不兜底；`generate` 改用该决策
+   - ✅ ST 本地镜像同卡同预设：`张琪` + `[MoM]蛾摩拉☫2.4-国模特化`（两边均 146 条/66 启用），同句输入各跑一轮；记录见 `docs/reports/st-mirror-same-card-compare.md`
+   - 对照发现（两轮）：第一轮浮生自动读卡 `character_book` 进入角色正文；ST 回作者人格 79 字。第二轮清全局世界/补 `张琪_WB` 世界书后重试，ST 仍回 135 字蛾摩拉；浮生剥离世界书后仍输出张琪 501 字——归因为“MoM 预设身份层 vs 角色卡层”优先级差异，模型档也不同；第三轮已清 ST 历史+双方关含“蛾摩拉”条目（各 53 条启用）+统一 fast 模型：ST 不再自称蛾摩拉，回归 RP 正文（9394 字，带天时/兔子镜扩展，用用户 persona 少龙）；浮生 364 字张琪正文+选项；第四轮已抓实际请求：ST 10 条/30349 字符（含 24.7k user 世界书段），浮生主请求 25 条/8012 字符，两边 max_tokens 均 30000、temp 1/top_p .9；长度差来自 ST 角色世界书/扩展注入而非 token 上限（详见 `docs/reports/st-mirror-same-card-compare.md`）；第五轮浮生激活同一 `张琪` 世界书后主请求 23 条/13009 字符（含 5.9k 世界书段），回复 681 字张琪正文——确认差异是世界书注入策略（ST 全量约 24.7k vs 浮生检索 5.9k），非 token/预设解析问题；第六轮新增可选 `budget.loreBudget/loreMaxHits`（默认仍 900/8），设为 6000/40 后主请求 28432 字符（世界书段 21395）、回复 1122 字，已接近 ST 30349 字符，验证完成
+   - `test_img_presets_provider.js` 11 断言；`npm test` 613/613
+
+### A/B 召回试验（2026-12-22）
+- 真模型（`deepseek-v4.1-flash-fast`）同卡（林黛玉）同题三变体：单轮 classic/generic10k/MoM 均 9/10；多轮 6/12 轮历史下 7/7 或 6/7（12 轮全满分），无空回复/偏题。第一版 maxTokens=400 的截断/空回复已排除（推理段吃预算）。结论：**长度本身不系统性稀释蒸馏字段**；真正要注意的是内容冲突（预设身份条目）与 lore 预算裁剪。详见 `docs/reports/distill-recall-ab.md`
 
 ### P0 · 安全收口（最后）
-4. **成人票年龄门控**（`docs/plan-seven-days.md` 待办）：角色卡字段/群聊成员/穿越角色解析；未成年或年龄不明降级普通票并提示；禁止静默改年龄；`test_adult_gate.js`
-5. **点 · 成人票位与 RP_ADULT 闭环**：真实票序映射、仅对 `adult:true` 点生效
+4. ✅ **成人票年龄门控（已完成）**：`RP_ADULT.ageInfo/ageGate/gateForSources/gateTicket` 只读解析角色卡字段（`age/age_stage/年龄段/appearance_age/fields/raw/core_identity 年龄句`）、中文/阿拉伯数字年龄、群聊成员与穿越身份；未成年或年龄不明强制降级普通票并在 prompt/面板提示；绝不静默改年龄；`test_adult_gate.js` 32
+5. ✅ **点 · 成人票位与 RP_ADULT 闭环（已完成）**：`markAdultTicket(state, mode, gate)` 按 `ticketAt` 真票序映射、gate 失败不签发成人票；`promptInjection` 仅对 `adult:true` 点附成人票标记；生成点日程门控失败强制 `adult="false"`；全量 `npm test` 614/614
 
 ### 暂不考虑
 - **ASR 语音输入**：用户 2026-12-19 明确暂不考虑（入口已隐藏，代码保留）

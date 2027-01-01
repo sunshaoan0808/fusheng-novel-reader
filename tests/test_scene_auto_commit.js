@@ -6,7 +6,10 @@ function setup(){
  const c={console,AbortController,CHAT:{},__sceneChatKey:()=>'A',__sceneRunId:()=>'',__scenePresentNames:()=>[],__sceneClassicStyle:()=>'',__sceneExclState:()=>'',__sceneExclMap:()=>({}),__sceneAppearance:()=>'',getHist:()=>h,getHistSafe:()=>h,
  RP_SCENEIMG:{revisionIdOf:m=>m.revisionId,shouldAutoScene(k,s){gates.push(s.place);return true},autoSceneImage(o){requests.push(o);return 'https://img'}},
  RP_IMGSTORE:{store(s){calls.push('blob');return s}},capChatImgs(){calls.push('cap')},saveHist(k){calls.push(k);return {ok:true}}};
- c.window=c;require('vm').runInNewContext(src.slice(src.indexOf('function __saveSceneHistory')),c);
+ c.window=c;
+ const vm=require('vm');
+ vm.runInNewContext(src.slice(src.indexOf('function __sceneMergePrev'),src.indexOf('function __sceneFallbackFor')),c);
+ vm.runInNewContext(src.slice(src.indexOf('function __saveSceneHistory')),c);
  return {c,h,calls,requests,gates};
 }
 test('latest only, finite timeout, retry without snapshot writes',async()=>{

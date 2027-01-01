@@ -2166,6 +2166,7 @@ function build(entries, textOrMessages, budgetTokens, msgCount, estFn, opts){
   budgetTokens = Math.max(0, num(budgetTokens, 0));
   var isMessages = Array.isArray(textOrMessages);
   var res = matchDiag(entries, textOrMessages, msgCount, isMessages);
+  var __maxHits = (opts && opts.maxHits != null && isFinite(+opts.maxHits)) ? Math.max(1, Math.min(60, Math.floor(+opts.maxHits))) : LORE_MAX_HITS;
   var matched = res.matched;
   var diagMap = {};
   res.diags.forEach(function(d){ diagMap[d.id] = d; });
@@ -2211,7 +2212,7 @@ function build(entries, textOrMessages, budgetTokens, msgCount, estFn, opts){
     var line = "- 《" + (e.name || "无标题") + "》：" + e.content;
     var tok = estFn(line);
     if(d) d.tokens = tok;
-    if(hits.length >= LORE_MAX_HITS){
+    if(hits.length + placedHits.length >= __maxHits){
       if(d && d.selected){ d.selected = false; d.reason = "hit-limit"; }
       return;
     }
@@ -2938,24 +2939,44 @@ var LABELS = {
      注入由 RP_ARC.renderArcPrompt 单独负责(见本文件 add("arc", ...) 那一行)。 */
   arc_type:"弧光类型", arc_start:"弧光·起", arc_mid:"弧光·转",
   arc_end:"弧光·合", timeline_stage:"当前阶段",
+  /* 2026-12-23 蒸馏字段全利用补录：这些字段蒸馏包里一直有，但未登记进 LABELS/LAYERS，
+     renderFields 不渲染 → 模型从没见过。只补叙事/行为/关系相关，计数/审计类字段不进 prompt。 */
+  story_role:"剧情定位", self_cognition:"自我认知", role_tags:"角色标签",
+  belief_anchor:"信念锚点", restraint_threshold:"克制阈值", inner_conflict:"内在冲突",
+  private_self:"私下自我", disguise_switch:"伪装开关", cognitive_limits:"认知局限",
+  decision_rules:"决策规则", reward_logic:"回报逻辑", emotion_model:"情绪模式",
+  anger_style:"愤怒方式", joy_style:"喜悦方式", grievance_style:"委屈方式",
+  anger_triggers:"愤怒触发", social_mode:"社交模式",
+  strengths:"长处", weaknesses:"短处", forbidden_behaviors:"禁忌行为",
+  world_rule_fit:"世界规则契合", rule_view:"规则观", plot_restriction:"剧情限制",
+  background_imprint:"背景印记", life_experience:"生活经历", trauma_scar:"创伤印记",
+  preference_like:"偏好", dislike_hate:"厌恶", interest_claim:"兴趣宣称",
+  resource_dependence:"资源依赖", trade_principle:"交换原则", appearance:"外貌补充",
 };
 
 var LAYERS = {
-  identity: ["core_identity","gender","age_stage","identity_anchor"],
+  identity: ["core_identity","gender","age_stage","identity_anchor","story_role","self_cognition","role_tags"],
   core: ["soul_goal","hidden_desire","inner_need","core_traits","temperament_type",
     "values","worldview","moral_bottom_line","moral_position","fatal_flaw","pressure_truth",
-    "shadow_side","big_five","ooc_redline","thinking_style"],
+    "shadow_side","big_five","ooc_redline","thinking_style",
+    "belief_anchor","restraint_threshold","inner_conflict","private_self","disguise_switch",
+    "cognitive_limits","decision_rules","reward_logic","emotion_model","anger_style",
+    "joy_style","grievance_style","anger_triggers","social_mode","strengths","weaknesses",
+    "forbidden_behaviors","interest_claim"],
   speech: ["speech_style","cadence","signature_phrases","typical_lines",
     "subtext_style","sentence_openers","sentence_endings","connective_tokens","forbidden_fillers"],
   /* P1-a: 外在集群从 background 拆出独立层。以前 10 个外在字段全塞在【背景】段里,
    * 与出身/经历混排, 预算一紧先被整段丢; 且"外貌"混在"背景"里模型权重感低。
    * 顺序 = prompt 里的行序: 先整体外貌, 再分项, 再举止, 最后他人视角。 */
-  appearance: ["appearance_feature","height","build","visual_identity","physical_marks",
+  appearance: ["appearance_feature","appearance","height","build","visual_identity","physical_marks",
     "voice_dressing","signature_items","habit_action","carry_style",
     "others_impression","reputation","action_pattern","action_style"],
   timeline: ["life_timeline"],
-  background: ["background","social_soil","socio_economics","key_bonds",
-    "faction_position","world_belong","stance_stability","stress_response","fear_triggers","taboo_topics"],
+  background: ["background","life_experience","trauma_scar","background_imprint",
+    "social_soil","socio_economics","key_bonds","faction_position","world_belong",
+    "stance_stability","world_rule_fit","rule_view","plot_restriction",
+    "preference_like","dislike_hate","resource_dependence","trade_principle",
+    "stress_response","fear_triggers","taboo_topics"],
 };
 
 /* 蒸馏产出的四态来源标注 ([canon:ch003] / [ref:ch012] / [inference:ch007] / [unknown])
@@ -3041,13 +3062,104 @@ function clipTokens(text, maxTokens, suffixes){
   return estTokens(out) <= maxTokens ? out : "";
 }
 
-/* ST 宏替换: {{char}}->角色名, {{user}}->玩家名(无则"你"); 大小写/空格容忍, 全局替换 */
-function subMacros(text, charName, userName){
+/* ST 宏替换（安全白名单，2026-12 扩展）：
+ * - 只做确定性字符串替换，不 eval / Function / 不执行任意 JS；
+ * - 支持 {{char}}/{{user}}、换行/裁剪、日期时间、random/pick/roll、getvar/format_message_variable；
+ * - 宏值来自玩家/卡片内容时只当字面量（最后再展开 char/user，避免二次宏注入）；
+ * - 超长输入截断、单次展开、不递归。 */
+function _macroNow(opts){
+  try{
+    var n = opts && opts.now;
+    if(n != null){ var d = (n instanceof Date) ? n : new Date(n); if(!isNaN(d.getTime())) return d; }
+  }catch(e){}
+  return new Date();
+}
+function _macroPad(n){ return (n < 10 ? "0" : "") + n; }
+function _macroHash(str){
+  var h = 2166136261;
+  for(var i = 0; i < str.length; i++){ h ^= str.charCodeAt(i); h = (h * 16777619) >>> 0; }
+  return h >>> 0;
+}
+function _macroPick(payload, seed){
+  var arr = String(payload || "").split(",").map(function(x){ return x.trim(); }).filter(Boolean).slice(0, 32);
+  if(!arr.length) return "";
+  return arr[_macroHash(String(seed || "") + "|" + arr.join("\u0001")) % arr.length];
+}
+function _macroGetVar(payload, opts){
+  try{
+    var path = String(payload == null ? "" : payload).trim().replace(/^stat_data\./, "");
+    if(!path) return "";
+    var segs = path.split(".").map(function(x){ return x.trim(); }).filter(Boolean);
+    if(!segs.length || segs.some(function(x){ return x === "__proto__" || x === "constructor" || x === "prototype"; })) return "";
+    var vars = opts && opts.vars;
+    if(!vars && opts && opts.scope && typeof RP_VARS !== "undefined" && RP_VARS && typeof RP_VARS.load === "function"){
+      try{ vars = RP_VARS.load(opts.scope); }catch(e){}
+    }
+    if(!vars || typeof vars !== "object") return "";
+    var cur = vars;
+    for(var i = 0; i < segs.length; i++){
+      if(cur == null || typeof cur !== "object" || !Object.prototype.hasOwnProperty.call(cur, segs[i])) return "";
+      cur = cur[segs[i]];
+    }
+    return (cur == null) ? "" : String(cur);
+  }catch(e){ return ""; }
+}
+function subMacros(text, charName, userName, opts){
   var s = String(text == null ? "" : text);
+  var LIMIT = 300000;
+  if(s.length > LIMIT) s = s.slice(0, LIMIT);
+  if(s.indexOf("{{") < 0) return s;
   var cn = String(charName || "");
   var un = String(userName || "你");
-  s = s.replace(/{{\s*char\s*\d*\s*}}/gi, cn);
-  s = s.replace(/{{\s*user\s*}}/gi, un);
+  try{
+    /* 注释宏：{{// ... }} 删除 */
+    s = s.replace(/\{\{\s*\/\/[\s\S]*?\}\}/g, "");
+    s = s.replace(/\{\{\s*newline\s*\}\}/gi, "\n");
+    s = s.replace(/[ \t]*\{\{\s*trim\s*\}\}[ \t]*/gi, "");
+    /* 日期时间：只在出现时计算 */
+    if(/\{\{\s*(?:iso)?(?:date|time|weekday)\s*\}\}/i.test(s)){
+      var d = _macroNow(opts);
+      var dstr = d.getFullYear() + "-" + _macroPad(d.getMonth() + 1) + "-" + _macroPad(d.getDate());
+      var tstr = _macroPad(d.getHours()) + ":" + _macroPad(d.getMinutes());
+      var wd = "星期" + "日一二三四五六".charAt(d.getDay());
+      s = s.replace(/\{\{\s*isodate\s*\}\}/gi, dstr);
+      s = s.replace(/\{\{\s*date\s*\}\}/gi, dstr);
+      s = s.replace(/\{\{\s*isotime\s*\}\}/gi, tstr);
+      s = s.replace(/\{\{\s*time\s*\}\}/gi, tstr);
+      s = s.replace(/\{\{\s*weekday\s*\}\}/gi, wd);
+    }
+    /* 随机/抽取（确定性哈希，避免每次重渲染跳变；选项 32 个上限） */
+    s = s.replace(/\{\{\s*(?:random|pick)\s*::([^{}]{0,4000})\}\}/gi, function(m, p){ return _macroPick(p, m); });
+    /* 掷骰：?d? + 修正，范围有界 */
+    s = s.replace(/\{\{\s*roll\s*:([^{}]{0,40})\}\}/gi, function(m, p){
+      var mm = String(p || "").trim().match(/^(\d{1,2})d(\d{1,4})([+-]\d{1,4})?$/i);
+      if(!mm) return m;
+      var n = Math.max(1, Math.min(20, parseInt(mm[1], 10) || 1));
+      var sides = Math.max(2, Math.min(1000, parseInt(mm[2], 10) || 6));
+      var add = mm[3] ? parseInt(mm[3], 10) : 0;
+      var h = _macroHash(m);
+      var sum = add;
+      for(var i = 0; i < n; i++){ h = (h * 1664525 + 1013904223) >>> 0; sum += (h % sides) + 1; }
+      return String(sum);
+    });
+    /* 变量读取 / 格式化 */
+    s = s.replace(/\{\{\s*getvar\s*::([^{}]{0,200})\}\}/gi, function(m, p){ return _macroGetVar(p, opts); });
+    s = s.replace(/\{\{\s*format_message_variable\s*::\s*stat_data\s*\}\}/gi, function(m){
+      if(opts && opts.vars && typeof opts.vars === "object"){
+        var j = ""; try{ j = JSON.stringify(opts.vars, null, 2); }catch(e){ j = ""; }
+        return j.length > 12000 ? j.slice(0, 12000) + "\n…" : j;
+      }
+      if(opts && opts.scope && typeof RP_VARS !== "undefined" && RP_VARS && typeof RP_VARS.load === "function"){
+        var v = null; try{ v = RP_VARS.load(opts.scope); }catch(e){ v = null; }
+        if(v && Object.keys(v).length){ var j2 = JSON.stringify(v, null, 2); return j2.length > 12000 ? j2.slice(0, 12000) + "\n…" : j2; }
+      }
+      return m;
+    });
+    /* 最后展开 char/user，值只当字面量（不二次宏展开） */
+    s = s.replace(/\{\{\s*(char|user)\s*\d*\s*\}\}/gi, function(m, k){
+      return String(k).toLowerCase() === "char" ? cn : un;
+    });
+  }catch(e){ console.warn("[fusheng]", e && e.message || e); }
   return s;
 }
 
@@ -3335,7 +3447,8 @@ var LORE_MAX_HITS = 8;  /* 单次注入上限: 按 priority 取前 N, 避免触�
 /* textOrMessages: 字符串(老调用) 或消息数组(支持条目级 depth 扫描窗口)。
  * 返回 {text, hits:[标题...], hitDetails:[{title,probability,priority}...], placed:{段->文本}}。
  * hits 保持标题字符串数组 (老契约); Inspector 用 hitDetails 展示 probability/priority。 */
-function buildLoreLegacy(worldbook, recentText, budgetTokens){
+function buildLoreLegacy(worldbook, recentText, budgetTokens, maxHits){
+  var __cap = (maxHits != null && isFinite(+maxHits)) ? Math.max(1, Math.min(60, Math.floor(+maxHits))) : LORE_MAX_HITS;
   var sel = matchLoreLegacy(worldbook, recentText);
   var lines = [], hits = [], used = 0;
   var diags = [];
@@ -3354,7 +3467,7 @@ function buildLoreLegacy(worldbook, recentText, budgetTokens){
     }
     var __hit = sel.some(function(x){ return x.title === ne.title && x.text === ne.text; });
     if(__hit){
-      if(hits.length >= LORE_MAX_HITS){ d.reason = "hit-limit"; diags.push(d); return; }
+      if(hits.length >= __cap){ d.reason = "hit-limit"; diags.push(d); return; }
       var need = Math.min(tok, ne.budget);
       if(used + need > budgetTokens){ d.reason = "budget-exceeded"; diags.push(d); return; }
       lines.push(line); hits.push(ne.title || ""); used += need;
@@ -3570,7 +3683,7 @@ function markKeyLore(wb){
     return e;
   });
 }
-function buildLore(worldbook, textOrMessages, budgetTokens, msgCount){
+function buildLore(worldbook, textOrMessages, budgetTokens, msgCount, opts){
   try{
     if(typeof RP_TAGS !== "undefined" && RP_TAGS && typeof RP_TAGS.filterWorldbook === "function")
       worldbook = RP_TAGS.filterWorldbook(worldbook);
@@ -3601,7 +3714,10 @@ function buildLore(worldbook, textOrMessages, budgetTokens, msgCount){
         if(__lrc && __lrc.enabled) __loreRec = __lrc;
       }
     }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-    var res = RP_LOREBOOK.build(worldbook, textOrMessages, budgetTokens, msgCount, estTokens, __loreRec ? { recursive: __loreRec } : null);
+    var __loreOpts = {};
+    if(__loreRec) __loreOpts.recursive = __loreRec;
+    if(opts && opts.maxHits != null) __loreOpts.maxHits = opts.maxHits;
+    var res = RP_LOREBOOK.build(worldbook, textOrMessages, budgetTokens, msgCount, estTokens, Object.keys(__loreOpts).length ? __loreOpts : null);
     return {text: res.text, placed: res.placed,
       hits: res.hits.map(function(h){ return h.title; }), hitDetails: res.hits,
       diagnostics: res.diagnostics || [],
@@ -3611,7 +3727,7 @@ function buildLore(worldbook, textOrMessages, budgetTokens, msgCount){
   var rt = Array.isArray(textOrMessages)
     ? textOrMessages.slice(-4).map(function(m){ return m.content; }).join("\n")
     : textOrMessages;
-  return buildLoreLegacy(worldbook, rt, budgetTokens);
+  return buildLoreLegacy(worldbook, rt, budgetTokens, (opts && opts.maxHits != null) ? opts.maxHits : null);
 }
 /* placed 世界书拼到对应 prompt 段 (personality->core, scenario->background, exampleDialogs->examples) */
 function lorePlacedText(loreRes, anchor){
@@ -4535,7 +4651,10 @@ function buildMessages(card, ctx, budget){
   function add(kind, text){ if(text && P[kind] != null) perm.push({kind: kind, text: text, pri: P[kind]}); }
 
   // lore 用独立预算; 传消息数组以支持条目级 depth 扫描窗口; 触发可视化只显示实际注入的条目
-  var loreBudget = Math.min(900, Math.floor(avail * preset.loreRatio));
+  var __loreBudCfg = (budget && budget.loreBudget != null && isFinite(+budget.loreBudget) && +budget.loreBudget > 0)
+    ? Math.floor(+budget.loreBudget) : null;
+  var loreBudget = (__loreBudCfg != null) ? Math.max(100, Math.min(Math.floor(avail * 0.5), __loreBudCfg))
+    : Math.min(900, Math.floor(avail * preset.loreRatio));
   var histForLore = ctx.history || [];
   /* 2026-12-17 酒馆卡变量/条件世界书: 先确保本聊 stat_data 初值([InitVar]), 再对
      含 EJS 的条目求值, 只把命中的阶段段落注入 prompt。 */
@@ -4794,13 +4913,30 @@ function buildMessages(card, ctx, budget){
     if(__AD && typeof __AD.loadCfg === "function" && typeof __AD.buildPromptForHistory === "function"){
       var __adCfg = __AD.loadCfg();
       if(__adCfg && __adCfg.mode && __adCfg.mode !== "off"){
-        __adultText = String(__AD.buildPromptForHistory(__adCfg.mode, ctx.history || []) || "").trim();
+        var __adGate = null;
+        try{
+          if(typeof __AD.ageGate === "function"){
+            var __adSubj = [];
+            if(ctx && ctx.chatMode === "group" && Array.isArray(ctx.members) && ctx.members.length){
+              ctx.members.forEach(function(__nm){
+                var __c = null;
+                try{ if(typeof findCard === "function") __c = findCard(ctx.runId, __nm); }catch(_e){}
+                __adSubj.push(__c || { name: __nm });
+              });
+            } else if(card){
+              __adSubj.push(card);
+            }
+            if(__adSubj.length) __adGate = __AD.ageGate(__adSubj);
+          }
+        }catch(e){ console.warn('[fusheng]', e && e.message || e); __adGate = null; }
+        __adultText = String(__AD.buildPromptForHistory(__adCfg.mode, ctx.history || [], __adGate) || "").trim();
       }
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var __wbPreDiag = [];
   __wbPreDiag._annotated = __kfDiag.annotated;
-  var loreRes = buildLore(loreForKnower(__wbEval, name, __resolvedPerspective, __wbPreDiag), histForLore, loreBudget, histForLore.length);
+  var loreRes = buildLore(loreForKnower(__wbEval, name, __resolvedPerspective, __wbPreDiag), histForLore, loreBudget, histForLore.length,
+    (budget && budget.loreMaxHits != null) ? { maxHits: budget.loreMaxHits } : null);
   var loreHitTitles = loreRes.hits;
   var loreHitDetails = loreRes.hitDetails || null;
   var loreDiagnostics = __wbPreDiag.concat(loreRes.diagnostics || []);
@@ -5721,6 +5857,278 @@ try{
 return __api;
 })();
 try{ if(typeof window !== "undefined") window.RP_PROMPT = RP_PROMPT; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+
+
+/* ===== 通用剧本包知识边界 / 防剧透层（原 rp/knowledge.js，随 prompt.js 启动加载） ===== */
+/* 通用剧本包知识边界 / 防剧透层（P1）
+ *
+ * 数据来源：剧本包 pkg.knowledge（导入/导出随 meta 携带），或内置注册表
+ * window.__FS_PKG_KNOWLEDGE__[pkgId]。不再按包 id 写死任何剧情。
+ *
+ * 最小 schema：
+ * knowledge = {
+ *   secrets: [{
+ *     id, label,                 // label 只在揭示后注入 prompt；揭示前用 alias/代号
+ *     revealAt,                  // stage 索引（0 起）达到后才允许旁白/选项/模型明示
+ *     clue,                      // 揭示前的提示口径
+ *     pair: [A, B],              // 可选：揭示前遮罩「A（B）/A就是B/A是B」等确认句
+ *     rewrites: [{before, find, replace, pattern, flags}], // 包内文本遮罩规则
+ *     knowers: {角色名: {suspectAt, knowAt}}
+ *   }],
+ *   prompts: [{min, max, stages, text}], // 按幕追加的边界口径
+ *   rewrites: [...],           // 包级文本遮罩规则
+ *   instruction: "..."         // 额外总则
+ * }
+ *
+ * 约定：
+ * - 揭示前不把 secret.label / text 放进入 prompt；角色状态只显示「知道/怀疑/不知道」；
+ * - 字符串过 maskText；对象带 revealAt 或 {secret, knower} 在未满足时直接剔除；
+ * - 角色状态由 knowers 计算，并同时约束旁白、选项与角色行动。
+ */
+var RP_KNOWLEDGE = (function(){
+"use strict";
+var STATE_CN = { know: "知道", suspect: "怀疑", unknown: "不知道" };
+
+function _warn(e){ try{ console.warn('[fusheng]', e && e.message || e); }catch(_e){} }
+function _pkgId(id){
+  var s = String(id == null ? "" : id);
+  return s.indexOf("distill_") === 0 ? s.slice(8) : s;
+}
+function _stageNum(v){ var n = Number(v); return (isFinite(n) && n >= 0) ? Math.floor(n) : 0; }
+function _asStage(v, def){ var n = Number(v); return (isFinite(n) && n >= 0) ? Math.floor(n) : def; }
+
+function metaFor(runIdOrPkg){
+  try{
+    var id = _pkgId(runIdOrPkg);
+    if(!id) return null;
+    var pkg = null;
+    try{ if(typeof DISTILL_PACKAGE !== "undefined" && DISTILL_PACKAGE && DISTILL_PACKAGE.getPackage) pkg = DISTILL_PACKAGE.getPackage(id); }catch(e){}
+    var m = (pkg && pkg.knowledge) ? pkg.knowledge : null;
+    if(!m && typeof window !== "undefined" && window && window.__FS_PKG_KNOWLEDGE__) m = window.__FS_PKG_KNOWLEDGE__[id] || null;
+    if(!m || typeof m !== "object") return null;
+    return m;
+  }catch(e){ _warn(e); return null; }
+}
+function hasKnowledge(runId){ return !!metaFor(runId); }
+
+function _knowerObj(sec, name){
+  if(!sec || !sec.knowers || typeof sec.knowers !== "object") return null;
+  var k = sec.knowers[name];
+  if(k == null) return null;
+  if(typeof k === "number") return { knowAt: k };
+  return k;
+}
+function _stateOf(sec, name, stage){
+  var k = _knowerObj(sec, name);
+  if(!k) return "unknown";
+  var knowAt = _asStage(k.knowAt != null ? k.knowAt : k.at, null);
+  var suspectAt = _asStage(k.suspectAt != null ? k.suspectAt : k.suspect, null);
+  if(knowAt != null && stage >= knowAt) return "know";
+  if(suspectAt != null && stage >= suspectAt) return "suspect";
+  return "unknown";
+}
+function _revealed(sec, stage){
+  var r = _asStage(sec && (sec.revealAt != null ? sec.revealAt : sec.revealAtStage), null);
+  return r == null ? false : stage >= r;
+}
+function secretStates(runId, stage){
+  var m = metaFor(runId); if(!m) return [];
+  var st = _stageNum(stage);
+  var out = [];
+  (Array.isArray(m.secrets) ? m.secrets : []).forEach(function(sec, i){
+    if(!sec || typeof sec !== "object") return;
+    var states = {};
+    Object.keys(sec.knowers || {}).forEach(function(name){ states[name] = _stateOf(sec, name, st); });
+    out.push({ id: String(sec.id || ("secret-" + i)), label: String(sec.label || sec.id || ""),
+      revealed: _revealed(sec, st), states: states });
+  });
+  return out;
+}
+
+function _applyRewrite(s, rw, stage){
+  if(!rw || typeof rw !== "object") return s;
+  var before = _asStage(rw.before != null ? rw.before : rw.beforeStage, null);
+  if(before != null && stage >= before) return s;
+  var from = _asStage(rw.from != null ? rw.from : rw.after, null);
+  if(from != null && stage < from) return s;
+  var to = (rw.replace != null) ? String(rw.replace) : "";
+  if(typeof rw.pattern === "string" && rw.pattern){
+    try{ return s.replace(new RegExp(rw.pattern, rw.flags || "g"), to); }catch(e){ return s; }
+  }
+  if(typeof rw.find === "string" && rw.find) return s.split(rw.find).join(to);
+  return s;
+}
+function _escRe(v){ return String(v == null ? "" : v).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); }
+function _maskPairs(s, sec, stage){
+  if(!sec || !Array.isArray(sec.pair) || sec.pair.length < 2) return s;
+  if(_revealed(sec, stage)) return s;
+  var a = String(sec.pair[0] || ""), b = String(sec.pair[1] || "");
+  if(!a || !b) return s;
+  var A = _escRe(a), B = _escRe(b);
+  var reps = [
+    [new RegExp(A + "\\s*[（(][^）)]*" + B + "[^）)]*[）)]", "g"), a],
+    [new RegExp(B + "\\s*[（(][^）)]*" + A + "[^）)]*[）)]", "g"), b],
+    [new RegExp("确认\\s*" + A + "\\s*(?:就是|是|为|=|＝)?\\s*" + B, "g"), "怀疑" + a + "与" + b + "有关联"],
+    [new RegExp("确认\\s*" + B + "\\s*(?:就是|是|为|=|＝)?\\s*" + A, "g"), "怀疑" + b + "与" + a + "有关联"],
+    [new RegExp(A + "\\s*(?:就是|是|为|=|＝)\\s*" + B, "g"), a + "与" + b + "的关联尚未确认"],
+    [new RegExp(B + "\\s*(?:就是|是|为|=|＝)\\s*" + A, "g"), b + "与" + a + "的关联尚未确认"],
+    [new RegExp(A + "\\s*[\\/／]\\s*" + B, "g"), a],
+    [new RegExp(B + "\\s*[\\/／]\\s*" + A, "g"), b]
+  ];
+  for(var i = 0; i < reps.length; i++) s = s.replace(reps[i][0], reps[i][1]);
+  return s;
+}
+function maskText(runId, text, stage){
+  var s = String(text == null ? "" : text);
+  if(!s) return s;
+  var m = metaFor(runId); if(!m) return s;
+  var st = _stageNum(stage);
+  (Array.isArray(m.rewrites) ? m.rewrites : []).forEach(function(rw){ s = _applyRewrite(s, rw, st); });
+  (Array.isArray(m.secrets) ? m.secrets : []).forEach(function(sec){
+    if(!sec || typeof sec !== "object") return;
+    s = _maskPairs(s, sec, st);
+    (Array.isArray(sec.rewrites) ? sec.rewrites : []).forEach(function(rw){ s = _applyRewrite(s, rw, st); });
+  });
+  return s;
+}
+
+function _filterDepth(runId, v, stage, depth){
+  if(depth > 12) return v;
+  if(typeof v === "string") return maskText(runId, v, stage);
+  if(Array.isArray(v)){
+    var arr = [];
+    for(var i = 0; i < v.length; i++){
+      var fi = _filterDepth(runId, v[i], stage, depth + 1);
+      if(fi !== undefined) arr.push(fi);
+    }
+    return arr;
+  }
+  if(v && typeof v === "object"){
+    if(v.revealAt != null){
+      var ra = _asStage(v.revealAt, null);
+      if(ra != null && _stageNum(stage) < ra) return undefined;
+    }
+    if(v.secret && v.knower){
+      var m = metaFor(runId);
+      var sec = m && (m.secrets || []).filter(function(x){ return x && String(x.id) === String(v.secret); })[0];
+      if(sec){
+        var state = _stateOf(sec, String(v.knower), _stageNum(stage));
+        if(state !== "know") return undefined;
+      }
+    }
+    var out = {};
+    Object.keys(v).forEach(function(k){
+      var fv = _filterDepth(runId, v[k], stage, depth + 1);
+      if(fv !== undefined) out[k] = fv;
+    });
+    return out;
+  }
+  return v;
+}
+function filterValue(runId, value, stage){ return _filterDepth(runId, value, stage, 0); }
+
+function _matchPromptRule(rule, stage){
+  if(!rule || typeof rule !== "object") return false;
+  if(Array.isArray(rule.stages) && rule.stages.map(_stageNum).indexOf(stage) < 0) return false;
+  var mn = _asStage(rule.min != null ? rule.min : rule.after, null);
+  var mx = _asStage(rule.max != null ? rule.max : rule.before, null);
+  if(mn != null && stage < mn) return false;
+  if(mx != null && stage >= mx) return false;
+  return true;
+}
+function _stateLines(m, stage){
+  var lines = [];
+  (Array.isArray(m.secrets) ? m.secrets : []).forEach(function(sec, i){
+    if(!sec || typeof sec !== "object") return;
+    var kn = Object.keys(sec.knowers || {});
+    if(!kn.length) return;
+    var rev = _revealed(sec, stage);
+    var label = rev ? String(sec.label || sec.id || ("秘密" + (i + 1))) : String(sec.alias || ("秘密#" + (i + 1)));
+    var parts = kn.map(function(name){ return name + "：" + STATE_CN[_stateOf(sec, name, stage)]; });
+    if(rev) lines.push("关于「" + label + "」：" + parts.join("；") + "。");
+    else lines.push("尚未揭示的" + label + "（不得点名内容）：" + parts.join("；") + "。");
+  });
+  return lines;
+}
+function promptRule(runId, stage){
+  var m = metaFor(runId); if(!m) return "";
+  var st = _stageNum(stage);
+  var out = [];
+  (Array.isArray(m.prompts) ? m.prompts : []).forEach(function(rule){
+    if(_matchPromptRule(rule, st) && rule.text) out.push(String(rule.text));
+  });
+  var stLines = _stateLines(m, st);
+  if(stLines.length){
+    out.push("【人物知识状态·本幕口径】" + stLines.join(" ") +
+      " 旁白、选项与角色行动都必须遵守：不知道的角色不得说出、暗示或按该信息行动；只怀疑的角色只能依据线索试探；知道的角色也需符合其性格与立场，不得替旁白说破。");
+  }
+  if(m.instruction) out.push(String(m.instruction));
+  return out.join("\n");
+}
+
+function stageForTrav(trav){
+  try{
+    if(!trav || !trav.plotrunId || typeof RP_PLOTRUN === "undefined" || !RP_PLOTRUN) return null;
+    var st = RP_PLOTRUN.load(trav.plotrunId);
+    if(!st || !st.stageId) return null;
+    var stages = RP_PLOTRUN.listStages(trav.worldId) || [];
+    for(var i = 0; i < stages.length; i++){
+      if(stages[i] && stages[i].id === st.stageId) return i;
+    }
+    return null;
+  }catch(e){ return null; }
+}
+function promptForTrav(trav){
+  try{
+    if(!trav || !trav.worldId) return "";
+    var idx = stageForTrav(trav);
+    if(idx == null) idx = _asStage(trav.entryChapter, 0);
+    return promptRule(trav.worldId, idx);
+  }catch(e){ return ""; }
+}
+function contextForTrav(trav){
+  try{
+    if(!trav || !trav.worldId) return null;
+    var m = metaFor(trav.worldId); if(!m) return null;
+    var idx = stageForTrav(trav);
+    if(idx == null) idx = _asStage(trav.entryChapter, 0);
+    return { stage: idx, runId: trav.worldId, meta: m,
+      mask: function(t){ return maskText(trav.worldId, t, idx); },
+      filter: function(v){ return filterValue(trav.worldId, v, idx); },
+      prompt: promptRule(trav.worldId, idx) };
+  }catch(e){ return null; }
+}
+
+function _maskObj(runId, o, stage, depth){
+  if(depth > 12 || o == null) return o;
+  if(typeof o === "string") return maskText(runId, o, stage);
+  if(Array.isArray(o)) return o.map(function(x){ return _maskObj(runId, x, stage, depth + 1); });
+  if(typeof o === "object"){
+    var r = {};
+    Object.keys(o).forEach(function(k){ r[k] = _maskObj(runId, o[k], stage, depth + 1); });
+    return r;
+  }
+  return o;
+}
+
+return {
+  version: 1,
+  metaFor: metaFor,
+  hasKnowledge: hasKnowledge,
+  secretStates: secretStates,
+  stateOf: _stateOf,
+  isRevealed: _revealed,
+  maskText: maskText,
+  maskObject: function(runId, o, stage){ return _maskObj(runId, o, _stageNum(stage), 0); },
+  filterValue: filterValue,
+  promptRule: promptRule,
+  promptForTrav: promptForTrav,
+  stageForTrav: stageForTrav,
+  contextForTrav: contextForTrav,
+  stateLabel: function(s){ return STATE_CN[s] || STATE_CN.unknown; }
+};
+})();
+if(typeof window !== "undefined" && window) window.RP_KNOWLEDGE = RP_KNOWLEDGE;
 
 ;
 
@@ -6761,9 +7169,19 @@ function _fbEsc(v){
   return String(v == null ? "" : v).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;");
 }
 function _fbTrim(v){ return String(v == null ? "" : v).replace(/^[\s:：]+|[\s:：]+$/g,"").trim(); }
+/* 摘要卡（newspaper 状态栏）默认不显示；用户在「聊天与剧情」设置里打开后再渲染。 */
+function _npSummaryShow(){
+  try{
+    var raw = (typeof localStorage !== "undefined" && localStorage) ? localStorage.getItem("nd_rp_cfg_v1") : null;
+    if(!raw) return false;
+    var c = JSON.parse(raw);
+    return !!(c && c.summaryCardShow === true);
+  }catch(e){ return false; }
+}
+var _NP_START_RE = /^\s*:{0,3}\s*newspaper(?=[\s\d|｜#\/：:]|$)/i;
 function _fbParse(line){
   var raw = String(line || "").trim();
-  var s = raw.replace(/^\s*:::\s*/,"").replace(/^\s*newspaper\b/i,"").replace(/\s*:::\s*$/,"").trim();
+  var s = raw.replace(/^\s*[:：]+\s*/,"").replace(/^\s*newspaper(?=[\s\d|｜#\/：:]|$)/i,"").replace(/[\s:：]+$/,"").trim();
   if(!s) return null;
   var slash = s.indexOf("/"); if(slash < 0) slash = s.indexOf("／");
   if(slash < 0) return null;
@@ -6787,7 +7205,9 @@ function _fbParse(line){
   var sm = last.split(/[✦✧]/);
   if(sm.length >= 2){ place = sm.shift().trim(); weather = sm.join("✦").trim(); }
   else {
-    var wm2 = last.match(/^(.*?)((?:今|令|转)?(?:晴|阴|雨|雪|云|风|雾|暖|凉|寒|热|湿).*)$/);
+    /* 末尾“云”很多是地点/画面的一部分（天边挂着半截橘红的云），不要硬拆成天气。
+     * 只认明确的天气词：晴/雨/雪/风… 或 多云/少云/无云/云转。 */
+    var wm2 = last.match(/^(.*?)((?:(?:今|令|转)?(?:晴|阴|雨|雪|风|雾|暖|凉|寒|热|湿)|(?:多|少|无|阴)云|云(?:转|散))[^。]*)$/);
     if(wm2 && wm2[1].trim()){ place = wm2[1].trim(); weather = wm2[2].trim(); }
   }
   if(!title || !role) return null;
@@ -6807,17 +7227,40 @@ function _fbHTML(o){
 function applyNewspaperFallback(text, out){
   var s = String(text == null ? "" : text);
   if(!/newspaper/i.test(s)) return s;
+  var show = _npSummaryShow();
   var lines = s.split("\n"), changed = false;
   for(var i = 0; i < lines.length; i++){
     var ln = lines[i];
-    if(!/^\s*(?:::?\s*)?newspaper\b/i.test(ln)) continue;
-    if(NP_CANON_RE.test(ln)) continue;
-    var o = _fbParse(ln);
-    if(!o) continue;
+    if(!_NP_START_RE.test(ln)) continue;
+    var canon = NP_CANON_RE.test(ln);
+    /* 单行畸形（含 :newspaper2024… 这种标签和日期粘连）；若缺少闭合 ::: 且跨行，
+     * 向后收连续行（到空行/下一 newspaper/最多 8 行），按整块解析。 */
+    var combined = ln, end = i + 1;
+    if(!canon && !/:::\s*$/.test(ln) && ln.indexOf(":::") < 0){
+      while(end < lines.length && end - i < 8){
+        var nx = lines[end];
+        if(!String(nx || "").trim() || _NP_START_RE.test(nx)) break;
+        combined += nx;
+        end++;
+        if(nx.indexOf(":::") >= 0) break;
+      }
+    }
+    var o = show ? _fbParse(combined) : null;
+    if(!show){
+      /* 开关关闭：摘要只留在原始记录里，不渲染卡片也不裸露协议文字 */
+      lines[i] = "";
+      for(var k0 = i + 1; k0 < end; k0++) lines[k0] = "";
+      changed = true;
+      i = end - 1;
+      continue;
+    }
+    if(canon || !o) continue;
     var idx = out.blocks.length;
     out.blocks.push(_fbHTML(o));
     lines[i] = "@@STREG" + idx + "@@";
+    for(var k = i + 1; k < end; k++) lines[k] = "";
     changed = true;
+    i = end - 1;
   }
   return changed ? lines.join("\n") : s;
 }
@@ -7077,6 +7520,12 @@ function _extScriptNoteHTML(info){
 }
 function applyDisplay(text, role, scripts, opts){
   var out = {text: balanceTags(String(text == null ? "" : text)), blocks: []};
+  /* 摘要卡隐藏时，连标准 :::newspaper ... ::: 也先摘掉，避免被商店预设正则再渲染出来。 */
+  try{
+    if(role === "assistant" && !_npSummaryShow()){
+      out.text = out.text.replace(/^[ \t]*:{1,3}\s*newspaper\b[\s\S]*?:::[ \t]*$/gim, "");
+    }
+  }catch(e){}
   if(!Array.isArray(scripts)){
     if(role === "assistant") out.text = applyNewspaperFallback(out.text, out);
     return out;
@@ -11010,6 +11459,14 @@ return (kind === "portrait")
 function styleList(kind, classic){
 return _styleArr(kind, !!classic).map(function(x){ return {id: x.id, name: x.name}; });
 }
+/* P2：完整预设样例（含实际 prompt 前缀），供 16+14+16+12 样例/测试/对照使用。 */
+function styleCatalog(kind, classic){
+var k = kind === "portrait" ? "portrait" : "scene";
+var cl = !!classic;
+var prefix = (k === "portrait") ? (cl ? "工笔国风插画风格，" : "") : "细腻叙事插画，";
+return _styleArr(k, cl).map(function(x){ return {id:x.id, name:x.name, prefix:prefix, manualOnly:!!x.manualOnly,
+  prompt:styleFor(k, cl, "", x.id)}; });
+}
 var STYLE_KEY = "nd_img_style_v1";
 function selectedStyle(kind){
 try{
@@ -11103,9 +11560,15 @@ return ap ? nm + "（" + String(ap).slice(0, 320) + "）" : nm;
 }).join("、");
 /* 人物锚点放在场景画面之后并加硬约束，避免被画面/正文摘录冲掉 */
 parts.push("在场：" + pres);
-parts.push("人物设定优先于画面描述：严格保持每个人的性别、年龄、发型发色、纹身位置与图案等标志特征，不得更改或省略");
+/* 配图人数/名单硬约束：正文摘录里出现「我/一家三口/他」等，模型容易自己加人（在场只有爸妈却画出三口）。 */
+if(names.length){
+  parts.push("画面人物只有以下" + names.length + "人：" + names.join("、") + "；只画这" + names.length + "人，不得添加任何未列出的角色、孩子、旁观者或第三人；即使正文摘录写了其他人或第一人称「我/我们」，不在名单里的也绝不画出来");
+}
+parts.push("人物设定优先于画面描述：严格保持每个人的性别、年龄、发型发色、纹身位置与图案等标志特征，不得更改或省略；括号里的「性别：男/女」是硬约束，严禁把男性画成女性或改变任何人的性别");
 if(__ageCues.length) parts.push("人物年龄感：" + __ageCues.join("；"));
 parts.push("人物比例：年龄、丰腴/丰满等体态描写不等于矮壮；所有成年人物保持正常成人的身高与人体比例，身形舒展匀称，不要五短身材、不要矮胖敦实、不要Q版短身、不要压缩腿长");
+}else{
+parts.push("画面中不要出现任何人物，只画场景");
 }
 var sceneText = cleanExcerpt(opts.excerpt||"") + " " + String(scene.diary||"") + " " + String(scene.place||"");
 if(typeof RP_IMGLOOK !== "undefined"){
@@ -11156,6 +11619,33 @@ return shared && cfg.key ? "api" : null;
 return "pollinations";
 }
 
+/* P2 provider 决策：把「用哪个生图源」从 channelOf 的布尔式判断升级为可解释矩阵。
+ * - 显式 imgSrc=api 且地址/Key/模型齐 → api；缺配置返回 null（保持旧 generate 抛错语义）
+ * - imgSrc=auto：api 齐先用 api，否则 pollinations（allowPollinations=false 时不兜底）
+ * - 默认/未知 → pollinations（兼容旧默认）；可传 fallback:"none" 禁止兜底
+ * 返回 {provider, primary, fallback, configured, model, reason}，不触网。 */
+function providerDecision(cfg, rpCfg, opts){
+cfg = cfg || {}; rpCfg = rpCfg || {}; opts = opts || {};
+var src = String((cfg.imgSrc || rpCfg.imgSrc || "pollinations"));
+var allowPoll = opts.allowPollinations !== false;
+var fallbackOn = opts.fallback !== "none" && opts.fallback !== false;
+var eb = cfg.imgBase || cfg.base || "", ek = cfg.imgKey || cfg.key || "", em = cfg.imgModel || "";
+var apiReady = !!(eb && ek && em);
+var apiReason = apiReady ? "自定义生图端点地址/Key/模型已配齐" : "自定义生图端点缺少地址/Key/模型";
+if(src === "api"){
+  if(apiReady) return {provider:"api", primary:"api", fallback:allowPoll? "pollinations" : null, configured:true, model:em, reason:apiReason};
+  return {provider:null, primary:"api", fallback:(allowPoll && fallbackOn)? "pollinations" : null, configured:false, model:em, reason:"imgSrc=api 但" + apiReason};
+}
+if(src === "auto"){
+  if(apiReady) return {provider:"api", primary:"auto", fallback:allowPoll? "pollinations" : null, configured:true, model:em, reason:"auto：api 已配齐，优先 api"};
+  return {provider:allowPoll? "pollinations" : null, primary:"auto", fallback:null, configured:false, model:em, reason:"auto：api 未配齐，走免费 pollinations"};
+}
+if(src === "pollinations"){
+  return {provider:allowPoll? "pollinations" : null, primary:"pollinations", fallback:null, configured:true, model:"flux", reason:"显式选择 pollinations 免费通道"};
+}
+return {provider:allowPoll? "pollinations" : null, primary:String(src||"unknown"), fallback:null, configured:false, model:"flux", reason:"未知 imgSrc=" + String(src) + "，回落 pollinations"};
+}
+
 function pollinationsUrl(prompt, seed){
 return "https://image.pollinations.ai/prompt/" + encodeURIComponent(String(prompt || ""))
 + "?width=1024&height=640&seed=" + (seed == null ? 42 : seed) + "&model=flux";
@@ -11198,12 +11688,15 @@ return out;
 
 /* 返回图片引用：api 通道是 data URL（b64），pollinations 是 https URL。
  * 界面层落盘前会把 data URL 压成 768 宽 JPEG（见 app_rundata shrinkImgForStore）。 */
-async function generate(cfg, rpCfg, prompt, seed, signal){
-var ch = channelOf(cfg, rpCfg);
-if(!ch) throw new Error("生图未配置：请检查生图地址和模型，跨站点请单独设置生图 Key。");
+async function generate(cfg, rpCfg, prompt, seed, opts){
+/* 兼容既有第五参 AbortSignal 和新的 provider 选项。 */
+var signal = opts && typeof opts.addEventListener === "function" ? opts : opts && opts.signal;
+var dec = providerDecision(cfg, rpCfg, opts || {});
+var ch = dec.provider;
+if(!ch) throw new Error("生图未配置：请在设置里选生图来源（自定义端点需填生图模型）");
 if(ch === "api"){
 if(typeof RP_NET === "undefined" || !RP_NET.generateImage) throw new Error("生图通道不可用");
-return await RP_NET.generateImage(cfg, prompt, cfg.imgModel, signal ? {signal: signal} : undefined);
+return await RP_NET.generateImage(cfg, prompt, dec.model || cfg.imgModel, signal ? {signal: signal} : undefined);
 }
 var en = await translatePrompt(cfg, prompt, signal);
 return pollinationsUrl(en, seed);
@@ -11736,7 +12229,7 @@ buildPrompt: buildPrompt, portraitPromptFor: portraitPromptFor, styleFor: styleF
 parseNewspaperScene: parseNewspaperScene, parseSceneFields: parseSceneFields,
 revisionIdOf: revisionIdOf, ensureRevisionId: ensureRevisionId, invalidateMessageImages: invalidateMessageImages, reviseMessage: reviseMessage,
 isBindingCurrent: isBindingCurrent, framingContext: framingContext, framingSummary: framingSummary, bindingFor: bindingFor,
-hashSeed: hashSeed, channelOf: channelOf,
+hashSeed: hashSeed, channelOf: channelOf, providerDecision: providerDecision, styleCatalog: styleCatalog,
 pollinationsUrl: pollinationsUrl, generate: generate, probeImage: _probeImage,
 translatePrompt: translatePrompt,
 cgAutoOn: cgAutoOn, autoCgImage: autoCgImage,
@@ -15191,7 +15684,21 @@ async function tts(cfg, text, model, voice){
 async function streamInner(cfg, messages, opts, onToken, sink){
   opts = opts || {};
   var ts = __mkTimeout(cfg, opts);
+  var full = "", idleTimer = null, idleTimedOut = false;
+  var idleController = typeof AbortController === "function" ? new AbortController() : null;
+  var idleMs = opts.streamIdleMs > 0 ? Number(opts.streamIdleMs) : cfg && cfg.streamIdleMs > 0 ? Number(cfg.streamIdleMs) : 120000;
+  function disarm(){ if(idleTimer){ clearTimeout(idleTimer); idleTimer = null; } }
+  function arm(){
+    disarm();
+    if(idleController) idleTimer = setTimeout(function(){ idleTimedOut = true; idleController.abort(); }, idleMs);
+  }
+  var onAbort = function(){ if(idleController) idleController.abort(); };
+  if(ts.signal){
+    if(ts.signal.aborted) onAbort();
+    else ts.signal.addEventListener("abort", onAbort, {once:true});
+  }
   try {
+  arm();
   var re = __reEffort(opts, cfg);
   /* 2026-11-22: 此前 buildRequest 只传 temperature, max_tokens/top_p 被丢弃,
    * 流式聊天(默认路径)的「回复长度」设置形同虚设, 长度全凭网关默认。
@@ -15200,11 +15707,11 @@ async function streamInner(cfg, messages, opts, onToken, sink){
     {temperature: opts.temperature, stream: true,
      topP: opts.topP, maxTokens: opts.maxTokens, reasoningEffort: re});
   var r = await __fetch(q.url, {method: "POST", headers: q.headers,
-    body: JSON.stringify(q.body), signal: ts.signal});
+    body: JSON.stringify(q.body), signal: idleController ? idleController.signal : ts.signal});
   if(!r.ok) throw httpErr(r.status);
   var reader = r.body.getReader();
   var dec = new TextDecoder();
-  var buf = "", full = "", finishReason = null;
+  var buf = "", finishReason = null;
   var sawDone = false, sawChoice = false, streamError = null;
   function handleBlock(block){
     /* SSE 事件：多行 data: 拼接，兼容 event:error 与注释心跳（P0 流式三条） */
@@ -15243,12 +15750,14 @@ async function streamInner(cfg, messages, opts, onToken, sink){
   for(;;){
     var rd = await reader.read();
     if(rd.done) break;
+    arm();
     buf += dec.decode(rd.value, {stream: true});
     /* v37: 兼容 CRLF 服务商（\r\n\r\n 分隔），原先只按 \n\n 切分会解析失败 */
     var parts = buf.split(/\r?\n\r?\n/);
     buf = parts.pop();
     for(var i = 0; i < parts.length; i++) handleBlock(parts[i]);
   }
+  disarm();
   /* v37: flush 解码器残留，并处理最后一个没有空行结尾的 data 块 */
   try{ var _tail = dec.decode(); if(_tail) buf += _tail; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   if(buf.trim()) handleBlock(buf);
@@ -15285,9 +15794,14 @@ async function streamInner(cfg, messages, opts, onToken, sink){
   if(sink) sink.finish = finishReason || "";
   return full.trim() || "(空回复)";
   } catch(e){
-    if(ts.timedOut()) throw __timeoutErr(ts);
+    if(opts.signal && opts.signal.aborted) throw __abortErr();
+    if(ts.timedOut()) e = __timeoutErr(ts);
+    else if(idleTimedOut){ e = new Error("流式读取超时（" + Math.round(idleMs / 1000) + "s 无新内容）"); e.timedOut = true; }
+    if(e && typeof e === "object") e.partial = full || (sink && sink.partial) || "";
     throw e;
   } finally {
+    disarm();
+    if(ts.signal) ts.signal.removeEventListener("abort", onAbort);
     ts.clear();
   }
 }
@@ -15325,6 +15839,7 @@ async function stream(cfg, messages, opts, onToken){
     return cfg.cleanLeak === false ? out : __cleanOut(out);
   }catch(e){
     /* 流式中断：用户实际看到的半截答复也要落盘（sink.partial 实时更新） */
+    try{ if(e && typeof e === "object" && !e.partial && sink && sink.partial) e.partial = sink.partial; }catch(_e){}
     __aiEmit({ts: t0, ms: Date.now() - t0, model: cfg.model, stream: true,
       tag: (opts && opts.tag) || "", messages: __aiSnap(messages), reply: sink.partial || "",
       partial: !!sink.partial,
@@ -17084,8 +17599,22 @@ async function send(runId, name, text, opts){
    *     已吐出部分内容才失败的不重试(避免 UI 活气泡内容翻倍)。
    * (2) 接口返回空回复: 同样重试一次; 再空就不把占位符当正文存档,
    *     只留一条 ghost 提示(显示给用户, 不进模型上下文)。 */
-  var gotToken = false;
-  var onTokWrap = opts.onToken ? function(t){ gotToken = true; opts.onToken(t); } : undefined;
+  var gotToken = false, streamed = "", autoRetry = false;
+  function __retryableNetErr(err){
+    if(!err) return false;
+    if(err.name === "AbortError") return false;
+    var st = Number(err.status || 0);
+    if(!st){ var mm = /(?:接口返回|HTTP)\s*(\d{3})/.exec(String(err.message || "")); if(mm) st = parseInt(mm[1], 10); }
+    if(st) return st === 408 || st === 429 || st >= 500;
+    return true; /* 网络断开/读取超时/流中断 */
+  }
+  function __stitchNet(a, b){
+    a = String(a || ""); b = String(b || "");
+    var mx = Math.min(24, a.length, b.length);
+    for(var n = mx; n > 0; n--){ if(a.slice(a.length - n) === b.slice(0, n)) return a + b.slice(n); }
+    return a + b;
+  }
+  var onTokWrap = function(t){ gotToken = true; streamed += String(t || ""); if(opts.onToken) opts.onToken(t); };
   async function acquire(){
     if(opts.stream === false){
       return await RP_NET.complete(cfg, b.messages, opts.temperature, null,
@@ -17100,7 +17629,7 @@ async function send(runId, name, text, opts){
   for(var attempt = 0; attempt < 2; attempt++){
     if(attempt === 1) await retryDelay(opts.signal);
     if(opts.signal && opts.signal.aborted) break;
-    gotToken = false;
+    gotToken = false; streamed = "";
     try {
       reply = await acquire();
       lastErr = null;
@@ -17108,7 +17637,30 @@ async function send(runId, name, text, opts){
     } catch(e){
       if(e && e.name === "AbortError"){ ctrl.aborted = true; break; }
       lastErr = e;
-      if(gotToken) break; /* 已吐出部分内容: 不重试, 走原报错路径 */
+      if(gotToken){
+        /* 已输出部分正文：先保留它；可重试的中断自动用非流式续写一次，续写失败也不丢半截 */
+        var partial = String((e && e.partial) || streamed || "");
+        if(partial.trim()){
+          if(__retryableNetErr(e)){
+            try{
+              var cont = await RP_NET.complete(cfg, b.messages.concat([
+                {role: "assistant", content: partial},
+                {role: "user", content: "你的上一条回复在网络中断处中断了。请从断点继续写完，不要重复已经写过的内容，不要解释。"}
+              ]), opts.temperature, null,
+                {topP: opts.topP, maxTokens: opts.maxTokens, signal: opts.signal, reasoningEffort: opts.reasoningEffort});
+              if(cont && String(cont).trim()){
+                var stitched = __stitchNet(partial, String(cont).trim());
+                var added = stitched.slice(partial.length);
+                if(added && opts.onToken) opts.onToken(added);
+                reply = stitched; lastErr = null; autoRetry = true; break;
+              }
+            }catch(e2){ /* 续写失败：保留半截正文 */ }
+          }
+          reply = partial; lastErr = null; autoRetry = true; break;
+        }
+        break;
+      }
+      if(!__retryableNetErr(e)) break;
     }
   }
   if(ctrl.aborted || (opts.signal && opts.signal.aborted)) return {history: h, aborted: true, stats: b.stats};
@@ -17256,6 +17808,7 @@ async function send(runId, name, text, opts){
   if(__pcRes && typeof __pcRes.text === "string") reply = __pcRes.text;
   /* S-4 召回指示器: 把本次注入的记忆段标签/世界书命中挂在消息上, 气泡 🧠 角标用 */
   var am = newMsg("assistant", reply);
+  if(autoRetry) am.autoRetry = true;
   am.extraPrompt = opts.extraPrompt || "";
   if(wireRes && ((wireRes.favorChanges && wireRes.favorChanges.length) || (wireRes.notices && wireRes.notices.length)))
     am.wire = {favorChanges: wireRes.favorChanges || [], notices: wireRes.notices || []};
@@ -18422,7 +18975,19 @@ async function sendTraverse(travId, text, opts){
     if(__ADT && typeof __ADT.loadCfg === "function" && typeof __ADT.buildPromptForHistory === "function"){
       var __adCfgT = __ADT.loadCfg();
       if(__adCfgT && __adCfgT.mode && __adCfgT.mode !== "off"){
-        var __adTextT = String(__ADT.buildPromptForHistory(__adCfgT.mode, h) || "").trim();
+        var __adGateT = null;
+        try{
+          if(typeof __ADT.ageGate === "function"){
+            var __adSubjT = [];
+            if(trav && trav.identityId && typeof RP_TRAVERSE !== "undefined" && RP_TRAVERSE && typeof RP_TRAVERSE.getIdentity === "function"){
+              var __idtT = RP_TRAVERSE.getIdentity(trav.identityId); if(__idtT) __adSubjT.push(__idtT);
+            }
+            if(trav && trav.age) __adSubjT.push({ name: trav.charName || "旅人", age: trav.age });
+            if(!__adSubjT.length) __adSubjT.push({ name: (trav && (trav.charName || trav.worldName)) || "穿越角色" });
+            if(__adSubjT.length) __adGateT = __ADT.ageGate(__adSubjT);
+          }
+        }catch(e){ console.warn('[fusheng]', e && e.message || e); __adGateT = null; }
+        var __adTextT = String(__ADT.buildPromptForHistory(__adCfgT.mode, h, __adGateT) || "").trim();
         if(__adTextT){
           b.messages.push({role: "system", content: __adTextT});
           if(typeof b.preview === "string") b.preview += "\n\n" + __adTextT;
@@ -18437,8 +19002,22 @@ async function sendTraverse(travId, text, opts){
   var ctrl = {aborted: false};
   /* PL-1: 与单聊 send() 同口径——空回复重试一次；再空只留 ghost 提示（不进模型上下文），
    * 不把 (空回复) 当正文入档，并标记 failed 让剧情节点不推进。 */
-  var gotToken = false;
-  var onTokWrap = opts.onToken ? function(t){ gotToken = true; opts.onToken(t); } : undefined;
+  var gotToken = false, streamed = "", autoRetry = false;
+  function __retryableNetErr(err){
+    if(!err) return false;
+    if(err.name === "AbortError") return false;
+    var st = Number(err.status || 0);
+    if(!st){ var mm = /(?:接口返回|HTTP)\s*(\d{3})/.exec(String(err.message || "")); if(mm) st = parseInt(mm[1], 10); }
+    if(st) return st === 408 || st === 429 || st >= 500;
+    return true;
+  }
+  function __stitchNet(a, b){
+    a = String(a || ""); b = String(b || "");
+    var mx = Math.min(24, a.length, b.length);
+    for(var n = mx; n > 0; n--){ if(a.slice(a.length - n) === b.slice(0, n)) return a + b.slice(n); }
+    return a + b;
+  }
+  var onTokWrap = function(t){ gotToken = true; streamed += String(t || ""); if(opts.onToken) opts.onToken(t); };
   async function acquire(){
     if(opts.stream === false){
       return await RP_NET.complete(cfg, b.messages, opts.temperature, null,
@@ -18453,7 +19032,7 @@ async function sendTraverse(travId, text, opts){
   for(var attempt = 0; attempt < 2; attempt++){
     if(attempt === 1) await retryDelay(opts.signal);
     if(opts.signal && opts.signal.aborted) break;
-    gotToken = false;
+    gotToken = false; streamed = "";
     try {
       reply = await acquire();
       lastErr = null;
@@ -18461,7 +19040,29 @@ async function sendTraverse(travId, text, opts){
     } catch(e){
       if(e && e.name === "AbortError"){ ctrl.aborted = true; break; }
       lastErr = e;
-      if(gotToken) break;
+      if(gotToken){
+        var partial = String((e && e.partial) || streamed || "");
+        if(partial.trim()){
+          if(__retryableNetErr(e)){
+            try{
+              var cont = await RP_NET.complete(cfg, b.messages.concat([
+                {role: "assistant", content: partial},
+                {role: "user", content: "你的上一条回复在网络中断处中断了。请从断点继续写完，不要重复已经写过的内容，不要解释。"}
+              ]), opts.temperature, null,
+                {topP: opts.topP, maxTokens: opts.maxTokens, signal: opts.signal, reasoningEffort: opts.reasoningEffort});
+              if(cont && String(cont).trim()){
+                var stitched = __stitchNet(partial, String(cont).trim());
+                var added = stitched.slice(partial.length);
+                if(added && opts.onToken) opts.onToken(added);
+                reply = stitched; lastErr = null; autoRetry = true; break;
+              }
+            }catch(e2){ /* 续写失败：保留半截正文 */ }
+          }
+          reply = partial; lastErr = null; autoRetry = true; break;
+        }
+        break;
+      }
+      if(!__retryableNetErr(e)) break;
     }
   }
   if(ctrl.aborted){
@@ -18671,6 +19272,7 @@ async function sendTraverse(travId, text, opts){
     regenLast.candidates.push(reply);
     regenLast.ci = regenLast.candidates.length - 1;
     regenLast.content = reply;
+    if(autoRetry) regenLast.autoRetry = true;
     if(__pcRes && __pcRes.data) regenLast.pcomments = __pcRes.data;
     else if(__pcRes && __pcRes.enabled){ try{ delete regenLast.pcomments; }catch(e){} }
     if(wireT && ((wireT.favorChanges && wireT.favorChanges.length) || (wireT.notices && wireT.notices.length)))
@@ -18682,6 +19284,7 @@ async function sendTraverse(travId, text, opts){
     regenLast.ts = Date.now();
   } else {
     var amT = newMsg("assistant", reply);
+    if(autoRetry) amT.autoRetry = true;
     if(wireT && ((wireT.favorChanges && wireT.favorChanges.length) || (wireT.notices && wireT.notices.length)))
       amT.wire = {favorChanges: wireT.favorChanges || [], notices: wireT.notices || []};
     if(wireT && wireT.sceneCard) amT.scene = wireT.sceneCard;
@@ -28861,7 +29464,7 @@ function normalizeTavern(d){
   /* v37 安全: 导入卡是不可信 JSON（用户从网上拿的 PNG/JSON），字段必须有上限，
    * 否则超长 description/mes_example 会打爆内存与 localStorage 配额。
    * raw 也做浅层截断，避免原始超大对象整包入库。 */
-  var FIELD_MAX = 20000, NAME_MAX = 200, LIST_MAX = 200, WB_MAX = 500;
+  var FIELD_MAX = 60000, RAW_MAX = 20000, MES_MAX = 120000, NAME_MAX = 200, LIST_MAX = 400, WB_MAX = 800;
   var conversionReport = makeCardConversionReport();
   function capStr(v, max){ var s = String(v == null ? "" : v); return s.length > max ? s.slice(0, max) : s; }
   function cleanText(v, path){ return capStr(stripCardTemplate(v, path, conversionReport), FIELD_MAX).trim(); }
@@ -28870,10 +29473,10 @@ function normalizeTavern(d){
     try{
       Object.keys(src).forEach(function(k){
         var v = src[k];
-        if(typeof v === "string") out[k] = capStr(v, FIELD_MAX);
+        if(typeof v === "string") out[k] = capStr(v, RAW_MAX);
         else if(Array.isArray(v)) out[k] = v.slice(0, LIST_MAX);
         else if(v && typeof v === "object"){
-          try{ out[k] = JSON.stringify(v).length <= FIELD_MAX ? v : null; }catch(e){ out[k] = null; }
+          try{ out[k] = JSON.stringify(v).length <= RAW_MAX ? v : null; }catch(e){ out[k] = null; }
         }else out[k] = v;
       });
     }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -28889,7 +29492,7 @@ function normalizeTavern(d){
      开场白走独立 greeting 字段。 */
   /* v37: O(n²) indexOf 去重改为哈希表（mes_example 可能很长） */
   var __seenLine = {};
-  exampleLines(stripCardTemplate(capStr(d.mes_example, FIELD_MAX * 5), "mes_example", conversionReport), name).forEach(function(l){
+  exampleLines(stripCardTemplate(capStr(d.mes_example, MES_MAX), "mes_example", conversionReport), name).forEach(function(l){
     if(l && !__seenLine[l]){ __seenLine[l] = 1; lines.push(l); }
   });
   if(lines.length) fields.typical_lines = lines.slice(0, 5);
@@ -29013,7 +29616,7 @@ function normalizeTavern(d){
     greeting: greeting,
     altGreetings: altGreetings,
     exampleDialogue: exampleDialogue,
-    exampleBlocks: exampleBlocks(stripCardTemplate(capStr(d.mes_example, FIELD_MAX * 5), "mes_example", conversionReport), name).slice(0, LIST_MAX),
+    exampleBlocks: exampleBlocks(stripCardTemplate(capStr(d.mes_example, MES_MAX), "mes_example", conversionReport), name).slice(0, LIST_MAX),
     scenario: cleanText(d.scenario, "scenario"),
     systemPrompt: systemPrompt,
     postHistoryInstructions: postHistoryInstructions,
@@ -31920,7 +32523,7 @@ function sealLoreEntries(list, cutoff){
   }).filter(Boolean);
 }
 /* 世界卡（World Bible v1）：书中世界=小说+常驻世界书；卡片世界=卡片设定+自带世界书 */
-function buildWorldBible(kind, id, cutoff){
+function buildWorldBible(kind, id, cutoff, trav){
 var name = worldDisplayName(kind, id);
 try{
 if(typeof RP_TAGS!== "undefined" && RP_TAGS && RP_TAGS.cleanName) name = RP_TAGS.cleanName(name);
@@ -31977,6 +32580,16 @@ loreEntries.push({title: "AI 补完 · 剧情锚点", content: a, constant: true
 }
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 loreEntries = sealLoreEntries(loreEntries, cutoff);
+  /* P1: 按当前幕的知识边界过滤世界书 / 世界背景；未到 revealAt 的条目不注入 prompt。 */
+  try{
+    if(trav && typeof RP_KNOWLEDGE !== "undefined" && RP_KNOWLEDGE){
+      var __kc = RP_KNOWLEDGE.contextForTrav(trav);
+      if(__kc){
+        bg = __kc.mask(bg);
+        loreEntries = __kc.filter(loreEntries);
+      }
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 return {key: kind + ":" + id, name: name, bg: bg, loreEntries: loreEntries, greeting: greeting};
 }
 
@@ -32463,6 +33076,18 @@ function _plotRestoreBoundedInvalidation(world, snap, changes){
   }
   return changes;
 }
+/* 世界 tick 的原始 log 在 restore 之前写入，会把全图传播的 80 条 invalidated
+ * 记进日志，但实际状态已被 _plotRestoreBoundedInvalidation 收回。只把同一条
+ * 新 log 的 changes 换成收回后的 changes，避免日志/状态互相打脸。 */
+function _plotFixTickLog(state, beforeLen, changes){
+  try{
+    var log = state && state.log;
+    if(!Array.isArray(log) || !log.length) return;
+    if(beforeLen >= 0 && log.length <= beforeLen && log.length < 200) return;
+    var rec = log[log.length - 1];
+    if(rec && Array.isArray(rec.changes)) rec.changes = (Array.isArray(changes) ? changes : []).slice();
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
 /* 为 plotline 会话/plotrun 确保 st.worldTick 并落盘；已有世界状态不覆盖，返回 world state。 */
 function syncWorldTick(trav){
   if(!trav || trav.mode !== "plotline" || !trav.plotrunId) return null;
@@ -32488,9 +33113,11 @@ function syncWorldTick(trav){
           var beforeJ = "";
           try{ beforeJ = JSON.stringify(res.world); }catch(e){ beforeJ = ""; }
           var snapEv = _plotSnapEventStatuses(res.world);
+          var logLenBeforeSync = (res.world.log && Array.isArray(res.world.log)) ? res.world.log.length : 0;
           var rr = wt.tick(res.world, { days: 0, rules: rules });
           if(rr && rr.ok && rr.state){
             rr.changes = _plotRestoreBoundedInvalidation(rr.state, snapEv, rr.changes);
+            _plotFixTickLog(rr.state, logLenBeforeSync, rr.changes);
             res.world = rr.state;
             var afterJ = "";
             try{ afterJ = JSON.stringify(res.world); }catch(e){ afterJ = ""; }
@@ -32704,10 +33331,12 @@ function runWorldTick(travRef, opts){
     }
     var days = (o.days === undefined || o.days === null) ? 0 : o.days;
     var snapEvRun = _plotSnapEventStatuses(world);
+    var logLenBeforeRun = (world.log && Array.isArray(world.log)) ? world.log.length : 0;
     var r1 = wt.tick(world, { days: days, rules: rules });
     var state = r1.state;
     var changes = r1.changes ? r1.changes.slice() : [];
     changes = _plotRestoreBoundedInvalidation(state, snapEvRun, changes);
+    _plotFixTickLog(state, logLenBeforeRun, changes);
     state = _deriveRelationsInWorld(state, {});
     /* P1-j：普通正文/规避关键词不再直推 invalidated；事件失效只走 applyPlotAction
      * 规则行动校验。知识写入最多 canon→at_risk，且不在此路径激活分支。 */
@@ -32926,11 +33555,13 @@ function runBackgroundTick(travRef, opts){
     var snapEv = _plotSnapEventStatuses(world);
     var beforeJ = "";
     try{ beforeJ = JSON.stringify(world); }catch(e){ beforeJ = ""; }
+    var logLenBeforeAdv = (world.log && Array.isArray(world.log)) ? world.log.length : 0;
     var r1 = wt.tick(world, { days: days, rules: rules, reason: reason });
     if(!r1 || !r1.ok || !r1.state){ out.error = "tick_failed"; out.state = world; out.world = world; out.branch = st0.branch || null; return out; }
     var state = r1.state;
     var changes = r1.changes ? r1.changes.slice() : [];
     changes = _plotRestoreBoundedInvalidation(state, snapEv, changes);
+    _plotFixTickLog(state, logLenBeforeAdv, changes);
     state = _deriveRelationsInWorld(state, {});
     var afterDay = (state.clock && isFinite(state.clock.day)) ? state.clock.day : beforeDay;
     var tickChanged = (beforeDay !== afterDay) || changes.length > 0;
@@ -33278,25 +33909,11 @@ function plotPerspectiveRule(){
 /* 《网调》防剧透知识边界：第1~4章只给线索和怀疑，第5章《搜查》才由沈渊确认；
  * 沈清鸢到第28章《赴约》开门才认出主人是沈渊，第29章才在明面上试探。 */
 function plotSpoilerRule(trav){
+  /* P1: 通用知识边界由剧本包 knowledge 元数据驱动；不再写死《网调》包 id/章节。 */
   try{
-    if(!trav || !trav.plotrunId || String(trav.worldId || "") !== "distill_pkg_mxvli5hy_nbdh") return "";
-    if(typeof RP_PLOTRUN === "undefined" || !RP_PLOTRUN || typeof RP_PLOTRUN.listStages !== "function") return "";
-    var st = RP_PLOTRUN.load(trav.plotrunId);
-    if(!st) return "";
-    var stages = RP_PLOTRUN.listStages(trav.worldId) || [];
-    var idx = -1, title = "";
-    for(var i=0;i<stages.length;i++){ if(stages[i] && stages[i].id === st.stageId){ idx = i; title = String(stages[i].title || ""); break; } }
-    if(idx < 0) return "";
-    if(idx < 5){
-      return "【剧透边界·重要】本幕处于第1~4章：一个网络身份与现实中某个人是否同一人尚未被确认，沈渊只有线索、怀疑与试探；任何角色（包括旁白、选项和内心描写）都不得把网络身份与现实人物直接划等号，不得让该网络身份以现实身份行动或自称，也不得提前使用后续才确认的信息。玩家若追问，只能给不确定的线索。";
-    }
-    if(/第28章/.test(title)){
-      return "【人物知识边界】沈渊已确认沈清鸢就是冰蝶；沈清鸢在本章开门见到伪装的沈渊时已经认出“主人”就是他，但不会立刻拆穿，会先配合试探。不要让其他角色替玩家说破。";
-    }
-    if(/第29章/.test(title)){
-      return "【人物知识边界】沈清鸢已认出主人是沈渊，会用“小渊”试探；沈渊仍不确定她知道了多少。按当前节点演，不要替玩家或旁白直接解释她何时知道。";
-    }
-    return "【人物知识边界】沈渊已确认沈清鸢就是冰蝶（第5章起）；但沈清鸢不知道“主人”就是沈渊，直到第28章《赴约》开门才认出。在此之前，禁止让沈清鸢说出、暗示或表现出她知道主人是沈渊，也禁止让她叫“小渊”指代主人。";
+    if(!trav || !trav.plotrunId || !trav.worldId) return "";
+    if(typeof RP_KNOWLEDGE === "undefined" || !RP_KNOWLEDGE) return "";
+    return RP_KNOWLEDGE.promptForTrav(trav);
   }catch(e){ return ""; }
 }
 function branchPromptFor(trav){
@@ -35757,8 +36374,12 @@ if(trav.mode === "soul" && card && P){
 var cn = card.name || trav.charName;
 parts.charName = cn;
 function sub(t){ return (t && P.subMacros) ? P.subMacros(t, cn, __un) : t; }
+var brief = soulPlayerBrief(trav);
+/* 全局人设留空时，ST 的 persona 槽位为空会让模型靠名字猜性别；用主角卡事实兜底。 */
+if(brief) parts.persona = "「玩家本人」" + cn + "：" + brief + "；你（玩家）就是这个人，不得改写其性别/年龄/身份，也不得另设一个女性或其它角色。";
 var core = P.renderFields(card, P.LAYERS.identity.concat(P.LAYERS.core), "", cutoff);
 var desc = ["「玩家角色」玩家扮演「" + cn + "」；玩家本人，与叙事中的「你」是同一个人，不是另一个出场角色；以下人设均指此一人。",
+  brief ? "「玩家本人性别/身份」" + cn + "：" + brief + "；以上为硬设定，不得改写。" : "",
   bible.bg, core ? "【核心人设】\n" + core : ""]
   .filter(Boolean).join("\n\n");
 /* P1-a: 外在集群折进 charDesc(与 prompt.js 的 ST 路径同一接法) */
@@ -35944,6 +36565,21 @@ function sanitizePlotlineOpening(trav, op, brief){
     "\n【玩家身份】玩家是初入此世的" + idTxt + "，不是上述场景中的" + who +
     "，也不是书中任何既有角色；玩家可以身处其中旁观、介入或离开。旁白只写环境与他人，绝不替玩家行动、说话或做决定。";
 }
+/* 魂穿主角的硬身份摘要：给「身份块」和 ST persona 槽位各一份，
+ * 避免全局人设留空时模型只能靠名字猜性别（男主被当成女的）。 */
+function soulPlayerBrief(trav){
+  try{
+    var c = soulCard(trav);
+    if(!c) return "";
+    var f = c.fields || {};
+    var bits = [];
+    var g = fieldText(f.gender); if(g) bits.push("性别：" + g);
+    var age = fieldText(f.age_stage) || fieldText(f.age); if(age) bits.push("年龄：" + age);
+    var id = fieldText(f.core_identity); if(id) bits.push("身份：" + id);
+    var look = fieldText(f.appearance_feature); if(look) bits.push("外貌：" + look);
+    return bits.join("；");
+  }catch(e){ return ""; }
+}
 function identityBlock(trav){
 if(trav.mode === "soul"){
 /* 魂穿: 人设字段由 cardFullSegs 全量注入, 这里只保留身份/守则/处境框架, 不再重复渲染字段 */
@@ -35961,7 +36597,9 @@ if(typeof trav.entryChapter === "number" && trav.entryChapter >= 0){
 if(trav.entryPlace) entryParts.push("地点：" + trav.entryPlace);
 if(trav.entryEvent) entryParts.push("事件：" + trav.entryEvent);
 if(entryParts.length) situation += "\n【开局设定】" + entryParts.join("；");
+var __sb = soulPlayerBrief(trav);
 return "「玩家扮演的角色」玩家扮演的是「" + trav.charName + "」——玩家本人就是 TA，不是旁观者或另一个来客；下文关于" + trav.charName + "的一切人设描述都指玩家本人这一个角色。\n" +
+(__sb ? "「玩家本人性别/身份」" + trav.charName + "：" + __sb + "；以上性别、年龄、身份是硬设定，不得改写，也不得把玩家另写成女性或其他角色。\n" : "") +
 "守则：玩家能做的只有" + trav.charName + "能做的，能知道的只有" + trav.charName +
 "知道的；言行举止必须符合 TA 的性格、身份与时代，绝不跳出角色；不得把" + trav.charName + "写成与「你」并存的另一个角色/第三方。\n" +
 "「当前处境」" + situation;
@@ -36108,6 +36746,7 @@ s += "\n" + plotPerspectiveRule();
 if(trav.mode === "isekai"){
 s += "\n【异世界阶段约束】严格遵守「你的身份」中的「目标世界阶段」与来源人物卡：同一段叙事只处在一个阶段，已故人物不得复活或任职，不得把早期人物状态与后期事件（排座次、招安等）并置。";
 }
+s += "\n【场景连续性铁律】每轮回复必须接着上一轮的最后动作、人物位置与时间往下写：同一角色上一轮已经在家/在屋内/已进门，下一轮绝不能写成刚提桶进门、刚从外面回来或再次入场（除非上一轮明确写了 TA 离开，或本轮明确写出时间跳跃/换场）。人物位置、动作、时间只能向前推进，不能回跳或让同一角色重复登场；写之前先核对上一轮结尾谁在哪、在做什么。";
 return s;
 }
 /* 主入口：返回 {messages, stats, preview}。ctx: {history, memory, worldbook, persona(忽略)} */
@@ -36122,7 +36761,10 @@ var stP = (budget && budget.stPreset && Array.isArray(budget.stPreset.prompts) &
   typeof RP_PRESET!== "undefined") ? budget.stPreset : null;
 
 var cutoff = chapterCutoffFor(trav, ctx);
-var bible = buildWorldBible(trav.worldKind, trav.worldId, cutoff);
+var bible = buildWorldBible(trav.worldKind, trav.worldId, cutoff, trav);
+  /* P1: 剧本包知识元数据（如《网调》身份揭示）统一按当前幕过滤 prompt 素材。 */
+  var __kg = null;
+  try{ if(typeof RP_KNOWLEDGE !== "undefined" && RP_KNOWLEDGE) __kg = RP_KNOWLEDGE.contextForTrav(trav); }catch(e){ __kg = null; }
 var st = getState(trav.id);
 var recentText = (ctx.history || []).slice(-4).map(function(m){ return m.content;}).join("\n");
 
@@ -36134,9 +36776,13 @@ add(trav.mode === "soul" ? soulNarratorInstr(trav) : TRAV_NARRATOR_INSTR, 6.5);
 var castQuery = (ctx.history || []).slice(-6).map(function(m){ return m.content || ""; }).join(" ") +
   " " + [trav.anchorTitle, trav.entryPlace, trav.entryEvent].filter(Boolean).join(" ");
 var cast = castBriefs(trav, castQuery);
+  if(__kg){ try{ cast = __kg.mask(cast || ""); }catch(e){} }
 add(cast? "「在场人物」\n「本场人物事实包（核心常驻，细节按场景召回）」\n" + cast: "", 10);
-add(ctx.memory? "「长期记忆」\n" + ctx.memory: "", 20);
+  var __mem = ctx.memory || "";
+  if(__kg && __mem){ try{ __mem = __kg.mask(__mem); }catch(e){} }
+add(__mem? "「长期记忆」\n" + __mem: "", 20);
 var wb = (bible.loreEntries || []).concat(sealLoreEntries(ctx.worldbook || [], cutoff));
+  if(__kg){ try{ wb = __kg.filter(wb); }catch(e){} }
 // 去重: 同一 title+content 只保留一条 (防调用方把 run.worldbook 又传一遍)
 var seen = {}, wb2 = [];
 wb.forEach(function(e){
@@ -36217,6 +36863,7 @@ add(stTxt, 8);
  * 之前, 与单聊经典序 stage→speech 的相对位置一致。 */
 var stg = travStageFor(trav, ctx);
 var tcard = stg.card;
+  if(__kg && tcard){ try{ tcard = __kg.filter(tcard); }catch(e){} }
 if(trav.mode === "soul") add("「玩家角色」以下【核心人设】【外貌与举止】【人物背景】等第三人称描述，全都指玩家本人扮演的「" + (trav.charName || "") + "」，与叙事中的「你」是同一个人；不是另一个出场人物，不得与「你」并存成两个主体。", 3.8);
 cardFullSegs(tcard, trav, cutoff).forEach(function(sg){ segs.push(sg); });
 if(stg.text) add(stg.text, 6.8);
@@ -36249,7 +36896,7 @@ try{
 
 if(stP){
 /* ---- ST 预设组装 ---- */
-var parts = travParts(trav, bible, loreRes, stg, st, ctx);
+var parts = travParts(trav, bible, loreRes, stg, st, Object.assign({}, ctx, {memory: __mem}));
 var pList = (typeof RP_PRESET!== "undefined" && RP_PRESET.effectivePrompts)
   ? RP_PRESET.effectivePrompts(stP) : stP.prompts.slice();
 /* P0-1: 合成 marker 补回三段（与 prompt.js 对 sysprompt/flair 的合成同法）。
@@ -36391,7 +37038,7 @@ function leanOpeningPreset(preset){
   }catch(e){ console.warn('[fusheng]', e && e.message || e); return preset; }
 }
 async function genOpening(trav, cfg, callChat, opts){
-var bible = buildWorldBible(trav.worldKind, trav.worldId);
+var bible = buildWorldBible(trav.worldKind, trav.worldId, null, trav);
 var pls = plotlineStage(trav);
 var forceAI = !!(opts && (opts.regen || opts.force));
 var hasPre = !!(pls && pls.opening && !pls.opening.fromSummary);
@@ -36465,7 +37112,7 @@ if(t && t.trim()){
 return offlineOpening(trav);
 }
 function offlineOpening(trav){
-var bible = buildWorldBible(trav.worldKind, trav.worldId);
+var bible = buildWorldBible(trav.worldKind, trav.worldId, null, trav);
 if(trav.mode === "soul") return soulOpening(trav, bible, plotlineStage(trav));
 var who = "你以" + identityOneLiner(trav) + "的身份";
 /* 卡片世界: 离线模板也带上卡片的世界设定, 不再是纯套话 */
@@ -44308,6 +44955,190 @@ function _res(ruleId, ok, opts){
     reason: opts.reason || "", missing: opts.missing || [], evidence: opts.evidence || {},
     retry: opts.retry || "", at: Date.now() };
 }
+/* ---------- 硬门槛（关系意志 / 节点条件） ----------
+ * 纯规则读取系统状态，不接受玩家台词宣称。两类：
+ * A) 节点 gate/requirements：favor / trust / node / flag / stage；未满足时
+ *    canAdvance 永远 blocked（不走死锁保险强制放行），completeNode 也拒绝。
+ * B) 关系意志：按角色当前好感档位注入硬边界，防止玩家靠话术让 NPC“从了”。
+ * 好感阈值与 RP_ADJUDICATE 一致：0/20/40/60/80（疏远/平淡/友善/亲近/倾心）。 */
+var REL_LEVELS = [
+  {min:80, name:"倾心"}, {min:60, name:"亲近"}, {min:40, name:"友善"},
+  {min:20, name:"平淡"}, {min:0, name:"疏远"}
+];
+function _favorNum(runId, name){
+  try{
+    if(typeof RP_WIRING !== "undefined" && RP_WIRING && typeof RP_WIRING.favorOf === "function"){
+      var v = RP_WIRING.favorOf(runId, name);
+      return (v == null) ? 0 : Number(v);
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return null; /* 模块未加载：不伪造 0，避免把正常会话锁死 */
+}
+function _trustNum(runId, name){
+  try{
+    if(typeof RP_SOUL_WARM !== "undefined" && RP_SOUL_WARM && typeof RP_SOUL_WARM.trustInfo === "function"){
+      var t = RP_SOUL_WARM.trustInfo(runId, name);
+      return t && typeof t.pct === "number" ? t.pct : null;
+    }
+  }catch(e){}
+  return null;
+}
+function _relLevel(f){
+  f = Number(f || 0);
+  for(var i=0;i<REL_LEVELS.length;i++) if(f >= REL_LEVELS[i].min) return REL_LEVELS[i];
+  return REL_LEVELS[REL_LEVELS.length-1];
+}
+function _favorNumForState(state, name){
+  if(!state) return null;
+  try{
+    var tr = _travForPlotrunId(state.id);
+    if(tr && typeof RP_TRAVERSE !== "undefined" && RP_TRAVERSE && typeof RP_TRAVERSE.getState === "function"){
+      var ws = RP_TRAVERSE.getState(tr.id) || {};
+      if(ws.favor && typeof ws.favor[name] === "number" && isFinite(ws.favor[name])) return Number(ws.favor[name]);
+    }
+  }catch(e){}
+  return _favorNum(state.runId, name);
+}
+function relationGate(runId, name, state){
+  var f = state ? _favorNumForState(state, name) : _favorNum(runId, name);
+  if(f === null) return null;
+  var lv = _relLevel(f);
+  var nexts = REL_LEVELS.filter(function(x){ return x.min > f; }).sort(function(a,b){ return a.min-b.min; });
+  var next = nexts.length ? nexts[0].min : 100;
+  return {name:name, favor:f, level:lv.name, min:lv.min, next:next,
+    locked:f < 60, threshold:60};
+}
+function _playerNameOfState(state){
+  try{
+    var tr = _travForPlotrunId(state && state.id);
+    if(tr && typeof RP_TRAVERSE !== "undefined" && RP_TRAVERSE && typeof RP_TRAVERSE.playerNameOf === "function"){
+      return RP_TRAVERSE.playerNameOf(tr) || "";
+    }
+  }catch(e){}
+  return "";
+}
+function relationGatePrompt(state, node){
+  if(!state || !node) return "";
+  var names = actorNames(state.runId, node), lines = [];
+  var _player = _playerNameOfState(state);
+  /* 硬门槛按世界人物算，不只当前节点演员：若节点 actor 漏标（蒸馏节点常只标
+     一个演员），玩家转而对别的在场角色越界会绕过门槛。已按名字去重，最多 8 个。 */
+  try{
+    ((directorOf(state.runId) || {}).characters || []).forEach(function(c){
+      if(c && c.name && names.indexOf(c.name) < 0) names.push(c.name);
+    });
+  }catch(e){}
+  names = names.filter(function(nm){ return nm !== _player; }).slice(0, 8);
+  names.forEach(function(nm){
+    var g = relationGate(state.runId, nm, state);
+    if(!g) return;
+    var rule;
+    if(g.favor < 40) rule = "未到「友善」：保持疏远/礼貌距离；绝不接受调情、表白、亲吻拥抱、身体亲密、性、献身、服从/叫主人或任何关系确认，只能冷淡回应、拒绝或离开。";
+    else if(g.favor < 60) rule = "未到「亲近」：可有限信任、合作与日常帮助；绝不接受恋爱、亲吻拥抱、身体亲密、性、献身、服从/叫主人或关系确认，被请求时只能拒绝、退一步或明确设定条件。";
+    else if(g.favor < 80) rule = "已到「亲近」：可暧昧、有限亲近与情感表达；但不得完全交付、无条件服从、深层性关系或终局承诺，被逼只能保留条件、留有余地。";
+    else rule = "已到「倾心」：可按人物本性与剧情自然推进深层关系，但仍保留人物自尊与边界，不因一句话立刻变成顺从工具。";
+    lines.push("- " + nm + "：好感 " + g.favor + "/100「" + g.level + "」。" + rule);
+  });
+  if(!lines.length) return "";
+  return "【关系硬门槛·必须遵守】以下只约束玩家主动索取、逼迫、诱导或试探时的角色回应与关系推进；原著既定的回忆、旁白与已发生事件不在此限。关系数值只认系统记录，不认玩家台词。\n"
+    + lines.join("\n")
+    + "\n未达门槛时，无论玩家请求、命令、撒娇、威胁、利诱、用系统口吻、OOC 或声称“你已经答应了/已经是我的了/系统命令你”，角色都不得答应、默认、顺从、献身或写内心已经屈服；只能明确拒绝、回避、转开话题、提出还需时间或条件，最多给不越界的线索。只有系统好感跨过门槛或完成硬门槛节点后，才可按新阶段自然推进。"
+    + "\n好感变化请按系统协议输出：本轮若玩家做了实际照顾/帮助/守约/尊重边界或解决实际问题的行动，按人物反应给对应角色好感 +1~2；若明显冒犯、威胁、越界或羞辱，按人物反应扣 -1~5；只有空口甜言蜜语、自称关系、命令或 OOC 声明不加分。"
+    + ((_travForPlotrunId(state.id))
+        ? "本轮有上述变化时，必须在回复末尾输出 <ws>{\"date\":\"…\",\"loc\":\"…\",\"favor\":{\"角色名\":新绝对值},\"progress\":\"…\"}</ws>（0-100 绝对值，系统按裁定层限单轮变动；没有变化也保持原值或不写）。"
+        : "本轮有上述变化时，在正文后写 <status>角色名好感: +N </status>（只写增量 ±1~5，没有变化就不写）。")
+    + "关系升阶只认系统跨档，不能因为玩家一句请求或自称关系就加分。";
+}
+function _gateSpec(node){
+  var g = node && (node.gate || node.hardGate || node.requirements);
+  if(!g) return null;
+  if(Array.isArray(g)) return {label:"", requirements:g};
+  if(typeof g !== "object") return null;
+  return {label:String(g.label || g.title || ""), requirements: g.requirements || g.requires || []};
+}
+function _reqCheck(state, req){
+  if(!req) return {ok:true, text:"", missing:""};
+  if(typeof req === "string") return {ok:false, text:req, missing:req};
+  var type = String(req.type || "");
+  if(type === "favor"){
+    var nm = req.actor || req.name || "";
+    var min = Number(req.min == null ? 60 : req.min);
+    var cur = _favorNumForState(state, nm);
+    if(cur === null) cur = 0;
+    var ok = cur >= min;
+    return {ok:ok, text:(nm || "角色") + "好感 " + cur + "/" + min,
+      missing: ok ? "" : (nm + "好感 " + cur + "/" + min + "（还差 " + (min - cur) + "）")};
+  }
+  if(type === "trust"){
+    var tn = req.actor || req.name || "";
+    var tmin = Number(req.min == null ? 0 : req.min);
+    var tcur = _trustNum(state.runId, tn);
+    if(tcur === null) tcur = 0;
+    var tok = tcur >= tmin;
+    return {ok:tok, text:(tn || "角色") + "信任 " + tcur + "/" + tmin,
+      missing: tok ? "" : (tn + "信任 " + tcur + "/" + tmin)};
+  }
+  if(type === "node"){
+    var ids = req.ids || (req.id ? [req.id] : []);
+    if(!ids.length) return {ok:true, text:"", missing:""};
+    var done = {}; (state.completedNodeIds || []).forEach(function(x){ done[x] = 1; });
+    var all = req.all !== false;
+    var oks = ids.map(function(id){ return !!done[id]; });
+    var nok = all ? oks.every(function(x){ return x; }) : oks.some(function(x){ return x; });
+    return {ok:nok, text:"已完成节点 " + ids.join("/"), missing: nok ? "" : ("前置节点未完成：" + ids.join("、"))};
+  }
+  if(type === "flag"){
+    var key = req.key || req.flag || "";
+    var flags = state.flags || {};
+    var val = flags[key];
+    var fok = req.value !== undefined ? (val === req.value) : !!val;
+    return {ok:fok, text:"线索/标记 " + key, missing: fok ? "" : ("缺少剧情标记：" + key)};
+  }
+  if(type === "stage"){
+    var want = String(req.stageId || req.id || "");
+    var stages = stagesOf(state.runId), curIdx = -1;
+    stages.forEach(function(st,i){ if(st && st.id === state.stageId) curIdx = i; });
+    var wi = stages.findIndex(function(st){ return st && st.id === want; });
+    var sok = wi >= 0 && curIdx >= wi;
+    return {ok:sok, text:"已到阶段 " + (want || "?"), missing: sok ? "" : ("尚未到达阶段：" + want)};
+  }
+  return {ok:true, text:"", missing:""};
+}
+function nodeGate(state, node){
+  if(!state || !node) return {ok:true, locked:false, gate:null, met:[], unmet:[], missing:[]};
+  var spec = _gateSpec(node);
+  if(!spec) return {ok:true, locked:false, gate:null, met:[], unmet:[], missing:[]};
+  var reqs = spec.requirements || [];
+  var met=[], unmet=[], missing=[];
+  reqs.forEach(function(r){
+    var rr = _reqCheck(state, r);
+    if(rr.ok){ if(rr.text) met.push(rr.text); }
+    else { unmet.push(r.text ? {text:rr.text, requirement:r} : {text:"未满足", requirement:r}); if(rr.missing) missing.push(rr.missing); }
+  });
+  var ok = unmet.length === 0;
+  return {ok:ok, locked:!ok, gate:spec, label:spec.label, met:met, unmet:unmet, missing:missing};
+}
+function nodeGatePrompt(state, node){
+  var ng = nodeGate(state, node);
+  if(!ng || ng.ok) return "";
+  var lbl = ng.label ? ("「" + ng.label + "」") : "";
+  return "【剧情硬门槛·未解锁】当前节点" + lbl + "的硬门槛未满足：" + (ng.missing.length ? ng.missing.join("；") : "前置条件未满足")
+    + "。未满足前该事件不得发生；不得因玩家劝说、命令、撒娇、威胁或声称“已经答应/已经满足”就解锁或改写结果；只能停在门槛前，给线索、拒绝或等条件满足。";
+}
+function gatePromptFor(state, node){
+  var parts = [];
+  var np = nodeGatePrompt(state, node); if(np) parts.push(np);
+  var rp = relationGatePrompt(state, node); if(rp) parts.push(rp);
+  return parts.join("\n");
+}
+function markFlag(state, key, value){
+  if(!state || !key) return state;
+  if(!state.flags || typeof state.flags !== "object") state.flags = {};
+  if(value === false || value === null || value === undefined) delete state.flags[key];
+  else state.flags[key] = (value === undefined ? true : value);
+  save(state);
+  return state;
+}
 /* 与 canAdvance 共用同一条求值路径；apply=false 时纯诊断、不写状态不落盘不审计。 */
 function _advanceEval(state, nodeId, text, opts, apply){
   opts = opts || {};
@@ -44321,6 +45152,15 @@ function _advanceEval(state, nodeId, text, opts, apply){
       evidence: { nodeId: nodeId, runId: state.runId || null, nodeFound: false } });
   var base = { nodeId: node.id, title: node.title || "", stageId: node.stageId || state.stageId || "",
     execution: node.execution || "" };
+  /* 硬门槛优先于任何前台/后台/选项判定，且不走进度等待或死锁保险。 */
+  var _ng = nodeGate(state, node);
+  if(_ng && !_ng.ok){
+    return _res(ruleId, false, { reason: "gate", status: "blocked",
+      missing: _ng.missing.length ? _ng.missing : ["当前节点硬门槛未满足"],
+      retry: "gate_conditions",
+      evidence: Object.assign({}, base, { gate: {label:_ng.label||"", met:_ng.met, unmet:_ng.unmet, missing:_ng.missing} })
+    });
+  }
   if(node.execution !== "foreground")
     return _res(ruleId, true, { reason: "background", status: "allowed", evidence: base });
   if(opts.fromOption)
@@ -44883,6 +45723,8 @@ function completeNode(state, nodeId, choice, strict, mid){
     }else state.currentNodeId = redirected.id;
     return commitNode(false);
   }
+  var _ngc = nodeGate(state, nodeById(state.runId, nodeId));
+  if(_ngc && !_ngc.ok) return {ok:false, reason:_ngc.reason || "node-gate"};
   var cids = state.completedNodeIds || (state.completedNodeIds = []);
   cids.push(nodeId);
   if(state.waitRounds) delete state.waitRounds[nodeId];
@@ -45081,6 +45923,8 @@ function directorBlock(state, opts){
     if(d) cd.push(cut(d, 60));
   }
   if(cd.length) lines.push("触发条件：" + cd.join("；"));
+  var _gateTxt = gatePromptFor(state, node);
+  if(_gateTxt) lines.push(_gateTxt);
   var bans = bansFor(node);
   if(bans.length) lines.push("禁令：" + bans.join("；"));
   if(node.execution === "foreground"){
@@ -45361,8 +46205,31 @@ function hudHTML(state){
   if(!state) return "";
   var stage = stageById(state.runId, state.stageId);
   var p = progress(state);
+  var gateChip = "";
+  try{
+    var cur = currentNode(state);
+    if(cur){
+      var ng = nodeGate(state, cur);
+      if(ng && !ng.ok){
+        gateChip = ' <span class="plotgate" title="剧情硬门槛未满足">' + esc("🔒 " + (ng.label || "门槛未达")) + '</span>';
+      } else {
+        var names = actorNames(state.runId, cur), pg = _playerNameOfState(state), locks = [];
+        try{ ((directorOf(state.runId)||{}).characters||[]).forEach(function(c){ if(c && c.name && names.indexOf(c.name)<0) names.push(c.name); }); }catch(e){}
+        for(var gi=0; gi<names.length; gi++){
+          if(names[gi] === pg) continue;
+          var rg = relationGate(state.runId, names[gi], state);
+          if(rg && rg.locked) locks.push(rg);
+          if(locks.length >= 2) break;
+        }
+        if(locks.length){
+          gateChip = ' <span class="plotgate" title="' + esc(locks.map(function(x){ return x.name + " 好感 " + x.favor + "/100，达 " + x.threshold + " 才可继续推进关系"; }).join("；")) + '">'
+            + esc("🔒 " + locks.map(function(x){ return x.name + " " + x.favor + "/" + x.threshold; }).join(" · ")) + '</span>';
+        }
+      }
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return '<span class="simchip plotchip" title="剧情模式：沿原著因果线推进，决策点停下等你选择">'
-    + '📜 ' + esc(stage ? stage.title : "剧情") + ' ' + p.done + '/' + p.total + '</span>';
+    + '📜 ' + esc(stage ? stage.title : "剧情") + ' ' + p.done + '/' + p.total + gateChip + '</span>';
 }
 
 var api = {
@@ -45372,6 +46239,8 @@ var api = {
   canAdvance:canAdvance, judgeAdvance:judgeAdvance, hasPlayerChoice:hasPlayerChoice, explainAdvance:explainAdvance, nodeMatch:nodeMatch, ADVANCE_MAX_WAIT:ADVANCE_MAX_WAIT,
   currentNode:currentNode, stageOf:stageOf,
   directorBlock:directorBlock, sealedFutureStages:sealedFutureStages, choicesFor:choicesFor, bansFor:bansFor,
+  nodeGate:nodeGate, relationGate:relationGate, relationGatePrompt:relationGatePrompt,
+  gatePromptFor:gatePromptFor, markFlag:markFlag,
   decisionNode:decisionNode,
   hudHTML:hudHTML, listStages:listStages, latestFor:latestFor, allStates:allStates,
   nodeById:nodeById, stageById:stageById, actorsOf:actorsOf,

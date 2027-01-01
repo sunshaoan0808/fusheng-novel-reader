@@ -43,24 +43,44 @@ var LABELS = {
      注入由 RP_ARC.renderArcPrompt 单独负责(见本文件 add("arc", ...) 那一行)。 */
   arc_type:"弧光类型", arc_start:"弧光·起", arc_mid:"弧光·转",
   arc_end:"弧光·合", timeline_stage:"当前阶段",
+  /* 2026-12-23 蒸馏字段全利用补录：这些字段蒸馏包里一直有，但未登记进 LABELS/LAYERS，
+     renderFields 不渲染 → 模型从没见过。只补叙事/行为/关系相关，计数/审计类字段不进 prompt。 */
+  story_role:"剧情定位", self_cognition:"自我认知", role_tags:"角色标签",
+  belief_anchor:"信念锚点", restraint_threshold:"克制阈值", inner_conflict:"内在冲突",
+  private_self:"私下自我", disguise_switch:"伪装开关", cognitive_limits:"认知局限",
+  decision_rules:"决策规则", reward_logic:"回报逻辑", emotion_model:"情绪模式",
+  anger_style:"愤怒方式", joy_style:"喜悦方式", grievance_style:"委屈方式",
+  anger_triggers:"愤怒触发", social_mode:"社交模式",
+  strengths:"长处", weaknesses:"短处", forbidden_behaviors:"禁忌行为",
+  world_rule_fit:"世界规则契合", rule_view:"规则观", plot_restriction:"剧情限制",
+  background_imprint:"背景印记", life_experience:"生活经历", trauma_scar:"创伤印记",
+  preference_like:"偏好", dislike_hate:"厌恶", interest_claim:"兴趣宣称",
+  resource_dependence:"资源依赖", trade_principle:"交换原则", appearance:"外貌补充",
 };
 
 var LAYERS = {
-  identity: ["core_identity","gender","age_stage","identity_anchor"],
+  identity: ["core_identity","gender","age_stage","identity_anchor","story_role","self_cognition","role_tags"],
   core: ["soul_goal","hidden_desire","inner_need","core_traits","temperament_type",
     "values","worldview","moral_bottom_line","moral_position","fatal_flaw","pressure_truth",
-    "shadow_side","big_five","ooc_redline","thinking_style"],
+    "shadow_side","big_five","ooc_redline","thinking_style",
+    "belief_anchor","restraint_threshold","inner_conflict","private_self","disguise_switch",
+    "cognitive_limits","decision_rules","reward_logic","emotion_model","anger_style",
+    "joy_style","grievance_style","anger_triggers","social_mode","strengths","weaknesses",
+    "forbidden_behaviors","interest_claim"],
   speech: ["speech_style","cadence","signature_phrases","typical_lines",
     "subtext_style","sentence_openers","sentence_endings","connective_tokens","forbidden_fillers"],
   /* P1-a: 外在集群从 background 拆出独立层。以前 10 个外在字段全塞在【背景】段里,
    * 与出身/经历混排, 预算一紧先被整段丢; 且"外貌"混在"背景"里模型权重感低。
    * 顺序 = prompt 里的行序: 先整体外貌, 再分项, 再举止, 最后他人视角。 */
-  appearance: ["appearance_feature","height","build","visual_identity","physical_marks",
+  appearance: ["appearance_feature","appearance","height","build","visual_identity","physical_marks",
     "voice_dressing","signature_items","habit_action","carry_style",
     "others_impression","reputation","action_pattern","action_style"],
   timeline: ["life_timeline"],
-  background: ["background","social_soil","socio_economics","key_bonds",
-    "faction_position","world_belong","stance_stability","stress_response","fear_triggers","taboo_topics"],
+  background: ["background","life_experience","trauma_scar","background_imprint",
+    "social_soil","socio_economics","key_bonds","faction_position","world_belong",
+    "stance_stability","world_rule_fit","rule_view","plot_restriction",
+    "preference_like","dislike_hate","resource_dependence","trade_principle",
+    "stress_response","fear_triggers","taboo_topics"],
 };
 
 /* 蒸馏产出的四态来源标注 ([canon:ch003] / [ref:ch012] / [inference:ch007] / [unknown])
@@ -146,13 +166,104 @@ function clipTokens(text, maxTokens, suffixes){
   return estTokens(out) <= maxTokens ? out : "";
 }
 
-/* ST 宏替换: {{char}}->角色名, {{user}}->玩家名(无则"你"); 大小写/空格容忍, 全局替换 */
-function subMacros(text, charName, userName){
+/* ST 宏替换（安全白名单，2026-12 扩展）：
+ * - 只做确定性字符串替换，不 eval / Function / 不执行任意 JS；
+ * - 支持 {{char}}/{{user}}、换行/裁剪、日期时间、random/pick/roll、getvar/format_message_variable；
+ * - 宏值来自玩家/卡片内容时只当字面量（最后再展开 char/user，避免二次宏注入）；
+ * - 超长输入截断、单次展开、不递归。 */
+function _macroNow(opts){
+  try{
+    var n = opts && opts.now;
+    if(n != null){ var d = (n instanceof Date) ? n : new Date(n); if(!isNaN(d.getTime())) return d; }
+  }catch(e){}
+  return new Date();
+}
+function _macroPad(n){ return (n < 10 ? "0" : "") + n; }
+function _macroHash(str){
+  var h = 2166136261;
+  for(var i = 0; i < str.length; i++){ h ^= str.charCodeAt(i); h = (h * 16777619) >>> 0; }
+  return h >>> 0;
+}
+function _macroPick(payload, seed){
+  var arr = String(payload || "").split(",").map(function(x){ return x.trim(); }).filter(Boolean).slice(0, 32);
+  if(!arr.length) return "";
+  return arr[_macroHash(String(seed || "") + "|" + arr.join("\u0001")) % arr.length];
+}
+function _macroGetVar(payload, opts){
+  try{
+    var path = String(payload == null ? "" : payload).trim().replace(/^stat_data\./, "");
+    if(!path) return "";
+    var segs = path.split(".").map(function(x){ return x.trim(); }).filter(Boolean);
+    if(!segs.length || segs.some(function(x){ return x === "__proto__" || x === "constructor" || x === "prototype"; })) return "";
+    var vars = opts && opts.vars;
+    if(!vars && opts && opts.scope && typeof RP_VARS !== "undefined" && RP_VARS && typeof RP_VARS.load === "function"){
+      try{ vars = RP_VARS.load(opts.scope); }catch(e){}
+    }
+    if(!vars || typeof vars !== "object") return "";
+    var cur = vars;
+    for(var i = 0; i < segs.length; i++){
+      if(cur == null || typeof cur !== "object" || !Object.prototype.hasOwnProperty.call(cur, segs[i])) return "";
+      cur = cur[segs[i]];
+    }
+    return (cur == null) ? "" : String(cur);
+  }catch(e){ return ""; }
+}
+function subMacros(text, charName, userName, opts){
   var s = String(text == null ? "" : text);
+  var LIMIT = 300000;
+  if(s.length > LIMIT) s = s.slice(0, LIMIT);
+  if(s.indexOf("{{") < 0) return s;
   var cn = String(charName || "");
   var un = String(userName || "你");
-  s = s.replace(/{{\s*char\s*\d*\s*}}/gi, cn);
-  s = s.replace(/{{\s*user\s*}}/gi, un);
+  try{
+    /* 注释宏：{{// ... }} 删除 */
+    s = s.replace(/\{\{\s*\/\/[\s\S]*?\}\}/g, "");
+    s = s.replace(/\{\{\s*newline\s*\}\}/gi, "\n");
+    s = s.replace(/[ \t]*\{\{\s*trim\s*\}\}[ \t]*/gi, "");
+    /* 日期时间：只在出现时计算 */
+    if(/\{\{\s*(?:iso)?(?:date|time|weekday)\s*\}\}/i.test(s)){
+      var d = _macroNow(opts);
+      var dstr = d.getFullYear() + "-" + _macroPad(d.getMonth() + 1) + "-" + _macroPad(d.getDate());
+      var tstr = _macroPad(d.getHours()) + ":" + _macroPad(d.getMinutes());
+      var wd = "星期" + "日一二三四五六".charAt(d.getDay());
+      s = s.replace(/\{\{\s*isodate\s*\}\}/gi, dstr);
+      s = s.replace(/\{\{\s*date\s*\}\}/gi, dstr);
+      s = s.replace(/\{\{\s*isotime\s*\}\}/gi, tstr);
+      s = s.replace(/\{\{\s*time\s*\}\}/gi, tstr);
+      s = s.replace(/\{\{\s*weekday\s*\}\}/gi, wd);
+    }
+    /* 随机/抽取（确定性哈希，避免每次重渲染跳变；选项 32 个上限） */
+    s = s.replace(/\{\{\s*(?:random|pick)\s*::([^{}]{0,4000})\}\}/gi, function(m, p){ return _macroPick(p, m); });
+    /* 掷骰：?d? + 修正，范围有界 */
+    s = s.replace(/\{\{\s*roll\s*:([^{}]{0,40})\}\}/gi, function(m, p){
+      var mm = String(p || "").trim().match(/^(\d{1,2})d(\d{1,4})([+-]\d{1,4})?$/i);
+      if(!mm) return m;
+      var n = Math.max(1, Math.min(20, parseInt(mm[1], 10) || 1));
+      var sides = Math.max(2, Math.min(1000, parseInt(mm[2], 10) || 6));
+      var add = mm[3] ? parseInt(mm[3], 10) : 0;
+      var h = _macroHash(m);
+      var sum = add;
+      for(var i = 0; i < n; i++){ h = (h * 1664525 + 1013904223) >>> 0; sum += (h % sides) + 1; }
+      return String(sum);
+    });
+    /* 变量读取 / 格式化 */
+    s = s.replace(/\{\{\s*getvar\s*::([^{}]{0,200})\}\}/gi, function(m, p){ return _macroGetVar(p, opts); });
+    s = s.replace(/\{\{\s*format_message_variable\s*::\s*stat_data\s*\}\}/gi, function(m){
+      if(opts && opts.vars && typeof opts.vars === "object"){
+        var j = ""; try{ j = JSON.stringify(opts.vars, null, 2); }catch(e){ j = ""; }
+        return j.length > 12000 ? j.slice(0, 12000) + "\n…" : j;
+      }
+      if(opts && opts.scope && typeof RP_VARS !== "undefined" && RP_VARS && typeof RP_VARS.load === "function"){
+        var v = null; try{ v = RP_VARS.load(opts.scope); }catch(e){ v = null; }
+        if(v && Object.keys(v).length){ var j2 = JSON.stringify(v, null, 2); return j2.length > 12000 ? j2.slice(0, 12000) + "\n…" : j2; }
+      }
+      return m;
+    });
+    /* 最后展开 char/user，值只当字面量（不二次宏展开） */
+    s = s.replace(/\{\{\s*(char|user)\s*\d*\s*\}\}/gi, function(m, k){
+      return String(k).toLowerCase() === "char" ? cn : un;
+    });
+  }catch(e){ console.warn("[fusheng]", e && e.message || e); }
   return s;
 }
 
@@ -440,7 +551,8 @@ var LORE_MAX_HITS = 8;  /* 单次注入上限: 按 priority 取前 N, 避免触�
 /* textOrMessages: 字符串(老调用) 或消息数组(支持条目级 depth 扫描窗口)。
  * 返回 {text, hits:[标题...], hitDetails:[{title,probability,priority}...], placed:{段->文本}}。
  * hits 保持标题字符串数组 (老契约); Inspector 用 hitDetails 展示 probability/priority。 */
-function buildLoreLegacy(worldbook, recentText, budgetTokens){
+function buildLoreLegacy(worldbook, recentText, budgetTokens, maxHits){
+  var __cap = (maxHits != null && isFinite(+maxHits)) ? Math.max(1, Math.min(60, Math.floor(+maxHits))) : LORE_MAX_HITS;
   var sel = matchLoreLegacy(worldbook, recentText);
   var lines = [], hits = [], used = 0;
   var diags = [];
@@ -459,7 +571,7 @@ function buildLoreLegacy(worldbook, recentText, budgetTokens){
     }
     var __hit = sel.some(function(x){ return x.title === ne.title && x.text === ne.text; });
     if(__hit){
-      if(hits.length >= LORE_MAX_HITS){ d.reason = "hit-limit"; diags.push(d); return; }
+      if(hits.length >= __cap){ d.reason = "hit-limit"; diags.push(d); return; }
       var need = Math.min(tok, ne.budget);
       if(used + need > budgetTokens){ d.reason = "budget-exceeded"; diags.push(d); return; }
       lines.push(line); hits.push(ne.title || ""); used += need;
@@ -675,7 +787,7 @@ function markKeyLore(wb){
     return e;
   });
 }
-function buildLore(worldbook, textOrMessages, budgetTokens, msgCount){
+function buildLore(worldbook, textOrMessages, budgetTokens, msgCount, opts){
   try{
     if(typeof RP_TAGS !== "undefined" && RP_TAGS && typeof RP_TAGS.filterWorldbook === "function")
       worldbook = RP_TAGS.filterWorldbook(worldbook);
@@ -706,7 +818,10 @@ function buildLore(worldbook, textOrMessages, budgetTokens, msgCount){
         if(__lrc && __lrc.enabled) __loreRec = __lrc;
       }
     }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-    var res = RP_LOREBOOK.build(worldbook, textOrMessages, budgetTokens, msgCount, estTokens, __loreRec ? { recursive: __loreRec } : null);
+    var __loreOpts = {};
+    if(__loreRec) __loreOpts.recursive = __loreRec;
+    if(opts && opts.maxHits != null) __loreOpts.maxHits = opts.maxHits;
+    var res = RP_LOREBOOK.build(worldbook, textOrMessages, budgetTokens, msgCount, estTokens, Object.keys(__loreOpts).length ? __loreOpts : null);
     return {text: res.text, placed: res.placed,
       hits: res.hits.map(function(h){ return h.title; }), hitDetails: res.hits,
       diagnostics: res.diagnostics || [],
@@ -716,7 +831,7 @@ function buildLore(worldbook, textOrMessages, budgetTokens, msgCount){
   var rt = Array.isArray(textOrMessages)
     ? textOrMessages.slice(-4).map(function(m){ return m.content; }).join("\n")
     : textOrMessages;
-  return buildLoreLegacy(worldbook, rt, budgetTokens);
+  return buildLoreLegacy(worldbook, rt, budgetTokens, (opts && opts.maxHits != null) ? opts.maxHits : null);
 }
 /* placed 世界书拼到对应 prompt 段 (personality->core, scenario->background, exampleDialogs->examples) */
 function lorePlacedText(loreRes, anchor){
@@ -1640,7 +1755,10 @@ function buildMessages(card, ctx, budget){
   function add(kind, text){ if(text && P[kind] != null) perm.push({kind: kind, text: text, pri: P[kind]}); }
 
   // lore 用独立预算; 传消息数组以支持条目级 depth 扫描窗口; 触发可视化只显示实际注入的条目
-  var loreBudget = Math.min(900, Math.floor(avail * preset.loreRatio));
+  var __loreBudCfg = (budget && budget.loreBudget != null && isFinite(+budget.loreBudget) && +budget.loreBudget > 0)
+    ? Math.floor(+budget.loreBudget) : null;
+  var loreBudget = (__loreBudCfg != null) ? Math.max(100, Math.min(Math.floor(avail * 0.5), __loreBudCfg))
+    : Math.min(900, Math.floor(avail * preset.loreRatio));
   var histForLore = ctx.history || [];
   /* 2026-12-17 酒馆卡变量/条件世界书: 先确保本聊 stat_data 初值([InitVar]), 再对
      含 EJS 的条目求值, 只把命中的阶段段落注入 prompt。 */
@@ -1899,13 +2017,30 @@ function buildMessages(card, ctx, budget){
     if(__AD && typeof __AD.loadCfg === "function" && typeof __AD.buildPromptForHistory === "function"){
       var __adCfg = __AD.loadCfg();
       if(__adCfg && __adCfg.mode && __adCfg.mode !== "off"){
-        __adultText = String(__AD.buildPromptForHistory(__adCfg.mode, ctx.history || []) || "").trim();
+        var __adGate = null;
+        try{
+          if(typeof __AD.ageGate === "function"){
+            var __adSubj = [];
+            if(ctx && ctx.chatMode === "group" && Array.isArray(ctx.members) && ctx.members.length){
+              ctx.members.forEach(function(__nm){
+                var __c = null;
+                try{ if(typeof findCard === "function") __c = findCard(ctx.runId, __nm); }catch(_e){}
+                __adSubj.push(__c || { name: __nm });
+              });
+            } else if(card){
+              __adSubj.push(card);
+            }
+            if(__adSubj.length) __adGate = __AD.ageGate(__adSubj);
+          }
+        }catch(e){ console.warn('[fusheng]', e && e.message || e); __adGate = null; }
+        __adultText = String(__AD.buildPromptForHistory(__adCfg.mode, ctx.history || [], __adGate) || "").trim();
       }
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var __wbPreDiag = [];
   __wbPreDiag._annotated = __kfDiag.annotated;
-  var loreRes = buildLore(loreForKnower(__wbEval, name, __resolvedPerspective, __wbPreDiag), histForLore, loreBudget, histForLore.length);
+  var loreRes = buildLore(loreForKnower(__wbEval, name, __resolvedPerspective, __wbPreDiag), histForLore, loreBudget, histForLore.length,
+    (budget && budget.loreMaxHits != null) ? { maxHits: budget.loreMaxHits } : null);
   var loreHitTitles = loreRes.hits;
   var loreHitDetails = loreRes.hitDetails || null;
   var loreDiagnostics = __wbPreDiag.concat(loreRes.diagnostics || []);
@@ -2826,3 +2961,275 @@ try{
 return __api;
 })();
 try{ if(typeof window !== "undefined") window.RP_PROMPT = RP_PROMPT; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+
+
+/* ===== 通用剧本包知识边界 / 防剧透层（原 rp/knowledge.js，随 prompt.js 启动加载） ===== */
+/* 通用剧本包知识边界 / 防剧透层（P1）
+ *
+ * 数据来源：剧本包 pkg.knowledge（导入/导出随 meta 携带），或内置注册表
+ * window.__FS_PKG_KNOWLEDGE__[pkgId]。不再按包 id 写死任何剧情。
+ *
+ * 最小 schema：
+ * knowledge = {
+ *   secrets: [{
+ *     id, label,                 // label 只在揭示后注入 prompt；揭示前用 alias/代号
+ *     revealAt,                  // stage 索引（0 起）达到后才允许旁白/选项/模型明示
+ *     clue,                      // 揭示前的提示口径
+ *     pair: [A, B],              // 可选：揭示前遮罩「A（B）/A就是B/A是B」等确认句
+ *     rewrites: [{before, find, replace, pattern, flags}], // 包内文本遮罩规则
+ *     knowers: {角色名: {suspectAt, knowAt}}
+ *   }],
+ *   prompts: [{min, max, stages, text}], // 按幕追加的边界口径
+ *   rewrites: [...],           // 包级文本遮罩规则
+ *   instruction: "..."         // 额外总则
+ * }
+ *
+ * 约定：
+ * - 揭示前不把 secret.label / text 放进入 prompt；角色状态只显示「知道/怀疑/不知道」；
+ * - 字符串过 maskText；对象带 revealAt 或 {secret, knower} 在未满足时直接剔除；
+ * - 角色状态由 knowers 计算，并同时约束旁白、选项与角色行动。
+ */
+var RP_KNOWLEDGE = (function(){
+"use strict";
+var STATE_CN = { know: "知道", suspect: "怀疑", unknown: "不知道" };
+
+function _warn(e){ try{ console.warn('[fusheng]', e && e.message || e); }catch(_e){} }
+function _pkgId(id){
+  var s = String(id == null ? "" : id);
+  return s.indexOf("distill_") === 0 ? s.slice(8) : s;
+}
+function _stageNum(v){ var n = Number(v); return (isFinite(n) && n >= 0) ? Math.floor(n) : 0; }
+function _asStage(v, def){ var n = Number(v); return (isFinite(n) && n >= 0) ? Math.floor(n) : def; }
+
+function metaFor(runIdOrPkg){
+  try{
+    var id = _pkgId(runIdOrPkg);
+    if(!id) return null;
+    var pkg = null;
+    try{ if(typeof DISTILL_PACKAGE !== "undefined" && DISTILL_PACKAGE && DISTILL_PACKAGE.getPackage) pkg = DISTILL_PACKAGE.getPackage(id); }catch(e){}
+    var m = (pkg && pkg.knowledge) ? pkg.knowledge : null;
+    if(!m && typeof window !== "undefined" && window && window.__FS_PKG_KNOWLEDGE__) m = window.__FS_PKG_KNOWLEDGE__[id] || null;
+    if(!m || typeof m !== "object") return null;
+    return m;
+  }catch(e){ _warn(e); return null; }
+}
+function hasKnowledge(runId){ return !!metaFor(runId); }
+
+function _knowerObj(sec, name){
+  if(!sec || !sec.knowers || typeof sec.knowers !== "object") return null;
+  var k = sec.knowers[name];
+  if(k == null) return null;
+  if(typeof k === "number") return { knowAt: k };
+  return k;
+}
+function _stateOf(sec, name, stage){
+  var k = _knowerObj(sec, name);
+  if(!k) return "unknown";
+  var knowAt = _asStage(k.knowAt != null ? k.knowAt : k.at, null);
+  var suspectAt = _asStage(k.suspectAt != null ? k.suspectAt : k.suspect, null);
+  if(knowAt != null && stage >= knowAt) return "know";
+  if(suspectAt != null && stage >= suspectAt) return "suspect";
+  return "unknown";
+}
+function _revealed(sec, stage){
+  var r = _asStage(sec && (sec.revealAt != null ? sec.revealAt : sec.revealAtStage), null);
+  return r == null ? false : stage >= r;
+}
+function secretStates(runId, stage){
+  var m = metaFor(runId); if(!m) return [];
+  var st = _stageNum(stage);
+  var out = [];
+  (Array.isArray(m.secrets) ? m.secrets : []).forEach(function(sec, i){
+    if(!sec || typeof sec !== "object") return;
+    var states = {};
+    Object.keys(sec.knowers || {}).forEach(function(name){ states[name] = _stateOf(sec, name, st); });
+    out.push({ id: String(sec.id || ("secret-" + i)), label: String(sec.label || sec.id || ""),
+      revealed: _revealed(sec, st), states: states });
+  });
+  return out;
+}
+
+function _applyRewrite(s, rw, stage){
+  if(!rw || typeof rw !== "object") return s;
+  var before = _asStage(rw.before != null ? rw.before : rw.beforeStage, null);
+  if(before != null && stage >= before) return s;
+  var from = _asStage(rw.from != null ? rw.from : rw.after, null);
+  if(from != null && stage < from) return s;
+  var to = (rw.replace != null) ? String(rw.replace) : "";
+  if(typeof rw.pattern === "string" && rw.pattern){
+    try{ return s.replace(new RegExp(rw.pattern, rw.flags || "g"), to); }catch(e){ return s; }
+  }
+  if(typeof rw.find === "string" && rw.find) return s.split(rw.find).join(to);
+  return s;
+}
+function _escRe(v){ return String(v == null ? "" : v).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); }
+function _maskPairs(s, sec, stage){
+  if(!sec || !Array.isArray(sec.pair) || sec.pair.length < 2) return s;
+  if(_revealed(sec, stage)) return s;
+  var a = String(sec.pair[0] || ""), b = String(sec.pair[1] || "");
+  if(!a || !b) return s;
+  var A = _escRe(a), B = _escRe(b);
+  var reps = [
+    [new RegExp(A + "\\s*[（(][^）)]*" + B + "[^）)]*[）)]", "g"), a],
+    [new RegExp(B + "\\s*[（(][^）)]*" + A + "[^）)]*[）)]", "g"), b],
+    [new RegExp("确认\\s*" + A + "\\s*(?:就是|是|为|=|＝)?\\s*" + B, "g"), "怀疑" + a + "与" + b + "有关联"],
+    [new RegExp("确认\\s*" + B + "\\s*(?:就是|是|为|=|＝)?\\s*" + A, "g"), "怀疑" + b + "与" + a + "有关联"],
+    [new RegExp(A + "\\s*(?:就是|是|为|=|＝)\\s*" + B, "g"), a + "与" + b + "的关联尚未确认"],
+    [new RegExp(B + "\\s*(?:就是|是|为|=|＝)\\s*" + A, "g"), b + "与" + a + "的关联尚未确认"],
+    [new RegExp(A + "\\s*[\\/／]\\s*" + B, "g"), a],
+    [new RegExp(B + "\\s*[\\/／]\\s*" + A, "g"), b]
+  ];
+  for(var i = 0; i < reps.length; i++) s = s.replace(reps[i][0], reps[i][1]);
+  return s;
+}
+function maskText(runId, text, stage){
+  var s = String(text == null ? "" : text);
+  if(!s) return s;
+  var m = metaFor(runId); if(!m) return s;
+  var st = _stageNum(stage);
+  (Array.isArray(m.rewrites) ? m.rewrites : []).forEach(function(rw){ s = _applyRewrite(s, rw, st); });
+  (Array.isArray(m.secrets) ? m.secrets : []).forEach(function(sec){
+    if(!sec || typeof sec !== "object") return;
+    s = _maskPairs(s, sec, st);
+    (Array.isArray(sec.rewrites) ? sec.rewrites : []).forEach(function(rw){ s = _applyRewrite(s, rw, st); });
+  });
+  return s;
+}
+
+function _filterDepth(runId, v, stage, depth){
+  if(depth > 12) return v;
+  if(typeof v === "string") return maskText(runId, v, stage);
+  if(Array.isArray(v)){
+    var arr = [];
+    for(var i = 0; i < v.length; i++){
+      var fi = _filterDepth(runId, v[i], stage, depth + 1);
+      if(fi !== undefined) arr.push(fi);
+    }
+    return arr;
+  }
+  if(v && typeof v === "object"){
+    if(v.revealAt != null){
+      var ra = _asStage(v.revealAt, null);
+      if(ra != null && _stageNum(stage) < ra) return undefined;
+    }
+    if(v.secret && v.knower){
+      var m = metaFor(runId);
+      var sec = m && (m.secrets || []).filter(function(x){ return x && String(x.id) === String(v.secret); })[0];
+      if(sec){
+        var state = _stateOf(sec, String(v.knower), _stageNum(stage));
+        if(state !== "know") return undefined;
+      }
+    }
+    var out = {};
+    Object.keys(v).forEach(function(k){
+      var fv = _filterDepth(runId, v[k], stage, depth + 1);
+      if(fv !== undefined) out[k] = fv;
+    });
+    return out;
+  }
+  return v;
+}
+function filterValue(runId, value, stage){ return _filterDepth(runId, value, stage, 0); }
+
+function _matchPromptRule(rule, stage){
+  if(!rule || typeof rule !== "object") return false;
+  if(Array.isArray(rule.stages) && rule.stages.map(_stageNum).indexOf(stage) < 0) return false;
+  var mn = _asStage(rule.min != null ? rule.min : rule.after, null);
+  var mx = _asStage(rule.max != null ? rule.max : rule.before, null);
+  if(mn != null && stage < mn) return false;
+  if(mx != null && stage >= mx) return false;
+  return true;
+}
+function _stateLines(m, stage){
+  var lines = [];
+  (Array.isArray(m.secrets) ? m.secrets : []).forEach(function(sec, i){
+    if(!sec || typeof sec !== "object") return;
+    var kn = Object.keys(sec.knowers || {});
+    if(!kn.length) return;
+    var rev = _revealed(sec, stage);
+    var label = rev ? String(sec.label || sec.id || ("秘密" + (i + 1))) : String(sec.alias || ("秘密#" + (i + 1)));
+    var parts = kn.map(function(name){ return name + "：" + STATE_CN[_stateOf(sec, name, stage)]; });
+    if(rev) lines.push("关于「" + label + "」：" + parts.join("；") + "。");
+    else lines.push("尚未揭示的" + label + "（不得点名内容）：" + parts.join("；") + "。");
+  });
+  return lines;
+}
+function promptRule(runId, stage){
+  var m = metaFor(runId); if(!m) return "";
+  var st = _stageNum(stage);
+  var out = [];
+  (Array.isArray(m.prompts) ? m.prompts : []).forEach(function(rule){
+    if(_matchPromptRule(rule, st) && rule.text) out.push(String(rule.text));
+  });
+  var stLines = _stateLines(m, st);
+  if(stLines.length){
+    out.push("【人物知识状态·本幕口径】" + stLines.join(" ") +
+      " 旁白、选项与角色行动都必须遵守：不知道的角色不得说出、暗示或按该信息行动；只怀疑的角色只能依据线索试探；知道的角色也需符合其性格与立场，不得替旁白说破。");
+  }
+  if(m.instruction) out.push(String(m.instruction));
+  return out.join("\n");
+}
+
+function stageForTrav(trav){
+  try{
+    if(!trav || !trav.plotrunId || typeof RP_PLOTRUN === "undefined" || !RP_PLOTRUN) return null;
+    var st = RP_PLOTRUN.load(trav.plotrunId);
+    if(!st || !st.stageId) return null;
+    var stages = RP_PLOTRUN.listStages(trav.worldId) || [];
+    for(var i = 0; i < stages.length; i++){
+      if(stages[i] && stages[i].id === st.stageId) return i;
+    }
+    return null;
+  }catch(e){ return null; }
+}
+function promptForTrav(trav){
+  try{
+    if(!trav || !trav.worldId) return "";
+    var idx = stageForTrav(trav);
+    if(idx == null) idx = _asStage(trav.entryChapter, 0);
+    return promptRule(trav.worldId, idx);
+  }catch(e){ return ""; }
+}
+function contextForTrav(trav){
+  try{
+    if(!trav || !trav.worldId) return null;
+    var m = metaFor(trav.worldId); if(!m) return null;
+    var idx = stageForTrav(trav);
+    if(idx == null) idx = _asStage(trav.entryChapter, 0);
+    return { stage: idx, runId: trav.worldId, meta: m,
+      mask: function(t){ return maskText(trav.worldId, t, idx); },
+      filter: function(v){ return filterValue(trav.worldId, v, idx); },
+      prompt: promptRule(trav.worldId, idx) };
+  }catch(e){ return null; }
+}
+
+function _maskObj(runId, o, stage, depth){
+  if(depth > 12 || o == null) return o;
+  if(typeof o === "string") return maskText(runId, o, stage);
+  if(Array.isArray(o)) return o.map(function(x){ return _maskObj(runId, x, stage, depth + 1); });
+  if(typeof o === "object"){
+    var r = {};
+    Object.keys(o).forEach(function(k){ r[k] = _maskObj(runId, o[k], stage, depth + 1); });
+    return r;
+  }
+  return o;
+}
+
+return {
+  version: 1,
+  metaFor: metaFor,
+  hasKnowledge: hasKnowledge,
+  secretStates: secretStates,
+  stateOf: _stateOf,
+  isRevealed: _revealed,
+  maskText: maskText,
+  maskObject: function(runId, o, stage){ return _maskObj(runId, o, _stageNum(stage), 0); },
+  filterValue: filterValue,
+  promptRule: promptRule,
+  promptForTrav: promptForTrav,
+  stageForTrav: stageForTrav,
+  contextForTrav: contextForTrav,
+  stateLabel: function(s){ return STATE_CN[s] || STATE_CN.unknown; }
+};
+})();
+if(typeof window !== "undefined" && window) window.RP_KNOWLEDGE = RP_KNOWLEDGE;

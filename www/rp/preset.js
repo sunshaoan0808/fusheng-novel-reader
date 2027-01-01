@@ -1034,9 +1034,19 @@ function _fbEsc(v){
   return String(v == null ? "" : v).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;");
 }
 function _fbTrim(v){ return String(v == null ? "" : v).replace(/^[\s:：]+|[\s:：]+$/g,"").trim(); }
+/* 摘要卡（newspaper 状态栏）默认不显示；用户在「聊天与剧情」设置里打开后再渲染。 */
+function _npSummaryShow(){
+  try{
+    var raw = (typeof localStorage !== "undefined" && localStorage) ? localStorage.getItem("nd_rp_cfg_v1") : null;
+    if(!raw) return false;
+    var c = JSON.parse(raw);
+    return !!(c && c.summaryCardShow === true);
+  }catch(e){ return false; }
+}
+var _NP_START_RE = /^\s*:{0,3}\s*newspaper(?=[\s\d|｜#\/：:]|$)/i;
 function _fbParse(line){
   var raw = String(line || "").trim();
-  var s = raw.replace(/^\s*:::\s*/,"").replace(/^\s*newspaper\b/i,"").replace(/\s*:::\s*$/,"").trim();
+  var s = raw.replace(/^\s*[:：]+\s*/,"").replace(/^\s*newspaper(?=[\s\d|｜#\/：:]|$)/i,"").replace(/[\s:：]+$/,"").trim();
   if(!s) return null;
   var slash = s.indexOf("/"); if(slash < 0) slash = s.indexOf("／");
   if(slash < 0) return null;
@@ -1060,7 +1070,9 @@ function _fbParse(line){
   var sm = last.split(/[✦✧]/);
   if(sm.length >= 2){ place = sm.shift().trim(); weather = sm.join("✦").trim(); }
   else {
-    var wm2 = last.match(/^(.*?)((?:今|令|转)?(?:晴|阴|雨|雪|云|风|雾|暖|凉|寒|热|湿).*)$/);
+    /* 末尾“云”很多是地点/画面的一部分（天边挂着半截橘红的云），不要硬拆成天气。
+     * 只认明确的天气词：晴/雨/雪/风… 或 多云/少云/无云/云转。 */
+    var wm2 = last.match(/^(.*?)((?:(?:今|令|转)?(?:晴|阴|雨|雪|风|雾|暖|凉|寒|热|湿)|(?:多|少|无|阴)云|云(?:转|散))[^。]*)$/);
     if(wm2 && wm2[1].trim()){ place = wm2[1].trim(); weather = wm2[2].trim(); }
   }
   if(!title || !role) return null;
@@ -1080,17 +1092,40 @@ function _fbHTML(o){
 function applyNewspaperFallback(text, out){
   var s = String(text == null ? "" : text);
   if(!/newspaper/i.test(s)) return s;
+  var show = _npSummaryShow();
   var lines = s.split("\n"), changed = false;
   for(var i = 0; i < lines.length; i++){
     var ln = lines[i];
-    if(!/^\s*(?:::?\s*)?newspaper\b/i.test(ln)) continue;
-    if(NP_CANON_RE.test(ln)) continue;
-    var o = _fbParse(ln);
-    if(!o) continue;
+    if(!_NP_START_RE.test(ln)) continue;
+    var canon = NP_CANON_RE.test(ln);
+    /* 单行畸形（含 :newspaper2024… 这种标签和日期粘连）；若缺少闭合 ::: 且跨行，
+     * 向后收连续行（到空行/下一 newspaper/最多 8 行），按整块解析。 */
+    var combined = ln, end = i + 1;
+    if(!canon && !/:::\s*$/.test(ln) && ln.indexOf(":::") < 0){
+      while(end < lines.length && end - i < 8){
+        var nx = lines[end];
+        if(!String(nx || "").trim() || _NP_START_RE.test(nx)) break;
+        combined += nx;
+        end++;
+        if(nx.indexOf(":::") >= 0) break;
+      }
+    }
+    var o = show ? _fbParse(combined) : null;
+    if(!show){
+      /* 开关关闭：摘要只留在原始记录里，不渲染卡片也不裸露协议文字 */
+      lines[i] = "";
+      for(var k0 = i + 1; k0 < end; k0++) lines[k0] = "";
+      changed = true;
+      i = end - 1;
+      continue;
+    }
+    if(canon || !o) continue;
     var idx = out.blocks.length;
     out.blocks.push(_fbHTML(o));
     lines[i] = "@@STREG" + idx + "@@";
+    for(var k = i + 1; k < end; k++) lines[k] = "";
     changed = true;
+    i = end - 1;
   }
   return changed ? lines.join("\n") : s;
 }
@@ -1350,6 +1385,12 @@ function _extScriptNoteHTML(info){
 }
 function applyDisplay(text, role, scripts, opts){
   var out = {text: balanceTags(String(text == null ? "" : text)), blocks: []};
+  /* 摘要卡隐藏时，连标准 :::newspaper ... ::: 也先摘掉，避免被商店预设正则再渲染出来。 */
+  try{
+    if(role === "assistant" && !_npSummaryShow()){
+      out.text = out.text.replace(/^[ \t]*:{1,3}\s*newspaper\b[\s\S]*?:::[ \t]*$/gim, "");
+    }
+  }catch(e){}
   if(!Array.isArray(scripts)){
     if(role === "assistant") out.text = applyNewspaperFallback(out.text, out);
     return out;

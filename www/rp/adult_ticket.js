@@ -1,6 +1,8 @@
-/* RP_ADULT：成人票（模式/票序/提示词），仅限成年人且双方自愿的成人向内容。
+/* RP_ADULT：成人票（模式/票序/提示词/年龄门控），仅限成年人且双方自愿的成人向内容。
  * 借鉴 SevenDaysCal 的「票」机制，独立实现；不保存任何成人正文，不改聊天历史。
  * 配置：nd_rp_adult_cfg_v1 = {mode:"off"|"mixed"|"dominant", updatedAt}。
+ * P0 年龄门控：只读解析角色卡/群聊成员/穿越身份年龄；无法确认 >=18 视为年龄不明，
+ * 本轮强制降级普通票并在面板/提示词提示；绝不静默改写年龄字段。
  */
 var RP_ADULT = (function(){
   "use strict";
@@ -73,10 +75,158 @@ var RP_ADULT = (function(){
   function ticketForHistory(mode, history){
     return ticketAt(mode, assistantTurns(history));
   }
-  function buildPrompt(mode, ticket){
+
+  /* ================= 年龄门控（P0 安全收口） ================= */
+  function _cnNum(s){
+    var t = String(s || "").trim();
+    if(!t) return NaN;
+    if(/^\d+$/.test(t)) return parseInt(t, 10);
+    var map = {零:0,一:1,二:2,两:2,三:3,四:4,五:5,六:6,七:7,八:8,九:9};
+    if(t === "十") return 10;
+    var m = t.match(/^([一二两三四五六七八九])?十([一二三四五六七八九])?$/);
+    if(m) return (m[1] ? map[m[1]] : 1) * 10 + (m[2] ? map[m[2]] : 0);
+    if(t.length === 1 && map[t] != null) return map[t];
+    var out = 0, cur = 0, ok = false;
+    for(var i = 0; i < t.length; i++){
+      var ch = t.charAt(i);
+      if(map[ch] != null){ cur = map[ch]; ok = true; }
+      else if(ch === "十"){ out += (cur || 1) * 10; cur = 0; ok = true; }
+      else return NaN;
+    }
+    if(!ok) return NaN;
+    return out + cur;
+  }
+  function _parseAgeText(text, source){
+    var raw = String(text == null ? "" : text).replace(/\s+/g, " ").trim();
+    if(!raw) return { status: "unknown", label: "", reason: "未标明年龄", source: source || "" };
+    if(/未成年|未满\s*(?:18|十八)|未满十[一二三四五六七八九]岁?|儿童|幼女|幼童|胎儿|婴儿|小学生|初中生|初一|初二|初三|萝莉|正太/.test(raw)){
+      return { status: "minor", label: raw.slice(0, 40), reason: "文本标记未成年", source: source || "" };
+    }
+    if(/^\d{1,3}$/.test(raw)){
+      var bare = parseInt(raw, 10);
+      return bare >= 18
+        ? { status: "adult", label: raw, reason: "年龄数值 " + bare + " >= 18", source: source || "" }
+        : { status: "minor", label: raw, reason: "年龄数值 " + bare + " < 18", source: source || "" };
+    }
+    var nums = [];
+    var re = /(\d{1,3})\s*(?:岁|周岁|years?\s*old|y\/o)/gi, m;
+    while((m = re.exec(raw))) nums.push(parseInt(m[1], 10));
+    var cre = /([一二两三四五六七八九]?十[一二三四五六七八九]?|[一二两三四五六七八九])\s*(?:岁|周岁)/g;
+    while((m = cre.exec(raw))){
+      var cn = _cnNum(m[1]);
+      if(isFinite(cn)) nums.push(cn);
+    }
+    if(nums.length){
+      var minN = Math.min.apply(null, nums);
+      if(minN < 18){
+        return { status: "minor", label: raw.slice(0, 40), reason: "年龄数值 " + minN + " < 18", source: source || "" };
+      }
+      return { status: "adult", label: raw.slice(0, 40), reason: "明确年龄 >= 18", source: source || "" };
+    }
+    if(/少年|少女|青少年|孩童|孩子/.test(raw)){
+      return { status: "minor", label: raw.slice(0, 40), reason: "文本呈未成年年龄阶段", source: source || "" };
+    }
+    if(/成年(?:人)?|中年|壮年|老年|青年|中老年|大叔|阿姨|妇人/.test(raw)){
+      return { status: "adult", label: raw.slice(0, 40), reason: "年龄阶段为成年", source: source || "" };
+    }
+    if(/^(?:未知|不详|不明|保密|未知年龄|-+|—+)$/.test(raw)){
+      return { status: "unknown", label: raw.slice(0, 40), reason: "年龄不明", source: source || "" };
+    }
+    return { status: "unknown", label: raw.slice(0, 40), reason: "文字未给出可确认的 18+ 年龄", source: source || "" };
+  }
+  function ageInfo(subject, opts){
+    var o = opts || {};
+    var name = "";
+    var vals = [];
+    if(typeof subject === "string"){
+      name = subject.slice(0, 40);
+      vals.push(["text", subject]);
+    } else if(subject && typeof subject === "object"){
+      name = String(subject.name || subject.charName || "").slice(0, 40);
+      var f = (subject.fields && typeof subject.fields === "object") ? subject.fields : {};
+      var raw = (subject.raw && typeof subject.raw === "object") ? subject.raw : {};
+      var pick = [
+        ["age", subject.age], ["age_stage", subject.age_stage],
+        ["年龄段", subject["年龄段"]], ["appearance_age", subject.appearance_age],
+        ["fields.age_stage", f.age_stage], ["fields.age", f.age],
+        ["raw.age", raw.age], ["raw.age_stage", raw.age_stage],
+        ["raw.年龄段", raw["年龄段"]], ["raw.年龄", raw["年龄"]]
+      ];
+      for(var i = 0; i < pick.length; i++){
+        var v = pick[i][1];
+        if(Array.isArray(v)) v = v.join(" ");
+        if(v != null && String(v).trim() !== "") vals.push([pick[i][0], String(v)]);
+      }
+      var blob = [subject.core_identity, f.core_identity, subject.description, f.description, subject.prompt].filter(Boolean).join("\n");
+      if(blob){
+        var am = blob.match(/年龄\s*[:：]\s*([^\n；;，,]{1,30})/);
+        if(am) vals.push(["core_text.age", am[1]]);
+      }
+    }
+    if(!vals.length) return { name: name, status: "unknown", label: "", reason: "未找到年龄字段", source: "" };
+    var minor = null, adult = null, unknown = null;
+    for(var j = 0; j < vals.length; j++){
+      var r = _parseAgeText(vals[j][1], vals[j][0]);
+      r.name = name;
+      if(r.status === "minor" && !minor) minor = r;
+      else if(r.status === "adult" && !adult) adult = r;
+      else if(r.status === "unknown" && !unknown) unknown = r;
+      if(o.allowUnknownStop && r.status === "unknown") return r;
+    }
+    if(minor) return minor; /* 保守：任何未成年证据优先 */
+    if(adult) return adult;
+    return unknown || { name: name, status: "unknown", label: "", reason: "未标明年龄", source: "" };
+  }
+  function ageGate(subjects){
+    var list = Array.isArray(subjects) ? subjects : (subjects ? [subjects] : []);
+    var details = [];
+    for(var i = 0; i < list.length; i++){
+      var s = list[i];
+      if(s == null) continue;
+      var info = ageInfo(s);
+      info.name = info.name || (typeof s === "string" ? s : ((s && s.name) || ("角色" + (i + 1))));
+      details.push(info);
+    }
+    if(!details.length){
+      return { ok: false, status: "none", reason: "没有可校验年龄的角色", blocked: [], subjects: [] };
+    }
+    var minors = details.filter(function(x){ return x.status === "minor"; });
+    var unknowns = details.filter(function(x){ return x.status === "unknown"; });
+    var blocked = minors.concat(unknowns);
+    if(minors.length){
+      return { ok: false, status: "minor", reason: "存在未成年角色", blocked: blocked, subjects: details,
+        notice: "该角色未满 18 岁，成人票不生效；本轮已降级为普通票。" };
+    }
+    if(unknowns.length){
+      return { ok: false, status: "unknown", reason: "存在年龄未标明的角色", blocked: blocked, subjects: details,
+        notice: "该角色年龄未标明，无法确认已满 18 岁，成人票不生效；本轮已降级为普通票。仅用户明确将角色设为成年版本后重试（不静默改年龄）。" };
+    }
+    return { ok: true, status: "adult", reason: "所有角色年龄均已确认 >=18", blocked: [], subjects: details, notice: "" };
+  }
+  function gateForSources(sources){
+    var list = [];
+    if(sources && typeof sources === "object" && !Array.isArray(sources)){
+      if(sources.card) list.push(sources.card);
+      else if(sources.name && sources.fields) list.push(sources);
+      if(Array.isArray(sources.members)) list = list.concat(sources.members);
+      if(sources.trav && typeof sources.trav === "object" && sources.trav.age) list.push(sources.trav);
+    } else if(Array.isArray(sources)) list = sources;
+    else if(sources) list.push(sources);
+    return ageGate(list);
+  }
+  function gateTicket(ticket, gate){
+    if(!ticket) return ticket;
+    if(gate && gate.ok === false && ticket.adult){
+      return { id: ticket.id, index: ticket.index, pool: ticket.pool, adult: false, downgraded: true,
+        gateStatus: gate.status, gateReason: gate.reason };
+    }
+    return ticket;
+  }
+
+  function buildPrompt(mode, ticket, gate){
     mode = normalizeMode(mode);
     if(mode === "off") return "";
-    var t = ticket || ticketAt(mode, 0);
+    var t = gateTicket(ticket || ticketAt(mode, 0), gate);
     var lines = [
       "【成人票模式 · 仅限成年人】",
       "本场为成年角色之间的成人向角色扮演。所有参与者必须均为成年人且明确、持续自愿；角色可随时拒绝、暂停或停止。禁止未成年人、非自愿、强迫或无法表示同意的情形。亲密内容由剧情、关系阶段与角色意愿自然决定，不强制推进，也不因票型跳过正常剧情。",
@@ -85,10 +235,16 @@ var RP_ADULT = (function(){
         ? "成人票：若场景、关系阶段与双方意愿已具备，可自然描写成年人之间的亲密、情欲张力与进一步互动；保持人物性格与边界。"
         : "普通票：本轮以日常、情感张力或留白为主，不主动升级到明确成人行为；可保留暧昧与暗示。"
     ];
+    if(gate && gate.ok === false){
+      var who = (gate.blocked || []).map(function(x){ return (x.name || "角色") + "（" + (x.label || x.reason || x.status) + "）"; }).join("、");
+      lines.push("【年龄门控】" + (gate.notice || "角色年龄未确认 >=18，成人票已降级为普通票。") +
+        (who ? ("命中：" + who + "。") : "") +
+        "本轮禁止描写任何成人内容；仅用户明确把角色设为成年版本后才能恢复成人票；不得静默改写年龄字段。");
+    }
     return lines.join("\n");
   }
-  function buildPromptForHistory(mode, history){
-    return buildPrompt(mode, ticketForHistory(mode, history));
+  function buildPromptForHistory(mode, history, gate){
+    return buildPrompt(mode, ticketForHistory(mode, history), gate);
   }
   function planSummary(mode, count){
     mode = normalizeMode(mode);
@@ -109,6 +265,7 @@ var RP_ADULT = (function(){
     adultCount: adultCount, ticketPlan: ticketPlan, ticketAt: ticketAt,
     assistantTurns: assistantTurns, ticketForHistory: ticketForHistory,
     buildPrompt: buildPrompt, buildPromptForHistory: buildPromptForHistory,
+    ageInfo: ageInfo, ageGate: ageGate, gateForSources: gateForSources, gateTicket: gateTicket,
     planSummary: planSummary
   };
   return api;

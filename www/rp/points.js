@@ -334,7 +334,11 @@
       "5. 内容克制、具体、可落地；不替玩家决定行动，不抢主线，不写系统说明。",
       "6. 不写露骨或直白的成人内容；涉及亲密仅限成年人且双方明确自愿，以暗示、情绪张力与留白为主。成人标记只写 adult:true（XML 属性写 adult=\"true\"），ticketId 留空，不写任何露骨内容。"
     ];
-    if(_trim(o.hint)) lines.push("7. 补充偏好：" + _clip(_trim(o.hint), 300));
+    var gate = (o.gate && typeof o.gate === "object") ? o.gate : null;
+    if(gate && gate.ok === false){
+      lines.push("7. 年龄门控：当前角色未确认已满 18 岁（" + (gate.reason || gate.status || "年龄不明") + "），本轮所有点 adult 必须写 \"false\"、ticketId 留空；不要生成任何成人向标记或内容。");
+    }
+    if(_trim(o.hint)) lines.push((gate && gate.ok === false ? "8" : "7") + ". 补充偏好：" + _clip(_trim(o.hint), 300));
     return lines.join("\n");
   }
 
@@ -693,15 +697,22 @@
     }catch(e){}
     return null;
   }
-  function markAdultTicket(state, mode){
+  function markAdultTicket(state, mode, gate){
     var out = _cloneStateForEdit(state);
     if(!Array.isArray(out.days)) return out;
     var m = _trim(mode).toLowerCase();
     var plan = null;
     var A = _adult();
-    if(m && m !== "off" && A && typeof A.ticketPlan === "function"){
+    var gated = !!(gate && gate.ok === false);
+    if(!gated && m && m !== "off" && A && typeof A.ticketPlan === "function"){
       try{
-        var p = A.ticketPlan(m, 14);
+        /* 真票序取票：按天索引取 RP_ADULT.ticketAt 的同一票；gate 不通过则一律不签发成人票 */
+        var p = [];
+        for(var ti = 0; ti < DAY_COUNT; ti++){
+          var tk = (typeof A.ticketAt === "function") ? A.ticketAt(m, ti, 14) : null;
+          if(tk) p.push(tk);
+        }
+        if(!p.length){ p = A.ticketPlan(m, 14); }
         if(Array.isArray(p) && p.length) plan = p;
       }catch(e){ plan = null; }
     }
@@ -803,7 +814,8 @@
         var title = _trim(pp.title);
         var body = _clip(_trim(pp.text), 90);
         var textLine = title && body ? (title + "：" + body) : (title || body);
-        lines.push("- [" + dayTag + "·" + slotLabel + "·" + kindLabel + "] " + textLine);
+        var adultTag = (pp.adult === true) ? (" · 成人票" + (_trim(pp.ticketId) ? " " + _trim(pp.ticketId) : "")) : "";
+        lines.push("- [" + dayTag + "·" + slotLabel + "·" + kindLabel + adultTag + "] " + textLine);
       }
     }
     if(!lines.length) return "";

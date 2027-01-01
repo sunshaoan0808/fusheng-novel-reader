@@ -220,7 +220,7 @@ function sealLoreEntries(list, cutoff){
   }).filter(Boolean);
 }
 /* 世界卡（World Bible v1）：书中世界=小说+常驻世界书；卡片世界=卡片设定+自带世界书 */
-function buildWorldBible(kind, id, cutoff){
+function buildWorldBible(kind, id, cutoff, trav){
 var name = worldDisplayName(kind, id);
 try{
 if(typeof RP_TAGS!== "undefined" && RP_TAGS && RP_TAGS.cleanName) name = RP_TAGS.cleanName(name);
@@ -277,6 +277,16 @@ loreEntries.push({title: "AI 补完 · 剧情锚点", content: a, constant: true
 }
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 loreEntries = sealLoreEntries(loreEntries, cutoff);
+  /* P1: 按当前幕的知识边界过滤世界书 / 世界背景；未到 revealAt 的条目不注入 prompt。 */
+  try{
+    if(trav && typeof RP_KNOWLEDGE !== "undefined" && RP_KNOWLEDGE){
+      var __kc = RP_KNOWLEDGE.contextForTrav(trav);
+      if(__kc){
+        bg = __kc.mask(bg);
+        loreEntries = __kc.filter(loreEntries);
+      }
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 return {key: kind + ":" + id, name: name, bg: bg, loreEntries: loreEntries, greeting: greeting};
 }
 
@@ -763,6 +773,18 @@ function _plotRestoreBoundedInvalidation(world, snap, changes){
   }
   return changes;
 }
+/* 世界 tick 的原始 log 在 restore 之前写入，会把全图传播的 80 条 invalidated
+ * 记进日志，但实际状态已被 _plotRestoreBoundedInvalidation 收回。只把同一条
+ * 新 log 的 changes 换成收回后的 changes，避免日志/状态互相打脸。 */
+function _plotFixTickLog(state, beforeLen, changes){
+  try{
+    var log = state && state.log;
+    if(!Array.isArray(log) || !log.length) return;
+    if(beforeLen >= 0 && log.length <= beforeLen && log.length < 200) return;
+    var rec = log[log.length - 1];
+    if(rec && Array.isArray(rec.changes)) rec.changes = (Array.isArray(changes) ? changes : []).slice();
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
 /* 为 plotline 会话/plotrun 确保 st.worldTick 并落盘；已有世界状态不覆盖，返回 world state。 */
 function syncWorldTick(trav){
   if(!trav || trav.mode !== "plotline" || !trav.plotrunId) return null;
@@ -788,9 +810,11 @@ function syncWorldTick(trav){
           var beforeJ = "";
           try{ beforeJ = JSON.stringify(res.world); }catch(e){ beforeJ = ""; }
           var snapEv = _plotSnapEventStatuses(res.world);
+          var logLenBeforeSync = (res.world.log && Array.isArray(res.world.log)) ? res.world.log.length : 0;
           var rr = wt.tick(res.world, { days: 0, rules: rules });
           if(rr && rr.ok && rr.state){
             rr.changes = _plotRestoreBoundedInvalidation(rr.state, snapEv, rr.changes);
+            _plotFixTickLog(rr.state, logLenBeforeSync, rr.changes);
             res.world = rr.state;
             var afterJ = "";
             try{ afterJ = JSON.stringify(res.world); }catch(e){ afterJ = ""; }
@@ -1004,10 +1028,12 @@ function runWorldTick(travRef, opts){
     }
     var days = (o.days === undefined || o.days === null) ? 0 : o.days;
     var snapEvRun = _plotSnapEventStatuses(world);
+    var logLenBeforeRun = (world.log && Array.isArray(world.log)) ? world.log.length : 0;
     var r1 = wt.tick(world, { days: days, rules: rules });
     var state = r1.state;
     var changes = r1.changes ? r1.changes.slice() : [];
     changes = _plotRestoreBoundedInvalidation(state, snapEvRun, changes);
+    _plotFixTickLog(state, logLenBeforeRun, changes);
     state = _deriveRelationsInWorld(state, {});
     /* P1-j：普通正文/规避关键词不再直推 invalidated；事件失效只走 applyPlotAction
      * 规则行动校验。知识写入最多 canon→at_risk，且不在此路径激活分支。 */
@@ -1226,11 +1252,13 @@ function runBackgroundTick(travRef, opts){
     var snapEv = _plotSnapEventStatuses(world);
     var beforeJ = "";
     try{ beforeJ = JSON.stringify(world); }catch(e){ beforeJ = ""; }
+    var logLenBeforeAdv = (world.log && Array.isArray(world.log)) ? world.log.length : 0;
     var r1 = wt.tick(world, { days: days, rules: rules, reason: reason });
     if(!r1 || !r1.ok || !r1.state){ out.error = "tick_failed"; out.state = world; out.world = world; out.branch = st0.branch || null; return out; }
     var state = r1.state;
     var changes = r1.changes ? r1.changes.slice() : [];
     changes = _plotRestoreBoundedInvalidation(state, snapEv, changes);
+    _plotFixTickLog(state, logLenBeforeAdv, changes);
     state = _deriveRelationsInWorld(state, {});
     var afterDay = (state.clock && isFinite(state.clock.day)) ? state.clock.day : beforeDay;
     var tickChanged = (beforeDay !== afterDay) || changes.length > 0;
@@ -1578,25 +1606,11 @@ function plotPerspectiveRule(){
 /* 《网调》防剧透知识边界：第1~4章只给线索和怀疑，第5章《搜查》才由沈渊确认；
  * 沈清鸢到第28章《赴约》开门才认出主人是沈渊，第29章才在明面上试探。 */
 function plotSpoilerRule(trav){
+  /* P1: 通用知识边界由剧本包 knowledge 元数据驱动；不再写死《网调》包 id/章节。 */
   try{
-    if(!trav || !trav.plotrunId || String(trav.worldId || "") !== "distill_pkg_mxvli5hy_nbdh") return "";
-    if(typeof RP_PLOTRUN === "undefined" || !RP_PLOTRUN || typeof RP_PLOTRUN.listStages !== "function") return "";
-    var st = RP_PLOTRUN.load(trav.plotrunId);
-    if(!st) return "";
-    var stages = RP_PLOTRUN.listStages(trav.worldId) || [];
-    var idx = -1, title = "";
-    for(var i=0;i<stages.length;i++){ if(stages[i] && stages[i].id === st.stageId){ idx = i; title = String(stages[i].title || ""); break; } }
-    if(idx < 0) return "";
-    if(idx < 5){
-      return "【剧透边界·重要】本幕处于第1~4章：一个网络身份与现实中某个人是否同一人尚未被确认，沈渊只有线索、怀疑与试探；任何角色（包括旁白、选项和内心描写）都不得把网络身份与现实人物直接划等号，不得让该网络身份以现实身份行动或自称，也不得提前使用后续才确认的信息。玩家若追问，只能给不确定的线索。";
-    }
-    if(/第28章/.test(title)){
-      return "【人物知识边界】沈渊已确认沈清鸢就是冰蝶；沈清鸢在本章开门见到伪装的沈渊时已经认出“主人”就是他，但不会立刻拆穿，会先配合试探。不要让其他角色替玩家说破。";
-    }
-    if(/第29章/.test(title)){
-      return "【人物知识边界】沈清鸢已认出主人是沈渊，会用“小渊”试探；沈渊仍不确定她知道了多少。按当前节点演，不要替玩家或旁白直接解释她何时知道。";
-    }
-    return "【人物知识边界】沈渊已确认沈清鸢就是冰蝶（第5章起）；但沈清鸢不知道“主人”就是沈渊，直到第28章《赴约》开门才认出。在此之前，禁止让沈清鸢说出、暗示或表现出她知道主人是沈渊，也禁止让她叫“小渊”指代主人。";
+    if(!trav || !trav.plotrunId || !trav.worldId) return "";
+    if(typeof RP_KNOWLEDGE === "undefined" || !RP_KNOWLEDGE) return "";
+    return RP_KNOWLEDGE.promptForTrav(trav);
   }catch(e){ return ""; }
 }
 function branchPromptFor(trav){
@@ -4057,8 +4071,12 @@ if(trav.mode === "soul" && card && P){
 var cn = card.name || trav.charName;
 parts.charName = cn;
 function sub(t){ return (t && P.subMacros) ? P.subMacros(t, cn, __un) : t; }
+var brief = soulPlayerBrief(trav);
+/* 全局人设留空时，ST 的 persona 槽位为空会让模型靠名字猜性别；用主角卡事实兜底。 */
+if(brief) parts.persona = "「玩家本人」" + cn + "：" + brief + "；你（玩家）就是这个人，不得改写其性别/年龄/身份，也不得另设一个女性或其它角色。";
 var core = P.renderFields(card, P.LAYERS.identity.concat(P.LAYERS.core), "", cutoff);
 var desc = ["「玩家角色」玩家扮演「" + cn + "」；玩家本人，与叙事中的「你」是同一个人，不是另一个出场角色；以下人设均指此一人。",
+  brief ? "「玩家本人性别/身份」" + cn + "：" + brief + "；以上为硬设定，不得改写。" : "",
   bible.bg, core ? "【核心人设】\n" + core : ""]
   .filter(Boolean).join("\n\n");
 /* P1-a: 外在集群折进 charDesc(与 prompt.js 的 ST 路径同一接法) */
@@ -4244,6 +4262,21 @@ function sanitizePlotlineOpening(trav, op, brief){
     "\n【玩家身份】玩家是初入此世的" + idTxt + "，不是上述场景中的" + who +
     "，也不是书中任何既有角色；玩家可以身处其中旁观、介入或离开。旁白只写环境与他人，绝不替玩家行动、说话或做决定。";
 }
+/* 魂穿主角的硬身份摘要：给「身份块」和 ST persona 槽位各一份，
+ * 避免全局人设留空时模型只能靠名字猜性别（男主被当成女的）。 */
+function soulPlayerBrief(trav){
+  try{
+    var c = soulCard(trav);
+    if(!c) return "";
+    var f = c.fields || {};
+    var bits = [];
+    var g = fieldText(f.gender); if(g) bits.push("性别：" + g);
+    var age = fieldText(f.age_stage) || fieldText(f.age); if(age) bits.push("年龄：" + age);
+    var id = fieldText(f.core_identity); if(id) bits.push("身份：" + id);
+    var look = fieldText(f.appearance_feature); if(look) bits.push("外貌：" + look);
+    return bits.join("；");
+  }catch(e){ return ""; }
+}
 function identityBlock(trav){
 if(trav.mode === "soul"){
 /* 魂穿: 人设字段由 cardFullSegs 全量注入, 这里只保留身份/守则/处境框架, 不再重复渲染字段 */
@@ -4261,7 +4294,9 @@ if(typeof trav.entryChapter === "number" && trav.entryChapter >= 0){
 if(trav.entryPlace) entryParts.push("地点：" + trav.entryPlace);
 if(trav.entryEvent) entryParts.push("事件：" + trav.entryEvent);
 if(entryParts.length) situation += "\n【开局设定】" + entryParts.join("；");
+var __sb = soulPlayerBrief(trav);
 return "「玩家扮演的角色」玩家扮演的是「" + trav.charName + "」——玩家本人就是 TA，不是旁观者或另一个来客；下文关于" + trav.charName + "的一切人设描述都指玩家本人这一个角色。\n" +
+(__sb ? "「玩家本人性别/身份」" + trav.charName + "：" + __sb + "；以上性别、年龄、身份是硬设定，不得改写，也不得把玩家另写成女性或其他角色。\n" : "") +
 "守则：玩家能做的只有" + trav.charName + "能做的，能知道的只有" + trav.charName +
 "知道的；言行举止必须符合 TA 的性格、身份与时代，绝不跳出角色；不得把" + trav.charName + "写成与「你」并存的另一个角色/第三方。\n" +
 "「当前处境」" + situation;
@@ -4408,6 +4443,7 @@ s += "\n" + plotPerspectiveRule();
 if(trav.mode === "isekai"){
 s += "\n【异世界阶段约束】严格遵守「你的身份」中的「目标世界阶段」与来源人物卡：同一段叙事只处在一个阶段，已故人物不得复活或任职，不得把早期人物状态与后期事件（排座次、招安等）并置。";
 }
+s += "\n【场景连续性铁律】每轮回复必须接着上一轮的最后动作、人物位置与时间往下写：同一角色上一轮已经在家/在屋内/已进门，下一轮绝不能写成刚提桶进门、刚从外面回来或再次入场（除非上一轮明确写了 TA 离开，或本轮明确写出时间跳跃/换场）。人物位置、动作、时间只能向前推进，不能回跳或让同一角色重复登场；写之前先核对上一轮结尾谁在哪、在做什么。";
 return s;
 }
 /* 主入口：返回 {messages, stats, preview}。ctx: {history, memory, worldbook, persona(忽略)} */
@@ -4422,7 +4458,10 @@ var stP = (budget && budget.stPreset && Array.isArray(budget.stPreset.prompts) &
   typeof RP_PRESET!== "undefined") ? budget.stPreset : null;
 
 var cutoff = chapterCutoffFor(trav, ctx);
-var bible = buildWorldBible(trav.worldKind, trav.worldId, cutoff);
+var bible = buildWorldBible(trav.worldKind, trav.worldId, cutoff, trav);
+  /* P1: 剧本包知识元数据（如《网调》身份揭示）统一按当前幕过滤 prompt 素材。 */
+  var __kg = null;
+  try{ if(typeof RP_KNOWLEDGE !== "undefined" && RP_KNOWLEDGE) __kg = RP_KNOWLEDGE.contextForTrav(trav); }catch(e){ __kg = null; }
 var st = getState(trav.id);
 var recentText = (ctx.history || []).slice(-4).map(function(m){ return m.content;}).join("\n");
 
@@ -4434,9 +4473,13 @@ add(trav.mode === "soul" ? soulNarratorInstr(trav) : TRAV_NARRATOR_INSTR, 6.5);
 var castQuery = (ctx.history || []).slice(-6).map(function(m){ return m.content || ""; }).join(" ") +
   " " + [trav.anchorTitle, trav.entryPlace, trav.entryEvent].filter(Boolean).join(" ");
 var cast = castBriefs(trav, castQuery);
+  if(__kg){ try{ cast = __kg.mask(cast || ""); }catch(e){} }
 add(cast? "「在场人物」\n「本场人物事实包（核心常驻，细节按场景召回）」\n" + cast: "", 10);
-add(ctx.memory? "「长期记忆」\n" + ctx.memory: "", 20);
+  var __mem = ctx.memory || "";
+  if(__kg && __mem){ try{ __mem = __kg.mask(__mem); }catch(e){} }
+add(__mem? "「长期记忆」\n" + __mem: "", 20);
 var wb = (bible.loreEntries || []).concat(sealLoreEntries(ctx.worldbook || [], cutoff));
+  if(__kg){ try{ wb = __kg.filter(wb); }catch(e){} }
 // 去重: 同一 title+content 只保留一条 (防调用方把 run.worldbook 又传一遍)
 var seen = {}, wb2 = [];
 wb.forEach(function(e){
@@ -4517,6 +4560,7 @@ add(stTxt, 8);
  * 之前, 与单聊经典序 stage→speech 的相对位置一致。 */
 var stg = travStageFor(trav, ctx);
 var tcard = stg.card;
+  if(__kg && tcard){ try{ tcard = __kg.filter(tcard); }catch(e){} }
 if(trav.mode === "soul") add("「玩家角色」以下【核心人设】【外貌与举止】【人物背景】等第三人称描述，全都指玩家本人扮演的「" + (trav.charName || "") + "」，与叙事中的「你」是同一个人；不是另一个出场人物，不得与「你」并存成两个主体。", 3.8);
 cardFullSegs(tcard, trav, cutoff).forEach(function(sg){ segs.push(sg); });
 if(stg.text) add(stg.text, 6.8);
@@ -4549,7 +4593,7 @@ try{
 
 if(stP){
 /* ---- ST 预设组装 ---- */
-var parts = travParts(trav, bible, loreRes, stg, st, ctx);
+var parts = travParts(trav, bible, loreRes, stg, st, Object.assign({}, ctx, {memory: __mem}));
 var pList = (typeof RP_PRESET!== "undefined" && RP_PRESET.effectivePrompts)
   ? RP_PRESET.effectivePrompts(stP) : stP.prompts.slice();
 /* P0-1: 合成 marker 补回三段（与 prompt.js 对 sysprompt/flair 的合成同法）。
@@ -4691,7 +4735,7 @@ function leanOpeningPreset(preset){
   }catch(e){ console.warn('[fusheng]', e && e.message || e); return preset; }
 }
 async function genOpening(trav, cfg, callChat, opts){
-var bible = buildWorldBible(trav.worldKind, trav.worldId);
+var bible = buildWorldBible(trav.worldKind, trav.worldId, null, trav);
 var pls = plotlineStage(trav);
 var forceAI = !!(opts && (opts.regen || opts.force));
 var hasPre = !!(pls && pls.opening && !pls.opening.fromSummary);
@@ -4765,7 +4809,7 @@ if(t && t.trim()){
 return offlineOpening(trav);
 }
 function offlineOpening(trav){
-var bible = buildWorldBible(trav.worldKind, trav.worldId);
+var bible = buildWorldBible(trav.worldKind, trav.worldId, null, trav);
 if(trav.mode === "soul") return soulOpening(trav, bible, plotlineStage(trav));
 var who = "你以" + identityOneLiner(trav) + "的身份";
 /* 卡片世界: 离线模板也带上卡片的世界设定, 不再是纯套话 */

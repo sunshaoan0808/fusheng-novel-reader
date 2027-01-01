@@ -53,7 +53,7 @@ t("动态控件用 DOM/textContent/value，无 innerHTML/insertAdjacentHTML",
   && !/insertAdjacentHTML/.test(pBlock));
 t("保留 AI 生成/成人票标记/锁天行为",
   pBlock.includes("AI 生成点日程")
-  && /RP_POINTS\.markAdultTicket\(normalized,\s*adultMode\)/.test(pBlock)
+  && /RP_POINTS\.markAdultTicket\(normalized,\s*adultMode(?:,\s*adultGate)?\)/.test(pBlock)
   && /RP_POINTS\.lockDay\(/.test(pBlock) && /RP_POINTS\.unlockDay\(/.test(pBlock));
 
 /* ================= 2. 假 DOM ================= */

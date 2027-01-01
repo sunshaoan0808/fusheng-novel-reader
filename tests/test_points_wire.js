@@ -78,7 +78,7 @@ t("pointsPanel 生成调用 outlineGenCfg + RP_NET.complete 0.8 maxTokens 3000",
   && /0\.8,\s*null,\s*\{\s*maxTokens:\s*3000\s*\}/.test(pointsBlock));
 t("pointsPanel 使用当前成人票模式 markAdultTicket",
   /RP_ADULT\.loadCfg\(\)/.test(pointsBlock)
-  && /markAdultTicket\(normalized,\s*adultMode\)/.test(pointsBlock));
+  && /markAdultTicket\(normalized,\s*adultMode(?:,\s*adultGate)?\)/.test(pointsBlock));
 t("pointsPanel 动态列表用 DOM API/textContent（无 innerHTML 注入）",
   /createElement\(tag\)/.test(pointsBlock)
   && /textContent\s*=/.test(pointsBlock)

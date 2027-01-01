@@ -1197,7 +1197,7 @@ const _domFresh = !log.firstChild;
 if(_domFresh && typeof window.__chatEnterResetBars === "function"){
   try{ window.__chatEnterResetBars(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
-const __forceWin = !!(typeof window !== "undefined" && Date.now() < window.__forceBottomUntil);
+const __forceWin = !!(typeof window !== "undefined" && !window.__optionUserScrolled && ((window.__forceBottomUntil && Date.now() < window.__forceBottomUntil) || (window.__optionPinUntil && Date.now() < window.__optionPinUntil)));
 if(_sig === __chatRenderSig && !(_domFresh && h.length) && !opts.force){
   /* 数据未变：跳过整页重建（重复调用收敛为一次），仅按需保持滚动位置 */
   if(forceBottom || __forceWin){ try{ markProgScroll(); }catch(e){ console.warn('[fusheng]', e && e.message || e); } try{ log.scrollTop = log.scrollHeight; }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
@@ -1321,6 +1321,11 @@ let whoHTML = m.role==="assistant" ? chatWhoHTML(who) : `<div class="who">${esc(
 if(m.proactive && m.role==="assistant"){
 const proTag = `<span class="protag" title="这条是 TA 主动发来的" style="font-size:calc(10px * var(--fs));color:var(--gold-soft);border:1px solid var(--gold-soft);border-radius:8px;padding:0 5px;line-height:1.5;letter-spacing:.08em">主动</span>`;
 whoHTML = whoHTML.replace(/<\/div>\s*$/, proTag + "</div>");
+}
+/* P0 流式中断自动续写：网络断开后保留半截并用非流式补完，名牌挂个克制小标 */
+if(m.autoRetry && m.role==="assistant"){
+const retryTag = `<span class="retrytag" title="网络中断，已自动从断点续写" style="font-size:calc(10px * var(--fs));color:var(--muted,#8a8f98);border:1px solid var(--line,#3a3f47);border-radius:8px;padding:0 5px;line-height:1.5;letter-spacing:.08em">续写</span>`;
+whoHTML = whoHTML.replace(/<\/div>\s*$/, retryTag + "</div>");
 }
 let extra = "";
 const rateBtns = m.role==="assistant"
@@ -1448,7 +1453,7 @@ const studyEntryHTML = (typeof studyMsgEntryHTML === "function") ? studyMsgEntry
 const rendered = (oocTag ? `<div class="ooc-tag">${esc(oocTag.tag)}</div>` : "") + (segOn ? chatSegHTML(_mdh) : _mdh) + __zonesHTML + cardHTML + studyEntryHTML;
 /* M4: 长文本折叠（Talkie FoldTextView，阈值 600 字） */
 /* 长文本折叠 + 多轮折叠：历史轮次的助手消息（>280 字或带选项卡）默认收起，最新一轮仍按 600 字阈值展开。 */
-const needFold = _st.body.length > 600 || (m.role === "assistant" && idx !== lastAI && (_st.body.length > 280 || !!_st.cardHTML));
+const needFold = _st.body.length > 600 || (m.role === "assistant" && idx !== lastAI && (_st.body.length > 180 || !!_st.cardHTML));
 const foldOpen = needFold && (m.foldOpen === true || (window.__searchUnfold && window.__searchUnfold.has(String(m.mid || m.id || idx))));
 const bubbleInner = needFold
 ? `<div class="foldbody">${rendered}</div><button class="foldtoggle" onclick="event.stopPropagation();foldToggle(this,${jq(idx)})">${foldOpen ? "收起" : "展开全文"}</button>`
@@ -1575,8 +1580,8 @@ if(__firstFrom > 0){
     try{
       const delta = l.scrollHeight - prevH;
       markProgScroll();
-      const forceBottom = (typeof window !== "undefined" && window.__forceBottomUntil && Date.now() < window.__forceBottomUntil);
-      if(near || forceBottom) l.scrollTop = l.scrollHeight;
+      const forceBottom = (typeof window !== "undefined" && !window.__optionUserScrolled && (Date.now() < window.__forceBottomUntil || Date.now() < window.__optionPinUntil));
+      if(near || forceBottom){ try{ if(typeof streamFollowMarkProgrammatic === "function") streamFollowMarkProgrammatic(l); }catch(e){} l.scrollTop = l.scrollHeight; }
       else if(delta > 0) l.scrollTop = prevTop + delta;
     }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     if(from > 0) __queueBatch(()=>__fillOlder(from));
@@ -1591,6 +1596,7 @@ try{ if(typeof refreshRegenEntry === "function") refreshRegenEntry(); }catch(e){
 try{ if(CHAT.mode==="group") paintChatPortrait(); }catch(e){ console.warn('[fusheng]', e && e.message || e); } /* v42: 群聊立绘跟随最近发言者 */
 if(stick){
   markProgScroll();
+  try{ if(typeof streamFollowMarkProgrammatic === "function") streamFollowMarkProgrammatic(log); }catch(e){}
   if(opts && opts.deferScroll && typeof requestAnimationFrame === "function"){
     /* 进聊首屏：同步读 scrollHeight 会强制布局刚插入的消息（手机档 x6 实测
      * 30 条 ~300ms），推迟到首帧 rAF 内滚到底，首帧绘制前落定不影响观感。 */
@@ -1598,15 +1604,34 @@ if(stick){
       try{
         if(!log || log.isConnected === false) return;
         markProgScroll();
+        try{ if(typeof streamFollowMarkProgrammatic === "function") streamFollowMarkProgrammatic(log); }catch(e){}
         log.scrollTop = log.scrollHeight;
       }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     });
   }else{
     log.scrollTop = log.scrollHeight;
   }
+  /* 选项回合：rAF/短延时再钉一次，抵消 content-visibility / 图片异步解码后的高度修正把顶部带出视口。 */
+  try{
+    if(window.__optionPinUntil && Date.now() < window.__optionPinUntil && !window.__optionUserScrolled){
+      const __pinU = window.__optionPinUntil;
+      const __repin = ()=>{ try{
+        if(Date.now() >= __pinU || window.__optionUserScrolled) return;
+        const l2 = document.getElementById("chatlog");
+        if(!l2 || l2.isConnected === false) return;
+        markProgScroll();
+        try{ if(typeof streamFollowMarkProgrammatic === "function") streamFollowMarkProgrammatic(l2); }catch(e){}
+        l2.scrollTop = l2.scrollHeight;
+      }catch(e){} };
+      if(typeof requestAnimationFrame === "function") requestAnimationFrame(__repin);
+      setTimeout(__repin, 120);
+      setTimeout(__repin, 420);
+    }
+  }catch(e){}
 }
 renderWsBar();
 renderSimBar();
+try{ if(typeof renderVarStatusBar === "function") renderVarStatusBar(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 try{ refreshSceneBanner(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 animateWireNum(log);
 /* 段评 marker：仅当消息带 m.pcomments 且配置开启时，由 RP_PCOMMENTS_UI.decorate 在

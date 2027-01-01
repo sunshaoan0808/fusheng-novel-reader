@@ -200,7 +200,13 @@ API：
 - 恢复方式：删掉 `style.css` 末尾的 `.asrbtn, #asr_cfg_card{display:none!important}` 规则，或重新启用 `asrMountMic()`；原 `test_asr` 仍覆盖 ASR 逻辑
 - 段评入口与小剧场入口：小助手工具条「💬 段评设置」「🎭 小剧场」直达；段评提示词已加强为强制输出 `rppc-data` 块
 
-## 待办：成年票年龄门控（未开工）
+## 已完成：成年票年龄门控（2026-12-22）
+
+**完成记录（2026-12-22）**
+- `RP_ADULT` 新增纯函数 `ageInfo / ageGate / gateForSources / gateTicket`：只读解析 `age / age_stage / 年龄段 / appearance_age / fields.* / raw.* / core_identity 年龄句`；支持中文数字年龄（三十九岁）、阿拉伯数字、成年/青年阶段词；未成年证据优先，无法确认 ≥18 视为年龄不明
+- 命中未成年或年龄不明：`gateTicket` 强制降级普通票，`buildPrompt` 追加「【年龄门控】」禁止成人内容；单聊/群聊/穿越 prompt 注入均传 gate；成人票面板显示年龄门控通过/未通过；绝不改龄
+- 点 · 成人票位：`markAdultTicket(state, mode, gate)` 按 `RP_ADULT.ticketAt` 真票序取票、gate 失败不签发成人票；`promptInjection` 仅对 `adult:true` 点附成人票标记；生成日程 prompt 门控失败时强制 adult=false
+- `tests/test_adult_gate.js` 32 断言；全量 614/614
 
 **现状（2026-12-19 实测）**
 - `RP_ADULT` 已接入（提交 `b8d0490`）：模式 off/mixed/dominant、14 轮票序、按 assistant 轮次取票、单聊/群聊/穿越 prompt 注入；`tests/test_adult_ticket.js` 16/16，`npm test` 512/512

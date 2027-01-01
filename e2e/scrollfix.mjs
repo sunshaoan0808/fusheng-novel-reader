@@ -38,7 +38,8 @@ const after=await metrics();console.log('same-signature-wait',after);
 failed ||= after.gap>3;
 // History reading stays anchored once the explicit action window expires.
 const anchor=await page.evaluate(()=>{
- window.__forceBottomUntil=0; const l=document.getElementById('chatlog');l.scrollTop=500;
+ window.__forceBottomUntil=0; window.__optionPinUntil=0; window.__optionUserScrolled=true;
+ const l=document.getElementById('chatlog');l.scrollTop=500;
  const point=__chatAnchorRead(l); __chatRenderSig=null;renderChat(false,{all:true}); return point;
 });
 await page.waitForTimeout(200);

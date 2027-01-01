@@ -433,7 +433,21 @@ async function tts(cfg, text, model, voice){
 async function streamInner(cfg, messages, opts, onToken, sink){
   opts = opts || {};
   var ts = __mkTimeout(cfg, opts);
+  var full = "", idleTimer = null, idleTimedOut = false;
+  var idleController = typeof AbortController === "function" ? new AbortController() : null;
+  var idleMs = opts.streamIdleMs > 0 ? Number(opts.streamIdleMs) : cfg && cfg.streamIdleMs > 0 ? Number(cfg.streamIdleMs) : 120000;
+  function disarm(){ if(idleTimer){ clearTimeout(idleTimer); idleTimer = null; } }
+  function arm(){
+    disarm();
+    if(idleController) idleTimer = setTimeout(function(){ idleTimedOut = true; idleController.abort(); }, idleMs);
+  }
+  var onAbort = function(){ if(idleController) idleController.abort(); };
+  if(ts.signal){
+    if(ts.signal.aborted) onAbort();
+    else ts.signal.addEventListener("abort", onAbort, {once:true});
+  }
   try {
+  arm();
   var re = __reEffort(opts, cfg);
   /* 2026-11-22: 此前 buildRequest 只传 temperature, max_tokens/top_p 被丢弃,
    * 流式聊天(默认路径)的「回复长度」设置形同虚设, 长度全凭网关默认。
@@ -442,11 +456,11 @@ async function streamInner(cfg, messages, opts, onToken, sink){
     {temperature: opts.temperature, stream: true,
      topP: opts.topP, maxTokens: opts.maxTokens, reasoningEffort: re});
   var r = await __fetch(q.url, {method: "POST", headers: q.headers,
-    body: JSON.stringify(q.body), signal: ts.signal});
+    body: JSON.stringify(q.body), signal: idleController ? idleController.signal : ts.signal});
   if(!r.ok) throw httpErr(r.status);
   var reader = r.body.getReader();
   var dec = new TextDecoder();
-  var buf = "", full = "", finishReason = null;
+  var buf = "", finishReason = null;
   var sawDone = false, sawChoice = false, streamError = null;
   function handleBlock(block){
     /* SSE 事件：多行 data: 拼接，兼容 event:error 与注释心跳（P0 流式三条） */
@@ -485,12 +499,14 @@ async function streamInner(cfg, messages, opts, onToken, sink){
   for(;;){
     var rd = await reader.read();
     if(rd.done) break;
+    arm();
     buf += dec.decode(rd.value, {stream: true});
     /* v37: 兼容 CRLF 服务商（\r\n\r\n 分隔），原先只按 \n\n 切分会解析失败 */
     var parts = buf.split(/\r?\n\r?\n/);
     buf = parts.pop();
     for(var i = 0; i < parts.length; i++) handleBlock(parts[i]);
   }
+  disarm();
   /* v37: flush 解码器残留，并处理最后一个没有空行结尾的 data 块 */
   try{ var _tail = dec.decode(); if(_tail) buf += _tail; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   if(buf.trim()) handleBlock(buf);
@@ -527,9 +543,14 @@ async function streamInner(cfg, messages, opts, onToken, sink){
   if(sink) sink.finish = finishReason || "";
   return full.trim() || "(空回复)";
   } catch(e){
-    if(ts.timedOut()) throw __timeoutErr(ts);
+    if(opts.signal && opts.signal.aborted) throw __abortErr();
+    if(ts.timedOut()) e = __timeoutErr(ts);
+    else if(idleTimedOut){ e = new Error("流式读取超时（" + Math.round(idleMs / 1000) + "s 无新内容）"); e.timedOut = true; }
+    if(e && typeof e === "object") e.partial = full || (sink && sink.partial) || "";
     throw e;
   } finally {
+    disarm();
+    if(ts.signal) ts.signal.removeEventListener("abort", onAbort);
     ts.clear();
   }
 }
@@ -567,6 +588,7 @@ async function stream(cfg, messages, opts, onToken){
     return cfg.cleanLeak === false ? out : __cleanOut(out);
   }catch(e){
     /* 流式中断：用户实际看到的半截答复也要落盘（sink.partial 实时更新） */
+    try{ if(e && typeof e === "object" && !e.partial && sink && sink.partial) e.partial = sink.partial; }catch(_e){}
     __aiEmit({ts: t0, ms: Date.now() - t0, model: cfg.model, stream: true,
       tag: (opts && opts.tag) || "", messages: __aiSnap(messages), reply: sink.partial || "",
       partial: !!sink.partial,
@@ -2326,8 +2348,22 @@ async function send(runId, name, text, opts){
    *     已吐出部分内容才失败的不重试(避免 UI 活气泡内容翻倍)。
    * (2) 接口返回空回复: 同样重试一次; 再空就不把占位符当正文存档,
    *     只留一条 ghost 提示(显示给用户, 不进模型上下文)。 */
-  var gotToken = false;
-  var onTokWrap = opts.onToken ? function(t){ gotToken = true; opts.onToken(t); } : undefined;
+  var gotToken = false, streamed = "", autoRetry = false;
+  function __retryableNetErr(err){
+    if(!err) return false;
+    if(err.name === "AbortError") return false;
+    var st = Number(err.status || 0);
+    if(!st){ var mm = /(?:接口返回|HTTP)\s*(\d{3})/.exec(String(err.message || "")); if(mm) st = parseInt(mm[1], 10); }
+    if(st) return st === 408 || st === 429 || st >= 500;
+    return true; /* 网络断开/读取超时/流中断 */
+  }
+  function __stitchNet(a, b){
+    a = String(a || ""); b = String(b || "");
+    var mx = Math.min(24, a.length, b.length);
+    for(var n = mx; n > 0; n--){ if(a.slice(a.length - n) === b.slice(0, n)) return a + b.slice(n); }
+    return a + b;
+  }
+  var onTokWrap = function(t){ gotToken = true; streamed += String(t || ""); if(opts.onToken) opts.onToken(t); };
   async function acquire(){
     if(opts.stream === false){
       return await RP_NET.complete(cfg, b.messages, opts.temperature, null,
@@ -2342,7 +2378,7 @@ async function send(runId, name, text, opts){
   for(var attempt = 0; attempt < 2; attempt++){
     if(attempt === 1) await retryDelay(opts.signal);
     if(opts.signal && opts.signal.aborted) break;
-    gotToken = false;
+    gotToken = false; streamed = "";
     try {
       reply = await acquire();
       lastErr = null;
@@ -2350,7 +2386,30 @@ async function send(runId, name, text, opts){
     } catch(e){
       if(e && e.name === "AbortError"){ ctrl.aborted = true; break; }
       lastErr = e;
-      if(gotToken) break; /* 已吐出部分内容: 不重试, 走原报错路径 */
+      if(gotToken){
+        /* 已输出部分正文：先保留它；可重试的中断自动用非流式续写一次，续写失败也不丢半截 */
+        var partial = String((e && e.partial) || streamed || "");
+        if(partial.trim()){
+          if(__retryableNetErr(e)){
+            try{
+              var cont = await RP_NET.complete(cfg, b.messages.concat([
+                {role: "assistant", content: partial},
+                {role: "user", content: "你的上一条回复在网络中断处中断了。请从断点继续写完，不要重复已经写过的内容，不要解释。"}
+              ]), opts.temperature, null,
+                {topP: opts.topP, maxTokens: opts.maxTokens, signal: opts.signal, reasoningEffort: opts.reasoningEffort});
+              if(cont && String(cont).trim()){
+                var stitched = __stitchNet(partial, String(cont).trim());
+                var added = stitched.slice(partial.length);
+                if(added && opts.onToken) opts.onToken(added);
+                reply = stitched; lastErr = null; autoRetry = true; break;
+              }
+            }catch(e2){ /* 续写失败：保留半截正文 */ }
+          }
+          reply = partial; lastErr = null; autoRetry = true; break;
+        }
+        break;
+      }
+      if(!__retryableNetErr(e)) break;
     }
   }
   if(ctrl.aborted || (opts.signal && opts.signal.aborted)) return {history: h, aborted: true, stats: b.stats};
@@ -2498,6 +2557,7 @@ async function send(runId, name, text, opts){
   if(__pcRes && typeof __pcRes.text === "string") reply = __pcRes.text;
   /* S-4 召回指示器: 把本次注入的记忆段标签/世界书命中挂在消息上, 气泡 🧠 角标用 */
   var am = newMsg("assistant", reply);
+  if(autoRetry) am.autoRetry = true;
   am.extraPrompt = opts.extraPrompt || "";
   if(wireRes && ((wireRes.favorChanges && wireRes.favorChanges.length) || (wireRes.notices && wireRes.notices.length)))
     am.wire = {favorChanges: wireRes.favorChanges || [], notices: wireRes.notices || []};
@@ -3664,7 +3724,19 @@ async function sendTraverse(travId, text, opts){
     if(__ADT && typeof __ADT.loadCfg === "function" && typeof __ADT.buildPromptForHistory === "function"){
       var __adCfgT = __ADT.loadCfg();
       if(__adCfgT && __adCfgT.mode && __adCfgT.mode !== "off"){
-        var __adTextT = String(__ADT.buildPromptForHistory(__adCfgT.mode, h) || "").trim();
+        var __adGateT = null;
+        try{
+          if(typeof __ADT.ageGate === "function"){
+            var __adSubjT = [];
+            if(trav && trav.identityId && typeof RP_TRAVERSE !== "undefined" && RP_TRAVERSE && typeof RP_TRAVERSE.getIdentity === "function"){
+              var __idtT = RP_TRAVERSE.getIdentity(trav.identityId); if(__idtT) __adSubjT.push(__idtT);
+            }
+            if(trav && trav.age) __adSubjT.push({ name: trav.charName || "旅人", age: trav.age });
+            if(!__adSubjT.length) __adSubjT.push({ name: (trav && (trav.charName || trav.worldName)) || "穿越角色" });
+            if(__adSubjT.length) __adGateT = __ADT.ageGate(__adSubjT);
+          }
+        }catch(e){ console.warn('[fusheng]', e && e.message || e); __adGateT = null; }
+        var __adTextT = String(__ADT.buildPromptForHistory(__adCfgT.mode, h, __adGateT) || "").trim();
         if(__adTextT){
           b.messages.push({role: "system", content: __adTextT});
           if(typeof b.preview === "string") b.preview += "\n\n" + __adTextT;
@@ -3679,8 +3751,22 @@ async function sendTraverse(travId, text, opts){
   var ctrl = {aborted: false};
   /* PL-1: 与单聊 send() 同口径——空回复重试一次；再空只留 ghost 提示（不进模型上下文），
    * 不把 (空回复) 当正文入档，并标记 failed 让剧情节点不推进。 */
-  var gotToken = false;
-  var onTokWrap = opts.onToken ? function(t){ gotToken = true; opts.onToken(t); } : undefined;
+  var gotToken = false, streamed = "", autoRetry = false;
+  function __retryableNetErr(err){
+    if(!err) return false;
+    if(err.name === "AbortError") return false;
+    var st = Number(err.status || 0);
+    if(!st){ var mm = /(?:接口返回|HTTP)\s*(\d{3})/.exec(String(err.message || "")); if(mm) st = parseInt(mm[1], 10); }
+    if(st) return st === 408 || st === 429 || st >= 500;
+    return true;
+  }
+  function __stitchNet(a, b){
+    a = String(a || ""); b = String(b || "");
+    var mx = Math.min(24, a.length, b.length);
+    for(var n = mx; n > 0; n--){ if(a.slice(a.length - n) === b.slice(0, n)) return a + b.slice(n); }
+    return a + b;
+  }
+  var onTokWrap = function(t){ gotToken = true; streamed += String(t || ""); if(opts.onToken) opts.onToken(t); };
   async function acquire(){
     if(opts.stream === false){
       return await RP_NET.complete(cfg, b.messages, opts.temperature, null,
@@ -3695,7 +3781,7 @@ async function sendTraverse(travId, text, opts){
   for(var attempt = 0; attempt < 2; attempt++){
     if(attempt === 1) await retryDelay(opts.signal);
     if(opts.signal && opts.signal.aborted) break;
-    gotToken = false;
+    gotToken = false; streamed = "";
     try {
       reply = await acquire();
       lastErr = null;
@@ -3703,7 +3789,29 @@ async function sendTraverse(travId, text, opts){
     } catch(e){
       if(e && e.name === "AbortError"){ ctrl.aborted = true; break; }
       lastErr = e;
-      if(gotToken) break;
+      if(gotToken){
+        var partial = String((e && e.partial) || streamed || "");
+        if(partial.trim()){
+          if(__retryableNetErr(e)){
+            try{
+              var cont = await RP_NET.complete(cfg, b.messages.concat([
+                {role: "assistant", content: partial},
+                {role: "user", content: "你的上一条回复在网络中断处中断了。请从断点继续写完，不要重复已经写过的内容，不要解释。"}
+              ]), opts.temperature, null,
+                {topP: opts.topP, maxTokens: opts.maxTokens, signal: opts.signal, reasoningEffort: opts.reasoningEffort});
+              if(cont && String(cont).trim()){
+                var stitched = __stitchNet(partial, String(cont).trim());
+                var added = stitched.slice(partial.length);
+                if(added && opts.onToken) opts.onToken(added);
+                reply = stitched; lastErr = null; autoRetry = true; break;
+              }
+            }catch(e2){ /* 续写失败：保留半截正文 */ }
+          }
+          reply = partial; lastErr = null; autoRetry = true; break;
+        }
+        break;
+      }
+      if(!__retryableNetErr(e)) break;
     }
   }
   if(ctrl.aborted){
@@ -3913,6 +4021,7 @@ async function sendTraverse(travId, text, opts){
     regenLast.candidates.push(reply);
     regenLast.ci = regenLast.candidates.length - 1;
     regenLast.content = reply;
+    if(autoRetry) regenLast.autoRetry = true;
     if(__pcRes && __pcRes.data) regenLast.pcomments = __pcRes.data;
     else if(__pcRes && __pcRes.enabled){ try{ delete regenLast.pcomments; }catch(e){} }
     if(wireT && ((wireT.favorChanges && wireT.favorChanges.length) || (wireT.notices && wireT.notices.length)))
@@ -3924,6 +4033,7 @@ async function sendTraverse(travId, text, opts){
     regenLast.ts = Date.now();
   } else {
     var amT = newMsg("assistant", reply);
+    if(autoRetry) amT.autoRetry = true;
     if(wireT && ((wireT.favorChanges && wireT.favorChanges.length) || (wireT.notices && wireT.notices.length)))
       amT.wire = {favorChanges: wireT.favorChanges || [], notices: wireT.notices || []};
     if(wireT && wireT.sceneCard) amT.scene = wireT.sceneCard;
