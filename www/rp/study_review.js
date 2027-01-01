@@ -894,8 +894,11 @@ function ensureReviewCard(s, L, kp, now){
   }
   var grad = have.filter(function(r){ return r.status === "graduated" && classroom(r); })[0];
   if(grad && (grad.kpVersion == null || parseInt(grad.kpVersion, 10) === ver)) return grad;
+  var serial = have.length + 1;
+  var prefix = "rev_" + L.id + "_" + kp.id + "_";
+  while((s.reviews || []).some(function(r){ return r && r.id === prefix + serial; })) serial++;
   var card = {
-    id: "rev_" + L.id + "_" + kp.id + "_" + (have.length + 1),
+    id: prefix + serial,
     kpId: kp.id,
     kpTitle: kp.title,
     kpVersion: ver,
