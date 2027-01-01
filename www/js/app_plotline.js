@@ -1005,14 +1005,15 @@ return true;
 /* 前台决策点补生成（2026-12-12）：决策点回复偶尔仍不带选项块。正文已落盘显示，
  * 这里后台补一轮「只要选项块」的轻量生成，成功则把选项块追加到该条 AI 消息并重渲；
  * 失败静默（不弹错、不阻塞正文）。用 mid 定位消息，期间用户继续聊也不会写错条。 */
-function optSupplementMessages(reply, count, mood, pack, evilAdult){
+function optSupplementMessages(reply, count, mood, pack, evilAdult, fateBlock){
   var instr = (typeof optCardsInstr === "function") ? optCardsInstr(count, mood, pack, evilAdult)
     : "在末尾用 <small> 输出 2-6 个行动选项。";
   var tail = String(reply || "");
   if(tail.length > 1500) tail = tail.slice(-1500); /* 轻量：只带上文末尾 */
+  var fateTxt = fateBlock ? ("\n\n" + String(fateBlock)) : "";
   return [
     {role: "system", content: "你只输出剧情选项块，不续写正文，不解释。"},
-    {role: "user", content: "下面是已经写完的一段剧情：\n\n" + tail + "\n\n" + instr + "\n只输出选项块本身。"}
+    {role: "user", content: "下面是已经写完的一段剧情：\n\n" + tail + "\n\n" + instr + fateTxt + "\n只输出选项块本身。"}
   ];
 }
 /* 换一批（2026-12-13）：重新生成一批选项，不是新回合。带上旧选项明确要求不重复；
@@ -1190,6 +1191,113 @@ function parseAutoFix(raw){
     return JSON.parse(s.slice(a, b + 1));
   }catch(e){ return null; }
 }
+/* 命运线（P0 WP3）：提交校验 / 低频 Steer 的纯消息与解析。
+ * fatecheck 只读本轮正文 + 当前章目标/代价/检查条件/变量，不读玩家消息或历史。 */
+function parseFateCheck(raw){
+  try{
+    const o = parseAutoFix(raw);
+    if(!o || typeof o !== "object" || Array.isArray(o)) return null;
+    const vars = (o.vars && typeof o.vars === "object" && !Array.isArray(o.vars)) ? o.vars : {};
+    return {
+      vars: vars,
+      progressed: o.progressed === true,
+      goalMet: o.goalMet === true,
+      failureMet: o.failureMet === true,
+      costPaid: o.costPaid === true,
+      note: (o.note == null) ? "" : String(o.note)
+    };
+  }catch(e){ return null; }
+}
+function fateCheckMessages(reply, line, ch){
+  let checksText = "", varsText = "";
+  try{ checksText = JSON.stringify(ch && ch.checks != null ? ch.checks : null); }catch(e){ checksText = ""; }
+  try{ varsText = JSON.stringify(line && line.vars ? line.vars : {}); }catch(e){ varsText = "{}"; }
+  return [
+    {role:"system", content:"你是命运线目标层的提交校验员。只根据本轮正文里明确写出的事实，判断目标变量增量、是否有进展、目标是否达成、失败条件是否触发、代价是否支付。严禁把玩家消息、玩家声明、玩家意图或此前轮次当作完成证据；正文没有证据就返回空增量与 false。只输出 JSON，不要 markdown。"},
+    {role:"user", content:
+      "当前章节：" + String(ch && (ch.id || ch.chapterId) || "") + (ch && ch.title ? " " + ch.title : "") + "\n" +
+      "当前目标：" + String(ch && ch.objective || "") + "\n" +
+      "代价：" + String(ch && ch.cost || "") + "\n" +
+      "检查条件：" + checksText + "\n" +
+      "当前进度变量：" + varsText + "\n\n" +
+      "本轮正文：\n" + String(reply || "").slice(-6000) + "\n\n" +
+      "只输出 JSON：{\"vars\":{...}（本轮相对当前变量的数字增量，没有就给 {}）, \"progressed\":boolean, \"goalMet\":boolean, \"failureMet\":boolean, \"costPaid\":boolean, \"note\":\"简短证据说明\"}。只输出 JSON。"}
+  ];
+}
+async function fateCheckNarrative(reply, __fline, cfg, rcfg){
+  try{
+    if(!__fline || typeof RP_FATELINE === "undefined" || !RP_FATELINE.activeChapter) return null;
+    if(typeof RP_NET === "undefined" || !RP_NET.complete) return null;
+    const ch = RP_FATELINE.activeChapter(__fline);
+    if(!ch) return null;
+    const raw = await RP_NET.complete(cfg, fateCheckMessages(reply, __fline, ch), 0.1, null,
+      {maxTokens: 1200, tag: "fatecheck", reasoningEffort: (rcfg && rcfg.reasoningEffort) || ""});
+    const check = parseFateCheck(raw);
+    if(!check) return null;
+    const delta = check.vars;
+    const progressed = check.progressed === true;
+    const note = check.note;
+    RP_FATELINE.applyDelta(__fline, delta, progressed);
+    if(!__fline.outcome){
+      if(check.goalMet) RP_FATELINE.resolveChapter(__fline, "resolved", note);
+      else if(check.failureMet) RP_FATELINE.resolveChapter(__fline, "failed", note || "failureMet");
+    }
+    RP_FATELINE.save(__fline);
+    if(typeof window !== "undefined"){
+      window.__lastFate = window.__lastFate || {};
+      window.__lastFate.check = check;
+    }
+    return check;
+  }catch(e){ return null; }
+}
+function parseFateSteer(raw){
+  try{
+    const o = parseAutoFix(raw);
+    if(!o || typeof o !== "object" || Array.isArray(o)) return null;
+    const text = (o.text == null) ? "" : String(o.text).trim();
+    const missing = (o.missing == null) ? "" : String(o.missing).trim();
+    if(!text && !missing) return null;
+    let pacing = String(o.pacing == null ? "" : o.pacing).trim().toLowerCase();
+    if(pacing !== "escalate" && pacing !== "resolve" && pacing !== "hold" && pacing !== "twist") pacing = "hold";
+    return {missing: missing, text: text, pacing: pacing};
+  }catch(e){ return null; }
+}
+function fateSteerMessages(line, ch){
+  let checksText = "", varsText = "";
+  try{ checksText = JSON.stringify(ch && ch.checks != null ? ch.checks : null); }catch(e){ checksText = ""; }
+  try{ varsText = JSON.stringify(line && line.vars ? line.vars : {}); }catch(e){ varsText = "{}"; }
+  return [
+    {role:"system", content:"你是命运线的叙事导演。只在故事连续无进展时，根据当前章节目标、缺失状态与已用变量，给出一条下一步回归提示：缺什么、下一步往哪推、节奏如何；这是建议不是命令，不泄露后续章节计划。只输出 JSON，不要 markdown。"},
+    {role:"user", content:
+      "当前章节：" + String(ch && (ch.id || ch.chapterId) || "") + (ch && ch.title ? " " + ch.title : "") + "\n" +
+      "当前目标：" + String(ch && ch.objective || "") + "\n" +
+      (ch && ch.cost ? "代价：" + String(ch.cost) + "\n" : "") +
+      "检查条件：" + checksText + "\n" +
+      "已用进度变量：" + varsText + "\n" +
+      "连续无进展回合：" + String((line && line.stalled) || 0) + "\n" +
+      "缺失状态：当前章节检查条件仍未满足，请判断还缺什么。\n\n" +
+      "只输出 JSON：{\"missing\":\"缺什么\",\"text\":\"下一步叙事提示（简短、可执行）\",\"pacing\":\"escalate|resolve|hold|twist 之一\"}。pacing 只能是 escalate、resolve、hold、twist 之一。只输出 JSON。"}
+  ];
+}
+async function fateSteerNarrative(__fline, cfg, rcfg){
+  try{
+    if(!__fline || typeof RP_FATELINE === "undefined" || !RP_FATELINE.activeChapter) return null;
+    if(typeof RP_NET === "undefined" || !RP_NET.complete) return null;
+    const ch = RP_FATELINE.activeChapter(__fline);
+    if(!ch) return null;
+    const raw = await RP_NET.complete(cfg, fateSteerMessages(__fline, ch), 0.2, null,
+      {maxTokens: 500, tag: "fatesteer", reasoningEffort: (rcfg && rcfg.reasoningEffort) || ""});
+    const steer = parseFateSteer(raw);
+    if(!steer) return null;
+    RP_FATELINE.setSteer(__fline, steer);
+    RP_FATELINE.save(__fline);
+    if(typeof window !== "undefined"){
+      window.__lastFate = window.__lastFate || {};
+      window.__lastFate.steer = steer;
+    }
+    return steer;
+  }catch(e){ return null; }
+}
 async function autoFixNarrative(history, userText, cfg, rcfg, canonBeat){
   try{
     if(!rcfg || !rcfg.autoFix) return null;
@@ -1215,13 +1323,13 @@ async function autoFixNarrative(history, userText, cfg, rcfg, canonBeat){
     return {ok: false, issues: o.issues || []};
   }catch(e){ return null; }
 }
-async function supplementOptCards(k, mid, replyText, count, mood, pack, evilAdult){
+async function supplementOptCards(k, mid, replyText, count, mood, pack, evilAdult, fateBlock){
   try{
     if(!mid || !replyText) return;
     if(typeof RP_NET === "undefined" || !RP_NET.complete) return;
     var cfg = (typeof getCfg === "function") ? getCfg() : {};
     var rcfg = (typeof getRpCfg === "function") ? (getRpCfg() || {}) : {};
-    var r = await RP_NET.complete(cfg, optSupplementMessages(replyText, count, mood, pack, evilAdult), 0.7, null,
+    var r = await RP_NET.complete(cfg, optSupplementMessages(replyText, count, mood, pack, evilAdult, fateBlock), 0.7, null,
       {maxTokens: 320, tag: "optfill", reasoningEffort: rcfg.reasoningEffort || ""});
     var oc = (typeof parseAnyOptCard === "function") ? parseAnyOptCard(r) : null;
     if(!oc) return;
@@ -1238,20 +1346,21 @@ async function supplementOptCards(k, mid, replyText, count, mood, pack, evilAdul
 }
 /* 2026-12-17 roleplay 选项质量兜底：缺失/数量/字数/邪恶标记不合格时,
  * 只让模型重写或补上选项块一次; 成功则替换/追加并重渲, 失败静默保留原文。 */
-function optRepairMessages(reply, oldFull, issue, count, mood, evilAdult){
+function optRepairMessages(reply, oldFull, issue, count, mood, evilAdult, fateBlock){
   var instr = (typeof optCardsInstr === "function") ? optCardsInstr(count, mood, "roleplay", evilAdult)
     : "在末尾用 <roleplay_options> 输出 4-6 个选项。";
   var tail = String(reply || "");
   if(tail.length > 1500) tail = tail.slice(-1500);
   var why = {missing: "正文缺少选项块", count: "选项数量不是 4-6 个", length: "选项内容合计不在 100-200 字", evil: "没有恰好 1 个以【邪恶】开头的邪恶响应"}[issue] || issue;
+  var fateTxt = fateBlock ? ("\n\n" + String(fateBlock)) : "";
   return [
     {role: "system", content: "你只输出合规的剧情选项块，不续写正文，不解释。"},
     {role: "user", content: "下面是已经写完的剧情：\n\n" + tail + "\n\n"
       + (oldFull ? "上一版选项块不合规：\n" + oldFull + "\n\n原因：" + why + "。请重写并替换它。" : "上一版没有选项块（" + why + "）。请在末尾补上选项块。")
-      + "\n" + instr + "\n只输出选项块本身。"}
+      + "\n" + instr + fateTxt + "\n只输出选项块本身。"}
   ];
 }
-async function repairRoleplayOptCards(k, mid, replyText, count, mood, evilAdult){
+async function repairRoleplayOptCards(k, mid, replyText, count, mood, evilAdult, fateBlock){
   try{
     if(!mid || !replyText || typeof RP_NET === "undefined" || !RP_NET.complete) return;
     var cur = (typeof parseAnyOptCard === "function") ? parseAnyOptCard(replyText) : null;
@@ -1259,7 +1368,7 @@ async function repairRoleplayOptCards(k, mid, replyText, count, mood, evilAdult)
     if(!issue) return;
     var cfg = (typeof getCfg === "function") ? getCfg() : {};
     var rcfg = (typeof getRpCfg === "function") ? (getRpCfg() || {}) : {};
-    var r = await RP_NET.complete(cfg, optRepairMessages(replyText, cur ? cur.full : "", issue, count, mood, evilAdult), 0.7, null,
+    var r = await RP_NET.complete(cfg, optRepairMessages(replyText, cur ? cur.full : "", issue, count, mood, evilAdult, fateBlock), 0.7, null,
       {maxTokens: 1800, tag: "optfix", reasoningEffort: rcfg.reasoningEffort || ""});
     var nc = (typeof parseAnyOptCard === "function") ? parseAnyOptCard(r) : null;
     if(!nc || !nc.options || nc.options.length < 2) return;
@@ -1480,6 +1589,23 @@ try{
   }
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 if(__canonNote) sendOpts.extraPrompt = [sendOpts.extraPrompt, __canonNote].filter(Boolean).join("\n");
+/* 命运线目标层（P0 WP3）：仅原著还原（fateLine 开启且非 canonReplay）的穿越会话启用；
+ * runId 与 WP2 HUD 同口径取 trav.worldId；非试点/无卡 ensure 返回 null 则不注入、零变化。
+ * canonReplay 严格 10 拍优先，命运线整条路径被忽略。默认关闭时无调用、无变化。 */
+let __fline = null, __fateSteerInjected = false, __fateNote = "";
+try{
+  if(rcfg.fateLine && !rcfg.canonReplay && isTrav && CHAT && CHAT.travId
+    && typeof RP_FATELINE !== "undefined" && typeof RP_TRAVERSE !== "undefined"){
+    const __ftrav = RP_TRAVERSE.get(CHAT.travId);
+    const runId = (__ftrav && __ftrav.worldId) ? __ftrav.worldId : "";
+    if(runId) __fline = RP_FATELINE.ensure(runId);
+    if(__fline){
+      __fateNote = RP_FATELINE.promptBlock(__fline) || "";
+      __fateSteerInjected = !!(__fateNote && __fline.lastSteer && __fline.lastSteer.used !== true);
+    }
+  }
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
+if(__fateNote) sendOpts.extraPrompt = [sendOpts.extraPrompt, __fateNote].filter(Boolean).join("\n");
 /* 选项后置：只因「当前是原著线决策点」或显式「入戏模式」在回复后补选项。
  * 自由聊天即使 rcfg.optCards=true，也不把选项塞进主叙事调用。 */
 let __wantOpts = false;
@@ -1589,7 +1715,7 @@ const r = isGroupHost
   userMtype: CHAT.narrMode ? "narr" : "player",
   ppa: sendOpts.ppa, onAligning: sendOpts.onAligning,
   autoContinue: !!__travAutoNext,
-  extraPrompt: [travExtraPrompt(CHAT.travId, text, __travAutoNext), diceInstrFor(text), __slopNote, __vNote, __bNote, __seekNote, __bqQuest, __ngBlock].filter(Boolean).join("\n") + (__canonNote ? ("\n" + __canonNote) : "") + "\n" + NO_OPT_GUARD})
+  extraPrompt: [travExtraPrompt(CHAT.travId, text, __travAutoNext), diceInstrFor(text), __slopNote, __vNote, __bNote, __seekNote, __bqQuest, __ngBlock].filter(Boolean).join("\n") + (__canonNote ? ("\n" + __canonNote) : "") + (__fateNote ? ("\n" + __fateNote) : "") + "\n" + NO_OPT_GUARD})
 : await RP.send(CHAT.runId, CHAT.name, text, sendOpts);
 /* 主叙事请求不产出选项；模型若仍模仿历史写出选项块，落盘前剥掉，避免污染正文与后续上下文。
  * 决策点需要选项时由下方 supplementOptCards / repairRoleplayOptCards 独立调用补。 */
@@ -1628,8 +1754,34 @@ try{
     }
   }
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+/* 命运线（P0 WP3）：主回复成功后才消耗本轮已注入的 Steer；随后 fatecheck 只看本轮正文，
+ * 以模型返回的差量推进目标层并落盘章节结果；连续无进展时低频生成一条下轮才用的 Steer。
+ * 请求失败/中断/ghost 不 consume、不 fatecheck；解析/网络失败静默保留原状态，不阻塞正文落盘。 */
+try{
+  const _flLast = r && r.history && r.history[r.history.length - 1];
+  const _flOk = !!(__fline && rcfg.fateLine && !rcfg.canonReplay && r && !r.aborted && !r.failed && !r.stale
+    && _flLast && _flLast.role === "assistant" && !_flLast.ghost);
+  if(_flOk && __fateSteerInjected){
+    RP_FATELINE.consumeSteer(__fline);
+    RP_FATELINE.save(__fline);
+  }
+  if(_flOk && typeof RP_NET !== "undefined" && RP_NET.complete && typeof fateCheckNarrative === "function"){
+    await fateCheckNarrative(_flLast.content, __fline, sendOpts.cfg, rcfg);
+  }
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 /* 主持单人提交已在 RP.sendGroupHost 内按 op/revision 写盘；旧回调不能再用自己的快照覆盖当前历史。 */
 if(!isGroupHost) saveHist(k, r.history);
+/* 命运线 fatesteer：正文落盘后再判断连续无进展，生成一条下一轮才注入的 Steer；
+ * 网络/解析失败静默，不影响正文保存，也不阻塞本轮提示注入。 */
+try{
+  const _flLastS = r && r.history && r.history[r.history.length - 1];
+  const _flOkS = !!(__fline && rcfg.fateLine && !rcfg.canonReplay && r && !r.aborted && !r.failed && !r.stale
+    && _flLastS && _flLastS.role === "assistant" && !_flLastS.ghost);
+  if(_flOkS && typeof RP_FATELINE !== "undefined" && RP_FATELINE.needsSteer(__fline, 3)
+    && typeof fateSteerNarrative === "function"){
+    await fateSteerNarrative(__fline, sendOpts.cfg, rcfg);
+  }
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 /* 主持取消/失败在提交边界结束，不能继续触发配图、心跳、成就、统计或其它轮后动作。 */
 if(isGroupHost && (r.aborted || r.stale || r.failed)) return false;
 /* 场景自动配图：仅在正文成功提交后触发，不阻塞阅读与输入。 */
@@ -1786,7 +1938,8 @@ try{
   if(__optStillWaiting && sendOpts.optPack === "roleplay" && r && !r.aborted && !r.failed){
     const _laRP = r.history && r.history[r.history.length - 1];
     if(_laRP && _laRP.role === "assistant" && !_laRP.ghost){
-      repairRoleplayOptCards(k, _laRP.mid, _laRP.content, sendOpts.optCount, sendOpts.optMood || "none", !!sendOpts.optEvilAdult);
+      const __optFateBlockRP = (__fline && typeof RP_FATELINE !== "undefined" && RP_FATELINE.objectiveOptionBlock) ? RP_FATELINE.objectiveOptionBlock(__fline) : "";
+      repairRoleplayOptCards(k, _laRP.mid, _laRP.content, sendOpts.optCount, sendOpts.optMood || "none", !!sendOpts.optEvilAdult, __optFateBlockRP);
     }
   }
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -1798,7 +1951,8 @@ try{
     if(_la && _la.role === "assistant" && !_la.ghost
       && (sendOpts.optPack || "native") !== "roleplay"
       && !(typeof parseAnyOptCard === "function" && parseAnyOptCard(_la.content))){
-      supplementOptCards(k, _la.mid, _la.content, sendOpts.optCount || 3, sendOpts.optMood || "none", sendOpts.optPack || "native", !!sendOpts.optEvilAdult);
+      const __optFateBlock = (__fline && typeof RP_FATELINE !== "undefined" && RP_FATELINE.objectiveOptionBlock) ? RP_FATELINE.objectiveOptionBlock(__fline) : "";
+      supplementOptCards(k, _la.mid, _la.content, sendOpts.optCount || 3, sendOpts.optMood || "none", sendOpts.optPack || "native", !!sendOpts.optEvilAdult, __optFateBlock);
     }
   }
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
