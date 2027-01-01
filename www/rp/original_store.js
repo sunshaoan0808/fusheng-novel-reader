@@ -73,7 +73,7 @@ function requireRegistry(){
   return list;
 }
 function saveRegistry(list){
-  try{ localStorage.setItem(REG_KEY, JSON.stringify(list)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  localStorage.setItem(REG_KEY, JSON.stringify(list));
 }
 function regAdd(entry){
   var list = requireRegistry().filter(function(e){ return e.id !== entry.id; });
@@ -179,16 +179,23 @@ function availFor(runId, novelTitle){
   return null;
 }
 
+/* Publish only after the registry is durable; failed publication removes the body. */
+function publishUpload(id, data, entry){
+  try{ regAdd(entry); }
+  catch(e){ return idbDel(id).then(function(){ throw e; }, function(rollback){
+    throw new Error(e.message + "；原文清理失败：" + rollback.message);
+  }); }
+  cache[id] = data;
+  return entry;
+}
 function putUpload(title, text){
   var chapters = splitChapters(text);
   var id = "up_" + Date.now().toString(36);
   var data = {title: title, chapters: chapters};
   return Promise.resolve().then(function(){ requireRegistry(); return idbPut(id, data); }).then(function(){
-    cache[id] = data;
     var chars = chapters.reduce(function(a, c){ return a + (c.x || "").length; }, 0);
     var entry = {id: id, title: title, chapters: chapters.length, chars: chars, ts: Date.now()};
-    regAdd(entry);
-    return entry;
+    return publishUpload(id, data, entry);
   });
 }
 /* 蒸馏页上传的文件顺手留底（书架可读）：同名已登记则不重复。 */
@@ -202,11 +209,9 @@ function retainFileText(fileName, text){
     var id = "file_" + Date.now().toString(36);
     var data = {title: title, chapters: chapters};
     return idbPut(id, data).then(function(){
-      cache[id] = data;
       var chars = chapters.reduce(function(a, c){ return a + (c.x || "").length; }, 0);
       var entry = {id: id, title: title, chapters: chapters.length, chars: chars, ts: Date.now(), fromDistill: true};
-      regAdd(entry);
-      return entry;
+      return publishUpload(id, data, entry);
     }).catch(function(){ return null; });
   }catch(e){ return Promise.resolve(null); }
 }
