@@ -1,7 +1,7 @@
 # 原著驱动 AI 酒馆 × 命运线收束：整合实施方案 v2
 
 - 日期：2027-01-01
-- 状态：**P0 最小闭环已实现（WP1–WP5）；P1 纯模块 P1-1..P1-4 + P1-6a 试点 authoring + P1-6b StoryRuntime 已落地，未运行时接线**；`r_fate` 默认关闭，试点《爱与家庭》后续旧账三章
+- 状态：**P0 最小闭环已实现（WP1–WP5）；P1 纯模块 P1-1..P1-4 + P1-6a 试点 authoring + P1-6b StoryRuntime + P1-6c fatecheck/HUD 接线已落地**；`r_fate` 默认关闭，试点《爱与家庭》后续旧账三章
 - 融合来源：
   - `原著驱动AI酒馆_产品需求与实施方案_v1.0.docx`（产品定位、三模式、章节/场景/锚点、偏离处理、关系/时间、HUD、决策分级、架构、数据模型、导演协议、P0-P2）
   - 本仓上一版 `docs/plan-fate-line.md`（命运线收束、可见目标、状态判定、Steer、外部调研）
@@ -491,10 +491,11 @@ P0 不做自动推进；P1 再做，先保证关键决策停顿与状态提交�
   - `RP_STORYCOMPILER`（`www/rp/storycompiler.js`）：人工审核 authoring（review.approved 门、source_ref/version/mode 校验）→ Story JSON；支持嵌套 scenes/anchors 与顶层 anchors+anchor_ids 两种写法；不自动补 completion_predicate/required_player_roles/fixed_facts；`test_storycompiler.js` 19 pass；
   - P1-5 已把四个模块加入 `www/index.html`/`STARTUP-SOURCES` 并重建 `www/startup.js`；静态脚本 220→224、startup 源 138→142、物理 script 仍 82；`www/rp/backup.js` 加 `nd_storystate_`；`test_story_p1_shell.js` 8 pass；
   - P1-6a：`RP_STORY`/`RP_STORYCOMPILER` 支持 `north_star` 与章节 `cost/opponent/deadline/deadline_turns/end_hook/next_question`；新增试点 authoring `www/data/story_pilot_olddebt.js`（三章，人工审核）；`test_story_pilot.js` 13 pass（编译→init→证据提交→完成→切章全链）；`test_story.js` 89、`test_storycompiler.js` 19；`www/startup.js` 同步重建；
-  - P1-6b：新增 `www/rp/storyruntime.js`（`RP_STORYRUNTIME`）：`compile/open/status/chapterPrompt/commitEvidence/advance/getState`；按 session 复用/校验 state、只输出当前章 prompt、证据提交委托 StoryEngine 并仅成功后保存、显式切章；`test_storyruntime.js` 26 pass；
-  - 四模块已加载但尚未接 UI/运行时；试点 authoring 与 StoryRuntime 未加载/接线。
-- 基线提交：`eb622c2`（`feat/st-regex-compat`，已推送）。
-- 测试：`test_fateline.js` 15 pass、`test_fateline_wire.js` 53 pass、`test_fateline_shell.js` 14 pass、`test_story.js` 89 pass、`test_storystate.js` 24 pass、`test_storyengine.js` 25 pass、`test_storycompiler.js` 19 pass、`test_story_pilot.js` 13 pass、`test_storyruntime.js` 26 pass、`test_story_p1_shell.js` 8 pass；`npm test` 645/645。
+  - P1-6b：新增 `www/rp/storyruntime.js`（`RP_STORYRUNTIME`）：`compile/open/status/chapterPrompt/commitEvidence/advance/getState`；按 session 复用/校验 state、只输出当前章 prompt、证据提交委托 StoryEngine 并仅成功后保存、显式切章；`test_storyruntime.js` 29 pass；
+  - P1-6c：`data/story_pilot_olddebt.js` 与 `rp/storyruntime.js` 加入 index/startup（静态脚本 224→226、startup 源 142→144、物理 script 仍 82）；`app_plotline.js` fatecheck 传当前章锚点提示并解析 `completedEvents/anchorsCompleted/playerContributions`，经 `RP_STORYRUNTIME.commitEvidence` 收口；试点章节只有 `goalMet && costOk && StoryEngine chapter complete` 才 advance 并 resolve，最后一章 `no_next_chapter` 也收口；`window.__lastStory` 调试；`app.js` 同行 HUD 追加 `hudHTML`；`test_story_wire.js` 18、`test_story_p1_shell.js` 12、`test_fateline_wire.js` 53；`app.js` 保持 2998 行；
+  - 四模块与 StoryRuntime 已接入 fatecheck/HUD，但仍是 P1 原型，未替换全量冻结 `RP_PLOTRUN`/关系/日历。
+- 基线提交：`d5484dd`（`feat/st-regex-compat`，已推送）。
+- 测试：`test_fateline.js` 15 pass、`test_fateline_wire.js` 53 pass、`test_fateline_shell.js` 14 pass、`test_story.js` 89 pass、`test_storystate.js` 24 pass、`test_storyengine.js` 25 pass、`test_storycompiler.js` 19 pass、`test_story_pilot.js` 13 pass、`test_storyruntime.js` 29 pass、`test_story_p1_shell.js` 12 pass、`test_story_wire.js` 18 pass；`npm test` 646/646。
 - dev 真实冒烟：
   - `fateplan` 把“骑马去美国”判为 `feasible:false / risk:high`，主 prompt 出现 `【导演裁决】`，正文以语义空气墙拦下；
   - `fatecheck` 返回 `goalMet:true, costPaid:false` 时保持 `ch-1`，不再误推进；

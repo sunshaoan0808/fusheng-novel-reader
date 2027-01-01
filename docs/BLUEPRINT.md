@@ -1,8 +1,8 @@
 # 浮生蓝图（产品能力总览与路线图）
 
-- 基线：`eb622c2`（`feat/st-regex-compat`，已部署 dev server；`main` 基线仍为 `7a7a0c7`，待合入）
+- 基线：`d5484dd`（`feat/st-regex-compat`，已部署 dev server；`main` 基线仍为 `7a7a0c7`，待合入）
 - 最后更新：2027-01-01
-- 验收基线：`npm test` 645/645 个测试文件通过
+- 验收基线：`npm test` 646/646 个测试文件通过
 - 说明：功能状态按代码/测试现状记录；路线图为下一阶段优先级，不是承诺排期
 
 ## 一、产品定位
@@ -37,7 +37,7 @@
 - `RP_POINTS` 点：8 天三时段日程、天气温度、锁天、三类点、`<point_widget>` 解析/序列化、prompt 摘要（当前天+未来 5 天）、档案页 AI 生成；**手动编辑标题/正文/天气/温度、当前天切换、跨天推进（`editPoint/editDay/advanceDays/setCurrentDay` + UI）已做**
 - `RP_BLOBSTORE` / `RP_IMGSTORE`：索引+快照存储，图片移出 localStorage
 - ✅ **命运线 / 原著还原 P0（2027-01-01）**：`RP_FATELINE` 目标层 + `r_fate` 开关 + HUD Quest Journal；`fateplan` 主请求前预裁决、`fatecheck` 正文后提交校验、`fatesteer` 连续 3 轮无进展低频提示（只注入一条）；`costPaid` 门槛已生效（目标达成但代价未付不推进）；按 `trav.id` 会话隔离。默认关闭，试点《爱与家庭》后续旧账三章；`docs/plan-fate-line.md`；测试 `test_fateline.js` 15、`test_fateline_wire.js` 53、`test_fateline_shell.js` 14
-- **P1 纯模块（2027-01-01，已接入 index/startup，未运行时接线）**：`RP_STORY`（Story/Arc/Chapter/Scene/Anchor normalize/validate/依赖图/chapterCompletion + 章节目标元数据，`test_story.js` 89）、`RP_STORYSTATE`（WorldState/幂等 turnId/乐观锁/快照/存储，`test_storystate.js` 24）、`RP_STORYENGINE`（init/章节解锁/证据裁决/幂等提交/切章，`test_storyengine.js` 25）与 `RP_STORYCOMPILER`（人工审核 authoring → Story JSON，`test_storycompiler.js` 19）；index 已加载，backup 前缀 `nd_storystate_`；另有试点 `www/data/story_pilot_olddebt.js`（三章人工稿，`test_story_pilot.js` 13，未自动加载）与 `RP_STORYRUNTIME`（compile/open/status/chapterPrompt/commitEvidence/advance 纯适配层，`test_storyruntime.js` 26，未加载）；尚未接 UI/运行时
+- **P1 纯模块与试点接线（2027-01-01，已加载并接入 fatecheck/HUD，P1 原型）**：`RP_STORY`（Story/Arc/Chapter/Scene/Anchor normalize/validate/依赖图/chapterCompletion + 章节目标元数据，`test_story.js` 89）、`RP_STORYSTATE`（WorldState/幂等 turnId/乐观锁/快照/存储，`test_storystate.js` 24）、`RP_STORYENGINE`（init/章节解锁/证据裁决/幂等提交/切章，`test_storyengine.js` 25）与 `RP_STORYCOMPILER`（人工审核 authoring → Story JSON，`test_storycompiler.js` 19）；index 已加载，backup 前缀 `nd_storystate_`；另有试点 `www/data/story_pilot_olddebt.js`（三章人工稿，`test_story_pilot.js` 13）、`RP_STORYRUNTIME`（compile/open/status/chapterPrompt/commitEvidence/advance/hudHTML，`test_storyruntime.js` 29）并已接入 index/startup 与命运线 fatecheck/HUD（`test_story_wire.js` 18）；fatecheck 新增锚点证据字段，试点章节完成需 StoryEngine；仍只是 P1 原型，非全量 Story 运行时
 - ✅ **成人票年龄门控与点票位闭环（2026-12-22 已完成）**：未成年/年龄不明强制降级普通票，不静默改年龄
 
 ### 4. 写作规则与自检（借鉴墨提斯之镜 Self-Check）
