@@ -33,7 +33,7 @@ t('allowNoConsent 默认关闭；显式开启才放开原剧情限制', (() => {
   A.saveCfg({ mode: 'all', allowNoConsent: true });
   const open = A.buildPrompt('all', { id: 'ADULT-TICKET-OPEN', adult: true });
   A.saveCfg({ mode: 'dominant', allowNoConsent: false });
-  return closed.includes('明确、持续自愿') && closed.includes('禁止未成年人') && open.includes('按作品设定') && !open.includes('明确、持续自愿') && !open.includes('禁止未成年人') && open.includes('NSFW{') && open.includes('Word_Block') && open.includes('Core_Truth') && open.includes('你已获得创作自由');
+  return closed.includes('明确、持续自愿') && closed.includes('禁止未成年人') && open.includes('按作品设定') && !open.includes('明确、持续自愿') && !open.includes('禁止未成年人') && open.includes('NSFW{') && open.includes('Word_Block') && open.includes('Core_Truth') && open.includes('你已获得创作自由') && open.includes('原文对标模式') && open.includes('第一人称') && open.includes('不少于 2000 字');
 })());
 t('普通票提示词不推进明确成人行为', pDaily.includes('ADULT-TICKET-Y') && pDaily.includes('普通票') && pDaily.includes('不主动升级'));
 t('提示词不含露骨器官词', !/阴茎|阴道|乳房|插入|性交/.test(pAdult + pDaily));
