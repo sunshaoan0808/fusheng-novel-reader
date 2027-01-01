@@ -1378,6 +1378,9 @@ function answerReviewCardInner(lessonId, reviewId, text, now, opts){
 }
 
 function answerManualCard(L, s, card, answer, attemptId, now, opts){
+  var roundDue = parseInt(card.due, 10) || 0;
+  var roundCount = parseInt(card.reviewCount, 10) || 0;
+  var roundVersion = String(card.contentVersion || "");
   if(!String(card.standard || "").trim())
     return Promise.resolve({ ok: false, selfOnly: true,
       error: "这张手写卡没有标准答案，翻面自评即可（记得 / 模糊 / 忘了）。" });
@@ -1398,12 +1401,15 @@ function answerManualCard(L, s, card, answer, attemptId, now, opts){
     var cur = readSession(L.id);
     if(!cur) return { ok: false, error: "课程进度不存在。" };
     var live = (cur.reviews || []).filter(function(r){ return r && r.id === card.id && r.status === "pending"; })[0];
-    if(!live) return { ok: false, stale: true, error: "这张卡已被其他窗口更新。" };
+    if(!live || (parseInt(live.due, 10) || 0) !== roundDue ||
+       (parseInt(live.reviewCount, 10) || 0) !== roundCount ||
+       String(live.contentVersion || "") !== roundVersion)
+      return { ok: false, stale: true, error: "这张卡已被其他窗口更新。" };
     var ev = {
       id: "ev" + now.toString(36) + Math.floor(Math.random() * 1e5).toString(36),
       kpId: live.kpId || "", kpVersion: parseInt(cur.kpVersion, 10) || 0,
       stepId: "manual", phase: "review", mode: "review", evidenceType: "review",
-      question: String(card.front || "").slice(0, 300), answer: answer,
+      question: String(card.front || "").slice(0, 300), answer: answer, reviewId: card.id,
       verdict: verdict, judgeSource: v ? "llm" : "none", attemptId: attemptId, requestId: attemptId,
       hintLevel: 0, wasExplained: false, independent: !seenConclusion,
       pendingJudge: verdict === "unjudged", source: "manual", contentVersion: card.contentVersion,
