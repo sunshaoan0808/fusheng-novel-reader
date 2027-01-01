@@ -43591,7 +43591,7 @@ var allowedIntents = ["unknown","continue","intentional_rewrite","branch_confirm
 if(allowedConflicts.indexOf(d.conflictType) < 0 || allowedActions.indexOf(d.playerActionType) < 0 || allowedIntents.indexOf(d.playerIntent) < 0 || (d.targetId && d.targetId !== String(node && node.id || "")))
   return {ok:false, achieved:false, status:"not_yet", conflictType:"evidence_missing", evidence:"", reason:"director_schema_invalid", guard:true};
 if(d.guard) return {ok:false, achieved:false, diverged:false, status:"not_yet", conflictType:"evidence_missing", evidence:"", reason:"evidence_guard", guard:true};
-if(d.status === "deviated" && (!d.evidence || d.conflictType === "evidence_missing"))
+if(d.status === "diverged" && (!d.evidence || d.conflictType === "evidence_missing"))
   return {ok:false, achieved:false, diverged:false, status:"not_yet", conflictType:"evidence_missing", evidence:"", reason:"evidence_missing", guard:true};
 if(d.status === "achieved" && !d.evidence)
   return {ok:false, achieved:false, diverged:false, status:"not_yet", conflictType:"evidence_missing", evidence:"", reason:"evidence_missing", guard:true};
@@ -43602,7 +43602,7 @@ if(!second || !second.supported){
     conflictType:d.conflictType || "evidence_missing", evidence:d.evidence, source:d.source || "none", reason:"second_judge_disagreed",
     firstStatus:d.status, secondStatus:second && second.status || "unknown", targetId:String(node && node.id || "")};
 }
-return {ok:d.status === "achieved", achieved:d.status === "achieved", diverged:d.status === "deviated", status:d.status,
+return {ok:d.status === "achieved", achieved:d.status === "achieved", diverged:d.diverged, status:d.status,
 source:d.source || "none", evidence:d.evidence, reason:d.reason, guard:!!d.guard, aside:!!d.aside, branchIntent:!!d.branchIntent,
 conflictType:d.conflictType, playerActionType:d.playerActionType, playerIntent:d.playerIntent, targetId:d.targetId || String(node && node.id || "")};
 }catch(e){
@@ -45454,55 +45454,70 @@ var RP_ENDING_ANCHOR = (function(){
     try{ return JSON.stringify(a) === JSON.stringify(b); }catch(e){ return false; }
   }
   function compare(actual, op, expected){
-    switch(op){
-      case "eq": case "=": case "==": case "===": return equal(actual, expected);
-      case "ne": case "!=": case "!==": return !equal(actual, expected);
-      case ">": return actual > expected;
-      case ">=": return actual >= expected;
-      case "<": return actual < expected;
-      case "<=": return actual <= expected;
-      case "in": return Array.isArray(expected) && expected.some(function(x){ return equal(actual, x); });
-      case "contains": return Array.isArray(actual) && actual.some(function(x){ return equal(x, expected); });
-      default: return false;
+    switch(String(op || "").toLowerCase()){
+      case "eq": case "=": case "==": case "===": return {known:true,value:equal(actual, expected)};
+      case "ne": case "!=": case "!==": return {known:true,value:!equal(actual, expected)};
+      case ">": case "gt": return {known:true,value:actual > expected};
+      case ">=": case "gte": return {known:true,value:actual >= expected};
+      case "<": case "lt": return {known:true,value:actual < expected};
+      case "<=": case "lte": return {known:true,value:actual <= expected};
+      case "in": return {known:true,value:Array.isArray(expected) && expected.some(function(x){ return equal(actual, x); })};
+      case "contains": return {known:true,value:Array.isArray(actual) && actual.some(function(x){ return equal(x, expected); })};
+      default: return UNKNOWN;
     }
   }
-  function evaluateCondition(condition, state){
+  function conditionState(condition, state){
     var c = normalizeCondition(condition), type = c.type;
-    if(type === "literal") return c.value === true;
+    if(type === "literal") return {known:true,value:c.value === true};
     if(type === "node" || type === "node_completed" || type === "completed_node"){
       var nodes = completed(state);
-      if(nodes === UNKNOWN) return false;
+      if(nodes === UNKNOWN) return UNKNOWN;
       var nodeId = c.nodeId != null ? c.nodeId : c.id;
-      return nodeId != null && nodes.some(function(x){ return String(x) === String(nodeId); });
+      return {known:true,value:nodeId != null && nodes.some(function(x){ return String(x) === String(nodeId); })};
     }
     if(type === "flag"){
       var fp = c.path || (c.key == null ? "" : "flags." + c.key);
       var fv = getPath(state, fp);
-      if(!fv.known) return false;
-      return own(c, "value") ? equal(fv.value, c.value) : fv.value === true;
+      if(!fv.known) return UNKNOWN;
+      return {known:true,value:own(c, "value") ? equal(fv.value, c.value) : fv.value === true};
     }
     if(type === "exists"){
-      return getPath(state, c.path || "").known;
+      var ep = getPath(state, c.path || "");
+      return ep.known ? {known:true,value:true} : UNKNOWN;
     }
     if(type === "value" || type === "state" || type === "equals"){
       var vp = getPath(state, c.path || "");
-      if(!vp.known) return false;
+      if(!vp.known) return UNKNOWN;
       var op = c.op || (own(c, "equals") ? "eq" : "eq");
       var expected = own(c, "value") ? c.value : c.equals;
       return compare(vp.value, op, expected);
     }
     if(type === "all" || type === "any"){
-      var list = arr(c.conditions || c.items);
-      return type === "all"
-        ? list.every(function(x){ return evaluateCondition(x, state); })
-        : list.some(function(x){ return evaluateCondition(x, state); });
+      var list = arr(c.conditions || c.items), rows = list.map(function(x){ return conditionState(x, state); });
+      if(type === "all"){
+        if(rows.some(function(x){ return x.known && !x.value; })) return {known:true,value:false};
+        if(rows.some(function(x){ return !x.known; })) return UNKNOWN;
+        return {known:true,value:true};
+      }
+      if(rows.some(function(x){ return x.known && x.value; })) return {known:true,value:true};
+      if(rows.some(function(x){ return !x.known; })) return UNKNOWN;
+      return {known:true,value:false};
     }
-    if(type === "not") return !evaluateCondition(c.condition, state);
-    return false;
+    if(type === "not"){
+      var inner = conditionState(c.condition, state);
+      return inner.known ? {known:true,value:!inner.value} : UNKNOWN;
+    }
+    return UNKNOWN;
+  }
+  function evaluateCondition(condition, state){
+    var result = conditionState(condition, state);
+    return result.known && result.value;
   }
   function listResult(list, state){
-    var values = arr(list).map(function(c){ return evaluateCondition(c, state); });
-    return {values:values, matched:values.filter(Boolean).length, total:values.length};
+    var rows = arr(list).map(function(c){ return conditionState(c, state); });
+    var values = rows.map(function(x){ return x.known && x.value; });
+    return {values:values, known:rows.map(function(x){ return x.known; }), unknown:rows.filter(function(x){ return !x.known; }).length,
+      matched:values.filter(Boolean).length, total:values.length};
   }
   function evaluateAnchor(raw, state){
     var anchor = normalizeAnchor(raw), c = anchor.conditions;
@@ -45510,17 +45525,17 @@ var RP_ENDING_ANCHOR = (function(){
     var any = listResult(c.hardAny, state);
     var none = listResult(c.hardNone, state);
     var soft = listResult(c.soft, state);
-    var allPass = all.matched === all.total;
+    var allPass = all.unknown === 0 && all.matched === all.total;
     var anyPass = any.total === 0 || any.matched > 0;
-    var nonePass = none.matched === 0;
+    var nonePass = none.unknown === 0 && none.matched === 0;
     var hardPass = allPass && anyPass && nonePass;
     var hardTotal = all.total + any.total + none.total;
     var hardMatched = all.matched + any.matched + (none.total - none.matched);
     var progress = hardTotal ? hardMatched / hardTotal : 0;
     var reasons = [];
-    if(!allPass) reasons.push({code:"hard_all_failed", indexes:all.values.map(function(v,i){return v ? -1 : i;}).filter(function(i){return i >= 0;})});
-    if(!anyPass) reasons.push({code:"hard_any_failed"});
-    if(!nonePass) reasons.push({code:"hard_none_hit", indexes:none.values.map(function(v,i){return v ? i : -1;}).filter(function(i){return i >= 0;})});
+    if(!allPass) reasons.push({code:all.unknown ? "hard_all_unknown" : "hard_all_failed", indexes:all.values.map(function(v,i){return v ? -1 : i;}).filter(function(i){return i >= 0;})});
+    if(!anyPass) reasons.push({code:any.unknown ? "hard_any_unknown" : "hard_any_failed"});
+    if(!nonePass) reasons.push({code:none.unknown ? "hard_none_unknown" : "hard_none_hit", indexes:none.values.map(function(v,i){return v ? i : -1;}).filter(function(i){return i >= 0;})});
     var status = hardPass ? "qualified" : ((progress > 0 || soft.matched > 0) ? "near" : "candidate");
     return {
       id: anchor.id,
