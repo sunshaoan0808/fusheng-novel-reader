@@ -1153,8 +1153,14 @@ function reviewChatOn(){
   return v !== "0";
 }
 function setReviewChatOn(on){
+  var memory = I.memory;
+  var had = Object.prototype.hasOwnProperty.call(memory, REVIEW_CHAT_KEY), prev = memory[REVIEW_CHAT_KEY], wasDirty = dirty[REVIEW_CHAT_KEY];
   var w = writeKey(REVIEW_CHAT_KEY, on === false ? "0" : "1");
-  return { ok: w.ok, on: reviewChatOn(), durableSaved: w.durableSaved, error: w.error };
+  if(!w.durableSaved){
+    if(had) memory[REVIEW_CHAT_KEY] = prev; else delete memory[REVIEW_CHAT_KEY];
+    if(wasDirty) dirty[REVIEW_CHAT_KEY] = wasDirty; else delete dirty[REVIEW_CHAT_KEY];
+  }
+  return { ok: !!(w.ok && w.durableSaved), on: reviewChatOn(), durableSaved: w.durableSaved, error: w.error };
 }
 function reviewTokenOf(s){
   if(!s) return "";

@@ -15,4 +15,10 @@ if(mode==='ngplus'){
  const src=fs.readFileSync('www/js/app_plotline.js','utf8');const part=src.slice(src.indexOf('window.ngPlusRestart ='),src.indexOf('/* K16'));
  let unlocked=0,started=0;const c={console,window:{},RP_PLOTRUN:{listStages:()=>[]},rpToast(){},achvUnlock(){unlocked++},plotlineStart(){started++}};vm.createContext(c);vm.runInContext(part,c);c.window.ngPlusRestart('missing');assert.strictEqual(unlocked,0);assert.strictEqual(started,0);c.RP_PLOTRUN.listStages=()=>[{id:'s'}];c.window.ngPlusRestart('book');assert.strictEqual(unlocked,1);assert.strictEqual(started,1);
 }
+if(mode==='switches'){
+ const e=env('www/rp/heartbeat.js'),hb=vm.runInContext('RP_HB',e.c);e.c.RP_HB=hb;e.c.__studyUI={};e.c.renderStudy=()=>{};e.c.studyNotice=()=>{};const src=fs.readFileSync('www/js/app_study.js','utf8');vm.runInContext(src.slice(src.indexOf('function studyHbRemindOn'),src.indexOf('/* 主动消息里的同修入口')),e.c);
+ e.data.nd_hb_cfg='{broken';e.c.studySetHbRemind(false);assert.strictEqual(e.data.nd_hb_cfg,'{broken');assert(!e.c.__studyUI.notice.includes('已关闭'));
+ delete e.data.nd_hb_cfg;e.reject(true);e.c.studySetHbRemind(false);assert(!e.c.__studyUI.notice.includes('已关闭'));
+ e.c.ND_STUDY={setReviewChatOn:()=>({ok:false,durableSaved:false})};e.c.studySetReviewChat(false);assert(!e.c.__studyUI.notice.includes('已关闭'));
+}
 console.log('PASS fix13a',mode);

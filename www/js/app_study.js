@@ -705,9 +705,10 @@ function studySetHbRemind(on){
     renderStudy();
     return;
   }
-  const c = RP_HB.getCfg();
+  const c = RP_HB.readCfgForUpdate ? RP_HB.readCfgForUpdate() : null;
+  if(!c){ __studyUI.notice = "心跳配置读取失败，原配置未修改。"; renderStudy(); return false; }
   c.studyRemind = !!on;
-  RP_HB.saveCfg(c);
+  if(!RP_HB.saveCfg(c)){ __studyUI.notice = "提醒开关保存失败，请重试。"; renderStudy(); return false; }
   __studyUI.notice = on ? "已开启「角色提醒我复习」。" : "已关闭「角色提醒我复习」。";
   renderStudy();
 }
@@ -721,9 +722,14 @@ function studyReviewChatOn(){
   return true;
 }
 function studySetReviewChat(on){
+  let saved = false;
   try{
-    if(typeof ND_STUDY !== "undefined" && typeof ND_STUDY.setReviewChatOn === "function") ND_STUDY.setReviewChatOn(!!on);
+    if(typeof ND_STUDY !== "undefined" && typeof ND_STUDY.setReviewChatOn === "function"){
+      const w = ND_STUDY.setReviewChatOn(!!on);
+      saved = !!(w && w.ok && w.durableSaved);
+    }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  if(!saved){ __studyUI.notice = "课后群聊复盘开关保存失败，请重试。"; renderStudy(); return false; }
   __studyUI.notice = on ? "已开启「课后群聊复盘」。" : "已关闭「课后群聊复盘」。";
   renderStudy();
 }
