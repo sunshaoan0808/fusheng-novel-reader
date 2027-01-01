@@ -1581,7 +1581,7 @@ function fateCheckMessages(reply, line, ch, storyBlock, playerText){
   const blockText = (typeof storyBlock === "string") ? storyBlock.trim() : "";
   const storyPart = blockText ? ("\n\n【当前章锚点与场景提示】\n" + blockText.slice(0, 4000)
     + "\n\n【章节证据输出要求】\n只依据本轮正文里明确写出的事实提交章节证据，严禁把玩家消息、玩家声明、玩家意图或此前轮次当作证据，不得凭空完成锚点，不得把没有根据的文本当作证据。\n"
-    + "锚点完成判定以 completion_predicate 为准：fixed_facts 是叙事事实提示，不要求逐字复述；completion_predicate 为变量谓词且本轮正文使其为真、前置锚点已完成时，必须把该锚点 id 加入 completedEvents/anchorsCompleted。\n"
+    + "锚点完成判定以 completion_predicate 为准：fixed_facts 是叙事事实提示，不要求逐字复述；completion_predicate 为变量谓词且本轮正文使其为真、前置锚点已完成时，必须把该锚点 id 加入 completedEvents/anchorsCompleted；mandatory_participation 的 player_contributed 满足时（正文有玩家角色实际参与/交付结果，玩家本轮行动仅用于贡献判定），必须同时把该锚点 id 加入 completedEvents/anchorsCompleted 与 playerContributions。\n"
     + "必须同时返回本节新字段：completedEvents（字符串数组，已完成事件/锚点 id）、anchorsCompleted（字符串数组，已完成锚点 id）、playerContributions（数组，元素为 {\"event_id\":\"事件或锚点 id\",\"role\":\"玩家角色\"}）。本轮正文没有章节锚点证据时返回空数组，不得推测。"
     + "playerContributions 可依据本轮玩家明确写出的行动填写（仅用于 mandatory_participation 贡献判定）；但 completedEvents/anchorsCompleted 仍必须由本轮正文中的实际结果支撑，不能用玩家自述替代。") : "";
   const storyFields = blockText ? ", \"completedEvents\":[\"...\"], \"anchorsCompleted\":[\"...\"], \"playerContributions\":[{\"event_id\":\"...\",\"role\":\"...\"}]" : "";
@@ -1672,7 +1672,7 @@ async function fateCheckNarrative(reply, __fline, cfg, rcfg, playerText){
         const __blockText = (typeof storyBlock === "string") ? storyBlock.trim() : "";
         const __storyPart = __blockText ? ("\n\n【当前章锚点与场景提示】\n" + __blockText.slice(0, 1200)
           + "\n\n【章节证据输出要求】\n只依据本轮正文里明确写出的事实提交章节证据，严禁把玩家消息、玩家声明、玩家意图或此前轮次当作证据，不得凭空完成锚点，不得把没有根据的文本当作证据。\n"
-          + "锚点完成判定以 completion_predicate 为准：fixed_facts 是叙事事实提示，不要求逐字复述；completion_predicate 为变量谓词且本轮正文使其为真、前置锚点已完成时，必须把该锚点 id 加入 completedEvents/anchorsCompleted。\n"
+          + "锚点完成判定以 completion_predicate 为准：fixed_facts 是叙事事实提示，不要求逐字复述；completion_predicate 为变量谓词且本轮正文使其为真、前置锚点已完成时，必须把该锚点 id 加入 completedEvents/anchorsCompleted；mandatory_participation 的 player_contributed 满足时（正文有玩家角色实际参与/交付结果，玩家本轮行动仅用于贡献判定），必须同时把该锚点 id 加入 completedEvents/anchorsCompleted 与 playerContributions。\n"
           + "必须同时返回本节新字段：completedEvents（字符串数组，已完成事件/锚点 id）、anchorsCompleted（字符串数组，已完成锚点 id）、playerContributions（数组，元素为 {\"event_id\":\"事件或锚点 id\",\"role\":\"玩家角色\"}）。本轮正文没有章节锚点证据时返回空数组，不得推测。"
           + "playerContributions 可依据本轮玩家明确写出的行动填写（仅用于 mandatory_participation 贡献判定）；但 completedEvents/anchorsCompleted 仍必须由本轮正文中的实际结果支撑，不能用玩家自述替代。") : "";
         const __storyFields = __blockText ? ", \"completedEvents\":[\"...\"], \"anchorsCompleted\":[\"...\"], \"playerContributions\":[{\"event_id\":\"...\",\"role\":\"...\"}]" : "";
