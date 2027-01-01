@@ -48146,11 +48146,15 @@ return {
 var RP_CHECKIN = (function(){
 "use strict";
 var KEY = "nd_checkin_v1";
-function load(){
-  try{ var d = JSON.parse(localStorage.getItem(KEY)); return (d && typeof d === "object") ? d : {}; }
-  catch(e){ return {}; }
+function loadStrict(){
+  var raw = localStorage.getItem(KEY);
+  if(raw === null) return {};
+  var d = JSON.parse(raw);
+  if(!d || typeof d !== "object" || Array.isArray(d) || Object.keys(d).some(function(k){ return !/^\d{4}-\d{2}-\d{2}$/.test(k) || d[k] !== 1; })) throw new Error("签到记录损坏");
+  return d;
 }
-function save(d){ try{ localStorage.setItem(KEY, JSON.stringify(d)); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
+function load(){ try{ return loadStrict(); }catch(e){ return {}; } }
+function save(d){ try{ localStorage.setItem(KEY, JSON.stringify(d)); return true; }catch(e){ console.warn('[fusheng]', e && e.message || e); return false; } }
 function fmt(d){
   var m = d.getMonth() + 1, day = d.getDate();
   return d.getFullYear() + "-" + (m < 10 ? "0" + m : m) + "-" + (day < 10 ? "0" + day : day);
@@ -48166,10 +48170,12 @@ function streak(){
 }
 function total(){ return Object.keys(load()).length; }
 function checkin(){
-  var d = load(), t = todayStr();
-  if(d[t]) return {isNew: false, streak: streak(), total: total()};
-  d[t] = 1; save(d);
-  return {isNew: true, streak: streak(), total: total()};
+  var d, t = todayStr();
+  try{ d = loadStrict(); }catch(e){ return {ok:false, isNew:false, error:"签到记录读取失败，原记录未修改"}; }
+  if(d[t]) return {ok:true, isNew: false, streak: streak(), total: total()};
+  d[t] = 1;
+  if(!save(d)) return {ok:false, isNew:false, error:"签到保存失败，请重试"};
+  return {ok:true, isNew: true, streak: streak(), total: total()};
 }
 /* 月历矩阵：返回 {weeks:[[day|null...]]}，周一起 */
 function monthCells(y, m){

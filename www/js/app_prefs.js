@@ -362,6 +362,7 @@ function dailyStripHTML(){
 window.checkinQuick = ()=>{
   try{
     const r = RP_CHECKIN.checkin();
+    if(r && r.ok === false){ rpToast(r.error || "签到保存失败"); return; }
     if(r && r.isNew) rpToast(`签到成功，已连续 ${r.streak} 天`);
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   showChatPicker();
@@ -394,6 +395,7 @@ return `<div class="setcard"><h3>${icon("calendar",16)} 每日签到</h3>`
 window.checkinUI = ()=>{
 let r = null;
 try{ r = RP_CHECKIN.checkin(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+if(r && r.ok === false){ rpToast(r.error || "签到保存失败"); return; }
 if(r && r.isNew){ try{ rpToast(`签到成功，已连续 ${r.streak} 天`); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
 showSettings();
 };
