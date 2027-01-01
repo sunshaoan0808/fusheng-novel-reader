@@ -394,7 +394,7 @@ function settle(story, state, candidate, opts){
     return errorResult("internal_error", "settle 内部错误");
   }
 }
-function prompt(story, state, opts){
+var prompt = function(story, state, opts){
   try {
     var P = plotendingApi();
     if(!P || typeof P.loadSettledEnding !== "function"
@@ -411,7 +411,7 @@ function prompt(story, state, opts){
   } catch(e){
     return "";
   }
-}
+};
 function emptyStatus(runId){
   return { run_id: runId || "", hasSettled: false, endingId: "", title: "" };
 }
