@@ -1462,20 +1462,20 @@ async function fateCheckNarrative(reply, __fline, cfg, rcfg, playerText){
       try{ storyBlock = RP_STORYRUNTIME.chapterPrompt(__srtx.sessionId, __srtx.authoring) || ""; }
       catch(e){ storyBlock = ""; }
     }
-    let raw = "";
-    try{
-      raw = await RP_NET.complete(cfg, fateCheckMessages(reply, __fline, ch, storyBlock, playerText), 0.1, null,
-        {maxTokens: 1200, tag: "fatecheck", reasoningEffort: (rcfg && rcfg.reasoningEffort) || ""});
-      if(typeof window !== "undefined"){ window.__lastFate = window.__lastFate || {}; window.__lastFate.checkRaw = String(raw || "").slice(0, 4000); window.__lastFate.checkError = ""; }
-    }catch(e){
-      if(typeof window !== "undefined"){ window.__lastFate = window.__lastFate || {}; window.__lastFate.checkError = "request_failed:" + String(e && e.message || e).slice(0, 200); }
-      return null;
+    let raw = "", check = null;
+    const __maxTry = 2;
+    for(let __try = 1; __try <= __maxTry; __try++){
+      try{
+        raw = await RP_NET.complete(cfg, fateCheckMessages(reply, __fline, ch, storyBlock, playerText), 0.1, null,
+          {maxTokens: 1800, tag: "fatecheck", reasoningEffort: (rcfg && rcfg.reasoningEffort) || ""});
+        check = parseFateCheck(raw);
+        if(typeof window !== "undefined"){ window.__lastFate = window.__lastFate || {}; window.__lastFate.checkRaw = String(raw || "").slice(0, 4000); window.__lastFate.checkAttempts = __try; window.__lastFate.checkError = check ? "" : "parse_failed"; }
+        if(check) break;
+      }catch(e){
+        if(typeof window !== "undefined"){ window.__lastFate = window.__lastFate || {}; window.__lastFate.checkAttempts = __try; window.__lastFate.checkError = "request_failed:" + String(e && e.message || e).slice(0, 200); }
+      }
     }
-    const check = parseFateCheck(raw);
-    if(!check){
-      if(typeof window !== "undefined"){ window.__lastFate = window.__lastFate || {}; window.__lastFate.checkError = "parse_failed"; }
-      return null;
-    }
+    if(!check) return null;
     const delta = check.vars;
     let hasDelta = false;
     try{
@@ -1509,23 +1509,24 @@ async function fateCheckNarrative(reply, __fline, cfg, rcfg, playerText){
         && storyStatus.chapterStatus && storyStatus.chapterStatus.complete === true);
       if(!__fline.outcome){
         const costOk = check.costPaid === true || RP_FATELINE.isCostPaid(__fline);
-        if(check.goalMet && costOk){
-          if(commitOk && storyComplete){
-            try{
-              storyAdvance = RP_STORYRUNTIME.advance(__srtx.sessionId, __srtx.authoring,
-                { turnId: "adv:" + String(__fline.turn) });
-            }catch(e){ storyAdvance = { ok: false, code: "internal_error" }; }
-            const advOk = !!(storyAdvance && (storyAdvance.ok === true || storyAdvance.code === "no_next_chapter"));
-            if(advOk) RP_FATELINE.resolveChapter(__fline, "resolved", note);
-            else blocked = (storyAdvance && storyAdvance.code) ? String(storyAdvance.code) : "advance_failed";
-          }else if(commitOk && !storyComplete){
+        const storyResolve = commitOk && storyComplete && costOk;
+        if(check.failureMet && !storyResolve){
+          RP_FATELINE.resolveChapter(__fline, "failed", note || "failureMet");
+        }else if(storyResolve){
+          try{
+            storyAdvance = RP_STORYRUNTIME.advance(__srtx.sessionId, __srtx.authoring,
+              { turnId: "adv:" + String(__fline.turn) });
+          }catch(e){ storyAdvance = { ok: false, code: "internal_error" }; }
+          const advOk = !!(storyAdvance && (storyAdvance.ok === true || storyAdvance.code === "no_next_chapter"));
+          if(advOk) RP_FATELINE.resolveChapter(__fline, "resolved", note || "story_chapter_complete");
+          else blocked = (storyAdvance && storyAdvance.code) ? String(storyAdvance.code) : "advance_failed";
+        }else if(check.goalMet && costOk){
+          if(commitOk && !storyComplete){
             costPending = true;
             blocked = "chapter_incomplete";
           }else if(!commitOk){
             blocked = "commit_failed";
           }
-        }else if(check.failureMet){
-          RP_FATELINE.resolveChapter(__fline, "failed", note || "failureMet");
         }else if(check.goalMet && !costOk){
           costPending = true;
         }
