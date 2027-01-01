@@ -1217,9 +1217,6 @@ function storyRuntimeContext(line, rcfg){
 }
 function parseFateCheck(raw){
   try{
-    const o = parseAutoFix(raw);
-    if(!o || typeof o !== "object" || Array.isArray(o)) return null;
-    const vars = (o.vars && typeof o.vars === "object" && !Array.isArray(o.vars)) ? o.vars : {};
     const fateIdOf = (v)=>{
       if(typeof v === "string") return v.trim();
       if(typeof v === "number" && isFinite(v)) return String(v);
@@ -1293,28 +1290,128 @@ function parseFateCheck(raw){
       visit(rawList, 0);
       return out;
     };
-    const hasOwn = (k)=>Object.prototype.hasOwnProperty.call(o, k);
-    const ev = (o.evidence && typeof o.evidence === "object" && !Array.isArray(o.evidence)) ? o.evidence : {};
-    const pick = (k, alt)=>{
-      if(hasOwn(k)) return o[k];
-      if(hasOwn(alt)) return o[alt];
-      if(Object.prototype.hasOwnProperty.call(ev, k)) return ev[k];
-      if(Object.prototype.hasOwnProperty.call(ev, alt)) return ev[alt];
-      return undefined;
+    const o = parseAutoFix(raw);
+    if(o && typeof o === "object" && !Array.isArray(o)){
+      const vars = (o.vars && typeof o.vars === "object" && !Array.isArray(o.vars)) ? o.vars : {};
+      const hasOwn = (k)=>Object.prototype.hasOwnProperty.call(o, k);
+      const ev = (o.evidence && typeof o.evidence === "object" && !Array.isArray(o.evidence)) ? o.evidence : {};
+      const pick = (k, alt)=>{
+        if(hasOwn(k)) return o[k];
+        if(hasOwn(alt)) return o[alt];
+        if(Object.prototype.hasOwnProperty.call(ev, k)) return ev[k];
+        if(Object.prototype.hasOwnProperty.call(ev, alt)) return ev[alt];
+        return undefined;
+      };
+      const completedEvents = fateCleanIds(pick("completedEvents", "completed_events"));
+      const anchorsCompleted = fateCleanIds(pick("anchorsCompleted", "anchors_completed"));
+      const playerContributions = fateCleanContributions(pick("playerContributions", "player_contributions"));
+      return {
+        vars: vars,
+        progressed: o.progressed === true,
+        goalMet: o.goalMet === true,
+        failureMet: o.failureMet === true,
+        costPaid: o.costPaid === true,
+        note: (o.note == null) ? "" : String(o.note),
+        completedEvents: completedEvents,
+        anchorsCompleted: anchorsCompleted,
+        playerContributions: playerContributions
+      };
+    }
+    /* 严格 JSON 失败时的保守 salvage：逐字段正则 + 单字段 JSON.parse，不猜造缺失证据。 */
+    const rawText = (raw == null) ? "" : String(raw);
+    let recovered = false;
+    const readBool = (re)=>{
+      const m = rawText.match(re);
+      if(!m) return false;
+      recovered = true;
+      return m[1] === "true";
     };
-    const completedEvents = fateCleanIds(pick("completedEvents", "completed_events"));
-    const anchorsCompleted = fateCleanIds(pick("anchorsCompleted", "anchors_completed"));
-    const playerContributions = fateCleanContributions(pick("playerContributions", "player_contributions"));
+    const progressed = readBool(/"progressed"\s*:\s*(true|false)(?![A-Za-z0-9_])/);
+    const goalMet = readBool(/"goalMet"\s*:\s*(true|false)(?![A-Za-z0-9_])/);
+    const failureMet = readBool(/"failureMet"\s*:\s*(true|false)(?![A-Za-z0-9_])/);
+    const costPaid = readBool(/"costPaid"\s*:\s*(true|false)(?![A-Za-z0-9_])/);
+    let salvVars = {};
+    const varsM = rawText.match(/"vars"\s*:\s*(\{[^{}]*\})/);
+    if(varsM){
+      try{
+        const pv = JSON.parse(varsM[1]);
+        if(pv && typeof pv === "object" && !Array.isArray(pv)){
+          const out = {};
+          const keys = Object.keys(pv);
+          let kept = 0;
+          for(let i = 0; i < keys.length; i++){
+            const k = keys[i];
+            if(k === "__proto__" || k === "constructor" || k === "prototype") continue;
+            const val = pv[k];
+            if(typeof val === "number" && isFinite(val)){ out[k] = val; kept++; }
+          }
+          if(kept > 0 || keys.length === 0){
+            salvVars = out;
+            recovered = true;
+          }
+        }
+      }catch(e){}
+    }
+    let note = "";
+    const noteM = rawText.match(/"note"\s*:\s*("(?:\\.|[^"\\])*")/);
+    if(noteM){
+      try{
+        const nv = JSON.parse(noteM[1]);
+        if(typeof nv === "string"){
+          note = nv.slice(0, 2000);
+          recovered = true;
+        }
+      }catch(e){}
+    }
+    const readIdArray = (re)=>{
+      const m = rawText.match(re);
+      if(!m) return [];
+      try{
+        const arr = JSON.parse(m[1]);
+        if(!Array.isArray(arr)) return [];
+        const simple = [];
+        for(let i = 0; i < arr.length; i++){
+          const v = arr[i];
+          if(typeof v === "string" || typeof v === "number") simple.push(v);
+        }
+        recovered = true;
+        return fateCleanIds(simple);
+      }catch(e){ return []; }
+    };
+    const completedEvents = readIdArray(/"completedEvents"\s*:\s*(\[(?:[^\[\]{}"]|"(?:\\.|[^"\\])*")*\])/);
+    const anchorsCompleted = readIdArray(/"anchorsCompleted"\s*:\s*(\[(?:[^\[\]{}"]|"(?:\\.|[^"\\])*")*\])/);
+    let playerContributions = [];
+    const contribM = rawText.match(/"playerContributions"\s*:\s*(\[(?:[^\[\]{}"]|"(?:\\.|[^"\\])*"|\{(?:[^{}"]|"(?:\\.|[^"\\])*")*\})*\])/);
+    if(contribM){
+      try{
+        const arr = JSON.parse(contribM[1]);
+        if(Array.isArray(arr)){
+          const simple = [];
+          for(let i = 0; i < arr.length; i++){
+            const v = arr[i];
+            if(typeof v === "string"){ simple.push(v); continue; }
+            if(v && typeof v === "object" && !Array.isArray(v)
+              && (Object.prototype.hasOwnProperty.call(v, "event_id") || Object.prototype.hasOwnProperty.call(v, "role"))){
+              simple.push({ event_id: v.event_id, role: v.role });
+            }
+          }
+          playerContributions = fateCleanContributions(simple);
+          recovered = true;
+        }
+      }catch(e){}
+    }
+    if(!recovered) return null;
     return {
-      vars: vars,
-      progressed: o.progressed === true,
-      goalMet: o.goalMet === true,
-      failureMet: o.failureMet === true,
-      costPaid: o.costPaid === true,
-      note: (o.note == null) ? "" : String(o.note),
+      vars: salvVars,
+      progressed: progressed,
+      goalMet: goalMet,
+      failureMet: failureMet,
+      costPaid: costPaid,
+      note: note,
       completedEvents: completedEvents,
       anchorsCompleted: anchorsCompleted,
-      playerContributions: playerContributions
+      playerContributions: playerContributions,
+      salvaged: true
     };
   }catch(e){ return null; }
 }
