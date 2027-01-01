@@ -47,9 +47,15 @@ t("fateLine 上下文门控：rcfg.fateLine && !rcfg.canonReplay + 穿越会话"
 t("runId 用 trav.worldId（RP_TRAVERSE.get）",
   /const __ftrav = RP_TRAVERSE\.get\(CHAT\.travId\);/.test(plotSrc)
   && /__ftrav && __ftrav\.worldId/.test(plotSrc));
-t("调用 RP_FATELINE.ensure(runId)", plotSrc.includes("RP_FATELINE.ensure(runId)"));
+t("调用 RP_FATELINE.ensure(runId, __ftrav.id)（按 trav.id 隔离命运线）",
+  plotSrc.includes("RP_FATELINE.ensure(runId, __ftrav.id)")
+  && !plotSrc.includes("RP_FATELINE.ensure(runId)"));
 t("只此一处 ensure，且位于 fateLine 门控内",
   (plotSrc.match(/RP_FATELINE\.ensure\(/g) || []).length === 1);
+t("HUD 两处 load 均按 trav.worldId + trav.id 取命运线（与 ensure 同 scope）",
+  (appSrc.match(/RP_FATELINE\.load\(trav\.worldId, trav\.id\)/g) || []).length === 2
+  && !/RP_FATELINE\.load\(trav\.worldId\)/.test(appSrc)
+  && appSrc.includes("RP_FATELINE.hudHTML(RP_FATELINE.load(trav.worldId, trav.id))"));
 t("promptBlock(__fline) 注入主请求 extraPrompt（与 __canonNote 同拼接方式）",
   plotSrc.includes("RP_FATELINE.promptBlock(__fline)")
   && /sendOpts\.extraPrompt = \[sendOpts\.extraPrompt, __fateNote\]\.filter\(Boolean\)\.join\("\\n"\)/.test(plotSrc)

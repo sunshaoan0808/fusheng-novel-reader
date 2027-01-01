@@ -41,9 +41,16 @@ t("app.js 配置保存写入 fateLine",
 t("app.js 聊天页 HUD 调用 RP_FATELINE.hudHTML 且受 fateLine 与 !canonReplay 门控",
   app.includes("RP_FATELINE.hudHTML(")
   && /getRpCfg\(\)\.fateLine && !getRpCfg\(\)\.canonReplay/.test(app));
+t("app.js 聊天页 HUD 取命运线带 trav.id（按会话隔离）",
+  (app.match(/RP_FATELINE\.load\(trav\.worldId, trav\.id\)/g) || []).length === 2
+  && app.includes("RP_FATELINE.hudHTML(RP_FATELINE.load(trav.worldId, trav.id))"));
 
 const appLineCount = app.endsWith("\n") ? app.split("\n").length - 1 : app.split("\n").length;
 t("app.js 行数仍为 2998（且 <3000）", appLineCount === 2998 && app.split("\n").length < 3000, "当前 " + appLineCount);
+
+const plot = read("www/js/app_plotline.js");
+t("app_plotline.js 建线用 RP_FATELINE.ensure(runId, __ftrav.id)",
+  plot.includes("RP_FATELINE.ensure(runId, __ftrav.id)"));
 
 t("backup.js prefs 前缀含 nd_fateline_",
   /id:\s*"prefs"[^\n]*nd_fateline_/.test(backup));

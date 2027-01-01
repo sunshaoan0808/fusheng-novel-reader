@@ -1,6 +1,7 @@
-/* RP_FATELINE — 命运线目标层纯模块（P0 WP1）：目标卡/变量/Steer/HUD 文本。
+/* RP_FATELINE — 命运线目标层纯模块（P0 WP1/WP5）：目标卡/变量/Steer/HUD 文本。
  * 只做目标层视图与轻量元数据：不保存章节状态真相，不调用模型，不访问网络。
- * 存储键：nd_fateline_<runId>（所有 localStorage 读写均 try/catch，Node 可导入）。 */
+ * 存储键：有 scope 用 nd_fateline_<runId>_<scopeId>，无 scope 保留 nd_fateline_<runId>
+ * （所有 localStorage 读写均 try/catch，Node 可导入）。 */
 (function(root){
 "use strict";
 
@@ -147,6 +148,18 @@ function safeKey(v){
   if(!s || s.length > 80 || DANGEROUS_KEYS[s]) return "";
   return s;
 }
+function cleanScopeId(v){
+  var s = cleanText(v);
+  if(s.length > 120) s = s.slice(0, 120);
+  return s;
+}
+function scopeKeyPart(v){
+  var s = cleanScopeId(v);
+  if(!s) return "";
+  s = s.replace(/[^A-Za-z0-9_.-]/g, "_");
+  if(s.length > 64) s = s.slice(0, 64);
+  return s;
+}
 function boolOf(v){
   if(v === true) return true;
   if(typeof v === "number") return v === 1;
@@ -174,8 +187,12 @@ function escOut(s){
 }
 
 /* ---------- 存储（全部 try/catch） ---------- */
-function storageKey(runId){ return STORAGE_PREFIX + textOf(runId); }
-function keyOf(runId){ return storageKey(runId); }
+function storageKey(runId, scopeId){
+  var base = STORAGE_PREFIX + textOf(runId);
+  var sp = scopeKeyPart(scopeId);
+  return sp ? base + "_" + sp : base;
+}
+function keyOf(runId, scopeId){ return storageKey(runId, scopeId); }
 function getLS(){
   try {
     if(typeof localStorage !== "undefined" && localStorage) return localStorage;
@@ -365,7 +382,7 @@ function normalizeOutcome(raw){
   return cloneValue(raw, 3);
 }
 
-function normalizeLine(raw, fallbackRunId){
+function normalizeLine(raw, fallbackRunId, fallbackScopeId){
   if(!isObj(raw)) return null;
   var rawChapters = raw.chapters;
   if(!Array.isArray(rawChapters) || !rawChapters.length) return null;
@@ -411,6 +428,8 @@ function normalizeLine(raw, fallbackRunId){
     v: 1,
     runId: runId,
     storyId: storyId,
+    scopeId: cleanScopeId(hasOwn(raw, "scopeId") ? raw.scopeId :
+      (hasOwn(raw, "scope_id") ? raw.scope_id : fallbackScopeId)),
     title: textOf(hasOwn(raw, "title") ? raw.title : ""),
     northStar: northStar,
     chapters: chapters,
@@ -444,9 +463,10 @@ function resolveTemplate(runId, template){
 }
 
 /* ---------- 生命周期 ---------- */
-function create(runId, template){
+function create(runId, template, scopeId){
   runId = cleanText(runId);
   if(!runId) return null;
+  scopeId = cleanScopeId(scopeId);
   var tpl = resolveTemplate(runId, template);
   if(!isObj(tpl) || !Array.isArray(tpl.chapters) || !tpl.chapters.length) return null;
   var chapters = [];
@@ -468,6 +488,7 @@ function create(runId, template){
     runId: runId,
     storyId: cleanText(hasOwn(tpl, "storyId") ? tpl.storyId :
       (hasOwn(tpl, "story_id") ? tpl.story_id : runId)),
+    scopeId: scopeId,
     title: textOf(hasOwn(tpl, "title") ? tpl.title : ""),
     northStar: textOf(hasOwn(tpl, "northStar") ? tpl.northStar :
       (hasOwn(tpl, "north_star") ? tpl.north_star : "")),
@@ -490,12 +511,13 @@ function create(runId, template){
   return line;
 }
 
-function load(runId){
+function load(runId, scopeId){
   runId = cleanText(runId);
   if(!runId) return null;
-  var raw = lsGet(keyOf(runId));
+  scopeId = cleanScopeId(scopeId);
+  var raw = lsGet(keyOf(runId, scopeId));
   if(!raw) return null;
-  var line = normalizeLine(raw, runId);
+  var line = normalizeLine(raw, runId, scopeId);
   if(!line) return null;
   if(!line.runId) line.runId = runId;
   return line;
@@ -506,24 +528,33 @@ function save(line){
   var runId = cleanText(hasOwn(line, "runId") ? line.runId :
     (hasOwn(line, "run_id") ? line.run_id : ""));
   if(!runId) return null;
+  var scopeId = cleanScopeId(hasOwn(line, "scopeId") ? line.scopeId :
+    (hasOwn(line, "scope_id") ? line.scope_id : ""));
   line.runId = runId;
+  line.scopeId = scopeId;
   line.updatedAt = Date.now();
-  lsSet(keyOf(runId), line);
+  lsSet(keyOf(runId, scopeId), line);
   return line;
 }
 
-function ensure(runId, template){
+function ensure(runId, scopeId, template){
   runId = cleanText(runId);
   if(!runId) return null;
-  var existing = load(runId);
+  if(isObj(scopeId) || Array.isArray(scopeId)){
+    template = scopeId;
+    scopeId = "";
+  }
+  scopeId = cleanScopeId(scopeId);
+  var existing = load(runId, scopeId);
   if(existing) return existing;
-  return create(runId, template);
+  return create(runId, template, scopeId);
 }
 
-function reset(runId){
+function reset(runId, scopeId){
   runId = cleanText(runId);
   if(!runId) return false;
-  lsDel(keyOf(runId));
+  scopeId = cleanScopeId(scopeId);
+  lsDel(keyOf(runId, scopeId));
   return true;
 }
 
