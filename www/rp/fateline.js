@@ -147,6 +147,15 @@ function safeKey(v){
   if(!s || s.length > 80 || DANGEROUS_KEYS[s]) return "";
   return s;
 }
+function boolOf(v){
+  if(v === true) return true;
+  if(typeof v === "number") return v === 1;
+  if(typeof v === "string"){
+    var s = cleanText(v).toLowerCase();
+    return s === "true" || s === "1";
+  }
+  return false;
+}
 
 /* 转义：浏览器优先用全局 escH()，独立加载时回退同款全实体转义。 */
 function fallbackEscape(s){
@@ -416,6 +425,8 @@ function normalizeLine(raw, fallbackRunId){
       (hasOwn(raw, "last_steer") ? raw.last_steer : null)),
     history: normalizeHistory(raw.history),
     outcome: normalizeOutcome(raw.outcome),
+    costPaid: boolOf(hasOwn(raw, "costPaid") ? raw.costPaid :
+      (hasOwn(raw, "cost_paid") ? raw.cost_paid : false)),
     createdAt: num(hasOwn(raw, "createdAt") ? raw.createdAt : 0),
     updatedAt: num(hasOwn(raw, "updatedAt") ? raw.updatedAt : Date.now())
   };
@@ -471,6 +482,7 @@ function create(runId, template){
     lastSteer: null,
     history: [],
     outcome: null,
+    costPaid: false,
     createdAt: now,
     updatedAt: now
   };
@@ -644,6 +656,21 @@ function evaluate(line){
   return evalChecks(checks, line.vars);
 }
 
+function isCostPaid(line){
+  if(!isObj(line)) return false;
+  return boolOf(line.costPaid);
+}
+
+function markCostPaid(line, bool){
+  if(!isObj(line)) return line;
+  var next = boolOf(bool);
+  if(line.costPaid !== next){
+    line.costPaid = next;
+    line.updatedAt = Date.now();
+  }
+  return line;
+}
+
 /* ---------- 时间与进展 ---------- */
 function deadlineExceeded(line){
   if(!isObj(line)) return false;
@@ -775,6 +802,7 @@ function resolveChapter(line, status, note){
   var nt = note == null ? "" : textOf(note);
   var now = Date.now();
   var cid = chapterIdOf(ch) || cleanText(line.activeChapterId);
+  var paid = isCostPaid(line);
   var entry = {
     chapterId: cid,
     title: textOf(hasOwn(ch, "title") ? ch.title : ""),
@@ -797,6 +825,7 @@ function resolveChapter(line, status, note){
       note: nt,
       turn: entry.turn,
       chapterTurn: entry.chapterTurn,
+      costPaid: paid,
       at: now
     };
     return line;
@@ -808,6 +837,7 @@ function resolveChapter(line, status, note){
     line.chapterTurn = 0;
     line.chapterStartTurn = Math.max(0, Math.floor(num(line.turn)));
     line.outcome = null;
+    line.costPaid = false;
   } else {
     line.outcome = {
       status: st,
@@ -815,6 +845,7 @@ function resolveChapter(line, status, note){
       note: nt,
       turn: entry.turn,
       chapterTurn: entry.chapterTurn,
+      costPaid: paid,
       at: now
     };
   }
@@ -849,7 +880,8 @@ function hudHTML(line){
       + ' 章 ' + escOut(textOf(ch.title)) + '</div>';
     html += '<div class="qj-objective">当前目标：' + escOut(textOf(ch.objective)) + '</div>';
     if(ch.cost != null && textOf(ch.cost)){
-      html += '<div class="qj-cost">代价：' + escOut(textOf(ch.cost)) + '</div>';
+      html += '<div class="qj-cost">代价：' + escOut(textOf(ch.cost))
+        + '（' + (isCostPaid(line) ? '已付' : '未付') + '）</div>';
     }
     var deadlineParts = [];
     if(textOf(ch.deadline)) deadlineParts.push(textOf(ch.deadline));
@@ -908,6 +940,9 @@ function promptBlock(line){
     if(cleanText(s.pacing)) steerLine += "；节奏：" + cleanText(s.pacing);
     out.push(steerLine);
   }
+  if(evaluate(line) && !isCostPaid(line)){
+    out.push("目标条件已满足，但代价尚未支付：" + cleanText(ch.cost));
+  }
   return out.join("\n");
 }
 
@@ -943,6 +978,8 @@ var api = {
   setSteer: setSteer,
   consumeSteer: consumeSteer,
   resolveChapter: resolveChapter,
+  isCostPaid: isCostPaid,
+  markCostPaid: markCostPaid,
   hudHTML: hudHTML,
   promptBlock: promptBlock,
   objectiveOptionBlock: objectiveOptionBlock

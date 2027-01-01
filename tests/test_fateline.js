@@ -81,6 +81,7 @@ function hugeTemplate(){
 t("模块形态与卡片数据：API 齐全、试点三章、North Star、无旧字段", function(){
   ["create", "load", "save", "ensure", "reset", "activeChapter", "evaluate",
    "applyDelta", "needsSteer", "setSteer", "consumeSteer", "resolveChapter",
+   "isCostPaid", "markCostPaid",
    "hudHTML", "promptBlock", "objectiveOptionBlock"].forEach(function(k){
     assert.strictEqual(typeof F[k], "function", "缺少 API: " + k);
   });
@@ -302,6 +303,56 @@ t("resolveChapter：切下一章、历史记录、无下一章置 outcome、章�
   assert.strictEqual(failedLine.history[0].status, "failed");
 });
 
+t("costPaid：标记幂等/非法值归一/持久化/跨章重置/outcome 保留", function(){
+  const line = F.create("cost_run", hugeTemplate());
+  F.reset("cost_run");
+  assert.strictEqual(F.isCostPaid(line), false);
+  assert.strictEqual(F.isCostPaid(null), false);
+  assert.strictEqual(F.markCostPaid(null, true), null);
+
+  F.markCostPaid(line, true);
+  assert.strictEqual(line.costPaid, true);
+  assert.strictEqual(F.isCostPaid(line), true);
+  F.markCostPaid(line, true);
+  assert.strictEqual(F.isCostPaid(line), true, "重复标记 true 应幂等");
+  F.markCostPaid(line, 1);
+  assert.strictEqual(F.isCostPaid(line), true);
+  F.markCostPaid(line, "true");
+  assert.strictEqual(F.isCostPaid(line), true);
+  F.markCostPaid(line, "bogus");
+  assert.strictEqual(line.costPaid, false, "非法值安全归一为 false");
+  F.markCostPaid(line, 0);
+  assert.strictEqual(F.isCostPaid(line), false);
+  F.markCostPaid(line, null);
+  assert.strictEqual(F.isCostPaid(line), false);
+  F.markCostPaid(line, false);
+  assert.strictEqual(F.isCostPaid(line), false, "重复标记 false 应幂等");
+
+  F.markCostPaid(line, true);
+  F.save(line);
+  const loaded = F.load("cost_run");
+  assert.strictEqual(loaded.costPaid, true, "costPaid 必须持久化");
+  assert.strictEqual(F.isCostPaid(loaded), true);
+
+  F.resolveChapter(loaded, "completed", "带代价过章");
+  assert.strictEqual(loaded.activeChapterId, "c2");
+  assert.strictEqual(loaded.costPaid, false, "进入下一章重置 costPaid");
+  assert.strictEqual(F.isCostPaid(loaded), false);
+
+  F.markCostPaid(loaded, true);
+  F.resolveChapter(loaded, "completed", "终章完成");
+  assert.ok(loaded.outcome && loaded.outcome.status === "completed");
+  assert.strictEqual(loaded.outcome.costPaid, true, "最终 outcome 保留 costPaid");
+
+  const failedLine = F.create("cost_fail", hugeTemplate());
+  F.reset("cost_fail");
+  F.markCostPaid(failedLine, true);
+  F.resolveChapter(failedLine, "failed", "失败");
+  assert.strictEqual(failedLine.outcome.costPaid, true, "失败 outcome 也保留 costPaid");
+  F.reset("cost_run");
+  F.reset("cost_fail");
+});
+
 t("deadlineTurns：到点/超限失败并落入 outcome/history", function(){
   const timed = {
     northStar: "限时测试",
@@ -374,6 +425,33 @@ t("hudHTML：Quest Journal 内容与 <script> 转义", function(){
   assert.ok(normal.includes("ledger"));
 });
 
+t("hudHTML：当前章显示代价已付/未付并安全转义", function(){
+  const line = F.create(PILOT);
+  F.reset(PILOT);
+  const unpaid = F.hudHTML(line);
+  assert.ok(unpaid.includes("代价："));
+  assert.ok(unpaid.includes("童叶不能同行；江柏必须选谁留下看珺珺"));
+  assert.ok(unpaid.includes("（未付）"));
+  F.markCostPaid(line, true);
+  const paid = F.hudHTML(line);
+  assert.ok(paid.includes("（已付）"));
+  assert.strictEqual(paid.includes("（未付）"), false);
+
+  const hostile = F.create("hud_cost_xss", {
+    chapters: [{
+      id: "h1", title: "章", objective: "目标", vars: { a: 0 },
+      checks: { mode: "any", items: [{ key: "a", op: "gte", value: 1 }] },
+      cost: "代价<img src=x onerror=alert(1)>"
+    }]
+  });
+  F.reset("hud_cost_xss");
+  const hhtml = F.hudHTML(hostile);
+  assert.ok(hhtml.includes("（未付）"));
+  assert.strictEqual(hhtml.includes("<img"), false);
+  F.reset(PILOT);
+  F.reset("hud_cost_xss");
+});
+
 t("promptBlock：仅当前章目标/代价/期限 + 未用 Steer，不含未来章完整计划", function(){
   const line = F.create(PILOT);
   F.reset(PILOT);
@@ -398,6 +476,29 @@ t("promptBlock：仅当前章目标/代价/期限 + 未用 Steer，不含未来�
   const ch2Block = F.promptBlock(line);
   assert.ok(ch2Block.includes("87 万的来路与签字人被证实"));
   assert.strictEqual(ch2Block.includes("旧账定性、珺珺安全"), false, "不得泄露 ch-3 目标");
+});
+
+t("promptBlock：goalMet 但 costPaid=false 时追加代价未付提示，不泄露未来章", function(){
+  const line = F.create(PILOT);
+  F.reset(PILOT);
+  line.vars.ledger = 1;
+  assert.strictEqual(F.evaluate(line), true);
+  assert.strictEqual(F.isCostPaid(line), false);
+  const pending = F.promptBlock(line);
+  assert.ok(pending.includes("目标条件已满足，但代价尚未支付：童叶不能同行；江柏必须选谁留下看珺珺"));
+  assert.strictEqual(pending.includes("87 万的来路与签字人被证实"), false);
+  assert.strictEqual(pending.includes("旧账定性、珺珺安全"), false);
+  assert.strictEqual(pending.includes("底册缺页"), false);
+
+  F.markCostPaid(line, true);
+  const paid = F.promptBlock(line);
+  assert.strictEqual(paid.includes("目标条件已满足，但代价尚未支付"), false);
+
+  const notYet = F.create(PILOT);
+  F.reset(PILOT);
+  const before = F.promptBlock(notYet);
+  assert.strictEqual(before.includes("目标条件已满足，但代价尚未支付"), false);
+  F.reset(PILOT);
 });
 
 t("objectiveOptionBlock：输出目标+方法+代价约束文本", function(){
