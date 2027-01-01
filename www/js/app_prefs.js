@@ -1499,7 +1499,8 @@ const __INITIAL_MSGS = 12, __BATCH_MSGS = 30;
 const __firstFrom = (opts.all || (SEARCH.active && SEARCH.q.trim()) || __anchorBefore) ? 0 : Math.max(0, h.length - __INITIAL_MSGS);
 if(log.classList && log.classList.add){
   if(__anchorBefore) log.classList.add("noanchor", "anchor-layout");
-  log.classList.toggle("follow-layout", !!stick);
+  /* 没有可恢复锚点时只能保原 scrollTop，也必须禁用估算高度的二次收敛。 */
+  log.classList.toggle("follow-layout", !!stick || !__anchorBefore);
 }
 const __initialHTML = (__arcBtn + __buildRange(__firstFrom, h.length))
 || `<div class="empty"><span class="empty-seal" aria-hidden="true">浮生</span>还没有对话，打个招呼吧<br><span style="font-size:calc(12px * var(--fs))">试试：你是谁？</span></div>`;
