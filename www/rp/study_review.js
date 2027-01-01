@@ -2186,6 +2186,8 @@ function finishReviewAnswer(L, thread, text, j, cfg, now){
   tc.answer = String(text || "").slice(0, 500);
   cur.reviewChat.status = "answered";
   var wa = save(cur);
+  if(!wa.durableSaved) return { ok: false, handled: false, durableSaved: false,
+    conflict: !!wa.conflict, error: wa.error || "复盘结果尚未写入本机存储。" };
   return {
     durableSaved: wa.durableSaved,
     ok: wa.durableSaved === true, handled: wa.durableSaved === true, verdict: verdict, correct: correct, judgeSource: judgeSource,
@@ -2214,7 +2216,8 @@ function reviewAnswer(lessonId, text, now){
   s.reviewChat.thread.status = "answering";
   s.reviewChat.thread.answer = text.slice(0, 500);
   var answeringSaved = save(s);
-  if(!answeringSaved.durableSaved) return Promise.resolve({ok:false, handled:false, durableSaved:false, error:"save"});
+  if(!answeringSaved.durableSaved) return Promise.resolve({ok:false, handled:false, durableSaved:false,
+    conflict: !!answeringSaved.conflict, error: answeringSaved.error || "复盘作答尚未写入本机存储。"});
   var cfg = null;
   try{ cfg = resolvePurposeCfg("studyTeach"); }catch(e){ cfg = null; }
   var judging = Promise.resolve(null);
