@@ -22,6 +22,7 @@ const path = require('path');
 const zlib = require('zlib');
 const devLlm = require('./dev-llm-proxy');
 const devImg = require('./dev-img-proxy');
+const devCanon = require('./dev-canon');
 
 function arg(name, def) {
   const i = process.argv.indexOf('--' + name);
@@ -193,6 +194,7 @@ const server = http.createServer((req, res) => {
 
   if (url.startsWith('/__dev/llm/')) { devLlm.handle(req, res, url); return; }
   if (url.startsWith('/__dev/img/')) { devImg.handle(req, res, url); return; }
+  if (url.startsWith('/__dev/canon')) { devCanon.handle(req, res, url); return; }
 
   if (url.startsWith('/__dev/bundle')) {
     const q = new URL(url, 'http://x').searchParams.get('f') || '';
