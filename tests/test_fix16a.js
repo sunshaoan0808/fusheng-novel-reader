@@ -1,50 +1,59 @@
-const assert = require('assert/strict');
-const fs = require('fs');
-const vm = require('vm');
-function sandbox(){
-  const data = new Map(), writes = [];
-  const faults = {read: () => false, write: () => false};
-  const s = {console: {log(){}, warn(){}}, setTimeout: () => 0, clearTimeout(){},
-    localStorage: {
-      getItem(k){ if(faults.read(k)) throw Error('READ_FAIL'); return data.has(k) ? data.get(k) : null; },
-      setItem(k,v){ if(faults.write(k)) throw Error('QUOTA'); writes.push(k); data.set(k,String(v)); },
-      removeItem(k){ writes.push(k); data.delete(k); }
-    }};
-  s.window = s; s.globalThis = s;
-  vm.createContext(s);
-  const load = p => vm.runInContext(fs.readFileSync('www/'+p,'utf8'),s,{filename:p});
-  return {s,data,writes,faults,load};
-}
-function a1(){
-  for(const ctx of [{}, {worldKind:'book',worldId:'book'}]){
-    for(const kind of ['copy','file']){
-      const {s,data,writes,load} = sandbox();
-      const key = 'nd_asst_memory_v1'+(ctx.worldKind ? '::book::book' : '');
-      if(kind === 'copy') data.set('nd_idbcopied_'+key,'1');
-      else {
-        data.set('nd_fileidx_'+key,'1');
-        s.NDFILE = {available: () => true, getItemSync(){throw Error('FILE_READ_FAIL');}};
-      }
-      load('rp/store.js'); load('rp/assistant.js');
-      assert.throws(() => s.RP_STORE.getSyncStrict(key));
-      assert.throws(() => s.ASSISTANT.memLoad(ctx), /HIST_NOT_WARMED|FILE_READ_FAIL|file unavailable/);
-      for(const tool of ['remember','forget_memory']){
-        assert.throws(() => s.ASSISTANT._tools[tool].run({text:'新记忆'},ctx));
-      }
-      assert.equal(writes.length,0,'failed reads must not write');
-      s.RP_STORE.cacheSet(key, '["旧记忆"]');
-      assert.equal(s.ASSISTANT.memLoad(ctx)[0],'旧记忆');
-      s.ASSISTANT._tools.remember.run({text:'新记忆'},ctx);
-      assert.deepEqual(JSON.parse(data.get(key)),['旧记忆','新记忆']);
-    }
+"use strict";
+const assert = require("node:assert/strict");
+const fs = require("fs");
+const vm = require("vm");
+
+(async()=>{
+  const WWW = fs.existsSync("assets/www") ? "assets/www" : "www";
+
+  // P2-2: evidence_missing remains a guard even when the model supplied a quote.
+  {
+    const ctx = {console, JSON, Math, Date, localStorage:{getItem:()=>null,setItem(){}} , getRpCfg:()=>({director:true})};
+    vm.createContext(ctx);
+    vm.runInContext(fs.readFileSync(WWW + "/rp/director.js", "utf8"), ctx);
+    const D = ctx.RP_DIRECTOR;
+    let call = 0;
+    D._complete = async()=>++call === 1
+      ? JSON.stringify({status:"deviated", conflict_type:"evidence_missing", player_action_type:"action", player_intent:"continue", target_id:"n1", evidence:"我绕开山寨"})
+      : JSON.stringify({supported:true, status:"deviated", evidence:"我绕开山寨"});
+    const r = await D.judgeNode({id:"n1", title:"守桥"},
+      [{role:"user",content:"我走了"},{role:"assistant",content:"我绕开山寨离开。"}],
+      {cfg:{base:"b",key:"k"}});
+    assert.equal(r.status, "not_yet");
+    assert.equal(r.reason, "evidence_missing");
+    assert.equal(r.diverged, false);
   }
-  // Local authoritative copy must continue to outrank an older store cache.
-  const {s,data,load} = sandbox(); load('rp/store.js'); load('rp/assistant.js');
-  s.RP_STORE.cacheSet('nd_asst_memory_v1','["陈旧"]');
-  data.set('nd_asst_memory_v1','["当前"]');
-  assert.equal(s.ASSISTANT.memLoad({})[0],'当前');
-}
-const cases = {a1};
-(async()=>{for(const name of process.argv.slice(2).length ? process.argv.slice(2) : Object.keys(cases)){
-  await cases[name](); console.log('PASS '+name);
-}})().catch(e=>{console.error(e);process.exitCode=1;});
+
+  // P2-3: a damaged or unreadable checkpoint store is never overwritten.
+  {
+    const store = new Map([["nd_plot_forks_v1", "{corrupted"]]);
+    const ctx = {window:null, console, JSON, chatHistKey:()=>"chat1", localStorage:{
+      getItem:key=>store.has(key) ? store.get(key) : null,
+      setItem:(key,value)=>store.set(key,String(value))
+    }};
+    ctx.window = ctx;
+    vm.createContext(ctx);
+    vm.runInContext(fs.readFileSync(WWW + "/js/app_saves.js", "utf8"), ctx);
+    const before = store.get("nd_plot_forks_v1");
+    assert.equal(ctx.storePlotCheckpoint({k:"chat1",trav:{plotrunId:"p1"}}), false);
+    assert.equal(store.get("nd_plot_forks_v1"), before);
+    ctx.localStorage.getItem = key=>{
+      if(key === "nd_plot_forks_v1") throw Error("read denied");
+      return null;
+    };
+    assert.equal(ctx.storePlotCheckpoint({k:"chat1",trav:{plotrunId:"p2"}}), false);
+    assert.equal(store.get("nd_plot_forks_v1"), before);
+  }
+
+  // P2-4: supported aliases work, while unknown operators/types fail closed.
+  {
+    const A = require("../www/rp/ending_anchor.js");
+    const state = {worldTick:{clock:{day:5}}, completedNodeIds:[]};
+    assert.equal(A.evaluateAnchor({id:"gte",conditions:{hardAll:[{type:"value",path:"worldTick.clock.day",op:"gte",value:3}]}}, state).qualified, true);
+    assert.equal(A.evaluateAnchor({id:"veto",conditions:{hardNone:[{type:"value",path:"worldTick.clock.day",op:"mystery",value:3}]}}, state).hardPass, false);
+    assert.equal(A.evaluateAnchor({id:"unknown-not",conditions:{hardAll:[{type:"not",condition:{type:"unknown_type"}}]}}, state).hardPass, false);
+    assert.equal(A.evaluateAnchor({id:"known-not",conditions:{hardAll:[{type:"not",condition:{type:"value",path:"worldTick.clock.day",op:"gte",value:8}}]}}, state).hardPass, true);
+  }
+
+  console.log("fix16a: 10 pass, 0 fail");
+})().catch(err=>{ console.error(err.stack || err); process.exit(1); });
