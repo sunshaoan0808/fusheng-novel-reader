@@ -1294,9 +1294,17 @@ function parseFateCheck(raw){
       return out;
     };
     const hasOwn = (k)=>Object.prototype.hasOwnProperty.call(o, k);
-    const completedEvents = fateCleanIds(hasOwn("completedEvents") ? o.completedEvents : o.completed_events);
-    const anchorsCompleted = fateCleanIds(hasOwn("anchorsCompleted") ? o.anchorsCompleted : o.anchors_completed);
-    const playerContributions = fateCleanContributions(hasOwn("playerContributions") ? o.playerContributions : o.player_contributions);
+    const ev = (o.evidence && typeof o.evidence === "object" && !Array.isArray(o.evidence)) ? o.evidence : {};
+    const pick = (k, alt)=>{
+      if(hasOwn(k)) return o[k];
+      if(hasOwn(alt)) return o[alt];
+      if(Object.prototype.hasOwnProperty.call(ev, k)) return ev[k];
+      if(Object.prototype.hasOwnProperty.call(ev, alt)) return ev[alt];
+      return undefined;
+    };
+    const completedEvents = fateCleanIds(pick("completedEvents", "completed_events"));
+    const anchorsCompleted = fateCleanIds(pick("anchorsCompleted", "anchors_completed"));
+    const playerContributions = fateCleanContributions(pick("playerContributions", "player_contributions"));
     return {
       vars: vars,
       progressed: o.progressed === true,
@@ -1451,10 +1459,20 @@ async function fateCheckNarrative(reply, __fline, cfg, rcfg){
       try{ storyBlock = RP_STORYRUNTIME.chapterPrompt(__srtx.sessionId, __srtx.authoring) || ""; }
       catch(e){ storyBlock = ""; }
     }
-    const raw = await RP_NET.complete(cfg, fateCheckMessages(reply, __fline, ch, storyBlock), 0.1, null,
-      {maxTokens: 1200, tag: "fatecheck", reasoningEffort: (rcfg && rcfg.reasoningEffort) || ""});
+    let raw = "";
+    try{
+      raw = await RP_NET.complete(cfg, fateCheckMessages(reply, __fline, ch, storyBlock), 0.1, null,
+        {maxTokens: 1200, tag: "fatecheck", reasoningEffort: (rcfg && rcfg.reasoningEffort) || ""});
+      if(typeof window !== "undefined"){ window.__lastFate = window.__lastFate || {}; window.__lastFate.checkRaw = String(raw || "").slice(0, 4000); window.__lastFate.checkError = ""; }
+    }catch(e){
+      if(typeof window !== "undefined"){ window.__lastFate = window.__lastFate || {}; window.__lastFate.checkError = "request_failed:" + String(e && e.message || e).slice(0, 200); }
+      return null;
+    }
     const check = parseFateCheck(raw);
-    if(!check) return null;
+    if(!check){
+      if(typeof window !== "undefined"){ window.__lastFate = window.__lastFate || {}; window.__lastFate.checkError = "parse_failed"; }
+      return null;
+    }
     const delta = check.vars;
     let hasDelta = false;
     try{
