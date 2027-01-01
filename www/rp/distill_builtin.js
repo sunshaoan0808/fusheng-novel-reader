@@ -50,6 +50,30 @@ function seed(){
  * plot.sections / characters 生成 stages/nodes。这里只保留轻量 run（给
  * buildWorldBible 的 worldbook 与书架/聊天入口）和 rp_cards（给在场人物简报）。 */
 var _dirCache = {};
+/* 原著重演：第三幕的十拍（含父母/童叶走廊、录像动机两张过渡拍）。
+ * 只在设置页开启 canonReplay 时替换该幕 parts 并设为前台节点；默认关闭零变化。 */
+var CANON_REPLAY_BEATS = {
+  "pkg_my43x5m2_bqf0": {
+    "2": [
+      "石望舒深夜回家，江柏追问她与张钱宇的关系；她捏着他的脸说他吃醋，两人拉钩约定“以后信我”，江柏决定搬去跟母亲住。",
+      "江柏夜里跟踪石望舒到酒吧，看见张钱宇替她拉椅子；回家后他故意把童叶的丝袜留在客厅沙发上，试探父亲的反应。",
+      "江阳与童叶因童超争吵，江柏偷听到“当年的事”；童叶把他堵在走廊，低声说“你妈不要你，我可要”。",
+      "江柏选择跟母亲生活，搬去和石望舒住。",
+      "周五放学，江柏在路口被两名戴口罩的大汉套头绑上面包车。",
+      "面包车把江柏送到城西一栋楼；绑匪把他交给老板，拿走手机，逼他给石望舒打电话。",
+      "电话里江柏哭着喊“妈，别来”，但石望舒仍独自前往救人。",
+      "石望舒独自进入废弃楼，被绑匪制住并被下药昏迷；江柏也被灌药。",
+      "药效与恐惧下，江柏与昏迷的母亲发生第一次关系；石望舒醒来没有推开他，只说“别告诉任何人”。",
+      "童叶早就用录像留下把柄，为的是把江柏和石望舒都攥在手里；她拿录像要挟江柏，逼他写信，称呼写“妈”。"
+    ]
+  }
+};
+function _canonReplayOn(){
+  try{
+    var c = JSON.parse(localStorage.getItem("nd_rp_cfg_v1") || "{}");
+    return !!(c && c.canonReplay);
+  }catch(e){ return false; }
+}
 /* ── 防剧透（《网调》专属）────────────────────────────────────────────
  * 原作第1章对读者直接揭示「沈清鸢=冰蝶」；但本作卖点是网上秘密聊。
  * 第1~4章（stage 0~4）不让 prompt 里出现确认身份的事实：世界书/角色卡
@@ -70,7 +94,9 @@ function _maskDeep(pkgId, o, stage){
 function _director(pkg){
   if(!pkg || !pkg.id) return null;
   var pkgId = pkg.id;
-  if(_dirCache[pkgId]) return _dirCache[pkgId];
+  var _canonOn = _canonReplayOn();
+  var _cacheKey = pkgId + (_canonOn ? ":canon" : "");
+  if(_dirCache[_cacheKey]) return _dirCache[_cacheKey];
   var plot = null, wbRaw = null, openings = null;
   try{ plot = DISTILL_PACKAGE.getData(pkgId, "plot") || null; }catch(e){}
   try{ wbRaw = DISTILL_PACKAGE.getData(pkgId, "worldbook") || null; }catch(e){}
@@ -113,6 +139,8 @@ function _director(pkg){
     var parts = (summary.match(/[^。！？!?；;]+[。！？!?；;]*/g) || []).map(function(x){ return String(x || "").trim(); }).filter(Boolean);
     if(parts.length < 3) parts = parts.concat(["场景继续推进，细节逐渐展开。", "新的选择与变数出现。"]);
     parts = parts.slice(0, 10);
+    var _canonBeats = (_canonOn && CANON_REPLAY_BEATS[pkgId] && CANON_REPLAY_BEATS[pkgId][String(i)]) || null;
+    if(_canonBeats) parts = _canonBeats.slice();
     var nodeIds = [];
     parts.forEach(function(p, j){
       var nid = "event-" + i + "-" + j;
@@ -120,7 +148,7 @@ function _director(pkg){
       var actorIds = dchars.filter(function(c){ return p.indexOf(c.name) >= 0; }).map(function(c){ return c.id; });
       if(!actorIds.length && j === 0) actorIds = (summary ? dchars.filter(function(c){ return summary.indexOf(c.name) >= 0; }).map(function(c){ return c.id; }) : []);
       nodes.push({ id: nid, stageId: "stage-" + i, title: p.slice(0, 60), intent: p.slice(0, 200),
-        actorIds: actorIds, execution: "background", conditions: [],
+        actorIds: actorIds, execution: _canonBeats ? "foreground" : "background", conditions: [],
         dependsOn: j ? [nodeIds[j - 1]] : [], constraints: [], sourceRefs: ["ch" + (i + 1)], fateCheck: false });
     });
     var openText = "「" + title + "」\n" + (summary ? (summary.slice(0, 260) + (summary.length > 260 ? "…" : "")) : "故事从这里展开。");
@@ -138,7 +166,7 @@ function _director(pkg){
   var disp = String(pkg.displayName || pkg.novel || "未命名剧本").slice(0, 80);
   var d = { id: "dd-" + pkgId, title: disp, characters: dchars, names: names, stages: stages, nodes: nodes,
     sections: secs, coverage: {}, schemaVersion: 1, anchors: [] };
-  _dirCache[pkgId] = d;
+  _dirCache[_cacheKey] = d;
   return d;
 }
 function director(runId){

@@ -1050,49 +1050,36 @@ function shouldAutoOptCards(isTrav, travId, scenePlayOn, optMode){
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return !!scenePlayOn;
 }
-/* 原著重演：只对已声明节拍的原著幕生效，按幕推着走；自由聊天/未声明幕零变化。 */
-const CANON_REPLAY_BEATS = {
-  "distill_pkg_my43x5m2_bqf0": {
-    "stage-2": [
-      "江柏与石望舒拉钩约定：以后按时回家、晚归先发信；江柏决定搬去跟母亲住。",
-      "周五放学，江柏在路口被两名戴口罩的大汉套头绑上面包车。",
-      "面包车把江柏送到城西一栋楼；绑匪把江柏交给老板，拿走手机，逼他给石望舒打电话。",
-      "电话里江柏哭着喊“妈，别来”，但石望舒仍独自前往救人。",
-      "石望舒独自进入废弃楼，被绑匪制住并被下药昏迷；江柏也被灌药。",
-      "药效与恐惧下，江柏与昏迷的母亲发生第一次关系；石望舒醒来没有推开他，只说“别告诉任何人”。",
-      "童叶拿到录像，以此要挟江柏，并逼他写情书。"
-    ]
-  }
-};
-function canonStateKey(pid){ return "nd_canon_" + pid; }
-function canonStateGet(pid){
-  try{ const v = localStorage.getItem(canonStateKey(pid)); return v ? JSON.parse(v) : {beat:0}; }
-  catch(e){ return {beat:0}; }
-}
-function canonStateSet(pid, st){
-  try{ localStorage.setItem(canonStateKey(pid), JSON.stringify(st)); }catch(e){}
-}
+/* 原著重演：节拍来自 RP_PLOTRUN 正式前台节点链（distill_builtin 在 canonReplay 开启时
+ * 把第三幕替换成 10 拍前台节点）；不再另存 localStorage 节拍状态，避免和 plotrun 双轨。 */
 function canonCurrentBeat(pid, runId, stageId){
   try{
-    const map = CANON_REPLAY_BEATS[runId] || {};
-    let sid = stageId;
-    if(!map[sid]){
-      /* 第三幕的节点走完会自动把 plotrun 游标挪到下一幕；原著重演的节拍必须仍锁在
-       * 声明了 beats 的那一幕，直到把该幕节拍走完。 */
-      let stages = [];
-      try{ if(typeof RP_PLOTRUN !== "undefined" && RP_PLOTRUN.listStages) stages = RP_PLOTRUN.listStages(runId) || []; }catch(e){}
-      let curIdx = stages.findIndex(function(s){ return s && s.id === stageId; });
-      if(curIdx < 0) curIdx = stages.length - 1;
-      for(let i = curIdx; i >= 0; i--){
-        if(stages[i] && map[stages[i].id]){ sid = stages[i].id; break; }
-      }
+    if(!pid || typeof RP_PLOTRUN === "undefined" || !RP_PLOTRUN.load) return null;
+    const st = RP_PLOTRUN.load(pid);
+    if(!st) return null;
+    const all = (typeof RP_PLOTRUN.allNodes === "function" ? RP_PLOTRUN.allNodes(runId) : []) || [];
+    let fg = all.filter(function(n){ return n && n.execution === "foreground"; });
+    if(!fg.length) return null;
+    /* 若 plotrun 游标仍在声明幕，取该幕前台节点；若游标被推进到后续幕，仍锁在最近一个
+     * 还有未完成前台节点的幕（第三幕），不回退/不跳拍。 */
+    let stages = [];
+    try{ stages = (typeof RP_PLOTRUN.listStages === "function" ? RP_PLOTRUN.listStages(runId) : []) || []; }catch(e){}
+    let curIdx = stages.findIndex(function(s){ return s && s.id === st.stageId; });
+    if(curIdx < 0) curIdx = stages.length - 1;
+    let pick = null;
+    for(let i = curIdx; i >= 0; i--){
+      const sid = stages[i] && stages[i].id;
+      if(!sid) continue;
+      const list = fg.filter(function(n){ return n.stageId === sid; });
+      if(!list.length) continue;
+      const done = {}; (st.completedNodeIds || []).forEach(function(id){ done[id] = 1; });
+      const next = list.find(function(n){ return !done[n.id]; });
+      if(next){ pick = {idx: list.indexOf(next), total: list.length, node: next, stageId: sid}; break; }
     }
-    const list = map[sid] || [];
-    if(!list.length || !pid) return null;
-    const st = canonStateGet(pid);
-    const idx = Math.max(0, Math.min(list.length, parseInt(st.beat, 10) || 0));
-    if(idx >= list.length) return {done:true, idx:list.length, total:list.length, text:""};
-    return {done:false, idx:idx, total:list.length, text:list[idx]};
+    if(!pick){
+      return {done:true, idx:0, total:0, text:""};
+    }
+    return {done:false, idx:pick.idx, total:pick.total, text:String(pick.node.intent || pick.node.title || ""), nodeId:pick.node.id, nodeStageId:pick.stageId};
   }catch(e){ return null; }
 }
 function canonBeatPrompt(pid, runId, stageId){
@@ -1112,18 +1099,11 @@ function canonChatContext(){
     return {pid:pid, runId:st.runId, stageId:st.stageId};
   }catch(e){ return null; }
 }
-function canonCheckMessages(reply, beat, userText, recent){
-  let ctx = "";
-  try{
-    ctx = (recent || []).filter(function(m){ return m && m.content; }).map(function(m){
-      return (m.role === "user" ? "玩家" : "叙述") + "：" + String(m.content || "").slice(-700);
-    }).join("\n\n");
-    if(ctx.length > 5000) ctx = ctx.slice(-5000);
-  }catch(e){}
+function canonCheckMessages(reply, beat){
   return [
-    {role:"system", content:"你是原著重演的节拍检查员。只判断给定节拍的核心事件是否已在「最近上下文 + 本轮正文」中完成，不评价文笔。判定从宽：只要明确写出该事件、结果，或经时间跳跃/角色确认已经发生，就算完成，不要因细节不全或跨了两轮判否。只输出 JSON。"},
-    {role:"user", content:"当前必须完成的节拍：" + beat + "\n\n最近上下文：\n" + ctx + "\n\n玩家本轮行动：" + String(userText || "") + "\n\n本轮正文：\n" + String(reply || "").slice(-6000) +
-      "\n\n若该节拍的核心事件已完成，返回 {\"done\":true}；否则返回 {\"done\":false,\"reason\":\"缺什么\"}。只输出 JSON。"}
+    {role:"system", content:"你是原著重演的节拍检查员。只根据本轮正文判断给定节拍的核心事件是否在正文里明确写出；严禁把玩家消息、玩家声明或此前轮次算作完成。只输出 JSON。"},
+    {role:"user", content:"当前必须完成的节拍：" + beat + "\n\n本轮正文：\n" + String(reply || "").slice(-6000) +
+      "\n\n只有本轮正文中明确出现该节拍的核心动作/结果，才返回 {\"done\":true}；否则返回 {\"done\":false,\"reason\":\"正文缺什么\"}。只输出 JSON。"}
   ];
 }
 async function canonCheckNarrative(history, userText, cfg, rcfg, pid, runId, stageId){
@@ -1136,16 +1116,17 @@ async function canonCheckNarrative(history, userText, cfg, rcfg, pid, runId, sta
     let idx = -1;
     for(let i = h.length - 1; i >= 0; i--){ if(h[i] && h[i].role === "assistant" && !h[i].ghost){ idx = i; break; } }
     if(idx < 0) return null;
-    const raw = await RP_NET.complete(cfg, canonCheckMessages(String(h[idx].content || ""), cur.text, userText, h.slice(Math.max(0, idx - 3), idx)), 0.1, null,
+    const raw = await RP_NET.complete(cfg, canonCheckMessages(String(h[idx].content || ""), cur.text), 0.1, null,
       {maxTokens: 1200, tag: "canoncheck", reasoningEffort: rcfg.reasoningEffort || ""});
     if(typeof window !== "undefined") window.__canonRaw = raw;
     const o = parseAutoFix(raw);
     if(o && o.done === true){
-      const st = canonStateGet(pid);
-      st.beat = Math.min(cur.total, cur.idx + 1);
-      canonStateSet(pid, st);
-      if(typeof window !== "undefined") window.__lastCanon = {done:true, beat:st.beat};
-      return {done:true, beat:st.beat};
+      const st = RP_PLOTRUN.load(pid);
+      if(st && cur.nodeId && typeof RP_PLOTRUN.completeNode === "function"){
+        RP_PLOTRUN.completeNode(st, cur.nodeId, userText);
+      }
+      if(typeof window !== "undefined") window.__lastCanon = {done:true, beat:cur.idx + 1};
+      return {done:true, beat:cur.idx + 1};
     }
     if(typeof window !== "undefined") window.__lastCanon = {done:false, reason:o && o.reason || ""};
     return {done:false, reason:(o && o.reason) || ""};
@@ -1687,7 +1668,7 @@ try{
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 /* 走原著线：本轮结束后推进剧情节点（幂等；发送失败/中断不推进） */
 try{
-  if(!r.aborted && !r.failed && !__requestFailed && CHAT && CHAT.travId && typeof RP_TRAVERSE!=="undefined"){
+  if(!r.aborted && !r.failed && !__requestFailed && CHAT && CHAT.travId && typeof RP_TRAVERSE!=="undefined" && !(__canonCtx && rcfg.canonReplay)){
     const _ts2 = RP_TRAVERSE.get(CHAT.travId);
     if(_ts2 && _ts2.plotrunId && typeof RP_PLOTRUN!=="undefined"){
       const _st2 = RP_PLOTRUN.load(_ts2.plotrunId);

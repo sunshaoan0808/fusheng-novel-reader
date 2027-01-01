@@ -16,6 +16,7 @@ const t = (name, ok, extra) => {
 const ROOT = require("path").join(__dirname, "..");
 const plotSrc = fs.readFileSync(require("path").join(ROOT, "www", "js", "app_plotline.js"), "utf8");
 const chatSrc = fs.readFileSync(require("path").join(ROOT, "www", "rp", "chat.js"), "utf8");
+const distillSrc = fs.readFileSync(require("path").join(ROOT, "www", "rp", "distill_builtin.js"), "utf8");
 const appSrc = fs.readFileSync(require("path").join(ROOT, "www", "app.js"), "utf8");
 
 function extract(src, name) {
@@ -116,18 +117,22 @@ t("autoFix: 失败静默（异常返回 null，不丢正文）", /async function
 t("autoFix: UI 有开关并写入配置", /id="r_autofix"/.test(appSrc) && /autoFix:!!\(\$\("#r_autofix"\)/.test(appSrc));
 t("autoFix: 设置页字段必含 r_autofix", /fields:\[[^\]]*"r_autofix"/.test(appSrc));
 
-/* 原著重演：第三幕 7 拍、主请求强制节拍、禁用自由选项、独立节拍检查推进 */
-t("原著重演: 第三幕 7 拍齐备", /const CANON_REPLAY_BEATS = \{[\s\S]*?"stage-2": \[([\s\S]*?)\]/.test(plotSrc) && (() => {
-  const m = plotSrc.match(/"stage-2": \[([\s\S]*?)\]/);
-  return m && (m[1].match(/^\s*"/gm) || []).length === 7;
-})());
+/* 原著重演：第三幕 10 拍进 plotrun 前台节点、主请求强制节拍、检查只看本轮正文 */
+t("原著重演: 第三幕 10 拍齐备并进 plotrun 前台", /var CANON_REPLAY_BEATS = \{[\s\S]*?"2": \[([\s\S]*?)\]/.test(distillSrc) && (() => {
+  const m = distillSrc.match(/"2": \[([\s\S]*?)\]/);
+  return m && (m[1].match(/^\s*"/gm) || []).length === 10;
+})() && /execution: _canonBeats \? "foreground" : "background"/.test(distillSrc));
+t("原著重演: 默认关闭缓存隔离零变化", /var _cacheKey = pkgId \+ \(_canonOn \? ":canon" : ""\)/.test(distillSrc));
+t("原著重演: 节拍从 plotrun 前台节点取，不另存 localStorage", /RP_PLOTRUN\.allNodes\(runId\)/.test(plotSrc) && !/nd_canon_/.test(plotSrc));
 t("原著重演: 节拍提示强约束（强制节拍/不许替代）", /【原著重演 · 强制节拍/.test(plotSrc) && /不许用新谜题\/新反派\/新合同替代/.test(plotSrc));
 t("原著重演: 仅在 canonReplay 开启时注入", /rcfg\.canonReplay \|\| false/.test(plotSrc) || /rcfg\.canonReplay && isTrav/.test(plotSrc));
 t("原著重演: 注入主请求并关闭自由选项", /__canonNote[\s\S]{0,300}__wantOpts = false/.test(plotSrc));
 t("原著重演: 主请求带节拍提示", /\(__canonNote \? \("\\n" \+ __canonNote\) : ""\)/.test(plotSrc));
+t("原著重演: 检查员只看本轮正文，不读玩家消息/最近上下文", /function canonCheckMessages\(reply, beat\)/.test(plotSrc) && /严禁把玩家消息、玩家声明或此前轮次算作完成/.test(plotSrc));
 t("原著重演: 独立节拍检查 tag=canoncheck", /tag:\s*"canoncheck"/.test(plotSrc));
-t("原著重演: 检查通过才推进节拍", /o && o\.done === true[\s\S]{0,220}st\.beat = Math\.min/.test(plotSrc));
+t("原著重演: 检查通过走 plotrun completeNode 推进", /o && o\.done === true[\s\S]{0,420}RP_PLOTRUN\.completeNode\(st, cur\.nodeId/.test(plotSrc));
 t("原著重演: 漏拍强制补拍 tag=canonfix", /tag:\s*"canonfix"/.test(plotSrc) && /原剧本重演|原著重演/.test(plotSrc) && /canonFixNarrative\(/.test(plotSrc));
+t("原著重演: 重演下不走原节点自动推进", /!\(__canonCtx && rcfg\.canonReplay\)/.test(plotSrc));
 t("原著重演: 有 UI 开关并写入配置", /id="r_canon"/.test(appSrc) && /canonReplay:!!\(\$\("#r_canon"\)/.test(appSrc));
 t("原著重演: 设置页字段必含 r_canon", /fields:\[[^\]]*"r_canon"/.test(appSrc));
 
