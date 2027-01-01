@@ -52,6 +52,7 @@ if(mode==='reviewStorage'){
 }
 if(mode==='recent'){
  const src=fs.readFileSync('www/js/app_chat_settings.js','utf8');const e=env('www/rp/checkin.js');e.c.__DATA__={index:[{run_id:'shuihu_full'}]};vm.runInContext(src.slice(src.indexOf('const LASTCHAT_IDX_KEY'),src.indexOf('function usernameOf()')),e.c);const k='nd_chat_shuihu_full_A_B',h=[{ts:123}];e.c.lastChatIndexUpdate(k,h,JSON.stringify(h));assert.strictEqual(JSON.parse(e.data.nd_lastchat_idx).name,'A_B');e.c.RP_STORE={getSync:()=>JSON.stringify(h)};assert.strictEqual(e.c.lastChatInfo().key,k);
+ const g='nd_group_v2:'+encodeURIComponent(JSON.stringify(['shuihu_full',['A_B','C']]));e.c.lastChatIndexUpdate(g,[{ts:456}],JSON.stringify([{ts:456}]));assert.strictEqual(JSON.parse(e.data.nd_lastchat_idx).name,'A_B、C');e.c.RP_STORE.getSync=()=>JSON.stringify([{ts:456}]);assert.strictEqual(e.c.lastChatInfo().runId,'shuihu_full');
 }
 if(mode==='heartbeatLog'){
  (async()=>{const e=env('www/rp/heartbeat.js'),a=vm.runInContext('RP_HB',e.c);const r=await a.runCheck({charName:'A',complete:async()=>'{"need":true,"message":"hello"}'});assert.strictEqual(a.getCfg().log.at(-1).send,false);assert.strictEqual(a.markDelivered(r.logId),true);assert.strictEqual(a.getCfg().log.at(-1).send,true);})().catch(e=>{console.error(e);process.exitCode=1});
@@ -59,5 +60,8 @@ if(mode==='heartbeatLog'){
 if(mode==='notifyReceipt'){
  const src=fs.readFileSync('www/js/app_chat_settings.js','utf8');const c={window:{},localStorage:{getItem:()=>'{"on":true,"lastFired":0}',setItem(){}},NOTIFY_KEY:'k',parseNotifyCfg:()=>({on:true,hours:1,lastFired:0}),lastChatInfo:()=>({name:'A',ts:1}),renderNotifyText:()=>'',usernameOf:()=>'',saveNotifyCfg:()=>true,Date};c.window=c;c.Android={notifyLocal:()=>false};vm.createContext(c);vm.runInContext(src.slice(src.indexOf('window.maybeRecallNotify ='),src.indexOf('/* 原生 onResume')),c);assert.strictEqual(c.maybeRecallNotify(),false);
  assert(fs.readFileSync('android/src/com/ling/novelreader/MainActivity.java','utf8').includes('public boolean notifyLocal('));
+}
+if(mode==='reviewReply'){
+ (async()=>{const src=fs.readFileSync('www/js/app_plotline.js','utf8');let judged=0,history=[];const c={console,Date,chatHistKey:()=> 'k',getHist:()=>history,nextMsgId:()=> 'm1',saveHist:()=>({durableSaved:false}),rpToast(){},ND_STUDY:{reviewAnswer(){judged++}},renderChat(){},setStreaming(){}};vm.createContext(c);vm.runInContext(src.slice(src.indexOf('async function studyReviewGroupReply('),src.indexOf('/* 前台决策点补生成')),c);assert.strictEqual(await c.studyReviewGroupReply({lessonId:'l'},'hello'),false);assert.strictEqual(judged,0);assert.strictEqual(history.length,0);})().catch(e=>{console.error(e);process.exitCode=1});
 }
 console.log('PASS fix13a',mode);
