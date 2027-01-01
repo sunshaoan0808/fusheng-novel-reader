@@ -17,8 +17,11 @@ function getLore(runId, name, strict){
   return RP_SCOPE[strict ? "readStrict" : "read"](loreKey(runId, name), RP_SCOPE.legacyKey("nd_lore_", runId));
 }
 function setLore(runId, name, arr){
-  try{ RP_SCOPE.write(loreKey(runId, name), arr); }
-  catch(e){ typeof RP_WARN!=="undefined"&&RP_WARN.saveFail("世界书保存失败", e); }
+  try{ RP_SCOPE.write(loreKey(runId, name), arr); return true; }
+  catch(e){
+    typeof RP_WARN!=="undefined"&&RP_WARN.saveFail("世界书保存失败", e);
+    return false;
+  }
 }
 
 /* 从最近 N 轮对话提取新事实 (LLM) */
@@ -90,7 +93,7 @@ async function onReply(runId, name, history, callChat, cfg){
     });
     added++;
   });
-  if(added) setLore(runId, name, lore);
+  if(added && !setLore(runId, name, lore)) return {added: 0, error: "write_failed"};
   return {added: added, facts: facts};
 }
 

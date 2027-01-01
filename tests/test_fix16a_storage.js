@@ -74,7 +74,22 @@ async function a2(){
   assert.equal(r.added,1);
   assert.equal(JSON.parse(data.get('nd_lore_book')).length,2);
 }
-const cases = {a1,a2};
+async function a3(){
+  const {s,data,faults,load} = sandbox();
+  data.set('nd_lorekeeper_count_book','3'); data.set('nd_lore_book','[]');
+  faults.write = k => k === 'nd_lore_book';
+  load('rp/scope.js'); load('rp/agent_lorekeeper.js');
+  const r = await s.AGENT_LOREKEEPER.onReply('book','甲',[],async()=> '[{"title":"新条目","content":"新事实"}]',{});
+  assert.equal(r.added,0); assert.equal(r.error,'write_failed');
+  assert.equal(data.get('nd_lore_book'),'[]');
+  assert.equal(s.AGENT_LOREKEEPER.setLore('book','甲',[]),false);
+  faults.write = () => false;
+  assert.equal(s.AGENT_LOREKEEPER.setLore('book','甲',[]),true);
+  data.set('nd_lorekeeper_count_book','3');
+  const ok = await s.AGENT_LOREKEEPER.onReply('book','甲',[],async()=> '[{"title":"新条目","content":"新事实"}]',{});
+  assert.equal(ok.added,1); assert.equal(JSON.parse(data.get('nd_lore_book'))[0].title,'新条目');
+}
+const cases = {a1,a2,a3};
 (async()=>{for(const name of process.argv.slice(2).length ? process.argv.slice(2) : Object.keys(cases)){
   await cases[name](); console.log('PASS '+name);
 }})().catch(e=>{console.error(e);process.exitCode=1;});
