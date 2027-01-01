@@ -1,7 +1,7 @@
 # 原著驱动 AI 酒馆 × 命运线收束：整合实施方案 v2
 
 - 日期：2027-01-01
-- 状态：**P0 最小闭环已实现（WP1–WP5）；P1 纯模块 P1-1/P1-2 已落地，尚未接线**；`r_fate` 默认关闭，试点《爱与家庭》后续旧账三章
+- 状态：**P0 最小闭环已实现（WP1–WP5）；P1 纯模块 P1-1/P1-2/P1-3 已落地，尚未接线**；`r_fate` 默认关闭，试点《爱与家庭》后续旧账三章
 - 融合来源：
   - `原著驱动AI酒馆_产品需求与实施方案_v1.0.docx`（产品定位、三模式、章节/场景/锚点、偏离处理、关系/时间、HUD、决策分级、架构、数据模型、导演协议、P0-P2）
   - 本仓上一版 `docs/plan-fate-line.md`（命运线收束、可见目标、状态判定、Steer、外部调研）
@@ -487,9 +487,10 @@ P0 不做自动推进；P1 再做，先保证关键决策停顿与状态提交�
 - P1 纯模块已落地：
   - `RP_STORY`（`www/rp/story.js`）：Story/Arc/Chapter/Scene/Anchor normalize/validate、ID/引用/类型约束/DAG 循环检查、`chapterCompletion`；`test_story.js` 84 pass；
   - `RP_STORYSTATE`（`www/rp/storystate.js`）：WorldState、幂等 turnId、乐观锁冲突、delta 白名单、快照/恢复、按 session 存储；`test_storystate.js` 24 pass；
-  - 两者均未加入 index、未接 UI/运行时。
-- 基线提交：`caf7d98`（`feat/st-regex-compat`，已推送；P0 dev server 已重启）。
-- 测试：`test_fateline.js` 15 pass、`test_fateline_wire.js` 53 pass、`test_fateline_shell.js` 14 pass、`test_story.js` 84 pass、`test_storystate.js` 24 pass；`npm test` 640/640。
+  - `RP_STORYENGINE`（`www/rp/storyengine.js`）：init、currentChapter/Scene、chapterUnlocked、chapterStatus、proposeTurn（未知事件/跳未来章/无效贡献拒绝）、advanceChapter（仅完成章可切、幂等）、getCurrentEvidence；`test_storyengine.js` 25 pass；
+  - 三者均未加入 index、未接 UI/运行时。
+- 基线提交：`ae3a4be`（`feat/st-regex-compat`，已推送；P0 dev server 已重启）。
+- 测试：`test_fateline.js` 15 pass、`test_fateline_wire.js` 53 pass、`test_fateline_shell.js` 14 pass、`test_story.js` 84 pass、`test_storystate.js` 24 pass、`test_storyengine.js` 25 pass；`npm test` 641/641。
 - dev 真实冒烟：
   - `fateplan` 把“骑马去美国”判为 `feasible:false / risk:high`，主 prompt 出现 `【导演裁决】`，正文以语义空气墙拦下；
   - `fatecheck` 返回 `goalMet:true, costPaid:false` 时保持 `ch-1`，不再误推进；
