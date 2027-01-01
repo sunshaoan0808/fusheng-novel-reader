@@ -307,7 +307,7 @@ var allowedIntents = ["unknown","continue","intentional_rewrite","branch_confirm
 if(allowedConflicts.indexOf(d.conflictType) < 0 || allowedActions.indexOf(d.playerActionType) < 0 || allowedIntents.indexOf(d.playerIntent) < 0 || (d.targetId && d.targetId !== String(node && node.id || "")))
   return {ok:false, achieved:false, status:"not_yet", conflictType:"evidence_missing", evidence:"", reason:"director_schema_invalid", guard:true};
 if(d.guard) return {ok:false, achieved:false, diverged:false, status:"not_yet", conflictType:"evidence_missing", evidence:"", reason:"evidence_guard", guard:true};
-if(d.status === "deviated" && (!d.evidence || d.conflictType === "evidence_missing"))
+if(d.status === "diverged" && (!d.evidence || d.conflictType === "evidence_missing"))
   return {ok:false, achieved:false, diverged:false, status:"not_yet", conflictType:"evidence_missing", evidence:"", reason:"evidence_missing", guard:true};
 if(d.status === "achieved" && !d.evidence)
   return {ok:false, achieved:false, diverged:false, status:"not_yet", conflictType:"evidence_missing", evidence:"", reason:"evidence_missing", guard:true};
@@ -318,7 +318,7 @@ if(!second || !second.supported){
     conflictType:d.conflictType || "evidence_missing", evidence:d.evidence, source:d.source || "none", reason:"second_judge_disagreed",
     firstStatus:d.status, secondStatus:second && second.status || "unknown", targetId:String(node && node.id || "")};
 }
-return {ok:d.status === "achieved", achieved:d.status === "achieved", diverged:d.status === "deviated", status:d.status,
+return {ok:d.status === "achieved", achieved:d.status === "achieved", diverged:d.diverged, status:d.status,
 source:d.source || "none", evidence:d.evidence, reason:d.reason, guard:!!d.guard, aside:!!d.aside, branchIntent:!!d.branchIntent,
 conflictType:d.conflictType, playerActionType:d.playerActionType, playerIntent:d.playerIntent, targetId:d.targetId || String(node && node.id || "")};
 }catch(e){
