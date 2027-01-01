@@ -1,4 +1,5 @@
-/* 2027-01-01 P1-14 新增 +rp/storymap.js +js/app_storymap.js（加入 startup 源清单）后，静态脚本数门禁同步为 229（P1-6c 为 227，P1-5 四模块后为 224，物理脚本仍 82）。 */
+/* 2027-01-01 P1-16 新增 +rp/storycheckpoint.js +rp/storysettle.js +js/app_storypanels.js（加入 startup 源清单）后，静态脚本数门禁同步为 232、STARTUP-SOURCES 150（物理脚本仍 82）。 */
+/* 2027-01-01 P1-14 新增 +rp/storymap.js +js/app_storymap.js（加入 startup 源清单）后，静态脚本数门禁同步为 232（P1-6c 为 227，P1-5 四模块后为 224，物理脚本仍 82）。 */
 /* 2027-01-01 WP2 新增 +rp/fateline.js（P0 命运线目标层）后，静态脚本数门禁按真实值同步为 220。 */
 /* 角色卡「五幕开场」接线回归（纯 Node，无依赖、无网络）。
  * 覆盖：index 脚本数/顺序、cardOpenings 合并本地自创开场与上限 16、
@@ -64,8 +65,8 @@ t("定位到开场工作室代码块与各分支", !!op5Block && !!cardOpeningsF
 
 /* ---------- 1. index / 模块 ---------- */
 /* 2026-12-31 新增 +rp/smallphone.js +js/app_smallphone.js（小手机语音/转账/心声彩蛋纯模块 + 独立 overlay 原型）后，脚本数门禁按真实值同步为 220。 */
-t("index 加载 rp/openings5.js 且静态脚本数同步 229（+rp/points.js / +rp/theater_light.js / +rp/worldtick.js）",
-  scripts.includes("rp/openings5.js") && scripts.length === 229, "当前 " + scripts.length);
+t("index 加载 rp/openings5.js 且静态脚本数同步 232（+rp/points.js / +rp/theater_light.js / +rp/worldtick.js）",
+  scripts.includes("rp/openings5.js") && scripts.length === 232, "当前 " + scripts.length);
 t("rp/openings5.js 位于 imglook 之后、bgm 之前",
   scripts.indexOf("rp/openings5.js") === scripts.indexOf("rp/imglook.js") + 1
   && scripts.indexOf("rp/bgm.js") === scripts.indexOf("rp/openings5.js") + 1);
@@ -277,11 +278,11 @@ t("不写聊天历史/主线/直接 localStorage",
 const p1Src = fs.readFileSync(path.join(ROOT, "tests", "test_p1_media.js"), "utf8");
 const pf6Src = fs.readFileSync(path.join(ROOT, "tests", "test_pf6_lazy_groups.js"), "utf8");
 const gmFinishSrc = fs.readFileSync(path.join(ROOT, "tests", "test_gm_finish.js"), "utf8");
-t("test_p1_media / test_pf6_lazy_groups 脚本数门禁同步 229 并注明 +rp/openings5.js",
-  p1Src.includes("<= 229") && p1Src.includes("+rp/openings5.js")
-  && pf6Src.includes("<= 229") && pf6Src.includes("+rp/openings5.js"));
-t("其它脚本数测试同步 229（gm_finish 等）",
-  gmFinishSrc.includes("229") && !gmFinishSrc.includes("=== 195"));
+t("test_p1_media / test_pf6_lazy_groups 脚本数门禁同步 232 并注明 +rp/openings5.js",
+  p1Src.includes("<= 232") && p1Src.includes("+rp/openings5.js")
+  && pf6Src.includes("<= 232") && pf6Src.includes("+rp/openings5.js"));
+t("其它脚本数测试同步 232（gm_finish 等）",
+  gmFinishSrc.includes("232") && !gmFinishSrc.includes("=== 195"));
 
 const testsToRun = [
   ["test_card_openings.js", /38 pass, 0 fail/],
