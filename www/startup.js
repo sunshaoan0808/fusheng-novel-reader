@@ -12350,16 +12350,23 @@ function read(){
   try{
     var raw = localStorage.getItem(KEY);
     if(cachedData && raw === cachedRaw) return cachedData;
-    var d = JSON.parse(raw);
-    cachedRaw = raw; cachedData = (d && typeof d === "object") ? d : {};
+    var d = raw === null ? {} : JSON.parse(raw);
+    cachedRaw = raw; cachedData = (d && typeof d === "object" && !Array.isArray(d)) ? d : {};
     return cachedData;
   }catch(e){ cachedData = null; return {}; }
 }
 function load(){
-  try{ var d = JSON.parse(localStorage.getItem(KEY)); return (d && typeof d === "object") ? d : {}; }
-  catch(e){ return {}; }
+  try{
+    var raw = localStorage.getItem(KEY), d = raw === null ? {} : JSON.parse(raw);
+    if(d && typeof d === "object" && !Array.isArray(d)) return d;
+  }catch(e){}
+  if(typeof RP_WARN !== "undefined") RP_WARN.saveFail("游玩统计读取失败，未覆盖原数据");
+  return null;
 }
-function save(d){ try{ localStorage.setItem(KEY, JSON.stringify(d)); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
+function save(d){
+  try{ localStorage.setItem(KEY, JSON.stringify(d)); return true; }
+  catch(e){ console.warn('[fusheng]', e && e.message || e); return false; }
+}
 function kk(runId, name){ return String(runId) + "|" + String(name); }
 function blank(){ return {s:0, t:0, pi:0, po:0, fav:0, like:0, first:0, last:0}; }
 function get(runId, name){ var d = read(), st = d[kk(runId, name)]; return st ? Object.assign({}, st) : blank(); }
@@ -12384,24 +12391,28 @@ function tokensOf(t){
 }
 /* 开局：空历史进入聊天记一次 */
 function recordSession(runId, name){
-  var d = load(), k = kk(runId, name), st = d[k] || blank();
-  st.s++; touch(st); d[k] = st; save(d); return st;
+  var d = load(); if(!d) return get(runId, name);
+  var k = kk(runId, name), st = d[k] || blank();
+  st.s++; touch(st); d[k] = st; return save(d) ? st : get(runId, name);
 }
 /* 一轮：swipe=true（重抽）只记 token，不记轮数 */
 function recordTurn(runId, name, promptText, replyText, swipe){
-  var d = load(), k = kk(runId, name), st = d[k] || blank();
+  var d = load(); if(!d) return get(runId, name);
+  var k = kk(runId, name), st = d[k] || blank();
   if(!swipe) st.t++;
   st.pi += tokensOf(promptText);
   st.po += estTokens(replyText);
-  touch(st); d[k] = st; save(d); return st;
+  touch(st); d[k] = st; return save(d) ? st : get(runId, name);
 }
 function toggleFav(runId, name){
-  var d = load(), k = kk(runId, name), st = d[k] || blank();
-  st.fav = st.fav ? 0 : 1; touch(st); d[k] = st; save(d); return st.fav;
+  var d = load(); if(!d) return get(runId, name).fav;
+  var k = kk(runId, name), st = d[k] || blank(), old = st.fav;
+  st.fav = st.fav ? 0 : 1; touch(st); d[k] = st; return save(d) ? st.fav : old;
 }
 function toggleLike(runId, name){
-  var d = load(), k = kk(runId, name), st = d[k] || blank();
-  st.like = st.like ? 0 : 1; touch(st); d[k] = st; save(d); return st.like;
+  var d = load(); if(!d) return get(runId, name).like;
+  var k = kk(runId, name), st = d[k] || blank(), old = st.like;
+  st.like = st.like ? 0 : 1; touch(st); d[k] = st; return save(d) ? st.like : old;
 }
 function avgTurns(st){ st = st || blank(); return st.s > 0 ? st.t / st.s : 0; }
 /* 数字缩写：34189000 -> "3418.9万"，20000 -> "2万" */
