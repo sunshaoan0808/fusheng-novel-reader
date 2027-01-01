@@ -504,10 +504,11 @@ P0 不做自动推进；P1 再做，先保证关键决策停顿与状态提交�
   - P1-13：新增 `RP_STORYSETTLE`（章末结算、完成锚点/计数/关系摘要、下一章去剧透预览、toText）；`test_storysettle.js` 23 pass；
   - P1-14：Story Map 章节地图 overlay（`www/js/app_storymap.js`）与入口按钮、`RP_STORYMAP` 加载；静态脚本 229、startup 147、物理 82；`test_storymap_ui.js` 19 pass；
   - P1-15：新增 `RP_STORYWORLD`（当前场景/地点/时间窗/期限/允许动作与 deadline 计算）；`test_storyworld.js` 24 pass；
+  - P1-16：新增结算/检查点面板 `www/js/app_storypanels.js`，加载 `RP_STORYCHECKPOINT`/`RP_STORYSETTLE`；`nd_storycp_` 持久化；静态 232、startup 150、物理 82；`test_storypanels_ui.js` 31 pass；
   - P2：新增 `RP_PLOTENDINGRUNTIME`（buildPlan/candidates/settle/prompt/status 适配 plotending 与 Story/State）；`test_plotendingruntime.js` 17 pass；未接 UI；
   - 四模块与 StoryRuntime 已接入 fatecheck/HUD，但仍是 P1 原型，未替换全量冻结 `RP_PLOTRUN`/关系/日历。
-- 基线提交：`0825c81`（`feat/st-regex-compat`，已推送）。
-- 测试：`test_fateline.js` 15 pass、`test_fateline_wire.js` 53 pass、`test_fateline_shell.js` 14 pass、`test_story.js` 101 pass、`test_storystate.js` 24 pass、`test_storyengine.js` 25 pass、`test_storycompiler.js` 23 pass、`test_story_pilot.js` 14 pass、`test_storyruntime.js` 29 pass、`test_story_p1_shell.js` 12 pass、`test_story_wire.js` 18 pass、`test_story_hud.js` 22 pass、`test_storyjudge.js` 23 pass、`test_story_judge_wire.js` 19 pass、`test_storycheckpoint.js` 23 pass、`test_storymap.js` 17 pass、`test_storyrelation.js` 25 pass、`test_storyauto.js` 30 pass、`test_storysettle.js` 23 pass、`test_storymap_ui.js` 19 pass、`test_storyworld.js` 24 pass、`test_plotendingruntime.js` 17 pass；`npm test` 657/657。
+- 基线提交：`f833a97`（`feat/st-regex-compat`，已推送）。
+- 测试：`test_fateline.js` 15 pass、`test_fateline_wire.js` 53 pass、`test_fateline_shell.js` 14 pass、`test_story.js` 101 pass、`test_storystate.js` 24 pass、`test_storyengine.js` 25 pass、`test_storycompiler.js` 23 pass、`test_story_pilot.js` 14 pass、`test_storyruntime.js` 29 pass、`test_story_p1_shell.js` 12 pass、`test_story_wire.js` 18 pass、`test_story_hud.js` 22 pass、`test_storyjudge.js` 23 pass、`test_story_judge_wire.js` 19 pass、`test_storycheckpoint.js` 23 pass、`test_storymap.js` 17 pass、`test_storyrelation.js` 25 pass、`test_storyauto.js` 30 pass、`test_storysettle.js` 23 pass、`test_storymap_ui.js` 19 pass、`test_storyworld.js` 24 pass、`test_storypanels_ui.js` 31 pass、`test_plotendingruntime.js` 17 pass；`npm test` 658/658。
 - dev 真实冒烟：
   - `fateplan` 把“骑马去美国”判为 `feasible:false / risk:high`，主 prompt 出现 `【导演裁决】`，正文以语义空气墙拦下；
   - P1-6c（session `tmyco7n4112b`，`?v=p1_6c_smoke`）：`RP_STORYRUNTIME` 被 `fatecheck` 调用，返回 `completedEvents/anchorsCompleted/playerContributions`（本轮均空）；`window.__lastStory.ok=true`、`commit.ok=true`、`state_version=1`、`turn_id=fate:1`；章节 `ch-1` 仍 `complete:false`（`missing:[A1,A2]`），未误切章；该 soul 聊天头部未出现 `story-hud`（仅 `showTraverseChat` 路径拼 HUD，后续需决定 soul 头部是否也接）。
@@ -517,7 +518,8 @@ P0 不做自动推进；P1 再做，先保证关键决策停顿与状态提交�
   - `fatecheck` 返回 `goalMet:true, costPaid:false` 时保持 `ch-1`，不再误推进；
   - 连续无进展（`stalled>=3`）触发 `fatesteer`，生成一条 `escalate` 建议，下一轮才注入；
   - 同故事新穿越会话各自独立（旧会话 `address:1` 未污染新会话）。
-- 已知边界：`fateplan` 增加一次主请求前的小调用；P1 仍需 Story/Chapter/Scene/Anchor 单一 StateEngine、地图/关系/自动推进/幂等；`RP_FATELINE` 仍是目标层，不是章节状态真相。
+  - P1-14/16 真机（session `tmycsyjwv2va`，`fateLine=true, canonReplay=false`）：输入“江柏直接骑马去美国…”→ `__lastFate.judge={hardBlock:true, code:"forbidden_action", decisionLevel:"L3", reasons:["当前章行动必须留在旧账与旧码头线内，不能离开本市"]}`，`plan` 为确定性 L3（未等待 LLM fateplan），正文以语义墙挡回；下一轮 `fatecheck` 返回 `A1` 贡献、`goalMet:true, costPaid:true`，StoryState `ch-1→ch-2`（`state_version:3`，`completed:[A1,A2]`），`RP_FATELINE.activeChapterId=ch-2`；ch-2 下一轮 `B1`、`goalMet:true, costPaid:false`，line 留 `ch-2`（代价门槛生效）；再下一轮模型返回坏 JSON（`"anchors[]}'`）→ `checkError:"parse_failed"`，state 不变（真实遗留：坏 JSON 重试/修复仍需做）。
+  - 已知边界：`fateplan` 增加一次主请求前的小调用；P1 仍需 Story/Chapter/Scene/Anchor 单一 StateEngine、地图/关系/自动推进/幂等；`RP_FATELINE` 仍是目标层，不是章节状态真相。
 
 ## 15. 外部调研摘要（保留）
 
