@@ -6,4 +6,9 @@ if(mode==='checkin'){
  for(const raw of ['{broken','[]','null','{"bad":1}']){e.data.nd_checkin_v1=raw;assert.strictEqual(a.checkin().ok,false,raw);assert.strictEqual(e.data.nd_checkin_v1,raw);}
  delete e.data.nd_checkin_v1;e.reject(true);assert.strictEqual(a.checkin().ok,false);assert.strictEqual(a.hasToday(),false);e.reject(false);assert.strictEqual(a.checkin().isNew,true);assert.strictEqual(a.total(),1);assert.strictEqual(a.checkin().isNew,false);
 }
+if(mode==='ambient'){
+ const e=env('www/rp/ambient.js'),a=vm.runInContext('RP_AMBIENT',e.c),now=new Date(2026,5,1,12).getTime();
+ for(const raw of ['{broken','[]','null','{"chars":[]}']){e.data.nd_ambient_v1=raw;a.openAbsence('k',now);a.markSent('c',now);assert.strictEqual(e.data.nd_ambient_v1,raw);assert.strictEqual(a.eligibility('k','c',now,99,1e12).ok,false);assert.strictEqual(a.lettersEligible('k','c',now,99,1e12).ok,false);}
+ delete e.data.nd_ambient_v1;assert.strictEqual(a.openAbsence('k',now),0);assert.strictEqual(a.eligibility('k','c',now,99,1e12).ok,true);
+}
 console.log('PASS fix13a',mode);

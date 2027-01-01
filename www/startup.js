@@ -46432,8 +46432,15 @@ var RP_AMBIENT = (function () {
   var ABS_MS = [6 * 3600 * 1000, 2 * 86400 * 1000, 7 * 86400 * 1000];
   var DIGEST_MS = 12 * 3600 * 1000;
 
-  function load() { try { var v = JSON.parse(localStorage.getItem(KEY) || "{}"); return (v && typeof v === "object") ? v : {}; } catch (e) { return {}; } }
-  function save(o) { try { localStorage.setItem(KEY, JSON.stringify(o)); } catch (e) { console.warn('[fusheng]', e && e.message || e); } }
+  function load() {
+    try {
+      var raw = localStorage.getItem(KEY), v = raw === null ? {} : JSON.parse(raw);
+      if(!v || typeof v !== "object" || Array.isArray(v)) return null;
+      if(["opens", "chars", "letters", "digests"].some(function(k){ return v[k] != null && (typeof v[k] !== "object" || Array.isArray(v[k])); })) return null;
+      return v;
+    } catch(e){ return null; }
+  }
+  function save(o) { try { if(!o) return false; localStorage.setItem(KEY, JSON.stringify(o)); return true; } catch (e) { console.warn('[fusheng]', e && e.message || e); return false; } }
   function enabled() { try { return localStorage.getItem("nd_ambient_off") !== "1"; } catch (e) { return true; } }
   function setEnabled(on) { try { if (on) localStorage.removeItem("nd_ambient_off"); else localStorage.setItem("nd_ambient_off", "1"); } catch (e) { console.warn('[fusheng]', e && e.message || e); } }
   function dayStr(ts) { var d = new Date(ts); return d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate(); }
@@ -46442,6 +46449,7 @@ var RP_AMBIENT = (function () {
   /* 打开聊天时调用：返回距上次打开的缺席时长（ms），并更新打开时间 */
   function openAbsence(chatKey, now) {
     var all = load();
+    if(!all) return 0;
     all.opens = all.opens || {};
     var prev = all.opens[chatKey];
     all.opens[chatKey] = now;
@@ -46454,6 +46462,7 @@ var RP_AMBIENT = (function () {
     if (!enabled()) return { ok: false, why: "off" };
     if (isQuiet(now)) return { ok: false, why: "quiet" };
     var all = load();
+    if(!all) return {ok:false, why:"storage"};
     if (all.lastDay === dayStr(now)) return { ok: false, why: "daily" };
     if ((favor || 0) < MIN_FAVOR) return { ok: false, why: "favor" };
     var cs = (all.chars || {})[charKey] || { u: 0, lastAt: 0 };
@@ -46465,6 +46474,7 @@ var RP_AMBIENT = (function () {
 
   function markSent(charKey, now) {
     var all = load();
+    if(!all) return false;
     all.chars = all.chars || {};
     var cs = all.chars[charKey] || (all.chars[charKey] = { u: 0, lastAt: 0 });
     cs.u += 1; cs.lastAt = now;
@@ -46473,6 +46483,7 @@ var RP_AMBIENT = (function () {
   }
   function markSkipped(charKey, now) {
     var all = load();
+    if(!all) return false;
     all.chars = all.chars || {};
     var cs = all.chars[charKey] || (all.chars[charKey] = { u: 0, lastAt: 0 });
     cs.lastAt = now;
@@ -46480,6 +46491,7 @@ var RP_AMBIENT = (function () {
   }
   function markAnswered(charKey) {
     var all = load();
+    if(!all) return false;
     all.chars = all.chars || {};
     var changed = false;
     if (all.chars[charKey]) { all.chars[charKey].u = 0; changed = true; }
@@ -46490,11 +46502,13 @@ var RP_AMBIENT = (function () {
   function digestDue(chatKey, now, absenceMs) {
     if (absenceMs < DIGEST_MS) return false;
     var all = load();
+    if(!all) return false;
     var last = (all.digests || {})[chatKey] || 0;
     return now - last >= DIGEST_MS;
   }
   function markDigest(chatKey, now) {
     var all = load();
+    if(!all) return false;
     all.digests = all.digests || {};
     all.digests[chatKey] = now;
     save(all);
@@ -46511,6 +46525,7 @@ var RP_AMBIENT = (function () {
     if ((favor || 0) < MIN_FAVOR) return { ok: false, why: "favor" };
     if ((absenceMs || 0) < LETTER_ABS_MS) return { ok: false, why: "soon" };
     var all = load();
+    if(!all) return {ok:false, why:"storage"};
     var ls = (all.letters || {})[charKey] || { u: 0, lastAt: 0 };
     if (ls.u >= 3) return { ok: false, why: "stopped" };
     var need = ABS_MS[Math.min(ls.u, ABS_MS.length - 1)];
@@ -46519,6 +46534,7 @@ var RP_AMBIENT = (function () {
   }
   function markLetterSent(charKey, now) {
     var all = load();
+    if(!all) return false;
     all.letters = all.letters || {};
     var ls = all.letters[charKey] || (all.letters[charKey] = { u: 0, lastAt: 0 });
     ls.u += 1; ls.lastAt = now;
