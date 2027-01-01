@@ -1183,7 +1183,8 @@ function studyRouteWrongRetryHTML(){
     var ok = res.verdict === "correct";
     html += `<div class="study-p1-result ${ok ? "ok" : (res.verdict === "unjudged" ? "pending" : "bad")}" role="status">`
       + `${studyRouteEsc(res.feedback || (ok ? "这次接住了。" : "这次还没接住。"))}</div>`;
-    if(res.resolved) html += `<div class="study-p1-note">这条错题已归档：两个不同本地日独立换例答对。</div>`;
+    if(res.durableSaved === false) html += `<div class="study-p1-msg bad" role="status">${studyRouteEsc(__studyP1UI.retryError || "仅本次会话保留，尚未写入本机存储，刷新后可能丢失。")}</div>`;
+    if(res.resolved && res.durableSaved !== false) html += `<div class="study-p1-note">这条错题已归档：两个不同本地日独立换例答对。</div>`;
     else if(ok) html += `<div class="study-p1-note">再隔一天换例答对一次，才会归档。</div>`;
     if(res.entry && res.entry.retryDays && res.entry.retryDays.length)
       html += `<div class="study-p1-note">已独立换例：${studyRouteEsc(res.entry.retryDays.join("、"))}</div>`;
