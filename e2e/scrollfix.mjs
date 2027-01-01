@@ -45,6 +45,15 @@ await page.waitForTimeout(200);
 const history=await metrics();console.log('history-anchor',history);
 const anchorAfter=await page.evaluate(()=>__chatAnchorRead(document.getElementById('chatlog')));
 failed ||= anchorAfter.mid!==anchor.mid || Math.abs(anchorAfter.offset-anchor.offset)>3;
+const fallback=await page.evaluate(()=>{
+ const read=__chatAnchorRead, restore=__chatAnchorRestore;
+ const l=document.getElementById('chatlog');const top=l.scrollTop;
+ __chatAnchorRead=()=>null; __chatAnchorRestore=()=>false;
+ __chatRenderSig=null;renderChat(false,{all:true});
+ return new Promise(resolve=>setTimeout(()=>{const after=l.scrollTop;__chatAnchorRead=read;__chatAnchorRestore=restore;resolve({top,after});},100));
+});
+console.log('missing-anchor-fallback',fallback);
+failed ||= Math.abs(fallback.top-fallback.after)>3 || fallback.after===0;
 const diag=await page.evaluate(()=>({text:RP_DIAG.text(),events:RP_DIAG.events().filter(e=>e.type==='chat-scroll')}));
 failed ||= !diag.text.includes('"stick":true') || !diag.events.some(e=>e.phase==='anchor' && typeof e.restored==='boolean');
 const off=await page.evaluate(()=>{RP_DIAG.setEnabled(false);const n=RP_DIAG.events().length;__chatRenderSig=null;renderChat();return RP_DIAG.events().length===n;});
