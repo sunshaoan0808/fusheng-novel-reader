@@ -94,6 +94,8 @@ t("fatecheck 只以当前回复判事件完成，玩家本轮行动仅作贡献�
     && /playerText/.test(fn)
     && /本轮正文/.test(fn) && /当前目标/.test(fn) && /检查条件/.test(fn) && /当前进度变量/.test(fn)
     && /严禁把玩家消息、玩家声明/.test(fn)
+    && /completion_predicate 为准/.test(fn)
+    && /不要求逐字复述/.test(fn)
     && /fateCheckNarrative\(_flLast\.content, __fline, sendOpts\.cfg, rcfg, text\)/.test(plotSrc);
 })());
 t("fatecheck 位于 canoncheck 之后、saveHist(k, r.history) 之前", (() => {
