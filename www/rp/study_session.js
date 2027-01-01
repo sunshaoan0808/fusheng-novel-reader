@@ -297,9 +297,11 @@ function save(s, expectedRevision, opts){
   var expected = expectedRevision == null ? sessionBaselines[key] : String(expectedRevision);
   var retry = !!dirty[key] && disk.storageMode === "localStorage";
   var w;
-  if(!disk.ok){
+  if(sessionReadErrors[key]){
+    w = { ok: false, durableSaved: false, storageMode: disk.storageMode, conflict: false, error: sessionReadErrors[key] };
+  }else if(!disk.ok){
     w = disk;
-  }else if(!opts.force && (retry ? draftBases[key] !== disk.raw : (expected && storedRev !== expected))){
+  }else if(!opts.force && (retry ? draftBases[key] !== disk.raw : (!expected || storedRev !== expected))){
     w = {
       ok: false, durableSaved: false, storageMode: disk.storageMode,
       revision: storedRev, conflict: true,

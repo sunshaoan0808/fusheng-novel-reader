@@ -1330,7 +1330,8 @@ function answerReviewCardInner(lessonId, reviewId, text, now, opts){
       }
     }
     /* 判分期间别处可能已更新排期：重新读一遍再写，避免拿旧卡覆盖。 */
-    var cur = readSession(L.id) || s;
+    var cur = readSession(L.id);
+    if(!cur) return { ok: false, stale: true, error: "课程进度读取失败或已删除，这次作答没有写入。" };
     var liveCard = (cur.reviews || []).filter(function(r){ return r && r.id === card.id && r.status === "pending"; })[0] || null;
     if(!liveCard) return { ok: false, stale: true, error: "复习卡已被其他窗口更新，这次作答没有写入。" };
     /* P1-06 轮次校验：判分期间别处已自评/排期，旧回包不得再次推进。 */
