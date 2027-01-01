@@ -1422,7 +1422,8 @@ function fateCheckMessages(reply, line, ch, storyBlock){
   const blockText = (typeof storyBlock === "string") ? storyBlock.trim() : "";
   const storyPart = blockText ? ("\n\n【当前章锚点与场景提示】\n" + blockText.slice(0, 4000)
     + "\n\n【章节证据输出要求】\n只依据本轮正文里明确写出的事实提交章节证据，严禁把玩家消息、玩家声明、玩家意图或此前轮次当作证据，不得凭空完成锚点，不得把没有根据的文本当作证据。\n"
-    + "除原字段外新增：completedEvents（字符串数组，已完成事件/锚点 id）、anchorsCompleted（字符串数组，已完成锚点 id）、playerContributions（数组，元素为 {\"event_id\":\"事件或锚点 id\",\"role\":\"玩家角色\"}）。本轮正文没有章节锚点证据时返回空数组，不得推测。只输出 JSON。") : "";
+    + "必须同时返回本节新字段：completedEvents（字符串数组，已完成事件/锚点 id）、anchorsCompleted（字符串数组，已完成锚点 id）、playerContributions（数组，元素为 {\"event_id\":\"事件或锚点 id\",\"role\":\"玩家角色\"}）。本轮正文没有章节锚点证据时返回空数组，不得推测。") : "";
+  const storyFields = blockText ? ", \"completedEvents\":[\"...\"], \"anchorsCompleted\":[\"...\"], \"playerContributions\":[{\"event_id\":\"...\",\"role\":\"...\"}]" : "";
   return [
     {role:"system", content:"你是命运线目标层的提交校验员。只根据本轮正文里明确写出的事实，判断目标变量增量、是否有进展、目标是否达成、失败条件是否触发、代价是否支付。严禁把玩家消息、玩家声明、玩家意图或此前轮次当作完成证据；正文没有证据就返回空增量与 false。只输出 JSON，不要 markdown。"},
     {role:"user", content:
@@ -1431,8 +1432,8 @@ function fateCheckMessages(reply, line, ch, storyBlock){
       "代价：" + String(ch && ch.cost || "") + "\n" +
       "检查条件：" + checksText + "\n" +
       "当前进度变量：" + varsText + "\n\n" +
-      "本轮正文：\n" + String(reply || "").slice(-6000) + "\n\n" +
-      "只输出 JSON：{\"vars\":{...}（本轮相对当前变量的数字增量，没有就给 {}）, \"progressed\":boolean, \"goalMet\":boolean, \"failureMet\":boolean, \"costPaid\":boolean, \"note\":\"简短证据说明\"}。只输出 JSON。" + storyPart}
+      "本轮正文：\n" + String(reply || "").slice(-6000) + storyPart + "\n\n" +
+      "只输出 JSON：{\"vars\":{...}（本轮相对当前变量的数字增量，没有就给 {}）, \"progressed\":boolean, \"goalMet\":boolean, \"failureMet\":boolean, \"costPaid\":boolean, \"note\":\"简短证据说明\"" + storyFields + "}。只输出 JSON。"}
   ];
 }
 async function fateCheckNarrative(reply, __fline, cfg, rcfg){
