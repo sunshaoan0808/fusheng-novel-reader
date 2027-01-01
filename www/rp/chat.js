@@ -673,7 +673,8 @@ var RP_WRITER_AGENT = (function(){
   "use strict";
   var TOOLS = [
     {type:"function", function:{name:"get_scene_context", description:"返回当前场景的人物、关系、道具、当前节拍、上一段正文与连续性约束。", parameters:{type:"object", properties:{}, required:[]}}},
-    {type:"function", function:{name:"search_canon", description:"在原著中按关键词检索，返回相关段落作为文风和情节点参考。", parameters:{type:"object", properties:{query:{type:"string"}}, required:["query"]}}}
+    {type:"function", function:{name:"search_canon", description:"在原著中按关键词检索，返回相关段落作为文风和情节点参考。", parameters:{type:"object", properties:{query:{type:"string"}}, required:["query"]}}},
+    {type:"function", function:{name:"search_worldbook", description:"按关键词检索当前世界书条目，只返回命中的少量条目，避免把整本世界书塞进上下文。", parameters:{type:"object", properties:{query:{type:"string"}}, required:["query"]}}}
   ];
   function cut(s, n){ s=String(s==null?"":s); return s.length>n?s.slice(0,n)+"…":s; }
   async function execTool(name, args, ctx){
@@ -688,11 +689,19 @@ var RP_WRITER_AGENT = (function(){
       }catch(e){ console.warn('[fusheng]', e && e.message || e); }
       return "";
     }
-    return "没有这个工具。可用：get_scene_context, search_canon。";
+    if(name === "search_worldbook"){
+      var q2 = String((args && args.query) || "").trim();
+      if(!q2) return "";
+      try{
+        if(ctx && typeof ctx.searchWorldbook === "function") return String((await ctx.searchWorldbook(q2)) || "");
+      }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+      return "";
+    }
+    return "没有这个工具。可用：get_scene_context, search_canon, search_worldbook。";
   }
   async function run(cfg, messages, ctx, opts){
     opts = opts || {};
-    var ms = [{role:"system", content:"写作前先调用 get_scene_context 获取当前场景状态；需要原著语气或情节参考时调用 search_canon。工具结果只作参考，最终只输出正文。"}].concat((messages || []).slice());
+    var ms = [{role:"system", content:"写作前先调用 get_scene_context 获取当前场景状态；需要原著语气或情节参考时调用 search_canon；需要世界书/设定条目时调用 search_worldbook，只查当前用得上的关键词。工具结果只作参考，最终只输出正文。"}].concat((messages || []).slice());
     var log = [];
     for(var step = 0; step < 3; step++){
       var r = await RP_NET.completeTools(cfg, ms, opts.temperature, TOOLS,
@@ -735,6 +744,47 @@ async function __adCanonSearch(cfg, q){
     if(!r.ok) return "";
     var d = await r.json();
     return String((d && (d.text || (d.hits || []).join("\n\n---\n\n"))) || "");
+  }catch(e){ return ""; }
+}
+
+/* 世界书按需检索：只返回命中的少量条目；不把整本世界书塞进每轮上下文。 */
+function __adSearchWorldbook(runId, charName, q){
+  try{
+    var run = (typeof window !== "undefined" && window.__DATA__ && window.__DATA__.runs && window.__DATA__.runs[runId]) || {};
+    var items = [], seen = {};
+    function add(e, tag){
+      if(!e) return;
+      var title = String(e.title || e.name || "");
+      var content = String(e.content || (Array.isArray(e.rules) ? e.rules.join("；") : "") || "");
+      var keys = [];
+      ["keys", "key", "trigger_keywords"].forEach(function(k){
+        var v = e[k];
+        if(Array.isArray(v)) keys = keys.concat(v);
+        else if(typeof v === "string" && v) keys.push(v);
+      });
+      var id = title + "\u0000" + content.slice(0, 80);
+      if(seen[id]) return; seen[id] = 1;
+      items.push({title:title, content:content, keys:keys, tag:tag || "世界书", category:e.category || ""});
+    }
+    (run.worldbook || []).forEach(function(e){ add(e, "世界书"); });
+    try{ if(typeof getLore === "function") (getLore(runId, charName) || []).forEach(function(e){ add(e, "自建/角色世界书"); }); }catch(e){}
+    try{ if(typeof userLore === "function") (userLore(runId, charName) || []).forEach(function(e){ add(e, "用户世界书"); }); }catch(e){}
+    var terms = String(q || "").split(/[\s,，、/|；;]+/).map(function(x){ return x.trim(); }).filter(Boolean).slice(0, 10);
+    if(!items.length) return "当前 run 没有可检索的世界书条目。";
+    if(!terms.length) return "请给出世界书检索关键词。";
+    var hits = [];
+    items.forEach(function(it){
+      var hay = (it.title + " " + it.keys.join(" ") + " " + it.content);
+      var score = 0;
+      terms.forEach(function(t){ if(hay.indexOf(t) >= 0) score += (it.title.indexOf(t) >= 0 ? 3 : 1); });
+      if(score > 0) hits.push({score:score, it:it});
+    });
+    hits.sort(function(a,b){ return b.score - a.score; });
+    if(!hits.length) return "世界书里没有匹配「" + q + "」的条目。";
+    return "命中 " + hits.length + " 条，取前 3：\n" + hits.slice(0,3).map(function(h){
+      var it = h.it;
+      return "[" + it.tag + "]" + (it.category ? "[" + it.category + "]" : "") + " " + it.title + "：" + String(it.content || "").slice(0, 420);
+    }).join("\n");
   }catch(e){ return ""; }
 }
 
@@ -3757,7 +3807,8 @@ async function sendTraverse(travId, text, opts){
                 constraints: ["她全程不醒", "射精前不得醒", "无意识呓语/迎合", "第一人称我", "写到冲刺和射精"],
                 note: "工具只提供状态与原著段落；正文由模型续写。"
               },
-              searchCanon: function(q){ return __adCanonSearch(cfg, q); }
+              searchCanon: function(q){ return __adCanonSearch(cfg, q); },
+              searchWorldbook: function(q){ return __adSearchWorldbook((trav && (trav.worldId || trav.id)) || "", (trav && trav.charName) || "", q); }
             };
           }catch(e){ console.warn('[fusheng]', e && e.message || e); __adWriterCtxT = null; }
         }
