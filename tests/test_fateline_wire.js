@@ -425,6 +425,52 @@ vm.createContext(fctx);
   t("fatesteer 提示文本进入下轮 promptBlock",
     F.promptBlock(line8).includes("让老季提一个能验纸的地点"));
 
+  /* ---------- P1-17：fatecheck 坏 JSON 保守 salvage ---------- */
+  const badCheckRaw = '{"vars":{"truth":1,"evidence":2},"progressed":true,"goalMet":true,"failureMet":false,"costPaid":false,"note":"坏 JSON 但字段完整","completedEvents":[],"anchors[]}\'';
+  const pSalv = fctx.parseFateCheck(badCheckRaw);
+  t("parseFateCheck 真机坏 JSON（anchors[]}' 尾巴）：保守 salvage 顶层安全字段，不造锚点",
+    pSalv && pSalv.salvaged === true
+    && pSalv.progressed === true && pSalv.goalMet === true
+    && pSalv.failureMet === false && pSalv.costPaid === false
+    && pSalv.vars.truth >= 1 && pSalv.vars.evidence === 2
+    && pSalv.note === "坏 JSON 但字段完整"
+    && Array.isArray(pSalv.completedEvents) && pSalv.completedEvents.length === 0
+    && Array.isArray(pSalv.anchorsCompleted) && pSalv.anchorsCompleted.length === 0
+    && Array.isArray(pSalv.playerContributions) && pSalv.playerContributions.length === 0);
+  const pStrict = fctx.parseFateCheck('{"vars":{"ledger":1},"progressed":true,"goalMet":false,"failureMet":false,"costPaid":false,"note":"合法 JSON"}');
+  t("parseFateCheck 合法 JSON 仍走严格路径（无 salvaged）",
+    pStrict && pStrict.salvaged === undefined
+    && pStrict.vars.ledger === 1 && pStrict.progressed === true && pStrict.goalMet === false
+    && pStrict.note === "合法 JSON");
+  t("parseFateCheck 纯垃圾/空串/只有 anchors[] 尾巴：返回 null",
+    fctx.parseFateCheck("") === null
+    && fctx.parseFateCheck("   ") === null
+    && fctx.parseFateCheck("纯文本垃圾") === null
+    && fctx.parseFateCheck("not json") === null
+    && fctx.parseFateCheck('"anchors[]}\'') === null);
+  const badVarsRaw = '{"vars":{"nested":{"a":1},"text":"5"},"progressed":true,"goalMet":false,"failureMet":false,"costPaid":false,"note":"","completedEvents":["E1",null,true,"","E1",7],"anchorsCompleted":["A1",{},"A1"],"playerContributions":["P1",{"event_id":"E2","role":"江柏"},{"unknown":"NOPE"},42,{"event_id":"E3"}]},"anchors[]}\'';
+  const pBadVars = fctx.parseFateCheck(badVarsRaw);
+  const flatBadVars = fctx.parseFateCheck('{"vars":{"a":"5","b":true,"c":2},"progressed":true,"anchors[]}\'');
+  t("parseFateCheck salvage 拒绝坏 vars，数组中非法项被丢弃",
+    pBadVars && pBadVars.salvaged === true
+    && Object.keys(pBadVars.vars).length === 0
+    && JSON.stringify(pBadVars.completedEvents) === JSON.stringify(["E1", "7"])
+    && pBadVars.anchorsCompleted.length === 0
+    && JSON.stringify(pBadVars.playerContributions) === JSON.stringify([
+      { event_id: "P1", role: "" }, { event_id: "E2", role: "江柏" }, { event_id: "E3", role: "" }
+    ])
+    && JSON.stringify(pBadVars).indexOf("NOPE") < 0
+    && flatBadVars && JSON.stringify(flatBadVars.vars) === JSON.stringify({ c: 2 }));
+  const lineSalv = F.create("distill_pkg_my43x5m2_bqf0");
+  fctx.RP_NET.complete = async () => badCheckRaw;
+  const rSalv = await fctx.fateCheckNarrative("正文内容", lineSalv, {}, {});
+  t("fatecheckNarrative salvage 成功不报 parse_failed 且正常应用状态",
+    rSalv && rSalv.salvaged === true && rSalv.goalMet === true && rSalv.costPaid === false
+    && lineSalv.vars.truth === 1 && lineSalv.vars.evidence === 2
+    && fctx.window.__lastFate && fctx.window.__lastFate.checkError === ""
+    && fctx.window.__lastFate.check && fctx.window.__lastFate.check.salvaged === true
+    && fctx.window.__lastFate.checkRaw === badCheckRaw);
+
   /* ---------- 计数门禁 ---------- */
   const scripts = [...indexSrc.matchAll(/<script\s+src="([^"]+)"/g)].map(m => m[1]);
   const appLines = appSrc.endsWith("\n") ? appSrc.split("\n").length - 1 : appSrc.split("\n").length;
