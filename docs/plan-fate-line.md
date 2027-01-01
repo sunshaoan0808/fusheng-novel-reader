@@ -499,9 +499,12 @@ P0 不做自动推进；P1 再做，先保证关键决策停顿与状态提交�
   - P1-8b：`RP_STORYJUDGE` 已加入 `index.html`/`startup.js`（静态 227、startup 145、物理 82）；`fatePlanNarrative` 调 LLM 前执行 `checkIntent`，硬拦截直接返回确定性 plan（不再调 LLM），软/正常继续旧路径；`window.__lastFate.judge`；`test_story_judge_wire.js` 19 pass；
   - P1-9：新增 `RP_STORYCHECKPOINT`（create/validate/restore/add/latest/serialize/parse），支持 story/version/session 校验、独立快照、去重与上限；`test_storycheckpoint.js` 23 pass；未接 UI/运行时；
   - P1-10：新增 `RP_STORYMAP`（build/current/summary/nextChapter/progressFor），章节锁定/当前/完成与去剧透视图模型；`test_storymap.js` 17 pass；未接 UI；
+  - P1-11：新增 `RP_STORYRELATION`（六阶段、逐阶前进、evidence 必需、allowSkip/allowRollback、applyToState）；`test_storyrelation.js` 25 pass；
+  - P1-12：新增 `RP_STORYAUTO`（四模式、停止优先级、章节完成/强制门/L3-L4/关系变化/检查点/场景不可跳过）；`test_storyauto.js` 30 pass；
+  - P1-13：新增 `RP_STORYSETTLE`（章末结算、完成锚点/计数/关系摘要、下一章去剧透预览、toText）；`test_storysettle.js` 23 pass；
   - 四模块与 StoryRuntime 已接入 fatecheck/HUD，但仍是 P1 原型，未替换全量冻结 `RP_PLOTRUN`/关系/日历。
-- 基线提交：`a86c2eb`（`feat/st-regex-compat`，已推送）。
-- 测试：`test_fateline.js` 15 pass、`test_fateline_wire.js` 53 pass、`test_fateline_shell.js` 14 pass、`test_story.js` 101 pass、`test_storystate.js` 24 pass、`test_storyengine.js` 25 pass、`test_storycompiler.js` 23 pass、`test_story_pilot.js` 14 pass、`test_storyruntime.js` 29 pass、`test_story_p1_shell.js` 12 pass、`test_story_wire.js` 18 pass、`test_story_hud.js` 22 pass、`test_storyjudge.js` 23 pass、`test_story_judge_wire.js` 19 pass、`test_storycheckpoint.js` 23 pass、`test_storymap.js` 17 pass；`npm test` 651/651。
+- 基线提交：`7f68478`（`feat/st-regex-compat`，已推送）。
+- 测试：`test_fateline.js` 15 pass、`test_fateline_wire.js` 53 pass、`test_fateline_shell.js` 14 pass、`test_story.js` 101 pass、`test_storystate.js` 24 pass、`test_storyengine.js` 25 pass、`test_storycompiler.js` 23 pass、`test_story_pilot.js` 14 pass、`test_storyruntime.js` 29 pass、`test_story_p1_shell.js` 12 pass、`test_story_wire.js` 18 pass、`test_story_hud.js` 22 pass、`test_storyjudge.js` 23 pass、`test_story_judge_wire.js` 19 pass、`test_storycheckpoint.js` 23 pass、`test_storymap.js` 17 pass、`test_storyrelation.js` 25 pass、`test_storyauto.js` 30 pass、`test_storysettle.js` 23 pass；`npm test` 654/654。
 - dev 真实冒烟：
   - `fateplan` 把“骑马去美国”判为 `feasible:false / risk:high`，主 prompt 出现 `【导演裁决】`，正文以语义空气墙拦下；
   - P1-6c（session `tmyco7n4112b`，`?v=p1_6c_smoke`）：`RP_STORYRUNTIME` 被 `fatecheck` 调用，返回 `completedEvents/anchorsCompleted/playerContributions`（本轮均空）；`window.__lastStory.ok=true`、`commit.ok=true`、`state_version=1`、`turn_id=fate:1`；章节 `ch-1` 仍 `complete:false`（`missing:[A1,A2]`），未误切章；该 soul 聊天头部未出现 `story-hud`（仅 `showTraverseChat` 路径拼 HUD，后续需决定 soul 头部是否也接）。
