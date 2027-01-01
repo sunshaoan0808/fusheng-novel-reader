@@ -26,6 +26,7 @@ var RP_ADULT = (function(){
   function normalizeCfg(raw){
     var src = (raw && typeof raw === "object" && !Array.isArray(raw)) ? raw : {};
     return { mode: normalizeMode(src.mode), allowNoConsent: src.allowNoConsent === true,
+      prefill: (typeof src.prefill === "string") ? src.prefill : "",
       updatedAt: (typeof src.updatedAt === "string" && src.updatedAt) ? src.updatedAt : "" };
   }
   function loadCfg(){
