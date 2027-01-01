@@ -40411,6 +40411,22 @@ GOAL_OPS.gt = 1;
 GOAL_OPS.lt = 1;
 GOAL_OPS.neq = 1;
 
+var JUDGE_RULE_KINDS = Object.create(null);
+JUDGE_RULE_KINDS.forbidden_terms = 1;
+JUDGE_RULE_KINDS.required_terms = 1;
+JUDGE_RULE_KINDS.allowed_actions = 1;
+
+var JUDGE_RULE_MODES = Object.create(null);
+JUDGE_RULE_MODES.hard = 1;
+JUDGE_RULE_MODES.soft = 1;
+
+var DECISION_LEVELS = Object.create(null);
+DECISION_LEVELS.L0 = 1;
+DECISION_LEVELS.L1 = 1;
+DECISION_LEVELS.L2 = 1;
+DECISION_LEVELS.L3 = 1;
+DECISION_LEVELS.L4 = 1;
+
 var CHAPTER_META_STRINGS = [
   { key: "cost", aliases: ["cost"] },
   { key: "opponent", aliases: ["opponent"] },
@@ -40627,6 +40643,32 @@ function normalizeGoalChecks(raw){
   return out;
 }
 
+function normalizeJudgeRule(raw){
+  if(!isObj(raw)) return cloneValue(raw);
+  var out = {};
+  var id = pick(raw, ["id"]);
+  if(id !== undefined) out.id = str(id).trim();
+  var kind = pick(raw, ["kind", "type"]);
+  out.kind = kind === undefined ? "" : str(kind).trim();
+  var terms = pick(raw, ["terms"]);
+  if(terms !== undefined) out.terms = cloneValue(terms);
+  var actions = pick(raw, ["actions"]);
+  if(actions !== undefined) out.actions = cloneValue(actions);
+  var mode = pick(raw, ["mode"]);
+  if(mode !== undefined) out.mode = str(mode).trim();
+  var code = pick(raw, ["code"]);
+  if(code !== undefined) out.code = str(code);
+  var reason = pick(raw, ["reason"]);
+  if(reason !== undefined) out.reason = str(reason);
+  var level = pick(raw, ["decision_level", "decisionLevel"]);
+  if(level !== undefined) out.decision_level = str(level).trim();
+  copyExtras(raw, out, {
+    id: 1, kind: 1, type: 1, terms: 1, actions: 1, mode: 1,
+    code: 1, reason: 1, decision_level: 1, decisionLevel: 1
+  });
+  return out;
+}
+
 function normalizeStory(story){
   var src = isObj(story) ? story : {};
   var out = {};
@@ -40640,6 +40682,17 @@ function normalizeStory(story){
   if(hasOwn(src, "north_star") || hasOwn(src, "northStar")){
     var northStar = pick(src, ["north_star", "northStar"]);
     if(northStar !== undefined) out.north_star = cloneValue(northStar);
+  }
+  var rawJudgeRules = pick(src, ["judge_rules", "judgeRules"]);
+  if(rawJudgeRules !== undefined){
+    if(Array.isArray(rawJudgeRules)){
+      out.judge_rules = [];
+      for(var jri = 0; jri < rawJudgeRules.length; jri++){
+        out.judge_rules.push(normalizeJudgeRule(rawJudgeRules[jri]));
+      }
+    } else {
+      out.judge_rules = cloneValue(rawJudgeRules);
+    }
   }
 
   var rawArcs = pick(src, ["arcs"]);
@@ -40784,7 +40837,7 @@ function normalizeStory(story){
   copyExtras(src, out, {
     story_id: 1, storyId: 1, title: 1, source_ref: 1, sourceRef: 1,
     version: 1, mode: 1, arcs: 1, chapters: 1,
-    north_star: 1, northStar: 1,
+    north_star: 1, northStar: 1, judge_rules: 1, judgeRules: 1,
     scenes: 1, scene_list: 1, sceneList: 1, anchors: 1, events: 1
   });
 
@@ -40910,6 +40963,62 @@ function validateOptionalDeadlineTurns(value, path, label, errors){
   }
 }
 
+function isNonEmptyStringArray(v){
+  if(!Array.isArray(v) || !v.length) return false;
+  for(var i = 0; i < v.length; i++){
+    if(typeof v[i] !== "string" || !v[i].trim()) return false;
+  }
+  return true;
+}
+
+function validateJudgeRules(story, errors){
+  if(!hasOwn(story, "judge_rules")) return;
+  var rules = getOwn(story, "judge_rules");
+  if(!Array.isArray(rules)){
+    errors.push(mkError("invalid_type", "judge_rules", "judge_rules 必须是数组"));
+    return;
+  }
+  for(var i = 0; i < rules.length; i++){
+    var rule = rules[i];
+    var p = "judge_rules[" + i + "]";
+    if(!isObj(rule)){
+      errors.push(mkError("invalid_judge_rule", p, "judge_rules 项必须是对象"));
+      continue;
+    }
+    var kind = rule.kind;
+    var kindOk = typeof kind === "string" && !!JUDGE_RULE_KINDS[kind];
+    if(!kindOk){
+      errors.push(mkError("invalid_judge_rule_kind", p + ".kind",
+        "规则类型非法: " + JSON.stringify(kind)
+        + "（允许 forbidden_terms/required_terms/allowed_actions）"));
+    }
+    if(kind === "forbidden_terms" || kind === "required_terms"){
+      if(!isNonEmptyStringArray(rule.terms)){
+        errors.push(mkError("invalid_judge_rule_terms", p + ".terms",
+          kind + " 规则必须有非空 terms 字符串数组"));
+      }
+    }
+    if(kind === "allowed_actions"){
+      if(!isNonEmptyStringArray(rule.actions)){
+        errors.push(mkError("invalid_judge_rule_actions", p + ".actions",
+          "allowed_actions 规则必须有非空 actions 字符串数组"));
+      }
+    }
+    if(hasOwn(rule, "mode") && !JUDGE_RULE_MODES[rule.mode]){
+      errors.push(mkError("invalid_judge_rule_mode", p + ".mode",
+        "规则 mode 只能是 hard 或 soft: " + JSON.stringify(rule.mode)));
+    }
+    if(hasOwn(rule, "decision_level")){
+      var level = rule.decision_level;
+      if(typeof level !== "string" || !DECISION_LEVELS[level]){
+        errors.push(mkError("invalid_judge_rule_decision_level",
+          p + ".decision_level",
+          "规则 decision_level 只能是 L0-L4: " + JSON.stringify(level)));
+      }
+    }
+  }
+}
+
 function validateStory(story){
   var errors = [];
   var warnings = [];
@@ -40931,6 +41040,7 @@ function validateStory(story){
       validateOptionalMetadataString(s.north_star, "north_star",
         "Story north_star", errors);
     }
+    validateJudgeRules(s, errors);
 
     function registerId(id, path, label){
       if(id === "" || id === null || id === undefined){
@@ -43831,6 +43941,8 @@ function buildStory(src){
   story.mode = str(readField(src, ["mode"]).value).trim();
   var northStar = readField(src, ["north_star", "northStar"]);
   if(northStar.present) story.north_star = cloneValue(northStar.value);
+  var judgeRules = readField(src, ["judge_rules", "judgeRules"]);
+  if(judgeRules.present) story.judge_rules = cloneValue(judgeRules.value);
   story.arcs = arcs;
   story.chapters = chapters;
   story.scenes = scenes;
@@ -43852,6 +43964,7 @@ function buildStory(src){
     story_id: 1, storyId: 1, title: 1, source_ref: 1, sourceRef: 1,
     version: 1, mode: 1, arcs: 1, chapters: 1,
     north_star: 1, northStar: 1,
+    judge_rules: 1, judgeRules: 1,
     scenes: 1, scene_list: 1, sceneList: 1, anchors: 1, events: 1,
     review: 1, compile_meta: 1, compileMeta: 1
   });
@@ -44002,6 +44115,17 @@ var AUTHORING = {
   version: 1,
   mode: "restore",
   north_star: "天亮前弄清 87 万旧账，把珺珺安全带回来",
+  judge_rules: [
+    {
+      id: "pilot_forbidden_absences",
+      kind: "forbidden_terms",
+      terms: ["去美国", "骑马去美国", "离开本市"],
+      mode: "hard",
+      code: "forbidden_action",
+      reason: "当前章行动必须留在旧账与旧码头线内，不能离开本市",
+      decision_level: "L3"
+    }
+  ],
   review: {
     approved: true,
     reviewer: "human",
