@@ -52,7 +52,8 @@ function showGallery(){
   const d = galleryData();
   const zoomId = window.__galleryZoom || "";
   const zoomCg = d.cgs.filter(c => c.id === zoomId)[0];
-  let html = `<button class="back" onclick="showSettings()">${icon("back")} 返回设置</button>`;
+  let html = `<button class="back" onclick="showSettings()">${icon("back")} 返回设置</button>`
+    + `<div class="btnrow" style="margin-bottom:12px"><button class="btn ghost" onclick="showPromptGallery()">🧩 提示词模板</button></div>`;
   if(zoomCg && zoomCg.img){
     const vc = zoomCg.meta && zoomCg.meta.viewContext;
     const invalid = zoomCg.meta && zoomCg.meta.status === "invalid";
