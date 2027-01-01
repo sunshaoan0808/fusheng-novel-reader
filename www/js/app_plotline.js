@@ -1050,9 +1050,136 @@ function shouldAutoOptCards(isTrav, travId, scenePlayOn, optMode){
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return !!scenePlayOn;
 }
+/* 原著重演：只对已声明节拍的原著幕生效，按幕推着走；自由聊天/未声明幕零变化。 */
+const CANON_REPLAY_BEATS = {
+  "distill_pkg_my43x5m2_bqf0": {
+    "stage-2": [
+      "江柏与石望舒拉钩约定：以后按时回家、晚归先发信；江柏决定搬去跟母亲住。",
+      "周五放学，江柏在路口被两名戴口罩的大汉套头绑上面包车。",
+      "面包车把江柏送到城西一栋楼；绑匪把江柏交给老板，拿走手机，逼他给石望舒打电话。",
+      "电话里江柏哭着喊“妈，别来”，但石望舒仍独自前往救人。",
+      "石望舒独自进入废弃楼，被绑匪制住并被下药昏迷；江柏也被灌药。",
+      "药效与恐惧下，江柏与昏迷的母亲发生第一次关系；石望舒醒来没有推开他，只说“别告诉任何人”。",
+      "童叶拿到录像，以此要挟江柏，并逼他写情书。"
+    ]
+  }
+};
+function canonStateKey(pid){ return "nd_canon_" + pid; }
+function canonStateGet(pid){
+  try{ const v = localStorage.getItem(canonStateKey(pid)); return v ? JSON.parse(v) : {beat:0}; }
+  catch(e){ return {beat:0}; }
+}
+function canonStateSet(pid, st){
+  try{ localStorage.setItem(canonStateKey(pid), JSON.stringify(st)); }catch(e){}
+}
+function canonCurrentBeat(pid, runId, stageId){
+  try{
+    const map = CANON_REPLAY_BEATS[runId] || {};
+    let sid = stageId;
+    if(!map[sid]){
+      /* 第三幕的节点走完会自动把 plotrun 游标挪到下一幕；原著重演的节拍必须仍锁在
+       * 声明了 beats 的那一幕，直到把该幕节拍走完。 */
+      let stages = [];
+      try{ if(typeof RP_PLOTRUN !== "undefined" && RP_PLOTRUN.listStages) stages = RP_PLOTRUN.listStages(runId) || []; }catch(e){}
+      let curIdx = stages.findIndex(function(s){ return s && s.id === stageId; });
+      if(curIdx < 0) curIdx = stages.length - 1;
+      for(let i = curIdx; i >= 0; i--){
+        if(stages[i] && map[stages[i].id]){ sid = stages[i].id; break; }
+      }
+    }
+    const list = map[sid] || [];
+    if(!list.length || !pid) return null;
+    const st = canonStateGet(pid);
+    const idx = Math.max(0, Math.min(list.length, parseInt(st.beat, 10) || 0));
+    if(idx >= list.length) return {done:true, idx:list.length, total:list.length, text:""};
+    return {done:false, idx:idx, total:list.length, text:list[idx]};
+  }catch(e){ return null; }
+}
+function canonBeatPrompt(pid, runId, stageId){
+  const c = canonCurrentBeat(pid, runId, stageId);
+  if(!c || c.done) return "";
+  return "【原著重演 · 强制节拍 " + (c.idx + 1) + "/" + c.total + "】" + c.text +
+    "\n这是原剧本第三幕的规定事件。本轮必须围绕并推进这一节拍，不许用新谜题/新反派/新合同替代，不许提前揭露幕后或跳到后续节拍；未完成就停在本拍，不得自行推进。";
+}
+function canonChatContext(){
+  try{
+    if(typeof CHAT === "undefined" || !CHAT || CHAT.mode !== "traverse" || !CHAT.travId) return null;
+    const t = (typeof RP_TRAVERSE !== "undefined" && RP_TRAVERSE.get) ? RP_TRAVERSE.get(CHAT.travId) : null;
+    const pid = t && t.plotrunId;
+    if(!pid) return null;
+    const st = (typeof RP_PLOTRUN !== "undefined" && RP_PLOTRUN.load) ? RP_PLOTRUN.load(pid) : null;
+    if(!st) return null;
+    return {pid:pid, runId:st.runId, stageId:st.stageId};
+  }catch(e){ return null; }
+}
+function canonCheckMessages(reply, beat, userText, recent){
+  let ctx = "";
+  try{
+    ctx = (recent || []).filter(function(m){ return m && m.content; }).map(function(m){
+      return (m.role === "user" ? "玩家" : "叙述") + "：" + String(m.content || "").slice(-700);
+    }).join("\n\n");
+    if(ctx.length > 5000) ctx = ctx.slice(-5000);
+  }catch(e){}
+  return [
+    {role:"system", content:"你是原著重演的节拍检查员。只判断给定节拍的核心事件是否已在「最近上下文 + 本轮正文」中完成，不评价文笔。判定从宽：只要明确写出该事件、结果，或经时间跳跃/角色确认已经发生，就算完成，不要因细节不全或跨了两轮判否。只输出 JSON。"},
+    {role:"user", content:"当前必须完成的节拍：" + beat + "\n\n最近上下文：\n" + ctx + "\n\n玩家本轮行动：" + String(userText || "") + "\n\n本轮正文：\n" + String(reply || "").slice(-6000) +
+      "\n\n若该节拍的核心事件已完成，返回 {\"done\":true}；否则返回 {\"done\":false,\"reason\":\"缺什么\"}。只输出 JSON。"}
+  ];
+}
+async function canonCheckNarrative(history, userText, cfg, rcfg, pid, runId, stageId){
+  try{
+    if(!rcfg || !rcfg.canonReplay || !pid) return null;
+    if(typeof RP_NET === "undefined" || !RP_NET.complete) return null;
+    const cur = canonCurrentBeat(pid, runId, stageId);
+    if(!cur || cur.done) return null;
+    const h = history || [];
+    let idx = -1;
+    for(let i = h.length - 1; i >= 0; i--){ if(h[i] && h[i].role === "assistant" && !h[i].ghost){ idx = i; break; } }
+    if(idx < 0) return null;
+    const raw = await RP_NET.complete(cfg, canonCheckMessages(String(h[idx].content || ""), cur.text, userText, h.slice(Math.max(0, idx - 3), idx)), 0.1, null,
+      {maxTokens: 1200, tag: "canoncheck", reasoningEffort: rcfg.reasoningEffort || ""});
+    if(typeof window !== "undefined") window.__canonRaw = raw;
+    const o = parseAutoFix(raw);
+    if(o && o.done === true){
+      const st = canonStateGet(pid);
+      st.beat = Math.min(cur.total, cur.idx + 1);
+      canonStateSet(pid, st);
+      if(typeof window !== "undefined") window.__lastCanon = {done:true, beat:st.beat};
+      return {done:true, beat:st.beat};
+    }
+    if(typeof window !== "undefined") window.__lastCanon = {done:false, reason:o && o.reason || ""};
+    return {done:false, reason:(o && o.reason) || ""};
+  }catch(e){ return null; }
+}
+function canonFixMessages(draft, beat, reason, userText){
+  return [
+    {role:"system", content:"你是原著重演的强制补拍编辑。只补/改到当前节拍真正发生，严禁新增节拍以外的新反派、新谜题、新合同。只输出 JSON。"},
+    {role:"user", content:"当前必须完成的节拍：" + beat + "\n\n检查发现缺：" + (reason || "该节拍未完成") +
+      "\n\n玩家本轮行动：" + String(userText || "") + "\n\n正文：\n" + String(draft || "") +
+      "\n\n请补写或改写正文，使该节拍的核心事件明确发生（可加一小段转场；保留原有可用段落与人物语气；不要输出选项）。返回 {\"revised\":\"完整修订正文\"}。只输出 JSON。"}
+  ];
+}
+async function canonFixNarrative(history, userText, cfg, rcfg, beat, reason){
+  try{
+    if(!rcfg || !rcfg.canonReplay || !beat) return null;
+    if(typeof RP_NET === "undefined" || !RP_NET.complete) return null;
+    const h = history || [];
+    let idx = -1;
+    for(let i = h.length - 1; i >= 0; i--){ if(h[i] && h[i].role === "assistant" && !h[i].ghost){ idx = i; break; } }
+    if(idx < 0) return null;
+    const draft = String(h[idx].content || "");
+    const raw = await RP_NET.complete(cfg, canonFixMessages(draft, beat, reason, userText), 0.2, null,
+      {maxTokens: 2200, tag: "canonfix", reasoningEffort: rcfg.reasoningEffort || ""});
+    const o = parseAutoFix(raw);
+    const rev = o && String(o.revised || "").trim();
+    if(!rev || rev.length < 60) return null;
+    h[idx].content = rev;
+    return {revised:true};
+  }catch(e){ return null; }
+}
 const NO_OPT_GUARD = "【输出格式】本轮到正文结束：只写场景、动作与对白，不要输出选项块（不要 <small>、<roleplay_options>、编号选项或“请选择你的下一步行动”），选项由系统另行处理。";
 /* 每轮自动修正：独立 critic 调用，只做纠错，不续写；通过返回 ok:true，否则给修订正文。 */
-function autoFixMessages(draft, recent, userText){
+function autoFixMessages(draft, recent, userText, canonBeat){
   let hist = "";
   try{
     hist = (recent || []).filter(m => m && m.content).map(m => {
@@ -1061,14 +1188,16 @@ function autoFixMessages(draft, recent, userText){
     }).join("\n\n");
     if(hist.length > 8000) hist = hist.slice(-8000);
   }catch(e){}
+  const canonBlock = canonBeat ? ("\n\n【原著强制节拍】\n" + canonBeat + "\n修订稿必须让这个节拍的核心事件在本轮正文中真正发生；若草稿漏掉了玩家刚做的行动或节拍结果，必须补写出来（可加必要转场）；不得用新谜题替代，不得只写一半停住。") : "";
   return [
-    {role: "system", content: "你是连载小说的现场校对编辑。只检查并修正已写好的正文，严禁续写新剧情、新增人物或新增未铺垫的线索。只输出 JSON，不要 markdown。"},
+    {role: "system", content: "你是连载小说的现场校对编辑。只检查并修正已写好的正文，严禁续写新剧情、新增未铺垫的人物或线索。只输出 JSON，不要 markdown。"},
     {role: "user", content:
       "【玩家刚做的行动】\n" + String(userText || "") + "\n\n" +
       "【最近对话】\n" + hist + "\n\n" +
       "【主模型刚写的正文】\n" + String(draft || "") + "\n\n" +
-      "检查这些硬问题：1) 是否跳回旧场景/开场/重演设定；2) 是否无视或改写了玩家刚做的关键行动；3) 是否与最近对话事实/人物关系矛盾；4) 是否机械重复倒计时或选项块；5) 是否出现元叙述/角色失忆。\n" +
-      "若都通过，返回 {\"ok\":true}。若存在问题，返回 {\"ok\":false,\"issues\":[\"具体问题\"],\"revised\":\"修订后的完整正文\"}。只改有问题部分，保持原有中文小说行文与人物语气；若原文含 <scene_notes>...</scene_notes>，原样保留该隐藏块；不要输出选项块。"}
+      "检查这些硬问题：1) 是否跳回旧场景/开场/重演设定；2) 是否无视或改写了玩家刚做的关键行动；3) 是否与最近对话事实/人物关系矛盾；4) 是否机械重复倒计时或选项块；5) 是否出现元叙述/角色失忆。" +
+      canonBlock + "\n" +
+      "若都通过且（若有）强制节拍已完成，返回 {\"ok\":true}。若存在问题，返回 {\"ok\":false,\"issues\":[\"具体问题\"],\"revised\":\"修订后的完整正文\"}。只改有问题部分，保持原有中文小说行文与人物语气；若原文含 <scene_notes>...</scene_notes>，原样保留该隐藏块；不要输出选项块。"}
   ];
 }
 function parseAutoFix(raw){
@@ -1080,7 +1209,7 @@ function parseAutoFix(raw){
     return JSON.parse(s.slice(a, b + 1));
   }catch(e){ return null; }
 }
-async function autoFixNarrative(history, userText, cfg, rcfg){
+async function autoFixNarrative(history, userText, cfg, rcfg, canonBeat){
   try{
     if(!rcfg || !rcfg.autoFix) return null;
     if(typeof RP_NET === "undefined" || !RP_NET.complete) return null;
@@ -1093,7 +1222,7 @@ async function autoFixNarrative(history, userText, cfg, rcfg){
     const m = h[idx];
     const draft = String(m.content || "").trim();
     if(draft.length < 40) return null;
-    const raw = await RP_NET.complete(cfg, autoFixMessages(draft, h.slice(Math.max(0, idx - 7), idx), userText), 0.2, null,
+    const raw = await RP_NET.complete(cfg, autoFixMessages(draft, h.slice(Math.max(0, idx - 7), idx), userText, canonBeat), 0.2, null,
       {maxTokens: 1800, tag: "autofix", reasoningEffort: rcfg.reasoningEffort || ""});
     const o = parseAutoFix(raw);
     if(!o) return null;
@@ -1361,6 +1490,15 @@ onAligning: (on, finalText)=>{
   else { const a = document.getElementById("ppa-aligning"); if(a) a.remove(); if(live && finalText != null) live.textContent = finalText; }
 },
 };
+/* 原著重演：把当前强制节拍压进主请求，并禁用自由选项，避免玩家/模型随意拆局。 */
+let __canonCtx = null, __canonNote = "";
+try{
+  if(rcfg.canonReplay && isTrav && typeof canonChatContext === "function"){
+    __canonCtx = canonChatContext();
+    if(__canonCtx) __canonNote = canonBeatPrompt(__canonCtx.pid, __canonCtx.runId, __canonCtx.stageId);
+  }
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
+if(__canonNote) sendOpts.extraPrompt = [sendOpts.extraPrompt, __canonNote].filter(Boolean).join("\n");
 /* 选项后置：只因「当前是原著线决策点」或显式「入戏模式」在回复后补选项。
  * 自由聊天即使 rcfg.optCards=true，也不把选项塞进主叙事调用。 */
 let __wantOpts = false;
@@ -1396,6 +1534,7 @@ try{
     }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   }
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+if(__canonNote) __wantOpts = false; /* 原剧本重演：自由选项关闭，避免拆原局 */
 /* P1: 出戏值检测（穿越模式下每次玩家发言都算一次） */
 if(isTrav && !__travAutoNext) travOocCheck(CHAT.travId, text);
 /* 统计型反 slop: 上一轮统计出的文风提醒（口头禅计数/整句复读），一次性压尾 */
@@ -1469,7 +1608,7 @@ const r = isGroupHost
   userMtype: CHAT.narrMode ? "narr" : "player",
   ppa: sendOpts.ppa, onAligning: sendOpts.onAligning,
   autoContinue: !!__travAutoNext,
-  extraPrompt: [travExtraPrompt(CHAT.travId, text, __travAutoNext), diceInstrFor(text), __slopNote, __vNote, __bNote, __seekNote, __bqQuest, __ngBlock].filter(Boolean).join("\n") + "\n" + NO_OPT_GUARD})
+  extraPrompt: [travExtraPrompt(CHAT.travId, text, __travAutoNext), diceInstrFor(text), __slopNote, __vNote, __bNote, __seekNote, __bqQuest, __ngBlock].filter(Boolean).join("\n") + (__canonNote ? ("\n" + __canonNote) : "") + "\n" + NO_OPT_GUARD})
 : await RP.send(CHAT.runId, CHAT.name, text, sendOpts);
 /* 主叙事请求不产出选项；模型若仍模仿历史写出选项块，落盘前剥掉，避免污染正文与后续上下文。
  * 决策点需要选项时由下方 supplementOptCards / repairRoleplayOptCards 独立调用补。 */
@@ -1483,12 +1622,27 @@ try{
 /* 每轮自动修正：主请求落盘前跑独立 critic；失败静默保留原文，不阻塞选项后置。 */
 try{
   if(!isGroupHost && r && !r.aborted && !r.failed && !r.stale && rcfg.autoFix && typeof autoFixNarrative === "function"){
-    const _af = await autoFixNarrative(r.history, text, sendOpts.cfg, rcfg);
+    const _af = await autoFixNarrative(r.history, text, sendOpts.cfg, rcfg, __canonNote);
     if(_af && _af.ok === false){
       const _alm = r.history && r.history[r.history.length - 1];
       if(_alm && _alm.role === "assistant" && typeof parseAnyOptCard === "function"){
         const _aoc = parseAnyOptCard(_alm.content);
         if(_aoc && _aoc.full) _alm.content = String(_alm.content || "").replace(_aoc.full, "").replace(/\s+$/g, "");
+      }
+    }
+  }
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
+/* 原著重演：检查并推进当前节拍；只记录状态，不改正文。 */
+try{
+  if(__canonCtx && rcfg.canonReplay && r && !r.aborted && !r.failed && !r.stale && typeof canonCheckNarrative === "function"){
+    const _cc = await canonCheckNarrative(r.history, text, sendOpts.cfg, rcfg, __canonCtx.pid, __canonCtx.runId, __canonCtx.stageId);
+    if(_cc && _cc.done === false && _cc.reason && typeof canonFixNarrative === "function"){
+      const _cb = canonCurrentBeat(__canonCtx.pid, __canonCtx.runId, __canonCtx.stageId);
+      if(_cb && !_cb.done){
+        const _cf = await canonFixNarrative(r.history, text, sendOpts.cfg, rcfg, _cb.text, _cc.reason);
+        if(_cf && _cf.revised){
+          await canonCheckNarrative(r.history, text, sendOpts.cfg, rcfg, __canonCtx.pid, __canonCtx.runId, __canonCtx.stageId);
+        }
       }
     }
   }

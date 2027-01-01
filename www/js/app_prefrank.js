@@ -194,7 +194,7 @@ window.prefClearUI = async ()=>{
     modeltags_row:"model", modeltag_new:"model",
     persona_sum:"story", r_preset:"story", r_stpreset:"story", r_ctx:"story", r_resp:"story",
     r_summ:"story", r_temp:"story", r_topp:"story", r_reasoning:"story", r_sampling_hint:"story",
-    r_optcards:"story", r_optmode:"story", r_autofix:"story", r_optcount:"story", r_optmood:"story", r_optpack:"story", r_opteviladult:"story",
+    r_optcards:"story", r_optmode:"story", r_autofix:"story", r_canon:"story", r_optcount:"story", r_optmood:"story", r_optpack:"story", r_opteviladult:"story",
     r_ooc:"story", r_ttsauto:"story", r_ttsmode:"story", r_typewriter:"story", r_vb_hide:"story",
     r_vb_fold:"story", r_memcycle:"story", r_mempool:"story", r_memwin:"story", r_leanmem_on:"story",
     r_apex_on:"story", r_cgauto:"story", r_sceneauto:"story", r_sceneautomode:"story", r_sceneautoevery:"story",

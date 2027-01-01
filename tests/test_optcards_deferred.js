@@ -104,9 +104,9 @@ t("parseAutoFix: 解析 fenced JSON 草案", (() => {
 })());
 t("parseAutoFix: 前后有杂字仍可解析", parseFix('结果如下：{"ok":true} 以上。').ok === true);
 t("parseAutoFix: 非法 JSON 返回 null", parseFix("not json") === null);
-t("autoFix: critic 只纠错不续写（system 约束存在）", /严禁续写新剧情、新增人物/.test(plotSrc));
+t("autoFix: critic 只纠错不续写（system 约束存在）", /严禁续写新剧情、新增未铺垫的人物/.test(plotSrc));
 t("autoFix: 独立调用 tag=autofix", /tag:\s*"autofix"/.test(plotSrc));
-t("autoFix: 仅在 rcfg.autoFix 开启时调用", /r\.history, text, sendOpts\.cfg, rcfg\)/.test(plotSrc)
+t("autoFix: 仅在 rcfg.autoFix 开启时调用", /r\.history, text, sendOpts\.cfg, rcfg, __canonNote\)/.test(plotSrc)
   && /rcfg\.autoFix/.test(plotSrc));
 t("autoFix: 落盘前运行，不影响后续选项后置", (() => {
   const i = plotSrc.indexOf("await autoFixNarrative");
@@ -115,6 +115,21 @@ t("autoFix: 落盘前运行，不影响后续选项后置", (() => {
 t("autoFix: 失败静默（异常返回 null，不丢正文）", /async function autoFixNarrative[\s\S]*?catch\(e\)\{ return null; \}/.test(plotSrc));
 t("autoFix: UI 有开关并写入配置", /id="r_autofix"/.test(appSrc) && /autoFix:!!\(\$\("#r_autofix"\)/.test(appSrc));
 t("autoFix: 设置页字段必含 r_autofix", /fields:\[[^\]]*"r_autofix"/.test(appSrc));
+
+/* 原著重演：第三幕 7 拍、主请求强制节拍、禁用自由选项、独立节拍检查推进 */
+t("原著重演: 第三幕 7 拍齐备", /const CANON_REPLAY_BEATS = \{[\s\S]*?"stage-2": \[([\s\S]*?)\]/.test(plotSrc) && (() => {
+  const m = plotSrc.match(/"stage-2": \[([\s\S]*?)\]/);
+  return m && (m[1].match(/^\s*"/gm) || []).length === 7;
+})());
+t("原著重演: 节拍提示强约束（强制节拍/不许替代）", /【原著重演 · 强制节拍/.test(plotSrc) && /不许用新谜题\/新反派\/新合同替代/.test(plotSrc));
+t("原著重演: 仅在 canonReplay 开启时注入", /rcfg\.canonReplay \|\| false/.test(plotSrc) || /rcfg\.canonReplay && isTrav/.test(plotSrc));
+t("原著重演: 注入主请求并关闭自由选项", /__canonNote[\s\S]{0,300}__wantOpts = false/.test(plotSrc));
+t("原著重演: 主请求带节拍提示", /\(__canonNote \? \("\\n" \+ __canonNote\) : ""\)/.test(plotSrc));
+t("原著重演: 独立节拍检查 tag=canoncheck", /tag:\s*"canoncheck"/.test(plotSrc));
+t("原著重演: 检查通过才推进节拍", /o && o\.done === true[\s\S]{0,220}st\.beat = Math\.min/.test(plotSrc));
+t("原著重演: 漏拍强制补拍 tag=canonfix", /tag:\s*"canonfix"/.test(plotSrc) && /原剧本重演|原著重演/.test(plotSrc) && /canonFixNarrative\(/.test(plotSrc));
+t("原著重演: 有 UI 开关并写入配置", /id="r_canon"/.test(appSrc) && /canonReplay:!!\(\$\("#r_canon"\)/.test(appSrc));
+t("原著重演: 设置页字段必含 r_canon", /fields:\[[^\]]*"r_canon"/.test(appSrc));
 
 /* 主请求去掉选项指令：RP 层 optCards=false 时不注入；保留 true 行为给其它显式调用方 */
 t("RP chat 仍有四个 optCardsInstr 注入点（供显式 optCards:true 调用方）",

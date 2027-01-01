@@ -125,7 +125,7 @@ btn.textContent = base;
 const SETTINGS_SAVE_GROUPS = [
 {btn:"btn_save_cfg", fields:["c_base","c_key","c_model_sel","c_model","c_timeout","c_asst1","c_asst2","c_img","c_imgsrc","c_imgbase","c_imgkey","c_tts","c_voice"]},
 {btn:"btn_save_asr", fields:["a_engine","a_base","a_key","a_model"]},
-{btn:"btn_save_rp_base", fields:["r_preset","r_stpreset","r_ctx","r_resp","r_summ","r_temp","r_topp","r_optmode","r_autofix","r_optcount","r_optmood","r_ooc","r_ttsauto","r_ttsmode","r_typewriter","r_vb_hide","r_vb_fold","r_np_show","r_memcycle","r_mempool","r_memwin","r_leanmem_on","r_apex_on","r_cgauto","r_sceneauto","r_sceneautomode","r_sceneautoevery","r_ppa_mode","r_ppa_model"]},
+{btn:"btn_save_rp_base", fields:["r_preset","r_stpreset","r_ctx","r_resp","r_summ","r_temp","r_topp","r_optmode","r_autofix","r_canon","r_optcount","r_optmood","r_ooc","r_ttsauto","r_ttsmode","r_typewriter","r_vb_hide","r_vb_fold","r_np_show","r_memcycle","r_mempool","r_memwin","r_leanmem_on","r_apex_on","r_cgauto","r_sceneauto","r_sceneautomode","r_sceneautoevery","r_ppa_mode","r_ppa_model"]},
 {btn:"btn_save_rp_ws", fields:["r_ws_on","r_ws_permsg","r_ws_stepmin","r_ws_wxauto","r_ws_wxevery","r_temporal_on"]},
 {btn:"btn_save_rp_dir", fields:["r_dir_on","r_dir_tier","r_dir_style","r_dir_every","r_dir_stale","r_dir_model","r_dir_npccast"]},
 {btn:"btn_save_notify", fields:["r_notify_on","r_notify_hours","r_notify_tpl"]},
@@ -265,7 +265,7 @@ const buildStoryHTML = ()=>`<div class="setcard"><h3>基础</h3>
 <input id="r_topp" type="number" min="0" max="1" step="0.05" value=""></div>
 <div class="field"><label>思考强度（可选，低=更快、更省思考；默认不发送该参数）</label><select id="r_reasoning"><option value="">默认（不设）</option><option value="low">低（更快）</option><option value="medium">中</option><option value="high">高</option></select></div>
 <div class="hint" id="r_sampling_hint" style="display:none"></div>
-<div class="field"><label>剧情选项模式</label><select id="r_optmode"><option value="off">关闭</option><option value="auto">自动（仅原著线决策点 / 入戏模式）</option><option value="always">总是（每轮回复后）</option></select><label style="margin-left:12px"><input id="r_autofix" type="checkbox" style="width:auto"> 每轮自动修正正文（多一次校对调用）</label></div>
+<div class="field"><label>剧情选项模式</label><select id="r_optmode"><option value="off">关闭</option><option value="auto">自动（仅原著线决策点 / 入戏模式）</option><option value="always">总是（每轮回复后）</option></select><label style="margin-left:12px"><input id="r_autofix" type="checkbox" style="width:auto"> 每轮自动修正正文（多一次校对调用）</label><label style="margin-left:12px"><input id="r_canon" type="checkbox" style="width:auto"> 原著重演（按原剧本节拍强制推进）</label></div>
 <div class="hint">选项后置生成：自动=只在需要选择的节点后生成，总是=每轮回复后生成，关闭=完全不生成。自动修正会检查是否跳回旧场景/无视玩家行动/事实矛盾/机械重复，并只改有问题部分；失败静默保留原文。</div>
 <div class="field"><label>剧情选项数量（2-6 个）</label>
 <input id="r_optcount" type="number" min="2" max="6" step="1" value=""></div>
@@ -369,7 +369,7 @@ document.getElementById("r_temp").value = rc.temperature;
 document.getElementById("r_topp").value = rc.topP; document.getElementById("r_reasoning").value = rc.reasoningEffort || "";
 try{ renderStPresetSel(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 try{ syncSamplingLock(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-document.getElementById("r_optmode").value = (rc.optMode==="off"||rc.optMode==="always")?rc.optMode:((rc.optCards===false)?"off":"auto"); document.getElementById("r_autofix").checked = !!rc.autoFix;
+document.getElementById("r_optmode").value = (rc.optMode==="off"||rc.optMode==="always")?rc.optMode:((rc.optCards===false)?"off":"auto"); document.getElementById("r_autofix").checked = !!rc.autoFix; document.getElementById("r_canon").checked = !!rc.canonReplay;
 document.getElementById("r_optcount").value = rc.optCount||4;
 document.getElementById("r_optmood").value = rc.optMood||"none"; document.getElementById("r_optpack").value = rc.optPack||"native"; document.getElementById("r_opteviladult").checked = !!rc.optEvilAdult;
 document.getElementById("r_ooc").checked = !!rc.ooc;
@@ -602,7 +602,7 @@ respTokens:(((_stParams&&_stParams.maxTokens!=null)?Math.max(128,Math.floor(_stP
 summaryModel:$("#r_summ").value.trim(),
 temperature:(_stParams&&_stParams.temperature!=null)?Math.max(0,Math.min(1.5,_stParams.temperature)):_tempInput,
 topP:(_stParams&&_stParams.top_p!=null)?Math.max(0,Math.min(1,_stParams.top_p)):_topPInput, reasoningEffort:($("#r_reasoning")?$("#r_reasoning").value:""),
-optCards:(($("#r_optmode")?$("#r_optmode").value:"auto")!=="off"), optMode:(($("#r_optmode")&&$("#r_optmode").value)||"auto"), autoFix:!!($("#r_autofix")&&$("#r_autofix").checked),
+optCards:(($("#r_optmode")?$("#r_optmode").value:"auto")!=="off"), optMode:(($("#r_optmode")&&$("#r_optmode").value)||"auto"), autoFix:!!($("#r_autofix")&&$("#r_autofix").checked), canonReplay:!!($("#r_canon")&&$("#r_canon").checked),
 optCount:Math.min(6,Math.max(2,parseInt($("#r_optcount").value)||4)),
 optMood:$("#r_optmood").value||"none", optPack:($("#r_optpack")?$("#r_optpack").value:"native"), optEvilAdult:$("#r_opteviladult")?$("#r_opteviladult").checked:false,
 ooc:$("#r_ooc").checked, preset:$("#r_preset").value,
