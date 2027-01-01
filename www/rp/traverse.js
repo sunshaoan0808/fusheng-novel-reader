@@ -4575,6 +4575,7 @@ add(cast? "「在场人物」\n「本场人物事实包（核心常驻，细节�
   if(__kg && __mem){ try{ __mem = __kg.mask(__mem); }catch(e){} }
 add(__mem? "「长期记忆」\n" + __mem: "", 20);
 var wb = (bible.loreEntries || []).concat(sealLoreEntries(ctx.worldbook || [], cutoff));
+  if(ctx.lazyWorldbook) wb = []; /* 成人续写工具模式：世界书改由 search_worldbook 按需取 */
   if(__kg){ try{ wb = __kg.filter(wb); }catch(e){} }
 // 去重: 同一 title+content 只保留一条 (防调用方把 run.worldbook 又传一遍)
 var seen = {}, wb2 = [];

@@ -3665,11 +3665,29 @@ async function sendTraverse(travId, text, opts){
   /* 快捷指令 once 未接入 traverse：此路径走 RP_TRAVERSE.buildMessages 独立上下文，
    * 不接受 prompt.js 的 quickOnceTexts/quick 段，强行注入会破坏穿越预设与 scope
    * 口径，故保持原样（单聊 send / 群聊 sendGroup / sendGroupHost 已接入）。 */
+  /* 成人工具续写预判: 决定本次是否跳过自动世界书注入，交给 search_worldbook 按需取。 */
+  var __adLazyWbT = false;
+  try{
+    if(typeof RP_ADULT !== "undefined" && RP_ADULT && typeof RP_ADULT.loadCfg === "function" && typeof RP_WRITER_AGENT !== "undefined"){
+      var __adPreCfgT = RP_ADULT.loadCfg();
+      if(__adPreCfgT && __adPreCfgT.mode && __adPreCfgT.mode !== "off" && __adPreCfgT.allowNoConsent === true){
+        var __adPrePfT = String(__adPreCfgT.prefill || "").trim();
+        if(!__adPrePfT){
+          var __adPreModelT = "";
+          try{ if(typeof getCfg === "function") __adPreModelT = String((getCfg() || {}).model || ""); }catch(e){}
+          if(!__adPreModelT){ try{ if(typeof getRpCfg === "function") __adPreModelT = String((getRpCfg() || {}).model || ""); }catch(e){} }
+          if(/deepseek/i.test(__adPreModelT)) __adPrePfT = "我扶着鸡巴顶进去。";
+        }
+        if(__adPrePfT) __adLazyWbT = true;
+      }
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var b = RP_TRAVERSE.buildMessages(trav, {
     history: mapHistory(regenLast ? h.slice(0, regenUpto) : h),
     memory: [memPrompt, opts.emotionText || ""].concat(opts.epistemicText || "").filter(Boolean).join("\n\n"),
     // run.worldbook 已由 buildWorldBible 注入, 这里只补用户世界书, 避免重复
     worldbook: userLore(worldRunId),
+    lazyWorldbook: __adLazyWbT,
     /* 人生阶段接线: 章节进度透传给 traverse 组装 (阶段自动切段的进度源)。
      * App 调用点未透传 sendOpts.chapterIdx, 有则用; 缺省 -1 时 traverse
      * 内部按 entryChapter / 走原著线当前幕推导, 手动选段恒优先。 */

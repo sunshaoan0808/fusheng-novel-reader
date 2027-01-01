@@ -56,7 +56,15 @@ const built = T.buildMessages(trav, {
 const prompt = built.messages.map(m => m.content || "").join("\n");
 t("保留当前章节世界书", prompt.includes("早期设定"));
 t("过滤未来世界书", !prompt.includes("未来设定") && !prompt.includes("外部未来"), prompt);
-t("过滤角色未来时间线", !prompt.includes("未来死亡"), prompt);
+t("过滤角色未来时间线", !prompt.includes("未来死亡"));
+
+const lazy = T.buildMessages(trav, {
+  history: [], memory: "",
+  worldbook: [{title: "外部未来", content: "外部未来设定[ch009]", constant: true}],
+  lazyWorldbook: true,
+}, {maxContext: 8192});
+const lazyPrompt = lazy.messages.map(m => m.content || "").join("\n");
+t("工具模式跳过自动世界书注入", !lazyPrompt.includes("早期设定") && !lazyPrompt.includes("外部未来"), lazyPrompt);
 
 
 const verifyCtx = {console, JSON, Math, Date, localStorage, window: {__DATA__: data}, __DATA__: data};
