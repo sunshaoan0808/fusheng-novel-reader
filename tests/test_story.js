@@ -745,5 +745,76 @@ function fixture(){
     STORY.validateStory(topAndEmbed).ok === true);
 }
 
+/* ---------- north_star / 章节目标元数据 ---------- */
+{
+  const m = fixture();
+  m.northStar = "北极星目标";
+  m.chapters[0].cost = "代价一";
+  m.chapters[0].opponent = "对手一";
+  m.chapters[0].deadline = "天亮前";
+  m.chapters[0].deadlineTurns = 12;
+  m.chapters[0].endHook = "结尾钩子";
+  m.chapters[0].nextQuestion = "下一问";
+  const mSnap = json(m);
+  const nm = STORY.normalizeStory(m);
+  t("normalizeStory 统一输出 north_star 与章节元数据 snake_case",
+    nm.north_star === "北极星目标" && nm.northStar === undefined
+    && nm.chapters[0].cost === "代价一"
+    && nm.chapters[0].opponent === "对手一"
+    && nm.chapters[0].deadline === "天亮前"
+    && nm.chapters[0].deadline_turns === 12
+    && nm.chapters[0].deadlineTurns === undefined
+    && nm.chapters[0].end_hook === "结尾钩子"
+    && nm.chapters[0].endHook === undefined
+    && nm.chapters[0].next_question === "下一问"
+    && nm.chapters[0].nextQuestion === undefined, json(nm.chapters[0]));
+  const rm = STORY.validateStory(m);
+  t("含新增元数据的 Story 校验通过且不修改入参",
+    rm.ok === true && rm.errors.length === 0 && json(m) === mSnap);
+
+  const oldStory = fixture();
+  const oldNorm = STORY.normalizeStory(oldStory);
+  t("旧 Story 缺省新增字段仍校验通过且不伪造元数据",
+    STORY.validateStory(oldStory).ok === true
+    && !("north_star" in oldNorm)
+    && !("cost" in oldNorm.chapters[0])
+    && !("deadline_turns" in oldNorm.chapters[0]));
+
+  const badA = fixture();
+  badA.north_star = { text: "x" };
+  const badB = fixture();
+  badB.northStar = ["x"];
+  const badC = fixture();
+  badC.chapters[0].cost = { text: "x" };
+  const badD = fixture();
+  badD.chapters[1].endHook = ["x"];
+  const badE = fixture();
+  badE.chapters[0].next_question = 123;
+  const rA = STORY.validateStory(badA);
+  const rB = STORY.validateStory(badB);
+  const rC = STORY.validateStory(badC);
+  const rD = STORY.validateStory(badD);
+  const rE = STORY.validateStory(badE);
+  t("字符串元数据对象/数组/非字符串类型被 validateStory 拒绝并给清晰 path",
+    rA.ok === false && hasCode(rA, "invalid_type")
+    && rA.errors.some(e => e.path === "north_star")
+    && rB.ok === false && rB.errors.some(e => e.path === "north_star")
+    && rC.ok === false && hasCode(rC, "invalid_type")
+    && rC.errors.some(e => e.path === "chapters[0].cost")
+    && rD.ok === false && rD.errors.some(e => e.path === "chapters[1].end_hook")
+    && rE.ok === false && rE.errors.some(e => e.path === "chapters[0].next_question"));
+
+  const badDeadlines = [0, -1, 1.5, "12", null, {}];
+  t("deadline_turns 非正整数被 validateStory 拒绝并给清晰 code/path",
+    badDeadlines.every(function(v){
+      const x = fixture();
+      x.chapters[0].deadline_turns = v;
+      const r = STORY.validateStory(x);
+      return r.ok === false
+        && r.errors.some(e => e.code === "invalid_deadline_turns"
+          && e.path === "chapters[0].deadline_turns");
+    }));
+}
+
 console.log("story: " + pass + " pass, " + fail + " fail");
 process.exit(fail ? 1 : 0);
