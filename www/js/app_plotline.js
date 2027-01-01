@@ -1208,6 +1208,98 @@ function parseFateCheck(raw){
     };
   }catch(e){ return null; }
 }
+/* 命运线（P0 WP4）：主叙事前的行动预裁决。只输出导演建议，不携带状态差量，
+ * 不能直接提交 line/vars/goal；任何解析/网络失败都静默返回 null。 */
+function parseFatePlan(raw){
+  try{
+    const o = parseAutoFix(raw);
+    if(!o || typeof o !== "object" || Array.isArray(o)) return null;
+    const it = o.intent;
+    if(!it || typeof it !== "object" || Array.isArray(it)) return null;
+    if(typeof it.feasible !== "boolean") return null;
+    if(typeof it.action !== "string") return null;
+    const action = it.action.trim();
+    if(!action) return null;
+    const risk = (it.risk == null) ? "medium" : String(it.risk).trim().toLowerCase();
+    if(risk !== "low" && risk !== "medium" && risk !== "high") return null;
+    const lvl = (o.decisionLevel == null) ? "" : String(o.decisionLevel).trim();
+    if(lvl !== "L0" && lvl !== "L1" && lvl !== "L2" && lvl !== "L3" && lvl !== "L4") return null;
+    const planNote = (o.planNote == null) ? "" : String(o.planNote).trim();
+    const alternative = (o.alternative == null) ? "" : String(o.alternative).trim();
+    const pauseReason = (o.pauseReason == null) ? "" : String(o.pauseReason).trim();
+    return {
+      intent: {action: action, feasible: it.feasible, risk: risk},
+      decisionLevel: lvl,
+      planNote: planNote,
+      alternative: alternative,
+      pauseReason: pauseReason
+    };
+  }catch(e){ return null; }
+}
+function fatePlanMessages(userText, line, ch, history){
+  let checksText = "", varsText = "", histText = "";
+  try{ checksText = JSON.stringify(ch && ch.checks != null ? ch.checks : null); }catch(e){ checksText = ""; }
+  try{ varsText = JSON.stringify(line && line.vars ? line.vars : {}); }catch(e){ varsText = "{}"; }
+  try{
+    const hs = Array.isArray(history) ? history.slice(-6) : [];
+    histText = hs.filter(m => m && (m.role === "user" || m.role === "assistant") && m.content)
+      .map(m => (m.role === "user" ? "玩家" : "叙述") + "：" + String(m.content).slice(0, 400))
+      .join("\n").slice(-1800);
+  }catch(e){ histText = ""; }
+  return [
+    {role:"system", content:"你是命运线的行动预裁决导演。只判断玩家本轮行动在当前世界、人物、能力与时代边界内是否可行、风险与决策级别，并给出简短导演提示；建议不是事实，不能携带或直接提交状态差量，不能替玩家做重大选择，不泄露后续章节计划。只输出 JSON，不要 markdown。"},
+    {role:"user", content:
+      "玩家本轮输入：\n" + String(userText || "").slice(0, 1200) + "\n\n" +
+      "当前章节：" + String(ch && (ch.id || ch.chapterId) || "") + (ch && ch.title ? " " + ch.title : "") + "\n" +
+      "当前目标：" + String(ch && ch.objective || "") + "\n" +
+      "代价：" + String(ch && ch.cost || "") + "\n" +
+      "检查条件：" + checksText + "\n" +
+      "当前进度变量：" + varsText + "\n" +
+      "最近对话：\n" + (histText || "（无）") + "\n\n" +
+      "只输出 JSON：{\"intent\":{\"action\":\"玩家意图摘要\",\"feasible\":boolean,\"risk\":\"low|medium|high\"},\"decisionLevel\":\"L0|L1|L2|L3|L4\",\"planNote\":\"给主叙事的短导演提示\",\"alternative\":\"不可行时的可行替代（可空）\",\"pauseReason\":\"可空\"}。feasible 必须是布尔；decisionLevel 只能是 L0、L1、L2、L3、L4 之一。只输出 JSON。"}
+  ];
+}
+function fatePlanBlock(plan){
+  if(!plan || typeof plan !== "object" || Array.isArray(plan)) return "";
+  const it = (plan.intent && typeof plan.intent === "object") ? plan.intent : {};
+  const action = String(it.action || "").replace(/\s+/g, " ").trim().slice(0, 180);
+  const feasible = it.feasible === true;
+  const risk = String(it.risk || "medium").replace(/\s+/g, " ").trim().slice(0, 20);
+  const lvl = String(plan.decisionLevel || "").trim().slice(0, 8);
+  const planNote = String(plan.planNote || "").replace(/\s+/g, " ").trim().slice(0, 240);
+  const alternative = String(plan.alternative || "").replace(/\s+/g, " ").trim().slice(0, 240);
+  const pauseReason = String(plan.pauseReason || "").replace(/\s+/g, " ").trim().slice(0, 160);
+  const out = [];
+  out.push("【导演裁决】意图：" + action + "；" + (feasible ? "可行" : "不可行")
+    + "；风险：" + risk + "；决策级别：" + lvl);
+  if(planNote) out.push("导演提示：" + planNote);
+  if(alternative) out.push("可行替代：" + alternative);
+  if(pauseReason) out.push("暂停原因：" + pauseReason);
+  if(!feasible){
+    out.push("硬约束：必须承认玩家意图，说明语义空气墙/不可行原因并给出可行替代；不得把不可能动作写成成功，不得替玩家做重大选择。");
+  }
+  if(lvl === "L3" || lvl === "L4"){
+    out.push("硬约束：关键选择需保留真实决策，不得替玩家自动选择或跳过。");
+  }
+  return out.join("\n");
+}
+async function fatePlanNarrative(userText, __fline, history, cfg, rcfg){
+  try{
+    if(!__fline || typeof RP_FATELINE === "undefined" || !RP_FATELINE.activeChapter) return null;
+    if(typeof RP_NET === "undefined" || !RP_NET.complete) return null;
+    const ch = RP_FATELINE.activeChapter(__fline);
+    if(!ch) return null;
+    const raw = await RP_NET.complete(cfg, fatePlanMessages(userText, __fline, ch, history), 0.1, null,
+      {maxTokens: 600, tag: "fateplan", reasoningEffort: (rcfg && rcfg.reasoningEffort) || ""});
+    const plan = parseFatePlan(raw);
+    if(!plan) return null;
+    if(typeof window !== "undefined"){
+      window.__lastFate = window.__lastFate || {};
+      window.__lastFate.plan = plan;
+    }
+    return plan;
+  }catch(e){ return null; }
+}
 function fateCheckMessages(reply, line, ch){
   let checksText = "", varsText = "";
   try{ checksText = JSON.stringify(ch && ch.checks != null ? ch.checks : null); }catch(e){ checksText = ""; }
@@ -1237,15 +1329,20 @@ async function fateCheckNarrative(reply, __fline, cfg, rcfg){
     const delta = check.vars;
     const progressed = check.progressed === true;
     const note = check.note;
+    if(check.costPaid === true) RP_FATELINE.markCostPaid(__fline, true);
     RP_FATELINE.applyDelta(__fline, delta, progressed);
+    let costPending = false;
     if(!__fline.outcome){
-      if(check.goalMet) RP_FATELINE.resolveChapter(__fline, "resolved", note);
+      const costOk = check.costPaid === true || RP_FATELINE.isCostPaid(__fline);
+      if(check.goalMet && costOk) RP_FATELINE.resolveChapter(__fline, "resolved", note);
       else if(check.failureMet) RP_FATELINE.resolveChapter(__fline, "failed", note || "failureMet");
+      else if(check.goalMet && !costOk) costPending = true;
     }
     RP_FATELINE.save(__fline);
     if(typeof window !== "undefined"){
       window.__lastFate = window.__lastFate || {};
       window.__lastFate.check = check;
+      window.__lastFate.costPending = costPending;
     }
     return check;
   }catch(e){ return null; }
@@ -1606,6 +1703,17 @@ try{
   }
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 if(__fateNote) sendOpts.extraPrompt = [sendOpts.extraPrompt, __fateNote].filter(Boolean).join("\n");
+/* 命运线 fateplan（P0 WP4）：主请求前预裁决，只作导演建议，不直接改 line/vars/goal；
+ * canonReplay 严格路径忽略；解析/网络失败静默，不阻塞主请求；结果不重复叠加。 */
+let __fatePlanNote = "";
+try{
+  if(__fline && rcfg.fateLine && !rcfg.canonReplay && isTrav
+    && typeof fatePlanNarrative === "function"){
+    const __fatePlan = await fatePlanNarrative(text, __fline, h, sendOpts.cfg, rcfg);
+    if(__fatePlan) __fatePlanNote = fatePlanBlock(__fatePlan);
+  }
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
+if(__fatePlanNote) sendOpts.extraPrompt = [sendOpts.extraPrompt, __fatePlanNote].filter(Boolean).join("\n");
 /* 选项后置：只因「当前是原著线决策点」或显式「入戏模式」在回复后补选项。
  * 自由聊天即使 rcfg.optCards=true，也不把选项塞进主叙事调用。 */
 let __wantOpts = false;
@@ -1715,7 +1823,7 @@ const r = isGroupHost
   userMtype: CHAT.narrMode ? "narr" : "player",
   ppa: sendOpts.ppa, onAligning: sendOpts.onAligning,
   autoContinue: !!__travAutoNext,
-  extraPrompt: [travExtraPrompt(CHAT.travId, text, __travAutoNext), diceInstrFor(text), __slopNote, __vNote, __bNote, __seekNote, __bqQuest, __ngBlock].filter(Boolean).join("\n") + (__canonNote ? ("\n" + __canonNote) : "") + (__fateNote ? ("\n" + __fateNote) : "") + "\n" + NO_OPT_GUARD})
+  extraPrompt: [travExtraPrompt(CHAT.travId, text, __travAutoNext), diceInstrFor(text), __slopNote, __vNote, __bNote, __seekNote, __bqQuest, __ngBlock].filter(Boolean).join("\n") + (__canonNote ? ("\n" + __canonNote) : "") + (__fateNote ? ("\n" + __fateNote) : "") + (__fatePlanNote ? ("\n" + __fatePlanNote) : "") + "\n" + NO_OPT_GUARD})
 : await RP.send(CHAT.runId, CHAT.name, text, sendOpts);
 /* 主叙事请求不产出选项；模型若仍模仿历史写出选项块，落盘前剥掉，避免污染正文与后续上下文。
  * 决策点需要选项时由下方 supplementOptCards / repairRoleplayOptCards 独立调用补。 */
@@ -1778,6 +1886,7 @@ try{
   const _flOkS = !!(__fline && rcfg.fateLine && !rcfg.canonReplay && r && !r.aborted && !r.failed && !r.stale
     && _flLastS && _flLastS.role === "assistant" && !_flLastS.ghost);
   if(_flOkS && typeof RP_FATELINE !== "undefined" && RP_FATELINE.needsSteer(__fline, 3)
+    && !(RP_FATELINE.evaluate(__fline) && !RP_FATELINE.isCostPaid(__fline))
     && typeof fateSteerNarrative === "function"){
     await fateSteerNarrative(__fline, sendOpts.cfg, rcfg);
   }

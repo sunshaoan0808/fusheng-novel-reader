@@ -18,6 +18,15 @@ const appSrc = read("www/app.js");
 const chatCore = read("www/js/app_chat_core.js");
 const indexSrc = read("www/index.html");
 const F = require(path.join(ROOT, "www", "rp", "fateline.js"));
+/* 轻量 localStorage 桩：验证 fatecheck 的 costPaid 持久化，不依赖浏览器。 */
+const lsStore = {};
+try {
+  global.localStorage = {
+    getItem(k){ return Object.prototype.hasOwnProperty.call(lsStore, k) ? lsStore[k] : null; },
+    setItem(k, v){ lsStore[k] = String(v); },
+    removeItem(k){ delete lsStore[k]; }
+  };
+} catch(e){}
 
 function extract(src, name){
   const re = new RegExp("(?:async\\s+)?function\\s+" + name + "\\s*\\(");
@@ -67,7 +76,8 @@ t("选项生成路径注入 objectiveOptionBlock（补选项+修复两处）", (
 })());
 t("fatecheck/fatesteer 失败静默（helper catch 返回 null）",
   /async function fateCheckNarrative[\s\S]*?catch\(e\)\{ return null; \}/.test(plotSrc)
-  && /async function fateSteerNarrative[\s\S]*?catch\(e\)\{ return null; \}/.test(plotSrc));
+  && /async function fateSteerNarrative[\s\S]*?catch\(e\)\{ return null; \}/.test(plotSrc)
+  && /async function fatePlanNarrative[\s\S]*?catch\(e\)\{ return null; \}/.test(plotSrc));
 t("fatecheck 只传当前回复+当前章字段，不传玩家消息", (() => {
   const fn = extract(plotSrc, "fateCheckMessages");
   return /function fateCheckMessages\(reply, line, ch\)/.test(fn)
@@ -96,7 +106,46 @@ t("canonReplay 时 fateLine 路径被跳过（fatecheck 闸门也显式排除）
 t("不改变 canonReplay 10 拍硬路径（canon 检查仍在）",
   /if\(__canonCtx && rcfg\.canonReplay && r && !r\.aborted/.test(plotSrc)
   && /!\(__canonCtx && rcfg\.canonReplay\)/.test(plotSrc));
-t("未新增 pre-main fateplan 调用", !/fateplan/i.test(plotSrc));
+t("fateplan 独立调用 tag=fateplan、maxTokens 在 500-800", (() => {
+  const fn = extract(plotSrc, "fatePlanNarrative");
+  const m = fn.match(/maxTokens:\s*(\d+)/);
+  return /tag:\s*"fateplan"/.test(fn)
+    && !!m && Number(m[1]) >= 500 && Number(m[1]) <= 800;
+})());
+t("fateplan 在 main 请求前调用（门控 fateLine && !canonReplay && isTrav && __fline）", (() => {
+  const iCall = plotSrc.indexOf("await fatePlanNarrative(");
+  const iMain = plotSrc.indexOf("const r = isGroupHost");
+  const iSend = plotSrc.indexOf(": await RP.send(CHAT.runId");
+  return iCall > 0 && iMain > iCall && iSend > iCall
+    && /if\(__fline && rcfg\.fateLine && !rcfg\.canonReplay && isTrav/.test(plotSrc)
+    && (plotSrc.match(/await fatePlanNarrative\(/g) || []).length === 1;
+})());
+t("fateplan 文本追加到 sendOpts.extraPrompt 且 traverse 也携带（不重复叠加）", (() => {
+  return /if\(__fatePlanNote\) sendOpts\.extraPrompt = \[sendOpts\.extraPrompt, __fatePlanNote\]\.filter\(Boolean\)\.join\("\\n"\);/.test(plotSrc)
+    && /\(__fatePlanNote \? \("\\n" \+ __fatePlanNote\) : ""\)/.test(plotSrc)
+    && (plotSrc.match(/__fatePlanNote \? \("\\n" \+ __fatePlanNote\)/g) || []).length === 1;
+})());
+t("fateplan 只传当前章与最近历史（源函数不读完整章节列表/未来章）", (() => {
+  const fn = extract(plotSrc, "fatePlanMessages");
+  return !/chapters/i.test(fn)
+    && /history\.slice\(-6\)/.test(fn)
+    && /slice\(0, 400\)/.test(fn)
+    && /slice\(0, 1200\)/.test(fn);
+})());
+t("fateplan canonReplay 时跳过（与 fateLine 同门控）", (() => {
+  const iCall = plotSrc.indexOf("await fatePlanNarrative(");
+  const around = iCall >= 0 ? plotSrc.slice(Math.max(0, iCall - 500), iCall) : "";
+  return /if\(__fline && rcfg\.fateLine && !rcfg\.canonReplay && isTrav/.test(around)
+    && /rcfg\.canonReplay/.test(around);
+})());
+t("fateplan 默认关闭无调用（仅 fateLine 开启分支内唯一调用）", (() => {
+  const iCall = plotSrc.indexOf("await fatePlanNarrative(");
+  const before = iCall > 0 ? plotSrc.slice(0, iCall) : "";
+  const gate = before.lastIndexOf("if(__fline && rcfg.fateLine && !rcfg.canonReplay && isTrav");
+  return iCall > 0 && gate > 0
+    && (plotSrc.match(/await fatePlanNarrative\(/g) || []).length === 1
+    && !/\bfateLine\s*:\s*true\b/.test(plotSrc);
+})());
 
 /* ---------- 选项生成 prompt 约束 ---------- */
 const octx = { console };
@@ -130,6 +179,7 @@ fctx.window = fctx; fctx.globalThis = fctx;
 fctx.RP_NET = { complete: async () => "not json" };
 vm.createContext(fctx);
 ["parseAutoFix", "parseFateCheck", "fateCheckMessages", "fateCheckNarrative",
+  "parseFatePlan", "fatePlanMessages", "fatePlanBlock", "fatePlanNarrative",
   "parseFateSteer", "fateSteerMessages", "fateSteerNarrative"].forEach(function(n){
   vm.runInContext(extract(plotSrc, n), fctx);
 });
@@ -178,16 +228,153 @@ vm.createContext(fctx);
   fctx.RP_NET.complete = async () =>
     '{"vars":{"address":1},"progressed":true,"goalMet":true,"failureMet":false,"costPaid":false,"note":"确认当面验纸"}';
   const r5 = await fctx.fateCheckNarrative("老季答应当面验纸。", line5, {}, {});
-  t("fatecheck goalMet -> resolved 并记录 history",
-    r5 && r5.goalMet === true && line5.history && line5.history.length === 1
-    && line5.history[0].status === "resolved" && line5.activeChapterId === "ch-2");
+  t("fatecheck goalMet 但 costPaid=false -> 不 resolve，保留当前章并标记 costPending",
+    r5 && r5.goalMet === true && r5.costPaid === false
+    && line5.history && line5.history.length === 0
+    && line5.activeChapterId === "ch-1"
+    && F.isCostPaid(line5) === false
+    && fctx.window.__lastFate && fctx.window.__lastFate.costPending === true)
+  t("fatecheck 代价未付下一轮 promptBlock 带代价待付提示",
+    F.promptBlock(line5).includes("目标条件已满足，但代价尚未支付：童叶不能同行；江柏必须选谁留下看珺珺"));
+  fctx.RP_NET.complete = async () =>
+    '{"vars":{},"progressed":true,"goalMet":true,"failureMet":false,"costPaid":true,"note":"付出代价并确认验纸"}';
+  const r5b = await fctx.fateCheckNarrative("江柏留下看珺珺，老季当面验纸。", line5, {}, {});
+  t("fatecheck goalMet + costPaid=true -> resolved、记录 history、进入下一章并重置代价",
+    r5b && r5b.goalMet === true && r5b.costPaid === true
+    && line5.history && line5.history.length === 1
+    && line5.history[0].status === "resolved" && line5.activeChapterId === "ch-2"
+    && F.isCostPaid(line5) === false
+    && fctx.window.__lastFate.costPending === false);
+
+  const line5c = F.create("distill_pkg_my43x5m2_bqf0");
+  fctx.RP_NET.complete = async () =>
+    '{"vars":{"ledger":1},"progressed":true,"goalMet":false,"failureMet":false,"costPaid":true,"note":"先付代价"}';
+  const r5c = await fctx.fateCheckNarrative("先把代价付了。", line5c, {}, {});
+  t("fatecheck costPaid=true 持久化到 line，即使目标尚未达成",
+    r5c && r5c.costPaid === true && F.isCostPaid(line5c) === true
+    && line5c.activeChapterId === "ch-1"
+    && F.load("distill_pkg_my43x5m2_bqf0").costPaid === true);
+  fctx.RP_NET.complete = async () =>
+    '{"vars":{},"progressed":true,"goalMet":true,"failureMet":false,"costPaid":false,"note":"目标达成"}';
+  const r5d = await fctx.fateCheckNarrative("目标达成。", line5c, {}, {});
+  t("fatecheck 已持久化 isCostPaid=true 时 goalMet 可直接 resolve",
+    r5d && r5d.goalMet === true && line5c.history.length === 1
+    && line5c.history[0].status === "resolved" && line5c.activeChapterId === "ch-2"
+    && F.isCostPaid(line5c) === false);
 
   const line6 = F.create("distill_pkg_my43x5m2_bqf0");
   fctx.RP_NET.complete = async () =>
     '{"vars":{},"progressed":false,"goalMet":false,"failureMet":true,"costPaid":true,"note":"童叶被拖走"}';
   const r6 = await fctx.fateCheckNarrative("童叶被拖进了雨里。", line6, {}, {});
   t("fatecheck failureMet -> failed",
-    r6 && r6.failureMet === true && !!line6.outcome && line6.outcome.status === "failed");
+    r6 && r6.failureMet === true && !!line6.outcome && line6.outcome.status === "failed"
+    && line6.outcome.costPaid === true);
+
+  t("parseFatePlan：feasible 必须布尔、decisionLevel 仅 L0-L4、risk 白名单、非法返回 null", (() => {
+    const mk = function(lvl, extra){
+      return JSON.stringify(Object.assign({
+        intent: {action: "骑马去美国", feasible: true, risk: "low"},
+        decisionLevel: lvl,
+        planNote: "短提示",
+        alternative: "",
+        pauseReason: ""
+      }, extra || {}));
+    };
+    const ok = ["L0", "L1", "L2", "L3", "L4"].every(function(l){
+      const p = fctx.parseFatePlan(mk(l));
+      return p && p.decisionLevel === l && p.intent.feasible === true && p.intent.risk === "low";
+    });
+    const badFeasible = fctx.parseFatePlan(JSON.stringify({
+      intent: {action: "x", feasible: "true", risk: "low"},
+      decisionLevel: "L1", planNote: "", alternative: "", pauseReason: ""
+    }));
+    const badRisk = fctx.parseFatePlan(JSON.stringify({
+      intent: {action: "x", feasible: true, risk: "extreme"},
+      decisionLevel: "L1", planNote: "", alternative: "", pauseReason: ""
+    }));
+    return ok
+      && badFeasible === null
+      && badRisk === null
+      && fctx.parseFatePlan(mk("L5")) === null
+      && fctx.parseFatePlan(mk("l3")) === null
+      && fctx.parseFatePlan("not json") === null
+      && fctx.parseFatePlan("[]") === null
+      && fctx.parseFatePlan('{"decisionLevel":"L1"}') === null;
+  })());
+
+  const lineP = F.create("distill_pkg_my43x5m2_bqf0");
+  const beforeP = JSON.stringify(lineP);
+  delete fctx.window.__lastFate;
+  let planSilentOk = true;
+  for(const bad of ["not json", "   ", '{"intent":{"action":"x","feasible":"yes","risk":"low"},"decisionLevel":"L1"}']){
+    fctx.RP_NET.complete = async () => bad;
+    const r = await fctx.fatePlanNarrative("骑马去美国", lineP, [], {}, {});
+    if(r !== null || JSON.stringify(lineP) !== beforeP) planSilentOk = false;
+  }
+  fctx.RP_NET.complete = async () => { throw new Error("network"); };
+  const rn = await fctx.fatePlanNarrative("骑马去美国", lineP, [], {}, {});
+  t("fatePlanNarrative 解析失败/空/网络异常静默返回 null 且不改状态",
+    planSilentOk && rn === null && JSON.stringify(lineP) === beforeP
+    && !(fctx.window.__lastFate && fctx.window.__lastFate.plan));
+
+  let capPlan = null;
+  const linePlan = F.create("distill_pkg_my43x5m2_bqf0");
+  const beforePlan = JSON.stringify(linePlan);
+  const hist10 = [];
+  for(let i = 0; i < 4; i++) hist10.push({role: i % 2 ? "assistant" : "user", content: "OLDEST-HISTORY-MARKER-" + i});
+  for(let i = 0; i < 5; i++) hist10.push({role: i % 2 ? "assistant" : "user", content: "RECENT-HISTORY-MARKER-" + i});
+  hist10.push({role: "assistant", content: "RECENT-HISTORY-MARKER-" + "x".repeat(1000)});
+  fctx.RP_NET.complete = async (cfg, msgs, temp, mod, extra) => {
+    capPlan = {msgs: msgs, extra: extra};
+    return JSON.stringify({
+      intent: {action: "骑马去美国", feasible: false, risk: "high"},
+      decisionLevel: "L2",
+      planNote: "语义空气墙：先找车马行",
+      alternative: "去码头问船班",
+      pauseReason: ""
+    });
+  };
+  const plan1 = await fctx.fatePlanNarrative("我要骑马去美国", linePlan, hist10, {}, {});
+  const chPlan = F.activeChapter(linePlan);
+  t("fatePlanNarrative 成功：tag=fateplan、只传当前章+本轮输入+最近截断历史",
+    capPlan && capPlan.extra && capPlan.extra.tag === "fateplan"
+    && capPlan.extra.maxTokens >= 500 && capPlan.extra.maxTokens <= 800
+    && capPlan.msgs && capPlan.msgs.length === 2
+    && String(capPlan.msgs[1].content).includes("我要骑马去美国")
+    && String(capPlan.msgs[1].content).includes(chPlan.objective)
+    && String(capPlan.msgs[1].content).includes(chPlan.cost)
+    && String(capPlan.msgs[1].content).includes("ledger")
+    && String(capPlan.msgs[1].content).includes("RECENT-HISTORY-MARKER")
+    && !String(capPlan.msgs[1].content).includes("OLDEST-HISTORY-MARKER")
+    && !String(capPlan.msgs[1].content).includes("x".repeat(500))
+    && String(capPlan.msgs[1].content).includes("x".repeat(300))
+    && !String(capPlan.msgs[1].content).includes("87 万的来路与签字人被证实")
+    && !String(capPlan.msgs[1].content).includes("旧账定性、珺珺安全"));
+  t("fatePlanNarrative 成功：存 window.__lastFate.plan 且不直接改 line/vars/goal",
+    plan1 && plan1.intent.feasible === false && plan1.decisionLevel === "L2"
+    && fctx.window.__lastFate && fctx.window.__lastFate.plan
+    && fctx.window.__lastFate.plan.intent.action === "骑马去美国"
+    && JSON.stringify(linePlan) === beforePlan);
+  t("fatePlanBlock：feasible=false 带承认意图/语义空气墙/可行替代/不得写成成功约束",
+    (() => {
+      const txt = fctx.fatePlanBlock(plan1);
+      return txt.includes("【导演裁决】") && txt.includes("不可行")
+        && txt.includes("承认玩家意图") && txt.includes("语义空气墙")
+        && txt.includes("不可行原因") && txt.includes("可行替代")
+        && txt.includes("去码头问船班")
+        && txt.includes("不得把不可能动作写成成功");
+    })());
+  t("fatePlanBlock：L3/L4 写入关键选择需保留真实决策约束，L0-L2 不写",
+    (() => {
+      const base = {intent: {action: "询问老季", feasible: true, risk: "medium"}, planNote: "推进"};
+      const l3 = fctx.fatePlanBlock(Object.assign({decisionLevel: "L3"}, base));
+      const l4 = fctx.fatePlanBlock(Object.assign({decisionLevel: "L4"}, base));
+      const l1 = fctx.fatePlanBlock(Object.assign({decisionLevel: "L1"}, base));
+      return l3.includes("关键选择需保留真实决策") && l4.includes("关键选择需保留真实决策")
+        && !l1.includes("关键选择需保留真实决策")
+        && !l1.includes("语义空气墙")
+        && fctx.fatePlanBlock(null) === "";
+    })());
 
   t("parseFateSteer：pacing 白名单 escalate|resolve|hold|twist",
     fctx.parseFateSteer('{"missing":"底册","text":"让老季松口","pacing":"escalate"}').pacing === "escalate"
