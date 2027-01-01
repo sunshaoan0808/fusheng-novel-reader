@@ -1180,16 +1180,20 @@ const AUTO_GROUP_TEXT = "（你们继续聊，我听着）";
 async function studyReviewGroupReply(thread, text){
 const k = chatHistKey();
 let h = null;
-try{ h = getHist(k); }catch(e){ rpToast("聊天记录读取失败，发送已取消"); return false; }
+try{ h = getHist(k); if(!Array.isArray(h)) throw Error('history'); h = h.slice(); }catch(e){ rpToast("聊天记录读取失败，发送已取消"); return false; }
 const now = Date.now();
 h.push({mid: (typeof nextMsgId==="function" ? nextMsgId() : "m"+now.toString(36)),
   role:"user", content:text, ts:now, mtype:"player"});
-saveHist(k, h);
+const userSaved = saveHist(k, h);
+if(!userSaved || userSaved.ok === false || userSaved.durableSaved !== true){ rpToast("复盘回复保存失败，请重试"); return false; }
 renderChat(false, {realtime:true});
 setStreaming(true);
 let r = null;
 try{ r = await ND_STUDY.reviewAnswer(thread.lessonId, text, now); }
 catch(e){ console.warn('[fusheng]', e && e.message || e); }
+if(r && (r.ok === false || r.durableSaved === false)){
+  setStreaming(false); rpToast("复盘判分保存失败，请重试"); return false;
+}
 if(r && r.handled && r.reply){
   h.push(r.reply);
 }else{
@@ -1197,8 +1201,9 @@ if(r && r.handled && r.reply){
     content:"（这一轮复盘已经收尾了，去课程页看看课后卡。）",
     studyEntry:{lesson:{id:thread.lessonId, title:thread.lessonTitle || ""}, review:true, due:0}});
 }
-saveHist(k, h);
+const replySaved = saveHist(k, h);
 setStreaming(false);
+if(!replySaved || replySaved.ok === false || replySaved.durableSaved !== true){ rpToast("导师回复保存失败，请重试"); return false; }
 renderChat(true, {realtime:true});
 try{ if(typeof window.refreshPlotHud === "function") window.refreshPlotHud(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 return true;

@@ -2174,7 +2174,7 @@ function finishReviewAnswer(L, thread, text, j, cfg, now){
   var wa = save(cur);
   return {
     durableSaved: wa.durableSaved,
-    ok: true, handled: true, verdict: verdict, correct: correct, judgeSource: judgeSource,
+    ok: wa.durableSaved === true, handled: wa.durableSaved === true, verdict: verdict, correct: correct, judgeSource: judgeSource,
     reply: {
       mid: "m" + now.toString(36) + Math.random().toString(36).slice(2, 8),
       role: "assistant", speaker: thread.tutorName || "导师",
@@ -2199,7 +2199,8 @@ function reviewAnswer(lessonId, text, now){
   var thread = clone(s.reviewChat.thread);
   s.reviewChat.thread.status = "answering";
   s.reviewChat.thread.answer = text.slice(0, 500);
-  save(s);
+  var answeringSaved = save(s);
+  if(!answeringSaved.durableSaved) return Promise.resolve({ok:false, handled:false, durableSaved:false, error:"save"});
   var cfg = null;
   try{ cfg = resolvePurposeCfg("studyTeach"); }catch(e){ cfg = null; }
   var judging = Promise.resolve(null);

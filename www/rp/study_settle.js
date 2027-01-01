@@ -1208,14 +1208,21 @@ function reviewGroupRegistry(runId){
 /* 群聊历史优先走页面层的 getHist/saveHist（能读 IDB 迁移后的大历史）；
  * Node 测试只有 localStorage 时退回直接读写。 */
 function reviewHistRead(key){
-  try{ if(typeof getHist === "function") return getHist(key); }catch(e){ console.warn("[fusheng]", e && e.message || e); }
-  var raw = rawGetKey(key);
-  if(!raw) return [];
-  try{ var h = JSON.parse(raw); return Array.isArray(h) ? h : []; }catch(e){ return []; }
+  try{
+    if(typeof getHist === "function") return getHist(key);
+    var raw = rawGetKey(key);
+    if(raw == null) return [];
+    var h = JSON.parse(raw); return Array.isArray(h) ? h : null;
+  }catch(e){ console.warn("[fusheng]", e && e.message || e); return null; }
 }
 function reviewHistWrite(key, h){
-  try{ if(typeof saveHist === "function"){ saveHist(key, h); return true; } }catch(e){ console.warn("[fusheng]", e && e.message || e); }
-  return rawSetKey(key, JSON.stringify(h));
+  try{
+    if(typeof saveHist === "function"){
+      var saved = saveHist(key, h);
+      return !!saved && saved.ok !== false && saved.durableSaved === true;
+    }
+    return rawSetKey(key, JSON.stringify(h));
+  }catch(e){ console.warn("[fusheng]", e && e.message || e); return false; }
 }
 /* 群聊建群/进入/发送时登记（app_group / app_shelf / app_plotline 调用）。
  * 登记表只是"历史已搬到 IDB 后仍能按书找到群"的索引，不是第二份消息。 */
@@ -1366,7 +1373,7 @@ function reviewEntryOf(){ return studyExt.reviewEntryOf.apply(this, arguments); 
 function reviewMsgOf(){ return studyExt.reviewMsgOf.apply(this, arguments); }
 function reviewAppend(groupKey, msgs){
   var h = reviewHistRead(groupKey);
-  if(!Array.isArray(h)) h = [];
+  if(!Array.isArray(h)) return {ok:false, error:"history-read"};
   var roundId = msgs.length && msgs[0].studyReview ? msgs[0].studyReview.roundId : "";
   if(roundId && h.some(function(m){ return m && m.studyReview && m.studyReview.roundId === roundId; }))
     return { ok: true, skipped: "dup" };

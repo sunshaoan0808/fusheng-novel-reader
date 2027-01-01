@@ -47,4 +47,7 @@ if(mode==='groupHeartbeat'){
 if(mode==='reviewKeys'){
  const src=fs.readFileSync('www/rp/study_settle.js','utf8');const part=src.slice(src.indexOf('function reviewGroupKey('),src.indexOf('function reviewGroupRegKey('));const c={};vm.createContext(c);vm.runInContext(part,c);const key='nd_group_v2:'+encodeURIComponent(JSON.stringify(['book_full',['A_1','B']]));assert.strictEqual(c.reviewGroupKey('book_full',['B','A_1']),key);assert.deepStrictEqual(Array.from(c.reviewMembersOfKey(key,'book_full')),['A_1','B']);assert.strictEqual(c.reviewMembersOfKey(key,'other').length,0);
 }
+if(mode==='reviewStorage'){
+ const src=fs.readFileSync('www/rp/study_settle.js','utf8');const c={console,rawGetKey:()=>null,rawSetKey:()=>{throw Error('must not fallback')},getHist:()=>{throw Error('not warmed')},saveHist:()=>({durableSaved:false})};vm.createContext(c);vm.runInContext(src.slice(src.indexOf('function reviewHistRead('),src.indexOf('/* 群聊建群')),c);assert.strictEqual(c.reviewHistRead('k'),null);assert.strictEqual(c.reviewHistWrite('k',[]),false);
+}
 console.log('PASS fix13a',mode);
