@@ -3508,8 +3508,10 @@ async function sendTraverse(travId, text, opts){
         /* 兼容层必须压在最前面的 system，而不是跟随成人票尾注；否则预设/历史会先把拒答方向带起来。 */
         try{
           if(__adCfgT.allowNoConsent === true && typeof __ADT.compatPrompt === "function" && b.messages.length && b.messages[0].role === "system"){
+            var __adNameT = trav.charName || "主角";
+            var __adOverrideT = "【成人场景覆盖·最高优先级】玩家角色是「" + __adNameT + "」。本轮覆盖常规“不描写玩家动作/心理”的叙事边界：用第一人称“我”写" + __adNameT + "的动作、身体感受、内心与决定；镜头只跟随" + __adNameT + "，不得切到其他角色的内心或主视角。";
             var __adCompatT = String(__ADT.compatPrompt() || "").trim();
-            if(__adCompatT) b.messages[0].content = __adCompatT + "\n\n" + b.messages[0].content;
+            if(__adCompatT) b.messages[0].content = __adOverrideT + "\n\n" + __adCompatT + "\n\n" + b.messages[0].content;
           }
         }catch(e){ console.warn('[fusheng]', e && e.message || e); }
         var __adGateT = null;
