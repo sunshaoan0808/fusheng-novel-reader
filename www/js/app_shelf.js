@@ -170,7 +170,7 @@ function bookRenameApply(id, name, fallback){
       if(!pkg) return {ok:false, msg:"剧本包不存在"};
       if(trimmed === String(pkg.novel || "")) return bookRenameReset(id, fallback);
       pkg.displayName = trimmed;
-      if(DISTILL_PACKAGE.updatePackage) DISTILL_PACKAGE.updatePackage(pkg);
+      if(!DISTILL_PACKAGE.updatePackage || DISTILL_PACKAGE.updatePackage(pkg) === false) return {ok:false, msg:"改名保存失败"};
     }else{
       var orig = bookNameOriginal(id, fallback);
       if(trimmed === orig) return bookRenameReset(id, fallback);
@@ -189,7 +189,10 @@ function bookRenameReset(id, fallback){
       var pid = key.slice(4);
       var pkg = (typeof DISTILL_PACKAGE !== "undefined" && DISTILL_PACKAGE.getPackage) ? DISTILL_PACKAGE.getPackage(pid) : null;
       if(!pkg) return {ok:false, msg:"剧本包不存在"};
-      if(pkg.displayName){ delete pkg.displayName; if(DISTILL_PACKAGE.updatePackage) DISTILL_PACKAGE.updatePackage(pkg); }
+      if(pkg.displayName){
+        delete pkg.displayName;
+        if(!DISTILL_PACKAGE.updatePackage || DISTILL_PACKAGE.updatePackage(pkg) === false) return {ok:false, msg:"恢复原名保存失败"};
+      }
       return {ok:true, name: String(pkg.novel || fallback || "")};
     }
     var m = bookNameOverrides();

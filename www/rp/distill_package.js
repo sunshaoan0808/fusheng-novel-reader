@@ -15,6 +15,7 @@ function _storeSet(key, json){
     ok = false;
     typeof RP_WARN!=="undefined"&&RP_WARN.saveFail("剧本包保存失败", e);
   }
+  if(!ok) return false;
   try{
     if(typeof RP_STORE !== "undefined"){
       RP_STORE.cacheSet(key, json);
@@ -139,7 +140,7 @@ function listPackages(){
 }
 
 function saveIndex(idx){
-  _storeSet(INDEX_KEY, JSON.stringify(idx));
+  return _storeSet(INDEX_KEY, JSON.stringify(idx));
 }
 
 function createPackage(novelName, opts){
@@ -169,14 +170,21 @@ function getPackage(id){
 }
 
 function updatePackage(pkg){
-  _storeSet(PREFIX + pkg.id + "_meta", JSON.stringify(pkg));
+  if(!pkg || !pkg.id || !Array.isArray(pkg.characters)) return false;
   var idx = listPackages();
   var item = idx.find(function(x){ return x.id === pkg.id; });
   if(item){
     item.charCount = pkg.characters.length;
     item.updated = Date.now();
-    saveIndex(idx);
   }
+  var key = PREFIX + pkg.id + "_meta";
+  var old = _storeGet(key);
+  if(!_storeSet(key, JSON.stringify(pkg))) return false;
+  if(item && !saveIndex(idx)){
+    if(old != null) _storeSet(key, old);
+    return false;
+  }
+  return true;
 }
 
 // 角色卡
