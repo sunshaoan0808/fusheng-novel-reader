@@ -77,8 +77,9 @@ function rdPosition(){
   const max = Math.max(1, document.documentElement.scrollHeight - innerHeight);
   return {ch: RD.ch, ratio: RD.pendingRatio || Math.min(1, Math.max(0, scrollY / max))};
 }
-function rdSaveProg(position = rdPosition()){
-  if(!RD.bookId || !RD.data || RD.pendingRatio) return false;
+function rdSaveProg(position){
+  if(!RD.bookId || !RD.data || (!position && RD.pendingRatio)) return false;
+  position = position || rdPosition();
   const all = rdProg();
   if(all){
     all[RD.bookId] = position;
@@ -344,7 +345,10 @@ window.rdChapterList = ()=>{
       `<div class="rd-chitem${i===RD.ch?" cur":""}" data-i="${i}">${esc(c.t || ("第" + (i+1) + "章"))}<span class="rd-chlen">${(c.x||"").length} 字</span></div>`).join("") +
     `<div style="height:76px"></div></div>`;
   view.querySelectorAll(".rd-chitem").forEach(el=>{
-    el.addEventListener("click", ()=>rdGo(parseInt(el.getAttribute("data-i"), 10)));
+    el.addEventListener("click", ()=>{
+      const i = parseInt(el.getAttribute("data-i"), 10);
+      if(i === RD.ch) rdBackToText(); else rdGo(i);
+    });
   });
   window.scrollTo(0, 0);
 };
