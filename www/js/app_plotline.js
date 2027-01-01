@@ -59,7 +59,9 @@ async function endingJSON(prompt){
   const c=LLM.resolve('director');
   if(!c || !c.base || !c.model) throw new Error('无终章模型');
   const raw=await RP_NET.complete({base:c.base,key:c.key},[{role:'system',content:prompt}],0.2,c.model,{maxTokens:600});
-  return JSON.parse(raw);
+  const text=String(raw == null ? '' : raw).trim();
+  const fenced=text.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  return JSON.parse((fenced ? fenced[1] : text).trim());
 }
 function showEndingDetail(e){
   const d=endingDialog(e.title);
@@ -113,11 +115,11 @@ async function offerPlotEnding(id,k,history,manual=false,fork=null){
   if(plotMode()!==mode || JSON.stringify(current())!==version) return;
   if(JSON.stringify(s)!==version && !RP_PLOTRUN.saveCurrent(s)) return;
   const e=offered || (manual ? s.ending : null);
-  if(!e) return;
+  if(!e) return null;
   if(fork && fork.trav.plotrun.ending?.id!==e.id) storePlotCheckpoint(fork);
   if(!manual && mode==='anchor_light'){
     if(typeof rpToast==='function') rpToast('可收束：'+e.title+'，点击「收束当前线」查看');
-    return;
+    return e;
   }
   const d=endingDialog('要在这里收束吗？');
   endingText(d,e.title+' · 尚未结算');
@@ -130,10 +132,23 @@ async function offerPlotEnding(id,k,history,manual=false,fork=null){
     if(!live || JSON.stringify(live)!==cardVersion){ d.close(); return; }
     if(action!=='confirm'){
       if(live.endingCommit) return failed();
+      const previousEnding=live.ending;
+      const previousSkipped=Array.isArray(live.endingSkipped) ? live.endingSkipped.slice() : [];
       if(!RP_ENDING_FLOW.choose(live,action)) return;
       if(!RP_PLOTRUN.saveCurrent(live)) return failed();
       d.close();
-      if(action==='switch') return offerPlotEnding(id,k,history,manual);
+      if(action==='switch'){
+        return offerPlotEnding(id,k,history,manual).then(function(replacement){
+          if(replacement) return replacement;
+          const restored=current();
+          if(restored){
+            restored.ending=previousEnding;
+            restored.endingSkipped=previousSkipped;
+            RP_PLOTRUN.saveCurrent(restored);
+          }
+          return null;
+        });
+      }
       return;
     }
     try{
@@ -166,6 +181,7 @@ async function offerPlotEnding(id,k,history,manual=false,fork=null){
       if(intent.summary){ achvUnlock('plotline_all'); renderChat(); }
       else rpToast('本线已收束并收入图鉴，主线停止推进');
       showEndingDetail(entry);
+      return entry;
     }catch(e){ if(/损坏/.test(e.message)) endingText(d,e.message); else failed(); }
   };
   endingButton(d,'收束',()=>decide('confirm'));
