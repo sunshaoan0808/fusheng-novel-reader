@@ -1,8 +1,8 @@
 # 浮生蓝图（产品能力总览与路线图）
 
-- 基线：`ae3a4be`（`feat/st-regex-compat`，已部署 dev server；`main` 基线仍为 `7a7a0c7`，待合入）
+- 基线：`b69d60e`（`feat/st-regex-compat`，已部署 dev server；`main` 基线仍为 `7a7a0c7`，待合入）
 - 最后更新：2027-01-01
-- 验收基线：`npm test` 641/641 个测试文件通过
+- 验收基线：`npm test` 642/642 个测试文件通过
 - 说明：功能状态按代码/测试现状记录；路线图为下一阶段优先级，不是承诺排期
 
 ## 一、产品定位
@@ -37,7 +37,7 @@
 - `RP_POINTS` 点：8 天三时段日程、天气温度、锁天、三类点、`<point_widget>` 解析/序列化、prompt 摘要（当前天+未来 5 天）、档案页 AI 生成；**手动编辑标题/正文/天气/温度、当前天切换、跨天推进（`editPoint/editDay/advanceDays/setCurrentDay` + UI）已做**
 - `RP_BLOBSTORE` / `RP_IMGSTORE`：索引+快照存储，图片移出 localStorage
 - ✅ **命运线 / 原著还原 P0（2027-01-01）**：`RP_FATELINE` 目标层 + `r_fate` 开关 + HUD Quest Journal；`fateplan` 主请求前预裁决、`fatecheck` 正文后提交校验、`fatesteer` 连续 3 轮无进展低频提示（只注入一条）；`costPaid` 门槛已生效（目标达成但代价未付不推进）；按 `trav.id` 会话隔离。默认关闭，试点《爱与家庭》后续旧账三章；`docs/plan-fate-line.md`；测试 `test_fateline.js` 15、`test_fateline_wire.js` 53、`test_fateline_shell.js` 14
-- **P1 纯模块（2027-01-01，未接线）**：`RP_STORY`（Story/Arc/Chapter/Scene/Anchor normalize/validate/依赖图/chapterCompletion，`test_story.js` 84）、`RP_STORYSTATE`（WorldState/幂等 turnId/乐观锁/快照/存储，`test_storystate.js` 24）与 `RP_STORYENGINE`（init/章节解锁/证据裁决/幂等提交/切章，`test_storyengine.js` 25）；尚未接 UI/运行时
+- **P1 纯模块（2027-01-01，未接线）**：`RP_STORY`（Story/Arc/Chapter/Scene/Anchor normalize/validate/依赖图/chapterCompletion，`test_story.js` 84）、`RP_STORYSTATE`（WorldState/幂等 turnId/乐观锁/快照/存储，`test_storystate.js` 24）、`RP_STORYENGINE`（init/章节解锁/证据裁决/幂等提交/切章，`test_storyengine.js` 25）与 `RP_STORYCOMPILER`（人工审核 authoring → Story JSON，`test_storycompiler.js` 17）；尚未接 UI/运行时
 - ✅ **成人票年龄门控与点票位闭环（2026-12-22 已完成）**：未成年/年龄不明强制降级普通票，不静默改年龄
 
 ### 4. 写作规则与自检（借鉴墨提斯之镜 Self-Check）
