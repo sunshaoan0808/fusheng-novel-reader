@@ -1708,7 +1708,7 @@ try{
     && typeof RP_FATELINE !== "undefined" && typeof RP_TRAVERSE !== "undefined"){
     const __ftrav = RP_TRAVERSE.get(CHAT.travId);
     const runId = (__ftrav && __ftrav.worldId) ? __ftrav.worldId : "";
-    if(runId) __fline = RP_FATELINE.ensure(runId);
+    if(runId) __fline = RP_FATELINE.ensure(runId, __ftrav.id);
     if(__fline){
       __fateNote = RP_FATELINE.promptBlock(__fline) || "";
       __fateSteerInjected = !!(__fateNote && __fline.lastSteer && __fline.lastSteer.used !== true);

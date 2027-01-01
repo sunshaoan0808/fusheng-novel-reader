@@ -81,7 +81,7 @@ function hugeTemplate(){
 t("模块形态与卡片数据：API 齐全、试点三章、North Star、无旧字段", function(){
   ["create", "load", "save", "ensure", "reset", "activeChapter", "evaluate",
    "applyDelta", "needsSteer", "setSteer", "consumeSteer", "resolveChapter",
-   "isCostPaid", "markCostPaid",
+   "isCostPaid", "markCostPaid", "storageKey", "keyOf",
    "hudHTML", "promptBlock", "objectiveOptionBlock"].forEach(function(k){
     assert.strictEqual(typeof F[k], "function", "缺少 API: " + k);
   });
@@ -154,6 +154,120 @@ t("create/load/save/ensure/reset 往返与无卡 run 返回 null", function(){
   assert.ok(custom && custom.chapters.length === 2);
   assert.strictEqual(F.load("custom_run").activeChapterId, "c1");
   F.reset("custom_run");
+});
+
+t("scopeId：同 runId 不同 trav 的 create/ensure/load/save/reset 完全隔离", function(){
+  const A = "trav_a_scope", B = "trav_b_scope";
+  F.reset(PILOT);
+  F.reset(PILOT, A);
+  F.reset(PILOT, B);
+
+  const oldLine = F.create(PILOT);
+  assert.ok(oldLine && Object.prototype.hasOwnProperty.call(store, "nd_fateline_" + PILOT));
+  oldLine.vars.ledger = 3;
+  F.save(oldLine);
+
+  const a = F.create(PILOT, undefined, A);
+  assert.ok(a && a.runId === PILOT && a.storyId === PILOT);
+  assert.strictEqual(a.scopeId, A);
+  assert.strictEqual(a.activeChapterId, "ch-1");
+  assert.strictEqual(a.vars.ledger, 0);
+  assert.ok(Object.prototype.hasOwnProperty.call(store, "nd_fateline_" + PILOT + "_" + A));
+  assert.strictEqual(JSON.parse(store["nd_fateline_" + PILOT]).vars.ledger, 3, "无 scope 旧数据不被改写");
+
+  a.vars.ledger = 2;
+  a.vars.address = 1;
+  F.save(a);
+  assert.strictEqual(F.load(PILOT, A).vars.ledger, 2);
+  assert.strictEqual(F.load(PILOT, A).vars.address, 1);
+  assert.strictEqual(F.load(PILOT, B), null, "B 尚未建线不应读到 A");
+  assert.strictEqual(F.load(PILOT).vars.ledger, 3, "无 scope 旧线仍独立可读");
+
+  const ensuredB = F.ensure(PILOT, B);
+  assert.ok(ensuredB && ensuredB.scopeId === B);
+  assert.strictEqual(ensuredB.activeChapterId, "ch-1");
+  assert.strictEqual(ensuredB.vars.ledger, 0, "新会话 ensure 不得继承旧会话进度");
+  assert.strictEqual(ensuredB.vars.address, 0);
+  assert.ok(Object.prototype.hasOwnProperty.call(store, "nd_fateline_" + PILOT + "_" + B));
+
+  ensuredB.vars.ledger = 1;
+  ensuredB.activeChapterId = "ch-2";
+  F.save(ensuredB);
+  const againA = F.ensure(PILOT, A);
+  assert.strictEqual(againA.vars.ledger, 2, "ensure 命中同 scope 已存线");
+  assert.strictEqual(againA.activeChapterId, "ch-1");
+  const againB = F.ensure(PILOT, B);
+  assert.strictEqual(againB.vars.ledger, 1);
+  assert.strictEqual(againB.activeChapterId, "ch-2");
+  assert.strictEqual(againA.scopeId, A);
+  assert.strictEqual(againB.scopeId, B);
+
+  F.reset(PILOT, A);
+  assert.strictEqual(F.load(PILOT, A), null, "reset 只清对应 scope");
+  assert.ok(F.load(PILOT, B), "reset A 不得清 B");
+  assert.ok(F.load(PILOT), "reset A 不得清无 scope 旧线");
+  const freshA = F.ensure(PILOT, A);
+  assert.strictEqual(freshA.vars.ledger, 0, "reset 后 ensure 重建新线");
+  assert.strictEqual(freshA.activeChapterId, "ch-1");
+
+  F.reset(PILOT, A);
+  F.reset(PILOT, B);
+  F.reset(PILOT);
+});
+
+t("scope key：格式、安全化/限长、line.scopeId 往返与按 line.scopeId 写回", function(){
+  const clean = "trav_01.v2-x";
+  assert.strictEqual(F.storageKey(PILOT), "nd_fateline_" + PILOT);
+  assert.strictEqual(F.keyOf(PILOT), "nd_fateline_" + PILOT);
+  assert.strictEqual(F.storageKey(PILOT, clean), "nd_fateline_" + PILOT + "_" + clean);
+  assert.strictEqual(F.keyOf(PILOT, clean), F.storageKey(PILOT, clean));
+
+  const dirty = "  trav / 一\n号  ";
+  const dirtyKey = F.storageKey(PILOT, dirty);
+  assert.ok(dirtyKey.startsWith("nd_fateline_" + PILOT + "_"));
+  assert.strictEqual(/[\s/]/.test(dirtyKey), false, "scope key 应安全化空白与斜杠");
+  const longScope = "s".repeat(300);
+  const longKey = F.storageKey(PILOT, longScope);
+  assert.ok(longKey.length <= ("nd_fateline_" + PILOT + "_").length + 64, "scope 段应限长");
+  assert.strictEqual(F.storageKey(PILOT, longScope), longKey, "同 scope 稳定映射同 key");
+
+  F.reset(PILOT, dirty);
+  F.reset(PILOT, longScope);
+  const dline = F.create(PILOT, undefined, "  trav / 一\n号  ");
+  assert.strictEqual(dline.scopeId, "trav / 一 号", "scopeId 持久化前清洗控制字符/首尾空白");
+  assert.ok(Object.prototype.hasOwnProperty.call(store, dirtyKey));
+  const dback = F.load(PILOT, dirty);
+  assert.strictEqual(dback.scopeId, dline.scopeId);
+  F.reset(PILOT, dirty);
+  const lline = F.create(PILOT, undefined, longScope);
+  assert.strictEqual(lline.scopeId.length, 120, "scopeId 自身限长");
+  assert.ok(Object.prototype.hasOwnProperty.call(store, longKey));
+  assert.ok(F.load(PILOT, longScope));
+  F.reset(PILOT, longScope);
+
+  const A = "save_scope_a", B = "save_scope_b";
+  F.reset(PILOT, A);
+  F.reset(PILOT, B);
+  F.create(PILOT, undefined, A);
+  F.create(PILOT, undefined, B);
+  const lineA = F.load(PILOT, A);
+  lineA.vars.ledger = 1;
+  F.save(lineA);
+  assert.strictEqual(F.load(PILOT, A).vars.ledger, 1);
+  assert.strictEqual(F.load(PILOT, B).vars.ledger, 0, "save 必须按 line.scopeId 写回，不得写错 key");
+  assert.strictEqual(F.load(PILOT, A).scopeId, A, "line.scopeId 往返");
+  const crafted = JSON.parse(JSON.stringify(lineA));
+  crafted.scopeId = B;
+  crafted.vars.ledger = 2;
+  F.save(crafted);
+  assert.strictEqual(F.load(PILOT, B).vars.ledger, 2);
+  assert.strictEqual(F.load(PILOT, A).vars.ledger, 1);
+  F.reset(PILOT, A);
+  F.reset(PILOT, B);
+
+  const custom = F.ensure("custom_scope_ensure", hugeTemplate());
+  assert.ok(custom && custom.scopeId === "" && custom.chapters.length === 2, "ensure(runId, template) 旧行为保持");
+  F.reset("custom_scope_ensure");
 });
 
 function tplNorthStarForTest(){
