@@ -10,7 +10,7 @@ const path = require("path");
 const crypto = require("crypto");
 
 const DEFAULT_SOURCE = "/home/hatch/workspace/research_notes/prompt-gallery/data/works.json";
-const DEFAULT_OUTPUT = path.resolve(__dirname, "../www/data/prompt_gallery.json");
+const DEFAULT_OUTPUT = path.resolve(__dirname, "../www/data/prompt_gallery.js");
 const TARGET_COUNT = 420;
 const MAX_BYTES = 390 * 1024;
 const CORE_CATEGORIES = new Set(["动漫二次元", "插画艺术", "画风图鉴", "游戏", "建筑空间"]);
@@ -140,7 +140,9 @@ function main() {
   if (selected.length < 300) throw new Error(`only selected ${selected.length} works`);
   if (selected.length > 500) throw new Error(`selected ${selected.length} works`);
   fs.mkdirSync(path.dirname(output), { recursive: true });
-  fs.writeFileSync(output, JSON.stringify(selected), "utf8");
+  const payload = "window.__PROMPT_GALLERY_DATA__ = " + JSON.stringify(selected) + ";\n";
+  fs.writeFileSync(output, payload, "utf8");
+  stats.bytes = Buffer.byteLength(payload, "utf8");
   console.log(JSON.stringify({ source, output, ...stats }, null, 2));
 }
 

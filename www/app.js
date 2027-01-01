@@ -324,7 +324,7 @@ ${typeof RP_EMOTION!=="undefined"?RP_EMOTION.settingsHTML():""}${typeof RP_EPIST
 const buildDailyPlayHTML = ()=>checkinCardHTML() + `
 <div class="setcard"><h3>${icon("check",16)} 成就</h3>
 <div class="kv">${typeof RP_ACHV!=="undefined" ? `已解锁 ${RP_ACHV.count()}/${RP_ACHV.DEFS.length}` : ""}</div>
-<div class="btnrow" style="margin-top:8px"><button class="btn ghost" onclick="showAchv()">查看成就</button><button class="btn ghost" onclick="showGallery()">🖼 图鉴与回忆</button></div></div>`;
+<div class="btnrow" style="margin-top:8px"><button class="btn ghost" onclick="showAchv()">查看成就</button><button class="btn ghost" onclick="showGallery()">🖼 图鉴与回忆</button><button class="btn ghost" onclick="showPromptGallery()">🧩 提示词模板</button></div></div>`;
 const buildDailyNotifyHTML = ()=>`<div class="setcard"><h3>${icon("bell",16)} 通知 · 角色召回</h3>
 <div class="field"><label><input id="r_notify_on" type="checkbox" style="width:auto"> 角色召回通知（App 从后台回到前台、且距上次聊天超过 N 小时，发一条本地通知）</label></div>
 <div class="field"><label>超过 N 小时未聊天则召回</label><input id="r_notify_hours" type="number" min="1" max="168" step="1" value=""></div>
