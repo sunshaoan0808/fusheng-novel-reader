@@ -32714,7 +32714,9 @@ function runWorldTick(travRef, opts){
     var invalidation = null;
     st = RP_PLOTRUN.load(trav.plotrunId) || st;
     st.worldTick = state;
-    try{ if(typeof RP_PLOTRUN.save === "function") RP_PLOTRUN.save(st); }catch(e){}
+    var saved = false;
+    try{ saved = typeof RP_PLOTRUN.save === "function" && RP_PLOTRUN.save(st) !== false; }catch(e){ saved = false; }
+    if(!saved){ out.error = "save_failed"; return out; }
     var branchSync = { attempted:false, called:0, recorded:0, duplicates:0,
       branchBecameActive:false, errors:[], reason:"rule_action_only", state:null, branch:st.branch || null };
     out.branch = st.branch || null;
@@ -32777,7 +32779,9 @@ function addPlotKnowledge(travRef, entries, opts){
     st.worldTick = world;
     var tickRes = null;
     if(changed > 0 || o.forceTick || o.avoidText || list.length > 0){
-      try{ if(typeof RP_PLOTRUN.save === "function") RP_PLOTRUN.save(st); }catch(e){}
+      var saved = false;
+      try{ saved = typeof RP_PLOTRUN.save === "function" && RP_PLOTRUN.save(st) !== false; }catch(e){ saved = false; }
+      if(!saved){ out.error = "save_failed"; return out; }
       var avoidParts = [];
       if(typeof o.reply === "string") avoidParts.push(o.reply);
       if(typeof o.playerText === "string") avoidParts.push(o.playerText);
@@ -32787,7 +32791,12 @@ function addPlotKnowledge(travRef, entries, opts){
       tickOpts.days = (o.days === undefined || o.days === null) ? 0 : o.days;
       tickOpts.avoidText = o.avoidText || avoidParts.join("\n");
       tickRes = runWorldTick(trav, tickOpts);
-      if(tickRes && tickRes.ok){ world = tickRes.world; }
+      if(!tickRes || !tickRes.ok){
+        out.error = (tickRes && tickRes.error) || "world_tick_failed";
+        out.tick = tickRes;
+        return out;
+      }
+      world = tickRes.world;
     }
     out.ok = true;
     out.added = added;
@@ -43509,8 +43518,16 @@ function _intentText(text){ return String(text == null ? "" : text).replace(/[\s
 function classifyIntent(text, node){
 var s = _intentText(text), title = _intentText(node && node.title);
 if(!s) return {kind:"none", counted:false, evidence:""};
-var branch = /改命|分岔|分支|另走一条线|另走一条路|不按原著|改变命运|确认分岔|走自己的线|不走主线/.test(s);
-if(branch) return {kind:"branch", counted:false, evidence:String(text).trim().slice(0, 240), reason:"explicit_branch_intent"};
+var branchSignal = /改命|分岔|分支|另走一条线|另走一条路|不按原著|改变命运|确认分岔|走自己的线|不走主线/.test(s);
+/* Keywords in a negation or a question are discussion about branching, not a
+ * request to break the current anchor. Keep the explicit rewrite phrase as a
+ * positive signal so "不按原著走" remains intentional. */
+var branchNegated = /不想|不愿|不要|不打算|暂不|先别|别|不改命|不分岔|不分支|不走主线/.test(s);
+var branchQuestion = /(?:改命|分岔|分支|另走一条线|另走一条路|改变命运|主线)[^。！？!?]*[什么为何吗？?]/.test(s) ||
+  /[什么为何][^。！？!?]*(?:改命|分岔|分支|另走一条线|另走一条路|改变命运)/.test(s);
+var branch = branchSignal && !branchNegated && !branchQuestion;
+var branchConfirmed = branch && (/确认分岔|决定改命|我要改命|选择分岔|^改命$/.test(s));
+if(branch) return {kind:"branch", confirmed:branchConfirmed, counted:false, evidence:String(text).trim().slice(0, 240), reason:"explicit_branch_intent"};
 var ret = /^回主线[。！!]?$/ .test(s) || /回归主线|回到主线|继续主线|拉回主线|回归当前剧情/.test(s);
 if(ret) return {kind:"return_main", counted:false, evidence:String(text).trim().slice(0, 240), reason:"explicit_return_main"};
 var aside = /暂离主线|离开主线|闲逛|支线探索|先做别的|先不推进|不推进主线/.test(s);
@@ -43559,9 +43576,8 @@ var transcript = judgeTranscript(history);
 var intent = classifyIntent(transcript.user, node);
 if(intent.kind === "aside") return {ok:false, achieved:false, status:"aside", aside:true, evidence:intent.evidence, reason:intent.reason, source:"player"};
 if(intent.kind === "return_main") return {ok:false, achieved:false, status:"return_main", returnMain:true, evidence:intent.evidence, reason:intent.reason, source:"player"};
-if(intent.kind === "branch") return {ok:true, achieved:false, status:"branch", branchIntent:true,
-  playerIntent:"branch_confirmed", confirmationResult:"branch_confirmed", evidence:intent.evidence,
-  reason:intent.reason, source:"player"};
+if(intent.kind === "branch") return {ok:!!intent.confirmed, achieved:false, status:"branch", branchIntent:true,
+  needsConfirmation:!intent.confirmed, evidence:intent.evidence, reason:intent.reason, source:"player"};
 var cfg = opts.cfg || {};
 if(!cfg.base || !cfg.key)
 return {ok:false, achieved:false, status:"not_achieved", evidence:"", reason:"director_unavailable", error:true};
@@ -43575,7 +43591,7 @@ var allowedIntents = ["unknown","continue","intentional_rewrite","branch_confirm
 if(allowedConflicts.indexOf(d.conflictType) < 0 || allowedActions.indexOf(d.playerActionType) < 0 || allowedIntents.indexOf(d.playerIntent) < 0 || (d.targetId && d.targetId !== String(node && node.id || "")))
   return {ok:false, achieved:false, status:"not_yet", conflictType:"evidence_missing", evidence:"", reason:"director_schema_invalid", guard:true};
 if(d.guard) return {ok:false, achieved:false, diverged:false, status:"not_yet", conflictType:"evidence_missing", evidence:"", reason:"evidence_guard", guard:true};
-if(d.status === "deviated" && (!d.evidence || d.conflictType === "evidence_missing"))
+if(d.status === "diverged" && (!d.evidence || d.conflictType === "evidence_missing"))
   return {ok:false, achieved:false, diverged:false, status:"not_yet", conflictType:"evidence_missing", evidence:"", reason:"evidence_missing", guard:true};
 if(d.status === "achieved" && !d.evidence)
   return {ok:false, achieved:false, diverged:false, status:"not_yet", conflictType:"evidence_missing", evidence:"", reason:"evidence_missing", guard:true};
@@ -43586,7 +43602,7 @@ if(!second || !second.supported){
     conflictType:d.conflictType || "evidence_missing", evidence:d.evidence, source:d.source || "none", reason:"second_judge_disagreed",
     firstStatus:d.status, secondStatus:second && second.status || "unknown", targetId:String(node && node.id || "")};
 }
-return {ok:d.status === "achieved", achieved:d.status === "achieved", diverged:d.status === "deviated", status:d.status,
+return {ok:d.status === "achieved", achieved:d.status === "achieved", diverged:d.diverged, status:d.status,
 source:d.source || "none", evidence:d.evidence, reason:d.reason, guard:!!d.guard, aside:!!d.aside, branchIntent:!!d.branchIntent,
 conflictType:d.conflictType, playerActionType:d.playerActionType, playerIntent:d.playerIntent, targetId:d.targetId || String(node && node.id || "")};
 }catch(e){
@@ -44392,7 +44408,18 @@ function _recordDirectorLedger(state, node, verdict, disposition, counted, k5Eve
   if(!state) return null;
   var ledger = state.directorLedger || (state.directorLedger = []);
   if(k5EventId){
-    for(var i=0;i<ledger.length;i++) if(ledger[i].k5EventId === k5EventId) return ledger[i];
+    for(var i=0;i<ledger.length;i++) if(ledger[i].k5EventId === k5EventId){
+      /* Replay de-duplicates the historical row, but the current decision must
+       * still be observable by callers. */
+      state.lastDirectorDecision = Object.assign({}, ledger[i], {
+        status:verdict && verdict.status || ledger[i].status,
+        evidence:String(verdict && verdict.evidence || ledger[i].evidence || "").slice(0,240),
+        disposition:disposition || ledger[i].disposition,
+        counted:counted !== false,
+        at:Date.now()
+      });
+      return state.lastDirectorDecision;
+    }
   }
   var k5 = state.lastNarrativeEvent || {};
   var rec = {nodeId:node && node.id || state.currentNodeId || "", stageId:state.stageId || "",
@@ -44585,21 +44612,28 @@ function _appendNarrativeVerdict(state, node, verdict, history){
       (rawStatus === "return_main" || verdict && verdict.returnMain ? "return_main" : null);
     var playerIntent = branchConfirmed ? "branch_confirmed" :
       (verdict && ["continue","intentional_rewrite","branch_confirmed"].indexOf(verdict.playerIntent) >= 0 ? verdict.playerIntent : "unknown");
+    var evidenceStart = hit && quote ? hit.content.indexOf(quote) : -1;
     var event = {event_id:eventId, turn_id:turnId, message_ids:entries.map(function(m){return m.id;}),
       target_id:targetId,
       player_action_type:verdict && ["dialogue","request","action","meta_confirmation","uncertain"].indexOf(verdict.playerActionType) >= 0 ? verdict.playerActionType : "unknown",
-      player_intent:playerIntent, status:status, conflict_type:conflict, evidence_spans:hit ? [{message_id:hit.id,quote:quote}] : [],
+      player_intent:playerIntent, status:status, conflict_type:conflict, evidence_spans:hit ? [{message_id:hit.id,quote:quote,start:evidenceStart,end:evidenceStart + quote.length}] : [],
       confidence:hit ? 0.75 : 0, needs_confirmation:!!(verdict && verdict.needsConfirmation) || intervention === "confirm",
       player_confirmed:branchConfirmed, severity:severity, severity_total:total,
       evidence_strength:strength, intervention:intervention, confirmation_request:confirmation,
       confirmation_result:confirmationResult,
       intervention_record:intervention === "none" ? null : {reason_code:"k5_" + intervention, target_id:targetId, message_id:hit && hit.id}};
+    /* Do not let a failed append expose the previous turn's intervention card. */
+    state.lastNarrativeEvent = null;
     state.narrativeLedger = L.append(state.narrativeLedger || L.empty(), event, entries);
     var saved = state.narrativeLedger.events.find(function(e){return e.event_id === eventId;}) || event;
     state.lastNarrativeEvent = saved;
     _k5SeverityState(state);
     return saved;
-  }catch(e){ console.warn('[fusheng]', e && e.message || e); return null; }
+  }catch(e){
+    if(state) state.lastNarrativeEvent = null;
+    console.warn('[fusheng]', e && e.message || e);
+    return null;
+  }
 }
 async function judgeAdvance(state, nodeId, history, opts){
   opts = opts || {};
@@ -44662,7 +44696,12 @@ async function judgeAdvance(state, nodeId, history, opts){
     commitments:(state.worldTick && state.worldTick.commitments) || (state.directorContext && state.directorContext.commitments) || []});
   invalid = checkRevision(original, expected, opts.isCurrent);
   if(invalid || JSON.stringify(original) !== before) return rejected(invalid || "stale");
-  if(!paused) _appendNarrativeVerdict(state, node, verdict, history);
+  var narrativeEvent = paused ? true :
+    (typeof RP_NARRATIVE_LEDGER === "undefined" ? true : _appendNarrativeVerdict(state, node, verdict, history));
+  if(!paused && narrativeEvent === null){
+    return commit(_res(ruleId, false, {reason:"narrative-ledger-failed", status:"blocked", counted:false,
+      retry:"retry_adjudication", evidence:Object.assign({}, base, {source:"ledger", quote:""})}), verdict);
+  }
   var quote = verdict && String(verdict.evidence || "").trim();
   var verdictStatus = verdict && verdict.status || (verdict && verdict.achieved ? "achieved" : "not_achieved");
   var reason = "director";
@@ -44689,6 +44728,19 @@ async function judgeAdvance(state, nodeId, history, opts){
   }
   /* 玩家明确改命/确认分岔：直接认账进入既有 branch 语义，不计偏离。 */
   if(verdictStatus === "branch" || verdict.branchIntent){
+    /* A director intent is a confirmation request. Only an already-confirmed
+     * caller may activate the branch; the normal director path returns ok=false. */
+    if(!verdict || verdict.ok !== true){
+      var branchPending = _res(ruleId, false, {reason:"branch_confirmation_required", status:"pending_confirmation", counted:false,
+        needsConfirmation:true, retry:"confirm_branch", evidence:Object.assign({}, base, {source:"player", quote:quote})});
+      branchPending.branchIntent = true;
+      branchPending.intervention = "confirm";
+      branchPending.recoveryCard = {title:"请确认是否改走分支", options:["回主线","走分支","继续观察"], nodeId:nodeId,
+        evidence:quote, reason:"检测到分岔意图，等待确认"};
+      _recordDirectorLedger(state, node, {status:"branch", evidence:quote, reason:"branch_intent", source:"player"}, "confirm_branch", false,
+        state.lastNarrativeEvent && state.lastNarrativeEvent.event_id);
+      return commit(branchPending, verdict);
+    }
     // 台账确认的是玩家意图，不代表已执行分岔；已失效节点在入口处已 redirected。
     _activateUserBranch(state, node);
     var branchResult = _res(ruleId, true, {reason:"branch_intent", status:"branch", counted:false,
@@ -45402,55 +45454,70 @@ var RP_ENDING_ANCHOR = (function(){
     try{ return JSON.stringify(a) === JSON.stringify(b); }catch(e){ return false; }
   }
   function compare(actual, op, expected){
-    switch(op){
-      case "eq": case "=": case "==": case "===": return equal(actual, expected);
-      case "ne": case "!=": case "!==": return !equal(actual, expected);
-      case ">": return actual > expected;
-      case ">=": return actual >= expected;
-      case "<": return actual < expected;
-      case "<=": return actual <= expected;
-      case "in": return Array.isArray(expected) && expected.some(function(x){ return equal(actual, x); });
-      case "contains": return Array.isArray(actual) && actual.some(function(x){ return equal(x, expected); });
-      default: return false;
+    switch(String(op || "").toLowerCase()){
+      case "eq": case "=": case "==": case "===": return {known:true,value:equal(actual, expected)};
+      case "ne": case "!=": case "!==": return {known:true,value:!equal(actual, expected)};
+      case ">": case "gt": return {known:true,value:actual > expected};
+      case ">=": case "gte": return {known:true,value:actual >= expected};
+      case "<": case "lt": return {known:true,value:actual < expected};
+      case "<=": case "lte": return {known:true,value:actual <= expected};
+      case "in": return {known:true,value:Array.isArray(expected) && expected.some(function(x){ return equal(actual, x); })};
+      case "contains": return {known:true,value:Array.isArray(actual) && actual.some(function(x){ return equal(x, expected); })};
+      default: return UNKNOWN;
     }
   }
-  function evaluateCondition(condition, state){
+  function conditionState(condition, state){
     var c = normalizeCondition(condition), type = c.type;
-    if(type === "literal") return c.value === true;
+    if(type === "literal") return {known:true,value:c.value === true};
     if(type === "node" || type === "node_completed" || type === "completed_node"){
       var nodes = completed(state);
-      if(nodes === UNKNOWN) return false;
+      if(nodes === UNKNOWN) return UNKNOWN;
       var nodeId = c.nodeId != null ? c.nodeId : c.id;
-      return nodeId != null && nodes.some(function(x){ return String(x) === String(nodeId); });
+      return {known:true,value:nodeId != null && nodes.some(function(x){ return String(x) === String(nodeId); })};
     }
     if(type === "flag"){
       var fp = c.path || (c.key == null ? "" : "flags." + c.key);
       var fv = getPath(state, fp);
-      if(!fv.known) return false;
-      return own(c, "value") ? equal(fv.value, c.value) : fv.value === true;
+      if(!fv.known) return UNKNOWN;
+      return {known:true,value:own(c, "value") ? equal(fv.value, c.value) : fv.value === true};
     }
     if(type === "exists"){
-      return getPath(state, c.path || "").known;
+      var ep = getPath(state, c.path || "");
+      return ep.known ? {known:true,value:true} : UNKNOWN;
     }
     if(type === "value" || type === "state" || type === "equals"){
       var vp = getPath(state, c.path || "");
-      if(!vp.known) return false;
+      if(!vp.known) return UNKNOWN;
       var op = c.op || (own(c, "equals") ? "eq" : "eq");
       var expected = own(c, "value") ? c.value : c.equals;
       return compare(vp.value, op, expected);
     }
     if(type === "all" || type === "any"){
-      var list = arr(c.conditions || c.items);
-      return type === "all"
-        ? list.every(function(x){ return evaluateCondition(x, state); })
-        : list.some(function(x){ return evaluateCondition(x, state); });
+      var list = arr(c.conditions || c.items), rows = list.map(function(x){ return conditionState(x, state); });
+      if(type === "all"){
+        if(rows.some(function(x){ return x.known && !x.value; })) return {known:true,value:false};
+        if(rows.some(function(x){ return !x.known; })) return UNKNOWN;
+        return {known:true,value:true};
+      }
+      if(rows.some(function(x){ return x.known && x.value; })) return {known:true,value:true};
+      if(rows.some(function(x){ return !x.known; })) return UNKNOWN;
+      return {known:true,value:false};
     }
-    if(type === "not") return !evaluateCondition(c.condition, state);
-    return false;
+    if(type === "not"){
+      var inner = conditionState(c.condition, state);
+      return inner.known ? {known:true,value:!inner.value} : UNKNOWN;
+    }
+    return UNKNOWN;
+  }
+  function evaluateCondition(condition, state){
+    var result = conditionState(condition, state);
+    return result.known && result.value;
   }
   function listResult(list, state){
-    var values = arr(list).map(function(c){ return evaluateCondition(c, state); });
-    return {values:values, matched:values.filter(Boolean).length, total:values.length};
+    var rows = arr(list).map(function(c){ return conditionState(c, state); });
+    var values = rows.map(function(x){ return x.known && x.value; });
+    return {values:values, known:rows.map(function(x){ return x.known; }), unknown:rows.filter(function(x){ return !x.known; }).length,
+      matched:values.filter(Boolean).length, total:values.length};
   }
   function evaluateAnchor(raw, state){
     var anchor = normalizeAnchor(raw), c = anchor.conditions;
@@ -45458,17 +45525,17 @@ var RP_ENDING_ANCHOR = (function(){
     var any = listResult(c.hardAny, state);
     var none = listResult(c.hardNone, state);
     var soft = listResult(c.soft, state);
-    var allPass = all.matched === all.total;
+    var allPass = all.unknown === 0 && all.matched === all.total;
     var anyPass = any.total === 0 || any.matched > 0;
-    var nonePass = none.matched === 0;
+    var nonePass = none.unknown === 0 && none.matched === 0;
     var hardPass = allPass && anyPass && nonePass;
     var hardTotal = all.total + any.total + none.total;
     var hardMatched = all.matched + any.matched + (none.total - none.matched);
     var progress = hardTotal ? hardMatched / hardTotal : 0;
     var reasons = [];
-    if(!allPass) reasons.push({code:"hard_all_failed", indexes:all.values.map(function(v,i){return v ? -1 : i;}).filter(function(i){return i >= 0;})});
-    if(!anyPass) reasons.push({code:"hard_any_failed"});
-    if(!nonePass) reasons.push({code:"hard_none_hit", indexes:none.values.map(function(v,i){return v ? i : -1;}).filter(function(i){return i >= 0;})});
+    if(!allPass) reasons.push({code:all.unknown ? "hard_all_unknown" : "hard_all_failed", indexes:all.values.map(function(v,i){return v ? -1 : i;}).filter(function(i){return i >= 0;})});
+    if(!anyPass) reasons.push({code:any.unknown ? "hard_any_unknown" : "hard_any_failed"});
+    if(!nonePass) reasons.push({code:none.unknown ? "hard_none_unknown" : "hard_none_hit", indexes:none.values.map(function(v,i){return v ? i : -1;}).filter(function(i){return i >= 0;})});
     var status = hardPass ? "qualified" : ((progress > 0 || soft.matched > 0) ? "near" : "candidate");
     return {
       id: anchor.id,
@@ -45717,6 +45784,7 @@ var RP_ENDING_FLOW = (function(){
       (o.final || a.fallback || a.evaluation.hard.total || a.conditions.soft.length) &&
       !(branch && a.direction==='canon') && (a.fallback || !list(s.endingSkipped).includes(a.id)));
     let findings=[];
+    let inconclusiveFailure=false;
     for(const a of ranked){
       if(a.conditions.soft.length){
         if(o.manual || a!==ranked.find(x=>x.conditions.soft.length)){
@@ -45725,7 +45793,11 @@ var RP_ENDING_FLOW = (function(){
         }
         const result=await RP_ENDING_JUDGE.judgeNear([a],state,o.transcript,o);
         if(result.status!=='qualified'){
-          if(!['evidence-rejected','confirmation-disagreed'].includes(result.reason)) return;
+          /* A judge/network failure is inconclusive. Let a later candidate,
+           * especially the unconditional open epilogue, run and preserve an
+           * already qualified ending for a retry. */
+          if(['judge-error','stale-state','busy','timeout','confirmation-error','confirmation-invalid','confirmation-unavailable','unavailable'].includes(result.reason))
+            inconclusiveFailure=true;
           continue;
         }
         if(!result.findings.every(f=>safe(f.evidence))) continue;
@@ -45735,7 +45807,7 @@ var RP_ENDING_FLOW = (function(){
         facts:facts(s,o.relations,findings),fallback:a.fallback};
       return s.ending;
     }
-    if(previous && pool.some(a=>a.id===previous.id)) delete s.ending;
+    if(previous && !inconclusiveFailure && pool.some(a=>a.id===previous.id)) delete s.ending;
   }
   function choose(s,action){
     const e=s.ending;

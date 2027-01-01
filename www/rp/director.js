@@ -234,8 +234,16 @@ function _intentText(text){ return String(text == null ? "" : text).replace(/[\s
 function classifyIntent(text, node){
 var s = _intentText(text), title = _intentText(node && node.title);
 if(!s) return {kind:"none", counted:false, evidence:""};
-var branch = /改命|分岔|分支|另走一条线|另走一条路|不按原著|改变命运|确认分岔|走自己的线|不走主线/.test(s);
-if(branch) return {kind:"branch", counted:false, evidence:String(text).trim().slice(0, 240), reason:"explicit_branch_intent"};
+var branchSignal = /改命|分岔|分支|另走一条线|另走一条路|不按原著|改变命运|确认分岔|走自己的线|不走主线/.test(s);
+/* Keywords in a negation or a question are discussion about branching, not a
+ * request to break the current anchor. Keep the explicit rewrite phrase as a
+ * positive signal so "不按原著走" remains intentional. */
+var branchNegated = /不想|不愿|不要|不打算|暂不|先别|别|不改命|不分岔|不分支|不走主线/.test(s);
+var branchQuestion = /(?:改命|分岔|分支|另走一条线|另走一条路|改变命运|主线)[^。！？!?]*[什么为何吗？?]/.test(s) ||
+  /[什么为何][^。！？!?]*(?:改命|分岔|分支|另走一条线|另走一条路|改变命运)/.test(s);
+var branch = branchSignal && !branchNegated && !branchQuestion;
+var branchConfirmed = branch && (/确认分岔|决定改命|我要改命|选择分岔|^改命$/.test(s));
+if(branch) return {kind:"branch", confirmed:branchConfirmed, counted:false, evidence:String(text).trim().slice(0, 240), reason:"explicit_branch_intent"};
 var ret = /^回主线[。！!]?$/ .test(s) || /回归主线|回到主线|继续主线|拉回主线|回归当前剧情/.test(s);
 if(ret) return {kind:"return_main", counted:false, evidence:String(text).trim().slice(0, 240), reason:"explicit_return_main"};
 var aside = /暂离主线|离开主线|闲逛|支线探索|先做别的|先不推进|不推进主线/.test(s);
@@ -284,9 +292,8 @@ var transcript = judgeTranscript(history);
 var intent = classifyIntent(transcript.user, node);
 if(intent.kind === "aside") return {ok:false, achieved:false, status:"aside", aside:true, evidence:intent.evidence, reason:intent.reason, source:"player"};
 if(intent.kind === "return_main") return {ok:false, achieved:false, status:"return_main", returnMain:true, evidence:intent.evidence, reason:intent.reason, source:"player"};
-if(intent.kind === "branch") return {ok:true, achieved:false, status:"branch", branchIntent:true,
-  playerIntent:"branch_confirmed", confirmationResult:"branch_confirmed", evidence:intent.evidence,
-  reason:intent.reason, source:"player"};
+if(intent.kind === "branch") return {ok:!!intent.confirmed, achieved:false, status:"branch", branchIntent:true,
+  needsConfirmation:!intent.confirmed, evidence:intent.evidence, reason:intent.reason, source:"player"};
 var cfg = opts.cfg || {};
 if(!cfg.base || !cfg.key)
 return {ok:false, achieved:false, status:"not_achieved", evidence:"", reason:"director_unavailable", error:true};
@@ -300,7 +307,7 @@ var allowedIntents = ["unknown","continue","intentional_rewrite","branch_confirm
 if(allowedConflicts.indexOf(d.conflictType) < 0 || allowedActions.indexOf(d.playerActionType) < 0 || allowedIntents.indexOf(d.playerIntent) < 0 || (d.targetId && d.targetId !== String(node && node.id || "")))
   return {ok:false, achieved:false, status:"not_yet", conflictType:"evidence_missing", evidence:"", reason:"director_schema_invalid", guard:true};
 if(d.guard) return {ok:false, achieved:false, diverged:false, status:"not_yet", conflictType:"evidence_missing", evidence:"", reason:"evidence_guard", guard:true};
-if(d.status === "deviated" && (!d.evidence || d.conflictType === "evidence_missing"))
+if(d.status === "diverged" && (!d.evidence || d.conflictType === "evidence_missing"))
   return {ok:false, achieved:false, diverged:false, status:"not_yet", conflictType:"evidence_missing", evidence:"", reason:"evidence_missing", guard:true};
 if(d.status === "achieved" && !d.evidence)
   return {ok:false, achieved:false, diverged:false, status:"not_yet", conflictType:"evidence_missing", evidence:"", reason:"evidence_missing", guard:true};
@@ -311,7 +318,7 @@ if(!second || !second.supported){
     conflictType:d.conflictType || "evidence_missing", evidence:d.evidence, source:d.source || "none", reason:"second_judge_disagreed",
     firstStatus:d.status, secondStatus:second && second.status || "unknown", targetId:String(node && node.id || "")};
 }
-return {ok:d.status === "achieved", achieved:d.status === "achieved", diverged:d.status === "deviated", status:d.status,
+return {ok:d.status === "achieved", achieved:d.status === "achieved", diverged:d.diverged, status:d.status,
 source:d.source || "none", evidence:d.evidence, reason:d.reason, guard:!!d.guard, aside:!!d.aside, branchIntent:!!d.branchIntent,
 conflictType:d.conflictType, playerActionType:d.playerActionType, playerIntent:d.playerIntent, targetId:d.targetId || String(node && node.id || "")};
 }catch(e){

@@ -1014,7 +1014,9 @@ function runWorldTick(travRef, opts){
     var invalidation = null;
     st = RP_PLOTRUN.load(trav.plotrunId) || st;
     st.worldTick = state;
-    try{ if(typeof RP_PLOTRUN.save === "function") RP_PLOTRUN.save(st); }catch(e){}
+    var saved = false;
+    try{ saved = typeof RP_PLOTRUN.save === "function" && RP_PLOTRUN.save(st) !== false; }catch(e){ saved = false; }
+    if(!saved){ out.error = "save_failed"; return out; }
     var branchSync = { attempted:false, called:0, recorded:0, duplicates:0,
       branchBecameActive:false, errors:[], reason:"rule_action_only", state:null, branch:st.branch || null };
     out.branch = st.branch || null;
@@ -1077,7 +1079,9 @@ function addPlotKnowledge(travRef, entries, opts){
     st.worldTick = world;
     var tickRes = null;
     if(changed > 0 || o.forceTick || o.avoidText || list.length > 0){
-      try{ if(typeof RP_PLOTRUN.save === "function") RP_PLOTRUN.save(st); }catch(e){}
+      var saved = false;
+      try{ saved = typeof RP_PLOTRUN.save === "function" && RP_PLOTRUN.save(st) !== false; }catch(e){ saved = false; }
+      if(!saved){ out.error = "save_failed"; return out; }
       var avoidParts = [];
       if(typeof o.reply === "string") avoidParts.push(o.reply);
       if(typeof o.playerText === "string") avoidParts.push(o.playerText);
@@ -1087,7 +1091,12 @@ function addPlotKnowledge(travRef, entries, opts){
       tickOpts.days = (o.days === undefined || o.days === null) ? 0 : o.days;
       tickOpts.avoidText = o.avoidText || avoidParts.join("\n");
       tickRes = runWorldTick(trav, tickOpts);
-      if(tickRes && tickRes.ok){ world = tickRes.world; }
+      if(!tickRes || !tickRes.ok){
+        out.error = (tickRes && tickRes.error) || "world_tick_failed";
+        out.tick = tickRes;
+        return out;
+      }
+      world = tickRes.world;
     }
     out.ok = true;
     out.added = added;

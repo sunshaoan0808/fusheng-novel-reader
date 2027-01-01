@@ -60,6 +60,7 @@ var RP_ENDING_FLOW = (function(){
       (o.final || a.fallback || a.evaluation.hard.total || a.conditions.soft.length) &&
       !(branch && a.direction==='canon') && (a.fallback || !list(s.endingSkipped).includes(a.id)));
     let findings=[];
+    let inconclusiveFailure=false;
     for(const a of ranked){
       if(a.conditions.soft.length){
         if(o.manual || a!==ranked.find(x=>x.conditions.soft.length)){
@@ -68,7 +69,11 @@ var RP_ENDING_FLOW = (function(){
         }
         const result=await RP_ENDING_JUDGE.judgeNear([a],state,o.transcript,o);
         if(result.status!=='qualified'){
-          if(!['evidence-rejected','confirmation-disagreed'].includes(result.reason)) return;
+          /* A judge/network failure is inconclusive. Let a later candidate,
+           * especially the unconditional open epilogue, run and preserve an
+           * already qualified ending for a retry. */
+          if(['judge-error','stale-state','busy','timeout','confirmation-error','confirmation-invalid','confirmation-unavailable','unavailable'].includes(result.reason))
+            inconclusiveFailure=true;
           continue;
         }
         if(!result.findings.every(f=>safe(f.evidence))) continue;
@@ -78,7 +83,7 @@ var RP_ENDING_FLOW = (function(){
         facts:facts(s,o.relations,findings),fallback:a.fallback};
       return s.ending;
     }
-    if(previous && pool.some(a=>a.id===previous.id)) delete s.ending;
+    if(previous && !inconclusiveFailure && pool.some(a=>a.id===previous.id)) delete s.ending;
   }
   function choose(s,action){
     const e=s.ending;
