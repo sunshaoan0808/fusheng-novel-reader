@@ -216,9 +216,21 @@ function retainFileText(fileName, text){
   }catch(e){ return Promise.resolve(null); }
 }
 function removeUpload(id){
-  delete cache[id];
-  saveRegistry(registry().filter(function(e){ return e.id !== id; }));
-  return idbDel(id).catch(function(e){ console.warn('[fusheng]', e && e.message || e); });
+  return Promise.resolve().then(function(){
+    requireRegistry();
+    return idbGet(id);
+  }).then(function(body){
+    return idbDel(id).then(function(){
+      try{ saveRegistry(requireRegistry().filter(function(e){ return e.id !== id; })); }
+      catch(e){
+        if(!body) throw e;
+        return idbPut(id, body).then(function(){ throw e; }, function(rollback){
+          throw new Error(e.message + "；原文恢复失败：" + rollback.message);
+        });
+      }
+      delete cache[id];
+    });
+  });
 }
 
 return { ensure: ensure, getCached: getCached, availFor: availFor, registry: registry,
