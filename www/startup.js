@@ -45789,33 +45789,33 @@ if(root) root.RP_STORYMAP = api;
     try{
       if(typeof window !== "undefined" && window) return window;
       if(root) return root;
-    }catch(e){}
+    }catch(e){ /* ignore */ }
     return null;
   }
   function _global(name){
-    try{ if(root && root[name]) return root[name]; }catch(e){}
+    try{ if(root && root[name]) return root[name]; }catch(e){ /* ignore */ }
     try{
       var w = _win();
       if(w && w[name]) return w[name];
-    }catch(e){}
-    try{ if(typeof globalThis !== "undefined" && globalThis[name]) return globalThis[name]; }catch(e){}
+    }catch(e){ /* ignore */ }
+    try{ if(typeof globalThis !== "undefined" && globalThis[name]) return globalThis[name]; }catch(e){ /* ignore */ }
     return null;
   }
   function _chat(){
-    try{ if(typeof CHAT !== "undefined" && CHAT) return CHAT; }catch(e){}
+    try{ if(typeof CHAT !== "undefined" && CHAT) return CHAT; }catch(e){ /* ignore */ }
     try{
       var w = _win();
       if(w && w.CHAT) return w.CHAT;
-    }catch(e){}
+    }catch(e){ /* ignore */ }
     return null;
   }
   function _authoring(){
-    try{ if(typeof __FS_STORY_PILOT_AUTHORING__ !== "undefined" && __FS_STORY_PILOT_AUTHORING__) return __FS_STORY_PILOT_AUTHORING__; }catch(e){}
-    try{ if(root && root.__FS_STORY_PILOT_AUTHORING__) return root.__FS_STORY_PILOT_AUTHORING__; }catch(e){}
+    try{ if(typeof __FS_STORY_PILOT_AUTHORING__ !== "undefined" && __FS_STORY_PILOT_AUTHORING__) return __FS_STORY_PILOT_AUTHORING__; }catch(e){ /* ignore */ }
+    try{ if(root && root.__FS_STORY_PILOT_AUTHORING__) return root.__FS_STORY_PILOT_AUTHORING__; }catch(e){ /* ignore */ }
     try{
       var w = _win();
       if(w && w.__FS_STORY_PILOT_AUTHORING__) return w.__FS_STORY_PILOT_AUTHORING__;
-    }catch(e){}
+    }catch(e){ /* ignore */ }
     return null;
   }
   function _runtime(){ return _global("RP_STORYRUNTIME"); }
@@ -45873,7 +45873,7 @@ if(root) root.RP_STORYMAP = api;
   }
   function _setAttr(el, k, v){
     if(el && typeof el.setAttribute === "function"){
-      try{ el.setAttribute(k, String(v)); }catch(e){}
+      try{ el.setAttribute(k, String(v)); }catch(e){ /* ignore */ }
     }
   }
 
@@ -45885,7 +45885,7 @@ if(root) root.RP_STORYMAP = api;
       st.textContent = CSS;
       var host = d.head || d.body || d.documentElement;
       if(host && typeof host.appendChild === "function") host.appendChild(st);
-    }catch(e){}
+    }catch(e){ /* ignore */ }
   }
 
   function close(){
@@ -45896,7 +45896,7 @@ if(root) root.RP_STORYMAP = api;
       if(c.doc && c.keyHandler && typeof c.doc.removeEventListener === "function"){
         c.doc.removeEventListener("keydown", c.keyHandler);
       }
-    }catch(e){}
+    }catch(e){ /* ignore */ }
     try{
       if(c.overlay && c.overlay.parentNode
         && typeof c.overlay.parentNode.removeChild === "function"){
@@ -45904,7 +45904,7 @@ if(root) root.RP_STORYMAP = api;
       }else if(c.overlay && typeof c.overlay.remove === "function"){
         c.overlay.remove();
       }
-    }catch(e){}
+    }catch(e){ /* ignore */ }
     return true;
   }
 
@@ -46020,7 +46020,7 @@ if(root) root.RP_STORYMAP = api;
       _attach(overlay, "click", function(ev){ if(ev && ev.target === overlay) close(); });
       try{
         if(typeof d.addEventListener === "function") d.addEventListener("keydown", ctx.keyHandler);
-      }catch(e){}
+      }catch(e){ /* ignore */ }
       var host = d.body || d.documentElement;
       if(!host || typeof host.appendChild !== "function") return null;
       host.appendChild(overlay);
@@ -46039,7 +46039,7 @@ if(root) root.RP_STORYMAP = api;
       }else if(typeof el.remove === "function"){
         el.remove();
       }
-    }catch(e){}
+    }catch(e){ /* ignore */ }
   }
   function _findHost(d){
     var sels = [".cb-tools", ".chead-main"];
@@ -46049,7 +46049,7 @@ if(root) root.RP_STORYMAP = api;
           var hit = d.querySelector(sels[i]);
           if(hit) return hit;
         }
-      }catch(e){}
+      }catch(e){ /* ignore */ }
     }
     return null;
   }
@@ -46075,39 +46075,39 @@ if(root) root.RP_STORYMAP = api;
         host.appendChild(btn);
         return true;
       }
-    }catch(e){}
+    }catch(e){ /* ignore */ }
     return false;
   }
 
   function _watchEntry(){
-    try{ ensureEntry(); }catch(e){}
+    try{ ensureEntry(); }catch(e){ /* ignore */ }
     try{
       var d = _doc();
       if(!d) return;
       if(typeof d.addEventListener === "function"){
         d.addEventListener("DOMContentLoaded", function(){
-          try{ ensureEntry(); }catch(e){}
+          try{ ensureEntry(); }catch(e){ /* ignore */ }
         });
         d.addEventListener("click", function(){
           try{
             if(typeof setTimeout === "function"){
-              setTimeout(function(){ try{ ensureEntry(); }catch(e){} }, 0);
+              setTimeout(function(){ try{ ensureEntry(); }catch(e){ /* ignore */ } }, 0);
             }else{ ensureEntry(); }
-          }catch(e){}
+          }catch(e){ /* ignore */ }
         }, true);
       }
       if(!MO && typeof MutationObserver === "function"){
         var target = d.body || d.documentElement;
         if(target){
           MO = new MutationObserver(function(){
-            try{ ensureEntry(); }catch(e){}
+            try{ ensureEntry(); }catch(e){ /* ignore */ }
           });
           if(MO && typeof MO.observe === "function"){
             MO.observe(target, { childList: true, subtree: true });
           }
         }
       }
-    }catch(e){}
+    }catch(e){ /* ignore */ }
   }
 
   var api = {
@@ -46137,7 +46137,7 @@ if(root) root.RP_STORYMAP = api;
       root.closeStoryMap = close;
       root.StoryMapUI = api;
     }
-  }catch(e){}
+  }catch(e){ /* ignore */ }
   if(typeof module !== "undefined" && module.exports) module.exports = api;
   _watchEntry();
 })(typeof globalThis !== "undefined" ? globalThis : null);
