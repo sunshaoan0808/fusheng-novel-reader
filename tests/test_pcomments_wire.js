@@ -1,6 +1,7 @@
-/* 2027-01-01 P2 新增 +rp/plotending.js +rp/plotendingruntime.js +js/app_plotending.js（加入 startup 源清单）后，静态脚本数门禁同步为 235、STARTUP-SOURCES 153（物理脚本仍 82）。 */
-/* 2027-01-01 P1-16 新增 +rp/storycheckpoint.js +rp/storysettle.js +js/app_storypanels.js（加入 startup 源清单）后，静态脚本数门禁同步为 235、STARTUP-SOURCES 153（物理脚本仍 82）。 */
-/* 2027-01-01 P1-14 新增 +rp/storymap.js +js/app_storymap.js（加入 startup 源清单）后，静态脚本数门禁同步为 235（P1-6c 为 227，P1-5 四模块后为 224，物理脚本仍 82）。 */
+/* 2027-01-01 P2 新增 +rp/plotendinghook.js（加入 startup 源清单）后，静态脚本数门禁同步为 236、STARTUP-SOURCES 154（物理脚本仍 82）。 */
+/* 2027-01-01 P2 新增 +rp/plotending.js +rp/plotendingruntime.js +js/app_plotending.js（加入 startup 源清单）后，静态脚本数门禁同步为 236、STARTUP-SOURCES 154（物理脚本仍 82）。 */
+/* 2027-01-01 P1-16 新增 +rp/storycheckpoint.js +rp/storysettle.js +js/app_storypanels.js（加入 startup 源清单）后，静态脚本数门禁同步为 236、STARTUP-SOURCES 154（物理脚本仍 82）。 */
+/* 2027-01-01 P1-14 新增 +rp/storymap.js +js/app_storymap.js（加入 startup 源清单）后，静态脚本数门禁同步为 236（P1-6c 为 227，P1-5 四模块后为 224，物理脚本仍 82）。 */
 /* 2027-01-01 WP2 新增 +rp/fateline.js（P0 命运线目标层）后，静态脚本数门禁按真实值同步为 220。 */
 /* RP_PCOMMENTS 接线回归：index/顺序/214 门禁（含 +rp/points.js / +rp/theater_light.js / +rp/worldtick.js）、prompt 注入与关闭零变化、chat 四路径静态与 helper VM、
  * app_prefs 渲染挂载、app_pcomments DOM/面板/XSS/主题、app_character 面板、XSS 基线不增长。 */
@@ -47,8 +48,8 @@ function extractBetween(src, startNeedle, endNeedle){
 
 /* ================= 1. index 与分段 ================= */
 const scriptSrcs = [...indexSrc.matchAll(/<script\b[^>]*\bsrc="([^"]+)"/g)].map(m => m[1]);
-t("index 静态脚本数为 235 且全部本地（无远程 script；+rp/points.js / +rp/theater_light.js / +rp/worldtick.js）", () => {
-  assert.strictEqual(scriptSrcs.length, 235);
+t("index 静态脚本数为 236 且全部本地（无远程 script；+rp/points.js / +rp/theater_light.js / +rp/worldtick.js）", () => {
+  assert.strictEqual(scriptSrcs.length, 236);
   assert.ok(scriptSrcs.every(s => !/^(?:https?:)?\/\//i.test(s)));
 });
 t("rp/pcomments.js 位于 rp/bgm_auto.js 之后、rp/fileio.js 之前", () => {
@@ -79,8 +80,8 @@ t("index 注释/门禁说明包含 RP_PCOMMENTS（+rp/pcomments.js +js/app_pcomm
   assert.ok(indexSrc.includes("RP_PCOMMENTS"));
   const p1 = read("tests/test_p1_media.js");
   const pf6 = read("tests/test_pf6_lazy_groups.js");
-  assert.ok(p1.includes("<= 235") && p1.includes("+rp/pcomments.js") && p1.includes("+js/app_pcomments.js"));
-  assert.ok(pf6.includes("<= 235") && pf6.includes("+rp/pcomments.js") && pf6.includes("+js/app_pcomments.js"));
+  assert.ok(p1.includes("<= 236") && p1.includes("+rp/pcomments.js") && p1.includes("+js/app_pcomments.js"));
+  assert.ok(pf6.includes("<= 236") && pf6.includes("+rp/pcomments.js") && pf6.includes("+js/app_pcomments.js"));
 });
 
 /* ================= 2. prompt VM：开启注入 / 关闭逐字不变 ================= */

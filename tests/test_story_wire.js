@@ -1,6 +1,7 @@
-/* 2027-01-01 P2 新增 +rp/plotending.js +rp/plotendingruntime.js +js/app_plotending.js（加入 startup 源清单）后，静态脚本数门禁同步为 235、STARTUP-SOURCES 153（物理脚本仍 82）。 */
-/* 2027-01-01 P1-16 新增 +rp/storycheckpoint.js +rp/storysettle.js +js/app_storypanels.js（加入 startup 源清单）后，静态脚本数门禁同步为 235、STARTUP-SOURCES 153（物理脚本仍 82）。 */
-/* 2027-01-01 P1-14 新增 +rp/storymap.js +js/app_storymap.js（加入 startup 源清单）后，静态脚本数门禁同步为 235（P1-6c 为 227，P1-5 四模块后为 224，物理脚本仍 82）。 */
+/* 2027-01-01 P2 新增 +rp/plotendinghook.js（加入 startup 源清单）后，静态脚本数门禁同步为 236、STARTUP-SOURCES 154（物理脚本仍 82）。 */
+/* 2027-01-01 P2 新增 +rp/plotending.js +rp/plotendingruntime.js +js/app_plotending.js（加入 startup 源清单）后，静态脚本数门禁同步为 236、STARTUP-SOURCES 154（物理脚本仍 82）。 */
+/* 2027-01-01 P1-16 新增 +rp/storycheckpoint.js +rp/storysettle.js +js/app_storypanels.js（加入 startup 源清单）后，静态脚本数门禁同步为 236、STARTUP-SOURCES 154（物理脚本仍 82）。 */
+/* 2027-01-01 P1-14 新增 +rp/storymap.js +js/app_storymap.js（加入 startup 源清单）后，静态脚本数门禁同步为 236（P1-6c 为 227，P1-5 四模块后为 224，物理脚本仍 82）。 */
 /* P1-6c 试点 StoryRuntime 接线回归：index/startup 顺序与计数、app_plotline 的
  * storyRuntimeContext / fatecheck 新字段与旧调用兼容、StoryEngine 章节收口门控、
  * app.js 同行 HUD 拼接与 2998 行红线（纯 Node + 轻量 vm，无网络/无 LLM）。 */
@@ -33,8 +34,8 @@ const sources = manifest
   : [];
 
 /* ---------- index / startup ---------- */
-t("index 静态脚本数同步为 235（P1-14 新增 rp/storymap.js + js/app_storymap.js 加入 startup 源清单）",
-  scripts.length === 235, "当前 " + scripts.length);
+t("index 静态脚本数同步为 236（P1-14 新增 rp/storymap.js + js/app_storymap.js 加入 startup 源清单）",
+  scripts.length === 236, "当前 " + scripts.length);
 t("index 在 rp/storycompiler.js 后依次挂 data/story_pilot_olddebt.js → rp/storyruntime.js，且位于 rp/fate.js 前",
   scripts.indexOf("data/story_pilot_olddebt.js") === scripts.indexOf("rp/storycompiler.js") + 1
   && scripts.indexOf("rp/storyruntime.js") === scripts.indexOf("data/story_pilot_olddebt.js") + 1
@@ -43,8 +44,8 @@ t("index 在 rp/storycompiler.js 后依次挂 data/story_pilot_olddebt.js → rp
     + " pilot=" + scripts.indexOf("data/story_pilot_olddebt.js")
     + " runtime=" + scripts.indexOf("rp/storyruntime.js")
     + " fate=" + scripts.indexOf("rp/fate.js"));
-t("STARTUP-SOURCES 源数同步为 153（142 -> 144 -> 145 -> 150 -> 153），并保持 pilot → runtime → fate 顺序",
-  sources.length === 153
+t("STARTUP-SOURCES 源数同步为 154（142 -> 144 -> 145 -> 150 -> 154），并保持 pilot → runtime → fate 顺序",
+  sources.length === 154
   && sources.indexOf("rp/storycompiler.js") + 1 === sources.indexOf("data/story_pilot_olddebt.js")
   && sources.indexOf("data/story_pilot_olddebt.js") + 1 === sources.indexOf("rp/storyruntime.js")
   && sources.indexOf("rp/storyruntime.js") < sources.indexOf("rp/fate.js"),
