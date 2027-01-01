@@ -575,7 +575,18 @@ function _recordDirectorLedger(state, node, verdict, disposition, counted, k5Eve
   if(!state) return null;
   var ledger = state.directorLedger || (state.directorLedger = []);
   if(k5EventId){
-    for(var i=0;i<ledger.length;i++) if(ledger[i].k5EventId === k5EventId) return ledger[i];
+    for(var i=0;i<ledger.length;i++) if(ledger[i].k5EventId === k5EventId){
+      /* Replay de-duplicates the historical row, but the current decision must
+       * still be observable by callers. */
+      state.lastDirectorDecision = Object.assign({}, ledger[i], {
+        status:verdict && verdict.status || ledger[i].status,
+        evidence:String(verdict && verdict.evidence || ledger[i].evidence || "").slice(0,240),
+        disposition:disposition || ledger[i].disposition,
+        counted:counted !== false,
+        at:Date.now()
+      });
+      return state.lastDirectorDecision;
+    }
   }
   var k5 = state.lastNarrativeEvent || {};
   var rec = {nodeId:node && node.id || state.currentNodeId || "", stageId:state.stageId || "",
@@ -768,21 +779,28 @@ function _appendNarrativeVerdict(state, node, verdict, history){
       (rawStatus === "return_main" || verdict && verdict.returnMain ? "return_main" : null);
     var playerIntent = branchConfirmed ? "branch_confirmed" :
       (verdict && ["continue","intentional_rewrite","branch_confirmed"].indexOf(verdict.playerIntent) >= 0 ? verdict.playerIntent : "unknown");
+    var evidenceStart = hit && quote ? hit.content.indexOf(quote) : -1;
     var event = {event_id:eventId, turn_id:turnId, message_ids:entries.map(function(m){return m.id;}),
       target_id:targetId,
       player_action_type:verdict && ["dialogue","request","action","meta_confirmation","uncertain"].indexOf(verdict.playerActionType) >= 0 ? verdict.playerActionType : "unknown",
-      player_intent:playerIntent, status:status, conflict_type:conflict, evidence_spans:hit ? [{message_id:hit.id,quote:quote}] : [],
+      player_intent:playerIntent, status:status, conflict_type:conflict, evidence_spans:hit ? [{message_id:hit.id,quote:quote,start:evidenceStart,end:evidenceStart + quote.length}] : [],
       confidence:hit ? 0.75 : 0, needs_confirmation:!!(verdict && verdict.needsConfirmation) || intervention === "confirm",
       player_confirmed:branchConfirmed, severity:severity, severity_total:total,
       evidence_strength:strength, intervention:intervention, confirmation_request:confirmation,
       confirmation_result:confirmationResult,
       intervention_record:intervention === "none" ? null : {reason_code:"k5_" + intervention, target_id:targetId, message_id:hit && hit.id}};
+    /* Do not let a failed append expose the previous turn's intervention card. */
+    state.lastNarrativeEvent = null;
     state.narrativeLedger = L.append(state.narrativeLedger || L.empty(), event, entries);
     var saved = state.narrativeLedger.events.find(function(e){return e.event_id === eventId;}) || event;
     state.lastNarrativeEvent = saved;
     _k5SeverityState(state);
     return saved;
-  }catch(e){ console.warn('[fusheng]', e && e.message || e); return null; }
+  }catch(e){
+    if(state) state.lastNarrativeEvent = null;
+    console.warn('[fusheng]', e && e.message || e);
+    return null;
+  }
 }
 async function judgeAdvance(state, nodeId, history, opts){
   opts = opts || {};
@@ -845,7 +863,12 @@ async function judgeAdvance(state, nodeId, history, opts){
     commitments:(state.worldTick && state.worldTick.commitments) || (state.directorContext && state.directorContext.commitments) || []});
   invalid = checkRevision(original, expected, opts.isCurrent);
   if(invalid || JSON.stringify(original) !== before) return rejected(invalid || "stale");
-  if(!paused) _appendNarrativeVerdict(state, node, verdict, history);
+  var narrativeEvent = paused ? true :
+    (typeof RP_NARRATIVE_LEDGER === "undefined" ? true : _appendNarrativeVerdict(state, node, verdict, history));
+  if(!paused && narrativeEvent === null){
+    return commit(_res(ruleId, false, {reason:"narrative-ledger-failed", status:"blocked", counted:false,
+      retry:"retry_adjudication", evidence:Object.assign({}, base, {source:"ledger", quote:""})}), verdict);
+  }
   var quote = verdict && String(verdict.evidence || "").trim();
   var verdictStatus = verdict && verdict.status || (verdict && verdict.achieved ? "achieved" : "not_achieved");
   var reason = "director";
