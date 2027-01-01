@@ -316,7 +316,9 @@ function records(state){
       var rec = get(state, id);
       if(rec) safeSet(out, id, rec);
     }
-  } catch(e){}
+  } catch(e){
+    return out;
+  }
   return out;
 }
 
