@@ -490,5 +490,65 @@ t("缺省元数据不被自动补写，非法类型交给 RP_STORY.validateStory
   assert.ok(!hasOwn(rb, "story"));
 });
 
+t("编译保留 authoring 顶层 judge_rules，不修改入参并由 validateStory 校验通过", function(){
+  const authoring = fixture();
+  authoring.judge_rules = [{
+    id: "r1", kind: "forbidden_terms", terms: ["离开本市"],
+    mode: "hard", code: "forbidden_action", reason: "不能离开",
+    decision_level: "L3"
+  }];
+  const before = json(authoring);
+  const res = COMPILER.compile(authoring);
+  assert.strictEqual(res.ok, true, json(res));
+  assert.strictEqual(json(authoring), before);
+  assert.ok(hasOwn(res.story, "judge_rules"));
+  assert.deepStrictEqual(res.story.judge_rules, authoring.judge_rules);
+  assert.ok(!hasOwn(res.story, "judgeRules"));
+  assert.strictEqual(STORY.validateStory(res.story).ok, true);
+});
+
+t("authoring judgeRules 驼峰别名保留为 Story judge_rules", function(){
+  const authoring = fixture();
+  authoring.judgeRules = [{
+    type: "required_terms", terms: ["验纸"], mode: "soft", decisionLevel: "L2"
+  }];
+  const res = COMPILER.compile(authoring);
+  assert.strictEqual(res.ok, true, json(res));
+  assert.ok(hasOwn(res.story, "judge_rules"));
+  assert.ok(!hasOwn(res.story, "judgeRules"));
+  assert.strictEqual(res.story.judge_rules.length, 1);
+  assert.strictEqual(res.story.judge_rules[0].type, "required_terms");
+  assert.strictEqual(STORY.validateStory(res.story).ok, true);
+  assert.strictEqual(STORY.normalizeStory(res.story).judge_rules[0].kind,
+    "required_terms");
+});
+
+t("authoring 缺省 judge_rules 时不自动补规则", function(){
+  const res = COMPILER.compile(fixture());
+  assert.strictEqual(res.ok, true, json(res));
+  assert.ok(!hasOwn(res.story, "judge_rules"));
+  assert.ok(!hasOwn(res.story, "judgeRules"));
+});
+
+t("非法 judge_rules 交给 RP_STORY.validateStory 报 validation_failed", function(){
+  const a = fixture();
+  a.judge_rules = [{ kind: "no_such_kind", terms: ["x"] }];
+  const ra = COMPILER.compile(a);
+  assert.strictEqual(ra.ok, false);
+  assert.strictEqual(ra.code, "validation_failed");
+  assert.ok(hasCode(ra, "invalid_judge_rule_kind"));
+  assert.ok(ra.errors.some(e => e && e.path === "judge_rules[0].kind"));
+  assert.ok(!hasOwn(ra, "story"));
+
+  const b = fixture();
+  b.judge_rules = { kind: "forbidden_terms", terms: ["x"] };
+  const rb = COMPILER.compile(b);
+  assert.strictEqual(rb.ok, false);
+  assert.strictEqual(rb.code, "validation_failed");
+  assert.ok(hasCode(rb, "invalid_type"));
+  assert.ok(rb.errors.some(e => e && e.path === "judge_rules"));
+  assert.strictEqual(COMPILER.validateAuthoring(b).ok, false);
+});
+
 console.log("storycompiler: " + pass + " pass, " + fail + " fail");
 process.exit(fail ? 1 : 0);

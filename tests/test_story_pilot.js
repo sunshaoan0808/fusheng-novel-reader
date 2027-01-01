@@ -88,6 +88,21 @@ t("review 与 north_star 保留为规范字段", function(){
   assert.deepStrictEqual(story.compile_meta.review, PILOT.review);
 });
 
+t("编译试点后保留 judge_rules 禁止词规则", function(){
+  assert.ok(story);
+  assert.ok(Array.isArray(story.judge_rules) && story.judge_rules.length >= 1);
+  const rule = story.judge_rules.find(r => r
+    && r.id === "pilot_forbidden_absences");
+  assert.ok(rule, "缺少试点禁止词规则: " + json(story.judge_rules));
+  assert.strictEqual(rule.kind, "forbidden_terms");
+  assert.deepStrictEqual(rule.terms, ["去美国", "骑马去美国", "离开本市"]);
+  assert.strictEqual(rule.mode, "hard");
+  assert.strictEqual(rule.code, "forbidden_action");
+  assert.strictEqual(rule.reason,
+    "当前章行动必须留在旧账与旧码头线内，不能离开本市");
+  assert.strictEqual(rule.decision_level, "L3");
+});
+
 t("三章章节目标元数据完整且统一为 snake_case", function(){
   assert.ok(story);
   const expected = [
