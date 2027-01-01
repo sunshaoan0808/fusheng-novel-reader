@@ -11,4 +11,8 @@ if(mode==='ambient'){
  for(const raw of ['{broken','[]','null','{"chars":[]}']){e.data.nd_ambient_v1=raw;a.openAbsence('k',now);a.markSent('c',now);assert.strictEqual(e.data.nd_ambient_v1,raw);assert.strictEqual(a.eligibility('k','c',now,99,1e12).ok,false);assert.strictEqual(a.lettersEligible('k','c',now,99,1e12).ok,false);}
  delete e.data.nd_ambient_v1;assert.strictEqual(a.openAbsence('k',now),0);assert.strictEqual(a.eligibility('k','c',now,99,1e12).ok,true);
 }
+if(mode==='ngplus'){
+ const src=fs.readFileSync('www/js/app_plotline.js','utf8');const part=src.slice(src.indexOf('window.ngPlusRestart ='),src.indexOf('/* K16'));
+ let unlocked=0,started=0;const c={console,window:{},RP_PLOTRUN:{listStages:()=>[]},rpToast(){},achvUnlock(){unlocked++},plotlineStart(){started++}};vm.createContext(c);vm.runInContext(part,c);c.window.ngPlusRestart('missing');assert.strictEqual(unlocked,0);assert.strictEqual(started,0);c.RP_PLOTRUN.listStages=()=>[{id:'s'}];c.window.ngPlusRestart('book');assert.strictEqual(unlocked,1);assert.strictEqual(started,1);
+}
 console.log('PASS fix13a',mode);

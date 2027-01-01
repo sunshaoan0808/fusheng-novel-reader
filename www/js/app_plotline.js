@@ -24,11 +24,11 @@ ${ch ? `<div class="se-sec">关键选择回顾</div>${ch}` : ""}
 <div class="btnrow"><button class="btn" onclick="ngPlusRestart(${jq(e.runId)})">🔄 带着前世记忆重开</button></div></div>`;
 }
 window.ngPlusRestart = (runId)=>{
-try{ achvUnlock("ngplus_1"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 const stages = RP_PLOTRUN.listStages(runId);
 if(!stages.length){ rpToast("这本书的蓝图数据不见了"); return; }
-rpToast("新的轮回开始了");
 plotlineStart(runId, stages[0].id, "");
+try{ achvUnlock("ngplus_1"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+rpToast("新的轮回开始了");
 };
 
 /* K16：用原生对话框独立于流式重绘的聊天列表，Esc 等同暂不决定。 */
