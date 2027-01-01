@@ -1183,7 +1183,8 @@ function studyRouteWrongRetryHTML(){
     var ok = res.verdict === "correct";
     html += `<div class="study-p1-result ${ok ? "ok" : (res.verdict === "unjudged" ? "pending" : "bad")}" role="status">`
       + `${studyRouteEsc(res.feedback || (ok ? "这次接住了。" : "这次还没接住。"))}</div>`;
-    if(res.resolved) html += `<div class="study-p1-note">这条错题已归档：两个不同本地日独立换例答对。</div>`;
+    if(res.durableSaved === false) html += `<div class="study-p1-msg bad" role="status">${studyRouteEsc(__studyP1UI.retryError || "仅本次会话保留，尚未写入本机存储，刷新后可能丢失。")}</div>`;
+    if(res.resolved && res.durableSaved !== false) html += `<div class="study-p1-note">这条错题已归档：两个不同本地日独立换例答对。</div>`;
     else if(ok) html += `<div class="study-p1-note">再隔一天换例答对一次，才会归档。</div>`;
     if(res.entry && res.entry.retryDays && res.entry.retryDays.length)
       html += `<div class="study-p1-note">已独立换例：${studyRouteEsc(res.entry.retryDays.join("、"))}</div>`;
@@ -1204,7 +1205,7 @@ function studyRouteCardsHTML(){
   try{ ov = ND_STUDY.deckOverview(now); }catch(e){ ov = null; }
   var cards = [];
   if(selected){
-    try{ cards = ND_STUDY.deckCardsOf(selected, now) || []; }catch(e){ cards = []; }
+    try{ cards = ND_STUDY.deckCardsOf(selected, now) || []; }catch(e){ cards = []; ov = null; }
   }
   if(!ov){
     studyRouteMount(studyRouteBackHTML("手札") + `<div class="study-route"><div class="empty">卡组读取失败，请稍后重试。</div></div>`);
@@ -1348,8 +1349,8 @@ window.studyP1Retry = function(entryId){
   var r = null;
   try{ r = ND_STUDY.retryWrongEntry(String(entryId || ""), studyP1Now()); }
   catch(e){ r = null; }
-  if(!r || !r.ok){
-    studyP1SetMsg((r && r.error) || "这次换例没有创建成功。", true);
+  if(!r || !r.ok || r.durableSaved === false){
+    studyP1SaveMsg(r, "", "这次换例没有创建成功。");
     studyRouteShow();
     return;
   }
@@ -1412,8 +1413,7 @@ window.studyP1CardFromWrong = function(entryId){
   var r = null;
   try{ r = ND_STUDY.addMistakeCard(String(entryId || ""), studyP1Now()); }
   catch(e){ r = null; }
-  if(!r || !r.ok) studyP1SetMsg((r && r.error) || "存卡失败。", true);
-  else studyP1SetMsg(r.duplicate ? "这张错题已经在卡组里。" : "已存进闪卡；在「闪卡与卡组」里能看到。", false);
+  studyP1SaveMsg(r, r && r.duplicate ? "这张错题已经在卡组里。" : "已存进闪卡；在「闪卡与卡组」里能看到。", "存卡失败。");
   studyRouteShow();
 };
 window.studyP1VerifyDeck = function(deckId){
@@ -1454,14 +1454,14 @@ window.studyP1RepairCard = function(lessonId, cardId){
   var r = null;
   try{ r = ND_STUDY.repairCard(String(lessonId || ""), String(cardId || ""), studyP1Now()); }
   catch(e){ r = null; }
-  studyP1SetMsg(r && r.ok ? "已按当前版本修复这张卡。" : ((r && r.error) || "修复失败。"), !(r && r.ok));
+  studyP1SaveMsg(r, "已按当前版本修复这张卡。", "修复失败。");
   studyRouteShow();
 };
 window.studyP1RemoveCard = function(lessonId, cardId){
   var r = null;
   try{ r = ND_STUDY.removeCard(String(lessonId || ""), String(cardId || ""), studyP1Now()); }
   catch(e){ r = null; }
-  studyP1SetMsg(r && r.ok ? "已移出卡组。" : ((r && r.error) || "移出失败。"), !(r && r.ok));
+  studyP1SaveMsg(r, "已移出卡组。", "移出失败。");
   studyRouteShow();
 };
 window.studyP1AcceptPlan = function(revision){

@@ -297,9 +297,11 @@ function save(s, expectedRevision, opts){
   var expected = expectedRevision == null ? sessionBaselines[key] : String(expectedRevision);
   var retry = !!dirty[key] && disk.storageMode === "localStorage";
   var w;
-  if(!disk.ok){
+  if(sessionReadErrors[key]){
+    w = { ok: false, durableSaved: false, storageMode: disk.storageMode, conflict: false, error: sessionReadErrors[key] };
+  }else if(!disk.ok){
     w = disk;
-  }else if(!opts.force && (retry ? draftBases[key] !== disk.raw : (expected && storedRev !== expected))){
+  }else if(!opts.force && disk.storageMode === "localStorage" && (retry ? draftBases[key] !== disk.raw : (!expected || storedRev !== expected))){
     w = {
       ok: false, durableSaved: false, storageMode: disk.storageMode,
       revision: storedRev, conflict: true,
@@ -566,13 +568,17 @@ function progress(s){
 }
 /* 只读窥视一课进度：与 readSession 同口径，但不触发 v1 旧键迁移写回。
  * 关系档案等纯展示调用只借数据，不能因为「看了一眼」而改存储。 */
-function peekSession(lessonId){
+function peekSession(lessonId, strict){
   var L = lessonById(lessonId);
   if(!L || !L.kps || !L.kps.length) return null;
   var raw = rawGetKey(progressKey(lessonId));
   if(raw == null && lessonId === LESSON.id) raw = rawGetKey(KEY);
   if(!raw) return null;
-  try{ return normalize(JSON.parse(raw), L); }catch(e){ return null; }
+  try{
+    var s = normalize(JSON.parse(raw), L);
+    if(strict && !s) throw new Error("课程进度损坏");
+    return s;
+  }catch(e){ if(strict) throw new Error("课程进度损坏，请先恢复数据。"); return null; }
 }
 /* v15：该角色参与过的课堂编组记录（关系档案只读聚合用）。
  * 只扫已有课程进度里的 crew（陪练/考官/记录员），不新增采集、不写任何存储；

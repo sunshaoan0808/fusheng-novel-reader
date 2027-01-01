@@ -171,12 +171,22 @@ function cardCurrentVersionOf(L, card, s){
     ? String(card.front) : reviewTaskOf(kp).question;
   return cardContentVersion(s.kpVersion, kpConclusion(L, kp), q);
 }
+function reviewReadLessons(){
+  var state = ext.readCoursesState();
+  if(state.status === "unavailable" || state.status === "corrupt") throw new Error("课程库读取失败或损坏，请先恢复数据。");
+  return lessonList();
+}
+function reviewReadSession(id){
+  try{
+    return peekSession(id, true);
+  }catch(e){ throw new Error("课程进度读取失败或损坏，请先恢复数据。"); }
+}
 function deckCardsOf(lessonId, now){
   now = now || Date.now();
   var L = lessonById(String(lessonId || ""));
   if(!L) return [];
-  var s = null;
-  try{ s = peekSession(L.id); }catch(e){ s = null; }
+  reviewReadLessons();
+  var s = reviewReadSession(L.id);
   if(!s) return [];
   return (s.reviews || []).filter(Boolean).map(function(c){
     var kp = null;
@@ -195,10 +205,9 @@ function deckCardsOf(lessonId, now){
 function deckOverview(now){
   now = now || Date.now();
   var decks = [];
-  (lessonList() || []).forEach(function(L){
+  reviewReadLessons().forEach(function(L){
     if(!L || !L.id) return;
-    var s = null;
-    try{ s = peekSession(L.id); }catch(e){ s = null; }
+    var s = reviewReadSession(L.id);
     var cards = (s && Array.isArray(s.reviews)) ? s.reviews : [];
     if(!cards.length) return;
     var counts = { classroom: 0, mistake: 0, manual: 0 };
@@ -279,11 +288,11 @@ function addManualCard(input, now){
 }
 function cardHasDuplicate(L, s, card){
   if(!L || !s || !card) return false;
-  var front = cardFrontOf(L, card).trim().replace(/\\s+/g, "").toLowerCase();
+  var front = cardFrontOf(L, card).trim().replace(/\s+/g, "").toLowerCase();
   if(!front) return false;
   return (s.reviews || []).some(function(other){
     if(!other || other.id === card.id || other.status !== "pending") return false;
-    var otherFront = cardFrontOf(L, other).trim().replace(/\\s+/g, "").toLowerCase();
+    var otherFront = cardFrontOf(L, other).trim().replace(/\s+/g, "").toLowerCase();
     return !!otherFront && otherFront === front;
   });
 }
@@ -828,6 +837,7 @@ function applyReviewSchedule(card, signal, now, opts){
     card.lastReviewAt = now;
     card.lastSignal = String(signal || "");
     card.lastResult = "correct";
+    delete card.lastGrade;
     if(opts.attemptId) card.lastAttemptId = String(opts.attemptId);
     card.reviewCount = (parseInt(card.reviewCount, 10) || 0) + 1;
     var gh = Array.isArray(card.history) ? card.history : [];
@@ -847,8 +857,8 @@ function applyReviewSchedule(card, signal, now, opts){
   card.status = "pending";
   card.lastReviewAt = now;
   card.lastSignal = sig;
-  if(["remember", "fuzzy", "forgot"].indexOf(sig) >= 0) card.lastGrade = sig;
-  else if(["correct", "partial", "wrong"].indexOf(sig) >= 0) card.lastResult = sig;
+  if(["remember", "fuzzy", "forgot"].indexOf(sig) >= 0){ card.lastGrade = sig; delete card.lastResult; }
+  else if(["correct", "partial", "wrong"].indexOf(sig) >= 0){ card.lastResult = sig; delete card.lastGrade; }
   if(opts.attemptId) card.lastAttemptId = String(opts.attemptId);
   card.reviewCount = (parseInt(card.reviewCount, 10) || 0) + 1;
   var hist = Array.isArray(card.history) ? card.history : [];
@@ -894,8 +904,11 @@ function ensureReviewCard(s, L, kp, now){
   }
   var grad = have.filter(function(r){ return r.status === "graduated" && classroom(r); })[0];
   if(grad && (grad.kpVersion == null || parseInt(grad.kpVersion, 10) === ver)) return grad;
+  var serial = have.length + 1;
+  var prefix = "rev_" + L.id + "_" + kp.id + "_";
+  while((s.reviews || []).some(function(r){ return r && r.id === prefix + serial; })) serial++;
   var card = {
-    id: "rev_" + L.id + "_" + kp.id + "_" + (have.length + 1),
+    id: prefix + serial,
     kpId: kp.id,
     kpTitle: kp.title,
     kpVersion: ver,
@@ -928,7 +941,7 @@ function reactivateReview(lessonId, reviewId, now){
   delete card.revealedAt;
   delete card.revealedReviewCount;
   var w = save(s);
-  return { ok: true, card: clone(card), durableSaved: w.durableSaved };
+  return { ok: w.ok, card: clone(card), durableSaved: w.durableSaved, conflict: !!w.conflict, error: w.error || null };
 }
 
 function findReviewOwner(reviewId){
@@ -964,6 +977,9 @@ function markReviewDone(id, now, opts){
   var w = save(owner.s);
   var out = clone(card);
   out.durableSaved = w.durableSaved;
+  out.ok = w.ok;
+  out.error = w.error || null;
+  out.conflict = !!w.conflict;
   return out;
 }
 
@@ -1006,8 +1022,8 @@ function markReviewRevealed(lessonId, reviewId, now){
     card.revealedReviewCount = parseInt(card.reviewCount, 10) || 0;
   }
   var w = save(s);
-  return { ok: true, seenConclusion: true, durableSaved: w.durableSaved,
-    error: w.durableSaved ? null : "已看标记只在本次会话有效：本机存储不可用或已满。" };
+  return { ok: w.ok, seenConclusion: !!w.ok, durableSaved: w.durableSaved, conflict: !!w.conflict,
+    error: w.error || (w.durableSaved ? null : "已看标记只在本次会话有效：本机存储不可用或已满。") };
 }
 
 function buildReviewCard(L, s, r){
@@ -1067,9 +1083,9 @@ function buildReviewCard(L, s, r){
 function dueReviewCards(now){
   now = now == null ? Date.now() : now;
   var out = [];
-  lessonList().forEach(function(L){
+  reviewReadLessons().forEach(function(L){
     if(!L.kps || !L.kps.length) return;
-    var s = readSession(L.id);
+    var s = reviewReadSession(L.id);
     if(!s) return;
     (s.reviews || []).forEach(function(r){
       if(!r || r.status !== "pending" || r.suspended || !(r.due <= now)) return;
@@ -1326,7 +1342,8 @@ function answerReviewCardInner(lessonId, reviewId, text, now, opts){
       }
     }
     /* 判分期间别处可能已更新排期：重新读一遍再写，避免拿旧卡覆盖。 */
-    var cur = readSession(L.id) || s;
+    var cur = readSession(L.id);
+    if(!cur) return { ok: false, stale: true, error: "课程进度读取失败或已删除，这次作答没有写入。" };
     var liveCard = (cur.reviews || []).filter(function(r){ return r && r.id === card.id && r.status === "pending"; })[0] || null;
     if(!liveCard) return { ok: false, stale: true, error: "复习卡已被其他窗口更新，这次作答没有写入。" };
     /* P1-06 轮次校验：判分期间别处已自评/排期，旧回包不得再次推进。 */
@@ -1373,6 +1390,9 @@ function answerReviewCardInner(lessonId, reviewId, text, now, opts){
 }
 
 function answerManualCard(L, s, card, answer, attemptId, now, opts){
+  var roundDue = parseInt(card.due, 10) || 0;
+  var roundCount = parseInt(card.reviewCount, 10) || 0;
+  var roundVersion = String(card.contentVersion || "");
   if(!String(card.standard || "").trim())
     return Promise.resolve({ ok: false, selfOnly: true,
       error: "这张手写卡没有标准答案，翻面自评即可（记得 / 模糊 / 忘了）。" });
@@ -1393,12 +1413,15 @@ function answerManualCard(L, s, card, answer, attemptId, now, opts){
     var cur = readSession(L.id);
     if(!cur) return { ok: false, error: "课程进度不存在。" };
     var live = (cur.reviews || []).filter(function(r){ return r && r.id === card.id && r.status === "pending"; })[0];
-    if(!live) return { ok: false, stale: true, error: "这张卡已被其他窗口更新。" };
+    if(!live || (parseInt(live.due, 10) || 0) !== roundDue ||
+       (parseInt(live.reviewCount, 10) || 0) !== roundCount ||
+       String(live.contentVersion || "") !== roundVersion)
+      return { ok: false, stale: true, error: "这张卡已被其他窗口更新。" };
     var ev = {
       id: "ev" + now.toString(36) + Math.floor(Math.random() * 1e5).toString(36),
       kpId: live.kpId || "", kpVersion: parseInt(cur.kpVersion, 10) || 0,
       stepId: "manual", phase: "review", mode: "review", evidenceType: "review",
-      question: String(card.front || "").slice(0, 300), answer: answer,
+      question: String(card.front || "").slice(0, 300), answer: answer, reviewId: card.id,
       verdict: verdict, judgeSource: v ? "llm" : "none", attemptId: attemptId, requestId: attemptId,
       hintLevel: 0, wasExplained: false, independent: !seenConclusion,
       pendingJudge: verdict === "unjudged", source: "manual", contentVersion: card.contentVersion,
@@ -1714,10 +1737,9 @@ function wrongbookEntries(now, opts){
   opts = opts || {};
   var includeResolved = opts.includeResolved !== false;
   var groups = {};
-  (lessonList() || []).forEach(function(L){
+  reviewReadLessons().forEach(function(L){
     if(!L || !L.id) return;
-    var s = null;
-    try{ s = readSession(L.id); }catch(e){ s = null; }
+    var s = reviewReadSession(L.id);
     if(!s || !Array.isArray(s.evidence)) return;
     (s.evidence || []).forEach(function(e){
       if(!e || !e.kpId) return;
@@ -1851,7 +1873,7 @@ function retryWrongEntry(entryId, now){
   s.wrongRetries.push(retry);
   if(s.wrongRetries.length > 30) s.wrongRetries = s.wrongRetries.slice(-30);
   var w = save(s);
-  return { ok: true, retry: clone(retry), entry: entry, durableSaved: w.durableSaved, error: null };
+  return { ok: w.ok, retry: w.ok ? clone(retry) : null, entry: entry, durableSaved: w.durableSaved, conflict: !!w.conflict, error: w.error || null };
 }
 
 function buildWrongRetryJudgePrompt(L, kp, retry, answerText){
@@ -2172,6 +2194,8 @@ function finishReviewAnswer(L, thread, text, j, cfg, now){
   tc.answer = String(text || "").slice(0, 500);
   cur.reviewChat.status = "answered";
   var wa = save(cur);
+  if(!wa.durableSaved) return { ok: false, handled: false, durableSaved: false,
+    conflict: !!wa.conflict, error: wa.error || "复盘结果尚未写入本机存储。" };
   return {
     durableSaved: wa.durableSaved,
     ok: wa.durableSaved === true, handled: wa.durableSaved === true, verdict: verdict, correct: correct, judgeSource: judgeSource,
@@ -2200,7 +2224,8 @@ function reviewAnswer(lessonId, text, now){
   s.reviewChat.thread.status = "answering";
   s.reviewChat.thread.answer = text.slice(0, 500);
   var answeringSaved = save(s);
-  if(!answeringSaved.durableSaved) return Promise.resolve({ok:false, handled:false, durableSaved:false, error:"save"});
+  if(!answeringSaved.durableSaved) return Promise.resolve({ok:false, handled:false, durableSaved:false,
+    conflict: !!answeringSaved.conflict, error: answeringSaved.error || "复盘作答尚未写入本机存储。"});
   var cfg = null;
   try{ cfg = resolvePurposeCfg("studyTeach"); }catch(e){ cfg = null; }
   var judging = Promise.resolve(null);
