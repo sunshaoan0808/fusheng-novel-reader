@@ -20,7 +20,7 @@ DANGEROUS["__proto__"] = 1;
 DANGEROUS["constructor"] = 1;
 DANGEROUS["prototype"] = 1;
 var HEADER = "【已结算结局 · 后续导演约束提示（不是玩家新状态）】";
-var FOOTER = "仅用于后续导演约束，不改写玩家状态，不引入未结算结局。";
+var FOOTER = "仅用于后续导演约束，不改写玩家状态。";
 
 function hasOwn(o, k){
   try { return !!o && Object.prototype.hasOwnProperty.call(o, k); }
