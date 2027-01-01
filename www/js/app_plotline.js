@@ -1654,7 +1654,7 @@ if(single){
 }else if(!isGroupHost && !await commitSingle(r.history)) return false;
 /* 主持取消/失败在提交边界结束，不能继续触发配图、心跳、成就、统计或其它轮后动作。 */
 if(isGroupHost && r.rollbackFailed) rpToast('消息未保存，主持记录回滚失败，请重试');
-if(isGroupHost && (r.aborted || r.stale || r.failed)) return false;
+if(r.aborted || r.stale || r.failed) return false;
 /* 场景自动配图：正文已返回即先发起（不 await），与落盘/情绪/任务等后处理并行隐藏延迟；
  * 内部用传入的 r.history 标记 autoTried 并落盘。 */
 try{ if(typeof window.autoSceneImgsAfterSend === "function") window.autoSceneImgsAfterSend(k, r.history, __preLen); }

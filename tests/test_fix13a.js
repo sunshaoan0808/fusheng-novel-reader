@@ -24,4 +24,9 @@ if(mode==='switches'){
 if(mode==='cards'){
  const e=env('www/rp/cardwriter.js'),a=vm.runInContext('RP_WRITER',e.c);e.data.nd_custom_chars='[{"name":"A"}]';let synced=0;e.c.RP_STORE={cacheSet(){synced++},syncBig(){synced++}};e.reject(true);assert.throws(()=>a.saveCustomChars([{name:'B'}]),/保存失败/);assert.throws(()=>a.quickFinish('B',{fields:{}}),/保存失败/);assert.strictEqual(synced,0);assert.strictEqual(JSON.parse(e.data.nd_custom_chars)[0].name,'A');
 }
+if(mode==='cancel'){
+ const src=fs.readFileSync('www/js/app_plotline.js','utf8');const start=src.indexOf('if(r.aborted || r.stale || r.failed) return false;');assert(start>=0);const boundary=src.slice(start,src.indexOf('/*',start+2));
+ for(const r of [{aborted:true},{failed:true},{stale:true}]){const fn=new Function('isGroupHost','r',boundary+';return true;');assert.strictEqual(fn(false,r),false);}
+ assert(/return \{history: h, aborted: aborted, failed: failed/.test(fs.readFileSync('www/rp/chat.js','utf8')));
+}
 console.log('PASS fix13a',mode);
