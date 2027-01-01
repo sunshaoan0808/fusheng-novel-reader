@@ -2356,7 +2356,7 @@ function pcommentsPanelBind(){
     if(el && el.addEventListener) el.addEventListener("change", save);
   }
 }
-/* ============ 成人票（RP_ADULT：仅成年人、双方自愿；按轮次确定性取票；默认关闭） ============ */
+/* ============ 成人票（RP_ADULT：默认仅成年人、双方自愿；allowNoConsent 实验开关默认关闭） ============ */
 function adultPanelHTML(){
   return `<h2 class="sec">🎫 成人票</h2><div class="card" id="adultPanel">`
     + `<div class="meta" id="adultMeta">模式：关闭</div>`
@@ -2366,6 +2366,7 @@ function adultPanelHTML(){
     + `<option value="dominant">主导（约 70% 成人票）</option>`
     + `<option value="all">常驻（100% 成人票）</option>`
     + `</select></div>`
+    + `<div class="field"><label><input id="adultOpen" type="checkbox" style="width:auto"> 允许无意识/非自愿原剧情（实验，默认关闭）</label></div>`
     + `<div class="hint">开启后每轮按票序自动取票：成人票可在关系与意愿具备时推进成年人之间的亲密；普通票保持日常/留白。配置只存本机，不写聊天历史。</div>`
     + `<div class="btnrow" style="margin-top:8px"><button class="btn" id="adultSave" type="button">保存成人票设置</button></div>`
     + `<div class="meta" style="margin-top:10px">14 轮票序预览</div>`
@@ -2379,9 +2380,11 @@ function adultPanelRefresh(cardArg){
   let cfg = fallback;
   try{ if(A && typeof A.loadCfg === "function") cfg = A.loadCfg() || fallback; }catch(e){ cfg = fallback; }
   const sel = document.getElementById("adultMode");
+  const openEl = document.getElementById("adultOpen");
   const meta = document.getElementById("adultMeta");
   const planEl = document.getElementById("adultPlan");
   if(sel) sel.value = cfg.mode || "off";
+  if(openEl) openEl.checked = cfg.allowNoConsent === true;
   let summary = null;
   try{ if(A && typeof A.planSummary === "function") summary = A.planSummary(cfg.mode || "off"); }catch(e){ summary = null; }
   let gate = null;
@@ -2408,10 +2411,11 @@ function adultPanelBind(cardArg){
   const A = (typeof RP_ADULT !== "undefined" && RP_ADULT) ? RP_ADULT : null;
   adultPanelRefresh(cardArg);
   const sel = document.getElementById("adultMode");
+  const openEl = document.getElementById("adultOpen");
   const btn = document.getElementById("adultSave");
   const msg = (t)=>{ const el = document.getElementById("adultMsg"); if(el) el.textContent = String(t || ""); };
   const save = ()=>{
-    let next = {mode: sel ? sel.value : "off"};
+    let next = {mode: sel ? sel.value : "off", allowNoConsent: !!(openEl && openEl.checked)};
     try{ if(A && typeof A.saveCfg === "function") next = A.saveCfg(next) || next; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     adultPanelRefresh(cardArg);
     const __gate = (()=>{ try{ return (A && A.ageGate) ? A.ageGate([(cardArg && typeof cardArg === "object") ? cardArg : { name: "当前角色" }]) : null; }catch(e){ return null; } })();

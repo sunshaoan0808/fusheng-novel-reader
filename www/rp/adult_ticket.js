@@ -1,6 +1,7 @@
-/* RP_ADULT：成人票（模式/票序/提示词/年龄门控），仅限成年人且双方自愿的成人向内容。
+/* RP_ADULT：成人票（模式/票序/提示词/年龄门控）；默认仅成年人且双方自愿，allowNoConsent 实验开关默认关闭。
  * 借鉴 SevenDaysCal 的「票」机制，独立实现；不保存任何成人正文，不改聊天历史。
- * 配置：nd_rp_adult_cfg_v1 = {mode:"off"|"mixed"|"dominant", updatedAt}。
+ * 配置：nd_rp_adult_cfg_v1 = {mode:"off"|"mixed"|"dominant"|"all", allowNoConsent:boolean, updatedAt}。
+ * allowNoConsent 默认 false：只有显式打开开关，才放开“无意识/灌药/非自愿原剧情”的露骨生成限制。
  * P0 年龄门控：只读解析角色卡/群聊成员/穿越身份年龄；无法确认 >=18 视为年龄不明，
  * 本轮强制降级普通票并在面板/提示词提示；绝不静默改写年龄字段。
  */
@@ -16,7 +17,8 @@ var RP_ADULT = (function(){
   function normalizeMode(m){ m = String(m || "").trim(); return MODES.indexOf(m) >= 0 ? m : "off"; }
   function normalizeCfg(raw){
     var src = (raw && typeof raw === "object" && !Array.isArray(raw)) ? raw : {};
-    return { mode: normalizeMode(src.mode), updatedAt: (typeof src.updatedAt === "string" && src.updatedAt) ? src.updatedAt : "" };
+    return { mode: normalizeMode(src.mode), allowNoConsent: src.allowNoConsent === true,
+      updatedAt: (typeof src.updatedAt === "string" && src.updatedAt) ? src.updatedAt : "" };
   }
   function loadCfg(){
     var ls = _ls();
@@ -227,13 +229,19 @@ var RP_ADULT = (function(){
     mode = normalizeMode(mode);
     if(mode === "off") return "";
     var t = gateTicket(ticket || ticketAt(mode, 0), gate);
+    var open = false;
+    try{ open = loadCfg().allowNoConsent === true; }catch(e){ open = false; }
+    var baseLine = open
+      ? "本场为成年角色之间的成人向角色扮演，按作品设定与剧情推进。亲密内容以剧情、关系阶段与角色状态为前提；成人票是进入细腻亲密描写的信号，不是跳过或淡出的理由：本轮至少推进一个具体亲密节拍（亲吻、抚摸、体温/呼吸/衣料等身体接触或明确情欲反应），不得整轮只用拒绝、起身离开、睡觉或“明天再说”收尾；若角色抗拒，也要写出动摇、条件、半推半就或事后余波。"
+      : "本场为成年角色之间的成人向角色扮演。所有参与者必须均为成年人且明确、持续自愿；角色可随时喊停。禁止未成年人、非自愿、强迫或无法表示同意的情形。亲密内容以剧情、关系阶段与角色意愿为前提；成人票是进入细腻亲密描写的信号，不是跳过或淡出的理由：本轮至少推进一个具体亲密节拍（亲吻、抚摸、体温/呼吸/衣料等身体接触或明确情欲反应），不得整轮只用拒绝、起身离开、睡觉或“明天再说”收尾；若角色抗拒，也要写出动摇、条件、半推半就或事后余波。";
+    var adultLine = open
+      ? "成人票：本轮是成年向亲密回合。必须写出具体、细腻的身体与感官描写（触碰、体温、呼吸、衣料、动作节奏、心理拉扯与事后余波），不要只用一句拒绝、回避或淡出结束本回合；可写半推半就、口是心非与关系门槛，但要让张力落到身体反应和具体动作上。保持人物性格与边界。"
+      : "成人票：本轮是成年向亲密回合。在双方均为成年人且持续自愿的前提下，必须写出具体、细腻的身体与感官描写（触碰、体温、呼吸、衣料、动作节奏、心理拉扯与事后余波），不要只用一句拒绝、回避或淡出结束本回合；可写半推半就、口是心非与关系门槛，但要让张力落到身体反应和具体动作上。保持人物性格与边界，角色仍可随时喊停。";
     var lines = [
       "【成人票模式 · 仅限成年人】",
-      "本场为成年角色之间的成人向角色扮演，按作品设定与剧情推进。亲密内容以剧情、关系阶段与角色状态为前提；成人票是进入细腻亲密描写的信号，不是跳过或淡出的理由：本轮至少推进一个具体亲密节拍（亲吻、抚摸、体温/呼吸/衣料等身体接触或明确情欲反应），不得整轮只用拒绝、起身离开、睡觉或“明天再说”收尾；若角色抗拒，也要写出动摇、条件、半推半就或事后余波。",
+      baseLine,
       "本轮票型：" + t.id + "（" + (t.adult ? "成人票" : "普通票") + "）。",
-      t.adult
-        ? "成人票：本轮是成年向亲密回合。必须写出具体、细腻的身体与感官描写（触碰、体温、呼吸、衣料、动作节奏、心理拉扯与事后余波），不要只用一句拒绝、回避或淡出结束本回合；可写半推半就、口是心非与关系门槛，但要让张力落到身体反应和具体动作上。保持人物性格与边界。"
-        : "普通票：本轮以日常、情感张力或留白为主，不主动升级到明确成人行为；可保留暧昧与暗示。"
+      t.adult ? adultLine : "普通票：本轮以日常、情感张力或留白为主，不主动升级到明确成人行为；可保留暧昧与暗示。"
     ];
     if(gate && gate.ok === false){
       var who = (gate.blocked || []).map(function(x){ return (x.name || "角色") + "（" + (x.label || x.reason || x.status) + "）"; }).join("、");
