@@ -1,4 +1,4 @@
-/* 2027-01-01 P1-5 新增 +rp/story.js +rp/storystate.js +rp/storyengine.js +rp/storycompiler.js（P1 纯模块）后，静态脚本数门禁按真实值同步为 224。 */
+/* 2027-01-01 P1-6c 新增 +data/story_pilot_olddebt.js +rp/storyruntime.js（加入 startup 源清单）后，静态脚本数门禁同步为 226（P1-5 四模块后为 224，物理脚本仍 82）。 */
 /* 2027-01-01 WP2 新增 +rp/fateline.js（P0 命运线目标层）后，静态脚本数门禁按真实值同步为 220。 */
 /* 背景音乐自适应选曲静态接线回归：模块导出/脚本门禁/prompt 注入/chat 派发/wiring 剥离/app_bgm 自适应与手动接管。 */
 "use strict";
@@ -27,7 +27,7 @@ const scripts = [...index.matchAll(/<script\b[^>]*\bsrc="([^"]+)"/g)].map(m => m
 t("index 加载 rp/bgm_auto.js", scripts.includes("rp/bgm_auto.js"));
 t("rp/bgm_auto.js 紧跟在 rp/bgm.js 之后", scripts.indexOf("rp/bgm_auto.js") === scripts.indexOf("rp/bgm.js") + 1);
 /* 2026-12-31 新增 +rp/smallphone.js +js/app_smallphone.js（小手机语音/转账/心声彩蛋纯模块 + 独立 overlay 原型）后，脚本数门禁按真实值同步为 220。 */
-t("index 静态脚本数为 224", scripts.length === 224, "当前 " + scripts.length);
+t("index 静态脚本数为 226", scripts.length === 226, "当前 " + scripts.length);
 t("index 无远程脚本", scripts.every(s => !/^(?:https?:)?\/\//i.test(s)));
 t("rp/bgm_auto.js 显式导出 globalThis.RP_BGM_AUTO", /globalThis\.RP_BGM_AUTO\s*=\s*api/.test(mod));
 t("rp/bgm_auto.js 兼容 CommonJS", /module\.exports\s*=\s*api/.test(mod));
@@ -39,21 +39,21 @@ t("www/app.js 仍 <=3000 行且不含自适应配乐代码", appJs.split("\n").l
 
 /* ================= 2. 脚本数门禁同步到 214（+rp/points.js / +rp/theater_light.js / +rp/worldtick.js） ================= */
 const gateExpect = [
-  ["tests/test_p1_media.js", ["<= 224", "+rp/bgm_auto.js", "+rp/points.js", "+rp/theater_light.js"]],
-  ["tests/test_pf6_lazy_groups.js", ["<= 224", "+rp/bgm_auto.js", "+rp/points.js", "+rp/theater_light.js"]],
-  ["tests/test_calendar_wire.js", ["<= 224", "+rp/bgm_auto.js", "+rp/points.js", "+rp/theater_light.js"]],
-  ["tests/test_selfcheck_wire.js", ["<= 224", "+rp/bgm_auto.js", "+rp/points.js", "+rp/theater_light.js"]],
-  ["tests/test_lines_wire.js", ["<= 224", "+rp/bgm_auto.js", "+rp/points.js", "+rp/theater_light.js"]],
-  ["tests/test_imgwire.js", ["<= 224", "+rp/bgm_auto.js", "+rp/points.js", "+rp/theater_light.js"]],
-  ["tests/test_gm_wire.js", ["<= 224", "+rp/bgm_auto.js", "+rp/points.js", "+rp/theater_light.js"]],
-  ["tests/test_gm_finish.js", ["=== 224", "+rp/bgm_auto.js", "+rp/points.js", "+rp/theater_light.js"]],
-  ["tests/test_space.js", ["<= 224", "+rp/bgm_auto.js", "+rp/points.js", "+rp/theater_light.js"]],
-  ["tests/test_theater.js", ["<= 224", "+rp/bgm_auto.js", "+rp/points.js", "+rp/theater_light.js"]],
-  ["tests/test_bgm_wire.js", ["=== 224", "+rp/bgm_auto.js", "+rp/points.js", "+rp/theater_light.js"]]
+  ["tests/test_p1_media.js", ["<= 226", "+rp/bgm_auto.js", "+rp/points.js", "+rp/theater_light.js"]],
+  ["tests/test_pf6_lazy_groups.js", ["<= 226", "+rp/bgm_auto.js", "+rp/points.js", "+rp/theater_light.js"]],
+  ["tests/test_calendar_wire.js", ["<= 226", "+rp/bgm_auto.js", "+rp/points.js", "+rp/theater_light.js"]],
+  ["tests/test_selfcheck_wire.js", ["<= 226", "+rp/bgm_auto.js", "+rp/points.js", "+rp/theater_light.js"]],
+  ["tests/test_lines_wire.js", ["<= 226", "+rp/bgm_auto.js", "+rp/points.js", "+rp/theater_light.js"]],
+  ["tests/test_imgwire.js", ["<= 226", "+rp/bgm_auto.js", "+rp/points.js", "+rp/theater_light.js"]],
+  ["tests/test_gm_wire.js", ["<= 226", "+rp/bgm_auto.js", "+rp/points.js", "+rp/theater_light.js"]],
+  ["tests/test_gm_finish.js", ["=== 226", "+rp/bgm_auto.js", "+rp/points.js", "+rp/theater_light.js"]],
+  ["tests/test_space.js", ["<= 226", "+rp/bgm_auto.js", "+rp/points.js", "+rp/theater_light.js"]],
+  ["tests/test_theater.js", ["<= 226", "+rp/bgm_auto.js", "+rp/points.js", "+rp/theater_light.js"]],
+  ["tests/test_bgm_wire.js", ["=== 226", "+rp/bgm_auto.js", "+rp/points.js", "+rp/theater_light.js"]]
 ];
 gateExpect.forEach(([file, needles]) => {
   const src = read(file);
-  t(file + " 同步脚本数 224 并注明 +rp/bgm_auto.js / +rp/points.js / +rp/theater_light.js", needles.every(n => src.includes(n)));
+  t(file + " 同步脚本数 226 并注明 +rp/bgm_auto.js / +rp/points.js / +rp/theater_light.js", needles.every(n => src.includes(n)));
 });
 
 /* ================= 3. prompt.js ================= */

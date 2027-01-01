@@ -1193,18 +1193,120 @@ function parseAutoFix(raw){
 }
 /* 命运线（P0 WP3）：提交校验 / 低频 Steer 的纯消息与解析。
  * fatecheck 只读本轮正文 + 当前章目标/代价/检查条件/变量，不读玩家消息或历史。 */
+function storyRuntimeContext(line, rcfg){
+  try{
+    if(!rcfg && typeof getRpCfg === "function"){
+      try{ rcfg = getRpCfg(); }catch(e){}
+    }
+    if(!(rcfg && rcfg.fateLine && !rcfg.canonReplay)) return null;
+    if(!line || typeof line !== "object") return null;
+    var lineRunId = (line.runId == null) ? "" : String(line.runId);
+    if(!lineRunId) return null;
+    var authoring = (typeof globalThis !== "undefined") ? globalThis.__FS_STORY_PILOT_AUTHORING__ : null;
+    if(!authoring) return null;
+    if(typeof RP_STORYRUNTIME === "undefined" || !RP_STORYRUNTIME
+      || typeof RP_STORYRUNTIME.compile !== "function" || typeof RP_STORYRUNTIME.open !== "function") return null;
+    var compiled = RP_STORYRUNTIME.compile(authoring);
+    if(!compiled || compiled.ok !== true || !compiled.story || compiled.story.story_id !== lineRunId) return null;
+    var sessionId = line.scopeId || ((typeof CHAT !== "undefined" && CHAT) ? CHAT.travId : "");
+    if(!sessionId) return null;
+    var opened = RP_STORYRUNTIME.open(sessionId, authoring);
+    if(!opened || opened.ok !== true) return null;
+    return { sessionId: sessionId, authoring: authoring, story: compiled.story, open: opened };
+  }catch(e){ return null; }
+}
+function fateIdOf(v){
+  if(typeof v === "string") return v.trim();
+  if(typeof v === "number" && isFinite(v)) return String(v);
+  if(!v || typeof v !== "object" || Array.isArray(v)) return "";
+  const keys = ["event_id", "eventId", "anchor_id", "anchorId", "id"];
+  for(let i = 0; i < keys.length; i++){
+    const k = keys[i];
+    if(!Object.prototype.hasOwnProperty.call(v, k)) continue;
+    const raw = v[k];
+    if(typeof raw === "string") return raw.trim();
+    if(typeof raw === "number" && isFinite(raw)) return String(raw);
+  }
+  return "";
+}
+function fateCleanIds(raw){
+  const out = [], seen = Object.create(null);
+  const add = (v)=>{
+    const id = fateIdOf(v);
+    if(!id || seen[id]) return;
+    seen[id] = 1;
+    out.push(id);
+  };
+  const visit = (v, depth)=>{
+    if(depth > 4 || v === null || v === undefined) return;
+    if(typeof v === "string" || typeof v === "number" || typeof v === "boolean"){ add(v); return; }
+    if(Array.isArray(v)){ for(let i = 0; i < v.length; i++) visit(v[i], depth + 1); return; }
+    if(typeof v === "object") add(v);
+  };
+  visit(raw, 0);
+  return out;
+}
+function fateRoleOf(v){
+  if(typeof v === "string") return v.trim();
+  if(typeof v === "number" && isFinite(v)) return String(v);
+  if(Array.isArray(v)){
+    const parts = [];
+    for(let i = 0; i < v.length; i++){
+      const s = fateRoleOf(v[i]);
+      if(s && parts.indexOf(s) < 0) parts.push(s);
+    }
+    return parts.join("、");
+  }
+  return "";
+}
+function fateCleanContributions(raw){
+  const out = [], seen = Object.create(null);
+  const addItem = (item)=>{
+    const eventId = fateIdOf(item);
+    let role = "";
+    if(item && typeof item === "object" && !Array.isArray(item)){
+      const roleKeys = ["role", "roles", "player_role", "playerRole"];
+      for(let i = 0; i < roleKeys.length; i++){
+        const k = roleKeys[i];
+        if(!Object.prototype.hasOwnProperty.call(item, k)) continue;
+        role = fateRoleOf(item[k]);
+        if(role) break;
+      }
+    }
+    if(!eventId && !role) return;
+    const key = eventId + "\u0000" + role;
+    if(seen[key]) return;
+    seen[key] = 1;
+    out.push({ event_id: eventId, role: role });
+  };
+  const visit = (v, depth)=>{
+    if(depth > 4 || v === null || v === undefined) return;
+    if(typeof v === "string" || typeof v === "number"){ addItem(v); return; }
+    if(Array.isArray(v)){ for(let i = 0; i < v.length; i++) visit(v[i], depth + 1); return; }
+    if(typeof v === "object") addItem(v);
+  };
+  visit(raw, 0);
+  return out;
+}
 function parseFateCheck(raw){
   try{
     const o = parseAutoFix(raw);
     if(!o || typeof o !== "object" || Array.isArray(o)) return null;
     const vars = (o.vars && typeof o.vars === "object" && !Array.isArray(o.vars)) ? o.vars : {};
+    const hasOwn = (k)=>Object.prototype.hasOwnProperty.call(o, k);
+    const completedEvents = fateCleanIds(hasOwn("completedEvents") ? o.completedEvents : o.completed_events);
+    const anchorsCompleted = fateCleanIds(hasOwn("anchorsCompleted") ? o.anchorsCompleted : o.anchors_completed);
+    const playerContributions = fateCleanContributions(hasOwn("playerContributions") ? o.playerContributions : o.player_contributions);
     return {
       vars: vars,
       progressed: o.progressed === true,
       goalMet: o.goalMet === true,
       failureMet: o.failureMet === true,
       costPaid: o.costPaid === true,
-      note: (o.note == null) ? "" : String(o.note)
+      note: (o.note == null) ? "" : String(o.note),
+      completedEvents: completedEvents,
+      anchorsCompleted: anchorsCompleted,
+      playerContributions: playerContributions
     };
   }catch(e){ return null; }
 }
@@ -1313,10 +1415,14 @@ async function fatePlanNarrative(userText, __fline, history, cfg, rcfg){
     return plan;
   }catch(e){ return null; }
 }
-function fateCheckMessages(reply, line, ch){
+function fateCheckMessages(reply, line, ch, storyBlock){
   let checksText = "", varsText = "";
   try{ checksText = JSON.stringify(ch && ch.checks != null ? ch.checks : null); }catch(e){ checksText = ""; }
   try{ varsText = JSON.stringify(line && line.vars ? line.vars : {}); }catch(e){ varsText = "{}"; }
+  const blockText = (typeof storyBlock === "string") ? storyBlock.trim() : "";
+  const storyPart = blockText ? ("\n\n【当前章锚点与场景提示】\n" + blockText.slice(0, 4000)
+    + "\n\n【章节证据输出要求】\n只依据本轮正文里明确写出的事实提交章节证据，严禁把玩家消息、玩家声明、玩家意图或此前轮次当作证据，不得凭空完成锚点，不得把没有根据的文本当作证据。\n"
+    + "除原字段外新增：completedEvents（字符串数组，已完成事件/锚点 id）、anchorsCompleted（字符串数组，已完成锚点 id）、playerContributions（数组，元素为 {\"event_id\":\"事件或锚点 id\",\"role\":\"玩家角色\"}）。本轮正文没有章节锚点证据时返回空数组，不得推测。只输出 JSON。") : "";
   return [
     {role:"system", content:"你是命运线目标层的提交校验员。只根据本轮正文里明确写出的事实，判断目标变量增量、是否有进展、目标是否达成、失败条件是否触发、代价是否支付。严禁把玩家消息、玩家声明、玩家意图或此前轮次当作完成证据；正文没有证据就返回空增量与 false。只输出 JSON，不要 markdown。"},
     {role:"user", content:
@@ -1326,7 +1432,7 @@ function fateCheckMessages(reply, line, ch){
       "检查条件：" + checksText + "\n" +
       "当前进度变量：" + varsText + "\n\n" +
       "本轮正文：\n" + String(reply || "").slice(-6000) + "\n\n" +
-      "只输出 JSON：{\"vars\":{...}（本轮相对当前变量的数字增量，没有就给 {}）, \"progressed\":boolean, \"goalMet\":boolean, \"failureMet\":boolean, \"costPaid\":boolean, \"note\":\"简短证据说明\"}。只输出 JSON。"}
+      "只输出 JSON：{\"vars\":{...}（本轮相对当前变量的数字增量，没有就给 {}）, \"progressed\":boolean, \"goalMet\":boolean, \"failureMet\":boolean, \"costPaid\":boolean, \"note\":\"简短证据说明\"}。只输出 JSON。" + storyPart}
   ];
 }
 async function fateCheckNarrative(reply, __fline, cfg, rcfg){
@@ -1335,7 +1441,16 @@ async function fateCheckNarrative(reply, __fline, cfg, rcfg){
     if(typeof RP_NET === "undefined" || !RP_NET.complete) return null;
     const ch = RP_FATELINE.activeChapter(__fline);
     if(!ch) return null;
-    const raw = await RP_NET.complete(cfg, fateCheckMessages(reply, __fline, ch), 0.1, null,
+    let __srtx = null;
+    try{
+      if(typeof storyRuntimeContext === "function") __srtx = storyRuntimeContext(__fline, rcfg);
+    }catch(e){ __srtx = null; }
+    let storyBlock = "";
+    if(__srtx){
+      try{ storyBlock = RP_STORYRUNTIME.chapterPrompt(__srtx.sessionId, __srtx.authoring) || ""; }
+      catch(e){ storyBlock = ""; }
+    }
+    const raw = await RP_NET.complete(cfg, fateCheckMessages(reply, __fline, ch, storyBlock), 0.1, null,
       {maxTokens: 1200, tag: "fatecheck", reasoningEffort: (rcfg && rcfg.reasoningEffort) || ""});
     const check = parseFateCheck(raw);
     if(!check) return null;
@@ -1351,7 +1466,61 @@ async function fateCheckNarrative(reply, __fline, cfg, rcfg){
     if(check.costPaid === true) RP_FATELINE.markCostPaid(__fline, true);
     RP_FATELINE.applyDelta(__fline, delta, progressed);
     let costPending = false;
-    if(!__fline.outcome){
+    if(__srtx){
+      let storyCommit = null, storyStatus = null, storyAdvance = null;
+      let storyComplete = false, storyBlocked = "";
+      try{
+        storyCommit = RP_STORYRUNTIME.commitEvidence(__srtx.sessionId, __srtx.authoring, {
+          turnId: "fate:" + String(__fline.turn),
+          text: reply,
+          completedEvents: check.completedEvents,
+          anchorsCompleted: check.anchorsCompleted,
+          playerContributions: check.playerContributions
+        });
+      }catch(e){ storyCommit = { ok: false, code: "internal_error" }; }
+      const commitOk = !!(storyCommit && storyCommit.ok === true);
+      if(!commitOk) storyBlocked = "commit_failed";
+      try{
+        storyStatus = RP_STORYRUNTIME.status(__srtx.sessionId, __srtx.authoring);
+      }catch(e){ storyStatus = null; }
+      storyComplete = !!(storyStatus && storyStatus.ok === true
+        && storyStatus.chapterStatus && storyStatus.chapterStatus.complete === true);
+      if(!__fline.outcome){
+        const costOk = check.costPaid === true || RP_FATELINE.isCostPaid(__fline);
+        if(check.goalMet && costOk){
+          if(commitOk && storyComplete){
+            try{
+              storyAdvance = RP_STORYRUNTIME.advance(__srtx.sessionId, __srtx.authoring,
+                { turnId: "adv:" + String(__fline.turn) });
+            }catch(e){ storyAdvance = { ok: false, code: "internal_error" }; }
+            const advOk = !!(storyAdvance && (storyAdvance.ok === true || storyAdvance.code === "no_next_chapter"));
+            if(advOk) RP_FATELINE.resolveChapter(__fline, "resolved", note);
+            else storyBlocked = (storyAdvance && storyAdvance.code) ? String(storyAdvance.code) : "advance_failed";
+          }else if(commitOk && !storyComplete){
+            costPending = true;
+            storyBlocked = "chapter_incomplete";
+          }else if(!commitOk){
+            storyBlocked = "commit_failed";
+          }
+        }else if(check.failureMet){
+          RP_FATELINE.resolveChapter(__fline, "failed", note || "failureMet");
+        }else if(check.goalMet && !costOk){
+          costPending = true;
+        }
+      }
+      if(typeof window !== "undefined"){
+        window.__lastStory = {
+          ok: commitOk,
+          sessionId: __srtx.sessionId,
+          runId: String(__fline.runId),
+          commit: storyCommit,
+          status: storyStatus,
+          advance: storyAdvance,
+          storyComplete: storyComplete,
+          blocked: storyBlocked
+        };
+      }
+    }else if(!__fline.outcome){
       const costOk = check.costPaid === true || RP_FATELINE.isCostPaid(__fline);
       if(check.goalMet && costOk) RP_FATELINE.resolveChapter(__fline, "resolved", note);
       else if(check.failureMet) RP_FATELINE.resolveChapter(__fline, "failed", note || "failureMet");

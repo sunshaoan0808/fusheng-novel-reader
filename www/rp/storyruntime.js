@@ -67,6 +67,16 @@ function cloneValue(v, depth){
   }
   return out;
 }
+function escapeHTML(v){
+  var s;
+  if(v === null || v === undefined) s = "";
+  else {
+    try { s = String(v); }
+    catch(e){ s = ""; }
+  }
+  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
 function mkError(code, path, message){
   return { code: code, path: path, message: message };
 }
@@ -602,6 +612,74 @@ function chapterPrompt(sessionId, authoring){
   return lines.join("\n");
 }
 
+/* ---------- HUD ---------- */
+
+function completedAnchorSet(state){
+  var out = Object.create(null);
+  var keys = ["completed_events", "completedEvents", "anchors_completed", "anchorsCompleted"];
+  for(var k = 0; k < keys.length; k++){
+    var list = getOwn(state, keys[k]);
+    if(!Array.isArray(list)) continue;
+    for(var i = 0; i < list.length; i++){
+      var v = list[i], id = "";
+      if(typeof v === "string" || typeof v === "number") id = textOf(v).trim();
+      else if(isObj(v)){
+        id = textOf(readField(v, ["event_id", "eventId", "anchor_id", "anchorId", "id"]).value).trim();
+      }
+      if(id) out[id] = 1;
+    }
+  }
+  return out;
+}
+function hudHTML(sessionId, authoring, runId){
+  try {
+    var sid = textOf(sessionId).trim();
+    if(!sid) return "";
+    var rid = (runId === null || runId === undefined) ? "" : String(runId);
+    if(!rid) return "";
+    var sr = resolveStory(authoring);
+    if(!sr || sr.ok !== true || !isObj(sr.story) || sr.story.story_id !== rid) return "";
+    var state = currentState(sid, false);
+    if(!isObj(state)) return "";
+    if(state.story_id !== sr.story.story_id || state.story_version !== sr.story.version) return "";
+    var norm = normalizedStory(sr.story);
+    if(!norm || !Array.isArray(norm.chapters) || !Array.isArray(norm.scenes)) return "";
+    var chapterId = textOf(state.chapter_id).trim();
+    var sceneId = textOf(state.scene_id).trim();
+    var ch = null, sc = null, i;
+    for(i = 0; i < norm.chapters.length; i++){
+      if(norm.chapters[i] && norm.chapters[i].chapter_id === chapterId){ ch = norm.chapters[i]; break; }
+    }
+    if(!ch) return "";
+    for(i = 0; i < norm.scenes.length; i++){
+      if(norm.scenes[i] && norm.scenes[i].scene_id === sceneId){ sc = norm.scenes[i]; break; }
+    }
+    var reqIds = Array.isArray(ch.required_anchor_ids) ? ch.required_anchor_ids : [];
+    var done = completedAnchorSet(state);
+    var total = 0, have = 0, seen = Object.create(null);
+    for(i = 0; i < reqIds.length; i++){
+      var aid = textOf(reqIds[i]).trim();
+      if(!aid || hasOwn(seen, aid)) continue;
+      seen[aid] = 1;
+      total++;
+      if(done[aid]) have++;
+    }
+    var comp = completionOf(sr.story, state, chapterId);
+    var complete = !!(comp && comp.complete === true);
+    var html = '<div class="quest-journal story-hud">';
+    html += '<div class="qj-head"><b>Quest Journal</b> · 故事章节</div>';
+    html += '<div class="qj-chapter">当前章：' + escapeHTML(chapterId)
+      + (textOf(ch.title) ? ' · ' + escapeHTML(ch.title) : '') + '</div>';
+    html += '<div class="qj-scene">当前场景：' + escapeHTML(sceneId)
+      + (sc && textOf(sc.location) ? ' · ' + escapeHTML(sc.location) : '') + '</div>';
+    html += '<div class="qj-anchors">必选锚点：完 ' + escapeHTML(String(have))
+      + '/' + escapeHTML(String(total)) + '</div>';
+    html += '<div class="qj-status">状态：' + (complete ? '已完成' : '进行中') + '</div>';
+    html += '</div>';
+    return html;
+  } catch(e){ return ""; }
+}
+
 /* ---------- commitEvidence ---------- */
 
 function commitFail(story, state, code, extra){
@@ -821,6 +899,7 @@ var api = {
   open: open,
   status: status,
   chapterPrompt: chapterPrompt,
+  hudHTML: hudHTML,
   commitEvidence: commitEvidence,
   advance: advance,
   getState: getState,
