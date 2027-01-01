@@ -932,7 +932,7 @@ function reactivateReview(lessonId, reviewId, now){
   delete card.revealedAt;
   delete card.revealedReviewCount;
   var w = save(s);
-  return { ok: true, card: clone(card), durableSaved: w.durableSaved };
+  return { ok: w.ok, card: clone(card), durableSaved: w.durableSaved, conflict: !!w.conflict, error: w.error || null };
 }
 
 function findReviewOwner(reviewId){
@@ -968,6 +968,9 @@ function markReviewDone(id, now, opts){
   var w = save(owner.s);
   var out = clone(card);
   out.durableSaved = w.durableSaved;
+  out.ok = w.ok;
+  out.error = w.error || null;
+  out.conflict = !!w.conflict;
   return out;
 }
 
@@ -1010,8 +1013,8 @@ function markReviewRevealed(lessonId, reviewId, now){
     card.revealedReviewCount = parseInt(card.reviewCount, 10) || 0;
   }
   var w = save(s);
-  return { ok: true, seenConclusion: true, durableSaved: w.durableSaved,
-    error: w.durableSaved ? null : "已看标记只在本次会话有效：本机存储不可用或已满。" };
+  return { ok: w.ok, seenConclusion: !!w.ok, durableSaved: w.durableSaved, conflict: !!w.conflict,
+    error: w.error || (w.durableSaved ? null : "已看标记只在本次会话有效：本机存储不可用或已满。") };
 }
 
 function buildReviewCard(L, s, r){

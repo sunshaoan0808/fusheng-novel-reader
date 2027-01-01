@@ -1813,7 +1813,13 @@ window.studyReviewNext = ()=>{
   renderStudyReview();
 };
 window.studyReactivateReview = (lessonId, reviewId)=>{
-  try{ ND_STUDY.reactivateReview(lessonId, reviewId, Date.now()); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{
+    const r = ND_STUDY.reactivateReview(lessonId, reviewId, Date.now());
+    if(!r || !r.ok || r.durableSaved === false){
+      if(typeof toast === "function") toast((r && r.error) || "重新练习尚未写入本机存储，请重试或导出草稿。");
+      return;
+    }
+  }catch(e){ if(typeof toast === "function") toast("重新练习失败，请重试。"); return; }
   renderStudy();
 };
 window.studyReviewGrade = (grade)=>{
