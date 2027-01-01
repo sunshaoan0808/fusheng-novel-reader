@@ -360,7 +360,8 @@ t("坏 story/坏 state/空输入不抛且返回明确错误", function(){
     cases.push(SETTLE.settle(story, { v: 1 }));
     cases.push(SETTLE.settle(story, { chapter_id: "ch-1" }));
     cases.push(SETTLE.settle(story, baseState({ relationships: "坏值" })));
-    cases.push(SETTLE.settle(story, baseState({ relationships: [] }), {}));
+    cases.push(SETTLE.settle(story, baseState({ relationships: [] }),
+      { allowIncomplete: true }));
   } catch(e){ threw = true; }
   assert.strictEqual(threw, false);
   assert.strictEqual(cases[0].ok, false);
@@ -424,7 +425,7 @@ t("事实去重截断、关系去重有序、数组/字符串限量", function()
   assert.strictEqual(new Set(r.facts.map(f => json(f))).size, r.facts.length);
   assert.ok(r.relationships.length <= SETTLE.MAX_RELATIONSHIPS);
   assert.strictEqual(r.relationships[0].character_id, "char-0");
-  assert.ok(!("__proto__" in r.relationships[0]));
+  assert.ok(!Object.prototype.hasOwnProperty.call(r.relationships[0], "__proto__"));
 });
 
 t("opts.memories 原样过滤副本限量；fateLine 只读摘要不改 state", function(){

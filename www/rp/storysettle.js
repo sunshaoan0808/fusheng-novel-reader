@@ -15,7 +15,7 @@
  *   - next / previewNext 默认只含 { chapter_id, order, locked }，locked 表示下一章尚未解锁；
  *     opts.revealNext:true（settle）或 opts.reveal:true（previewNext）才附带 title / objective；
  *   - state.relationships 兼容对象与数组；所有字符串截断、数组限量、输出深拷贝；
- *     不修改入参，不依赖 RP_FATELINE 全局；opts.fateLine 只读取摘要字段。
+ *     不修改入参，不读取 FateLine 全局模块；opts.fateLine 只读取摘要字段。
  *
  * 约束：零 DOM、零模型调用、零网络、零外部依赖、不执行动态代码；
  * 不写死具体作品/人物。
@@ -559,9 +559,8 @@ function buildRelationships(state){
       if(isObj(clean)){
         var ekeys = Object.keys(clean);
         for(var j = 0; j < ekeys.length; j++){
-          if(!isObj(entry)) break;
           var ek = ekeys[j];
-          if(DANGEROUS[ek]) continue;
+          if(DANGEROUS[ek] || ek === "id" || ek === "characterId") continue;
           safeSet(entry, ek, clean[ek]);
         }
       } else if(typeof clean === "string"){
@@ -842,7 +841,14 @@ function validateResult(result){
       });
     }
     if(isObj(result.next)){
-      needType("next.chapter_id", "string");
+      if(typeof result.next.chapter_id !== "string" || !result.next.chapter_id){
+        errors.push(mkError("invalid_result", "next.chapter_id",
+          "next.chapter_id must be a non-empty string"));
+      }
+      if(hasOwn(result.next, "locked") && typeof result.next.locked !== "boolean"){
+        errors.push(mkError("invalid_result", "next.locked",
+          "next.locked must be boolean"));
+      }
     }
     if(result.next !== null && result.next !== undefined
       && !isObj(result.next)){
