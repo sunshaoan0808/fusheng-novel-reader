@@ -513,7 +513,7 @@ P0 不做自动推进；P1 再做，先保证关键决策停顿与状态提交�
   - P2：`RP_PLOTENDINGHOOK` 已入 index/startup，并在 `app_plotline.js` 主叙事提提示中仅对已结算结局注入（未结算零变化）；静态 236、startup 154、物理 82；`test_plotending_hook_wire.js` 18 pass；
   - P2：新增 `RP_PLOTENDINGRUNTIME`（buildPlan/candidates/settle/prompt/status 适配 plotending 与 Story/State）；`test_plotendingruntime.js` 17 pass；未接 UI；
   - 四模块与 StoryRuntime 已接入 fatecheck/HUD，但仍是 P1 原型，未替换全量冻结 `RP_PLOTRUN`/关系/日历。
-- 基线提交：`455417e`（`feat/st-regex-compat`，已推送）。
+- 基线提交：`8d06aa0`（`feat/st-regex-compat`，已推送）。
 - 测试：`test_fateline.js` 15 pass、`test_fateline_wire.js` 62 pass、`test_fateline_shell.js` 14 pass、`test_story.js` 101 pass、`test_storystate.js` 24 pass、`test_storyengine.js` 25 pass、`test_storycompiler.js` 23 pass、`test_story_pilot.js` 14 pass、`test_storyruntime.js` 29 pass、`test_story_p1_shell.js` 12 pass、`test_story_wire.js` 18 pass、`test_story_hud.js` 22 pass、`test_storyjudge.js` 23 pass、`test_story_judge_wire.js` 19 pass、`test_storycheckpoint.js` 23 pass、`test_storymap.js` 17 pass、`test_storyrelation.js` 25 pass、`test_storyauto.js` 30 pass、`test_storysettle.js` 23 pass、`test_storymap_ui.js` 19 pass、`test_storyworld.js` 24 pass、`test_storypanels_ui.js` 31 pass、`test_plotendingruntime.js` 17 pass、`test_plotending_ui.js` 25 pass、`test_smallphone_chat.js` 36 pass、`test_smallphone.js` 52 pass、`test_plotendinghook.js` 11 pass、`test_plotending_hook_wire.js` 18 pass；`npm test` 662/662。
 - dev 真实冒烟：
   - `fateplan` 把“骑马去美国”判为 `feasible:false / risk:high`，主 prompt 出现 `【导演裁决】`，正文以语义空气墙拦下；
@@ -528,6 +528,8 @@ P0 不做自动推进；P1 再做，先保证关键决策停顿与状态提交�
   - P1-17 真机复测（session `tmycui3ps7gz`，`fateLine=true`）：单轮完成 ch-1（`A1/A2`、`goalMet:true, costPaid:true`，`ch-1→ch-2`、`v:2`）；ch-2 首轮模型空回复 `(空回复)` 两次 → `parse_failed`（模型侧空回复，非 salvage 问题）；下一轮 `B1`、`costPaid:true`、`goalMet:false`；再下一轮 `parseFateCheck` 实际 `salvaged:true`（坏 JSON 被保守恢复），`ledger:1`、`tongye_out:1`，state v4、仍 `ch-2`、`completed:[A1,A2,B1]`，`B2`/`goalMet` 尚未完成；salvage 真机生效。
   - P1-18 真机续跑（session `tmycvstt34tl`）：ch-1 单轮 `A1/A2` 完成进 ch-2；ch-2 `B1`、`costPaid:true`、`truth:2/signer:2/ledger_resolved:1`，state v5、仍 `ch-2`；`B2`“签字人反咬，旧账升级”始终未被模型正文写出，`completed:[A1,A2,B1]`，ch-3 未到达；期间再次出现 `(空回复)`/`parse_failed`（模型侧），第 3 次缩窄重试在真机未见触发记录（页面可能缓存旧脚本，待硬刷新复核）。
   - P2/全链真机续跑（同一 session `tmycvstt34tl`）：为验证 ch-3 引擎链路，手动 `RP_STORYRUNTIME.commitEvidence` 提交 `B2` 并 `advance` → `ch-3`（v7）；手动 `RP_FATELINE.resolveChapter` 对齐 line `activeChapterId=ch-3`；随后真机发送 ch-3：`checkAttempts:3` 且 `salvaged:true`，`C2` 完成；下一轮 `checkAttempts:1`，`C1/C2` 完成、`playerContributions:[C1/江柏]`、`costPaid:true`；StoryState v9、`completed:[A1,A2,B1,B2,C1,C2]`，`RP_STORYRUNTIME.status.storyComplete:true`、`advance.code:"no_next_chapter"`，`RP_FATELINE` outcome `status:"resolved"`。ch-3 模型侧自动完成；B2 仍需人工证据（模型缺口）。
+  - `df55b79` fatecheck prompt：completion_predicate 为权威，不要求逐字复述 fixed_facts；真机新 session `tmycw8kru4za` 验证：ch-1 自动进 ch-2；ch-2 首轮 `B1`（v3），下一轮自动 `B1/B2`、`goalMet:true`、自动 `advance` 到 ch-3（v5）；ch-3 首轮 `C2`、`playerContributions:[C1]`（v6），但 `anchorsCompleted` 无 C1，`missing:["C1"]`。
+  - `8d06aa0` fatecheck prompt：mandatory_participation 的 player_contributed 必须同时进入 completedEvents/anchorsCompleted 与 playerContributions；单元 `test_fateline_wire` 62 pass，真机待下一次硬刷新复跑（浏览器标签在续跑中重置）。
   - 已知边界：`fateplan` 增加一次主请求前的小调用；P1 仍需 Story/Chapter/Scene/Anchor 单一 StateEngine、地图/关系/自动推进/幂等；`RP_FATELINE` 仍是目标层，不是章节状态真相。
 
 ## 15. 外部调研摘要（保留）
