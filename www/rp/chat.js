@@ -813,6 +813,31 @@ function __adSceneCue(text){
   return /(做爱|性爱|操|干她|干你|鸡巴|阴茎|龟头|小穴|屄|阴道|乳头|乳尖|内裤|脱掉|脱光|赤裸|裸|顶进去|插进去|插进|射精|射了|前液|精液|高潮|勃起|硬了|舔|含住|呻吟|喘|昏睡|灌药|下药|药|摸|亲吻|亲了|亲她|亲他|亲上|胸|腿|床|衣襟|衣衫|衣服|抱住|抱着)/.test(s);
 }
 
+/* Skill 目录披露试点：常驻只给目录（名称+一句话），正文按关键词再取。 */
+function __adBuildSkillCatalog(worldId){
+  try{
+    if(typeof DISTILL_PACKAGE === "undefined" || !DISTILL_PACKAGE) return "";
+    var rid = String(worldId || ""), pkgId = "";
+    if(rid.indexOf("distill_") === 0) pkgId = rid.slice(8);
+    if(!pkgId){ try{ var p = DISTILL_PACKAGE.getPackage(rid); if(p && p.id) pkgId = p.id; }catch(e){} }
+    if(!pkgId) return "";
+    var names = [];
+    try{ (DISTILL_PACKAGE.listCharacterCards(pkgId) || []).forEach(function(c){ if(c && c.name) names.push(c.name); }); }catch(e){}
+    var rels = DISTILL_PACKAGE.getData(pkgId, "relations") || [];
+    var tl = DISTILL_PACKAGE.getData(pkgId, "timeline") || [];
+    var plot = DISTILL_PACKAGE.getData(pkgId, "plot") || null;
+    var secs = (plot && Array.isArray(plot.sections)) ? plot.sections.map(function(s){ return s.title; }).filter(Boolean) : [];
+    return "「可用资料目录 · 常驻只有目录」\n" +
+      "人物：" + (names.length ? names.slice(0, 12).join("、") : "见当前角色") + "\n" +
+      "关系：" + (Array.isArray(rels) ? rels.length : 0) + " 组（按人名/关系词命中后加载）\n" +
+      "大事记：" + (Array.isArray(tl) ? tl.length : 0) + " 条（按时期/人名/事件词命中后加载，不整表注入）\n" +
+      "剧情线：" + (secs.length ? secs.join(" / ") : "按关键词加载") + "\n" +
+      "世界书：规则/地点/势力/物品（按关键词命中后加载）\n" +
+      "写作规则：成人亲密（有亲密线索时加载）\n" +
+      "用法：命中后只加载对应正文，不要一次把所有资料展开。";
+  }catch(e){ return ""; }
+}
+
 /* 长期记忆按需检索：只返回命中的少量片段；默认不跳过原记忆段，由开关控制。 */
 function __adSearchMemory(travId, q){
   try{
@@ -3813,10 +3838,12 @@ async function sendTraverse(travId, text, opts){
   /* 成人工具续写预判: 世界书/长期记忆可按需检索；默认自动注入。 */
   var __adLazyWbT = false;
   var __adLazyMemT = false;
+  var __adSkillPilotT = false;
   try{
     if(typeof RP_ADULT !== "undefined" && RP_ADULT && typeof RP_ADULT.loadCfg === "function" && typeof RP_WRITER_AGENT !== "undefined"){
       var __adPreCfgT = RP_ADULT.loadCfg();
       if(__adPreCfgT && __adPreCfgT.mode && __adPreCfgT.mode !== "off" && __adPreCfgT.allowNoConsent === true){
+        __adSkillPilotT = __adPreCfgT.skillPilot === true;
         var __adPrePfT = String(__adPreCfgT.prefill || "").trim();
         if(!__adPrePfT){
           var __adPreModelT = "";
@@ -3846,6 +3873,8 @@ async function sendTraverse(travId, text, opts){
       }
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  var __adSkillCatalogT = __adSkillPilotT ? __adBuildSkillCatalog((trav && (trav.worldId || trav.id)) || "") : "";
+  if(__adSkillPilotT && !__adSkillCatalogT) __adSkillPilotT = false;
   var b = RP_TRAVERSE.buildMessages(trav, {
     history: mapHistory(regenLast ? h.slice(0, regenUpto) : h),
     memory: [memPrompt, opts.emotionText || ""].concat(opts.epistemicText || "").filter(Boolean).join("\n\n"),
@@ -3853,6 +3882,8 @@ async function sendTraverse(travId, text, opts){
     worldbook: userLore(worldRunId),
     lazyWorldbook: __adLazyWbT,
     distill: __adDistillPrefetchT,
+    skillPilot: __adSkillPilotT,
+    skillCatalog: __adSkillCatalogT,
     /* 人生阶段接线: 章节进度透传给 traverse 组装 (阶段自动切段的进度源)。
      * App 调用点未透传 sendOpts.chapterIdx, 有则用; 缺省 -1 时 traverse
      * 内部按 entryChapter / 走原著线当前幕推导, 手动选段恒优先。 */

@@ -74,6 +74,14 @@ const dist = T.buildMessages(trav, {
 const distPrompt = dist.messages.map(m => m.content || "").join("\n");
 t("蒸馏预检索段注入且不被懒世界书跳过", distPrompt.includes("蒸馏资料 · 按需检索") && distPrompt.includes("旧事：石望舒曾在苏州酒店被灌药"), distPrompt);
 
+const sp = T.buildMessages(trav, {
+  history: [], memory: "", worldbook: [],
+  skillPilot: true,
+  skillCatalog: "「可用资料目录 · 常驻只有目录」\n人物：甲",
+}, {maxContext: 8192});
+const spPrompt = sp.messages.map(m => m.content || "").join("\n");
+t("skill 试点注入目录并改用短版人设", spPrompt.includes("可用资料目录 · 常驻只有目录") && spPrompt.includes("核心人设摘要"), spPrompt);
+
 
 const verifyCtx = {console, JSON, Math, Date, localStorage, window: {__DATA__: data}, __DATA__: data};
 vm.createContext(verifyCtx);

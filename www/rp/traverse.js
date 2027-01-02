@@ -3917,6 +3917,23 @@ if(bgf) segs.push({text: sub("【人物背景】\n" + bgf), pri: 66});
 return segs;
 }
 
+/* Skill 目录披露试点：魂穿只常驻人设摘要，完整卡/背景/示例留给检索。 */
+function cardBriefSegs(card, trav, cutoff){
+  var segs = [];
+  if(!card || typeof RP_PROMPT === "undefined") return segs;
+  var P = RP_PROMPT, cn = card.name || "";
+  var un = "";
+  try{ if(trav && typeof playerNameOf === "function") un = playerNameOf(trav) || ""; }catch(e){}
+  if(un === "我") un = "";
+  function sub(t){ return (t && P.subMacros) ? P.subMacros(t, cn, un) : t; }
+  var core = P.renderFields(card, ["core_identity", "core_traits", "speech_style", "action_style"], "", cutoff);
+  var look = P.renderFields(card, ["gender", "age_stage", "appearance_feature"], "", cutoff);
+  var txt = [core ? "【核心人设摘要】\n" + core : "", look ? "【外貌摘要】\n" + look : ""].filter(Boolean).join("\n");
+  if(txt.length > 950) txt = txt.slice(0, 950) + "\n…（完整档案按需检索）";
+  if(txt) segs.push({text: sub(txt), pri: 5.5});
+  return segs;
+}
+
 /* ================= 人生阶段（与单聊同口径接线） =================
  * 此前 traverse 全程用 soulCard 原卡: 阶段 overrides 不解析、知识硬过滤
  * 不生效, 魂穿到少年期的角色也会带出晚年才知道的事。现在组装前先按
@@ -4598,7 +4615,9 @@ var stg = travStageFor(trav, ctx);
 var tcard = stg.card;
   if(__kg && tcard){ try{ tcard = __kg.filter(tcard); }catch(e){} }
 if(trav.mode === "soul") add("「玩家角色」以下【核心人设】【外貌与举止】【人物背景】等第三人称描述，全都指玩家本人扮演的「" + (trav.charName || "") + "」，与叙事中的「你」是同一个人；不是另一个出场人物，不得与「你」并存成两个主体。", 3.8);
-cardFullSegs(tcard, trav, cutoff).forEach(function(sg){ segs.push(sg); });
+if(ctx.skillCatalog) add(String(ctx.skillCatalog), 3.9);
+if(ctx.skillPilot) cardBriefSegs(tcard, trav, cutoff).forEach(function(sg){ segs.push(sg); });
+else cardFullSegs(tcard, trav, cutoff).forEach(function(sg){ segs.push(sg); });
 if(stg.text) add(stg.text, 6.8);
 
 /* 历史截取 (经典与预设两条路径共用) */

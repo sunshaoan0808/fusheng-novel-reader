@@ -38,6 +38,7 @@ t('allowNoConsent 默认关闭；显式开启才放开原剧情限制', (() => {
 t('普通票提示词不推进明确成人行为', pDaily.includes('ADULT-TICKET-Y') && pDaily.includes('普通票') && pDaily.includes('不主动升级'));
 t('提示词不含露骨器官词', !/阴茎|阴道|乳房|插入|性交/.test(pAdult + pDaily));
 t('saveCfg 落盘并可读回', A.saveCfg({ mode: 'dominant' }).mode === 'dominant' && A.loadCfg().mode === 'dominant' && A.loadCfg().updatedAt.length > 0);
+t('skillPilot 默认关闭且显式开启可回读', A.saveCfg({ mode: 'dominant', skillPilot: false }).skillPilot === false && A.saveCfg({ mode: 'dominant', skillPilot: true }).skillPilot === true && A.loadCfg().skillPilot === true);
 const sm = A.planSummary('mixed');
 t('summary 统计与文本', sm.mode === 'mixed' && sm.count === 14 && sm.adultCount === 4 && sm.text.split(' ').length === 14);
 t('未知模式按 off 处理', A.planSummary('bad').adultCount === 0);

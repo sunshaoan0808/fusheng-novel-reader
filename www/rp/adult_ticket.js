@@ -51,6 +51,7 @@ var RP_ADULT = (function(){
     return { mode: normalizeMode(src.mode), allowNoConsent: src.allowNoConsent === true,
       lazyWorldbook: src.lazyWorldbook === true,
       lazyMemory: src.lazyMemory === true,
+      skillPilot: src.skillPilot === true,
       prefill: (typeof src.prefill === "string") ? src.prefill : "",
       updatedAt: (typeof src.updatedAt === "string" && src.updatedAt) ? src.updatedAt : "" };
   }
