@@ -14431,7 +14431,7 @@ function __adSearchWorldbook(runId, charName, q){
     var items = [], seen = {};
     function add(e, tag){
       if(!e) return;
-      var title = String(e.title || e.name || "");
+      var title = String(e.title || e.name || e.comment || "");
       var content = String(e.content || (Array.isArray(e.rules) ? e.rules.join("；") : "") || "");
       var keys = [];
       ["keys", "key", "trigger_keywords"].forEach(function(k){
