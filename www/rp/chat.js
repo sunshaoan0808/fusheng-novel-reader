@@ -3670,7 +3670,7 @@ async function sendTraverse(travId, text, opts){
   try{
     if(typeof RP_ADULT !== "undefined" && RP_ADULT && typeof RP_ADULT.loadCfg === "function" && typeof RP_WRITER_AGENT !== "undefined"){
       var __adPreCfgT = RP_ADULT.loadCfg();
-      if(__adPreCfgT && __adPreCfgT.mode && __adPreCfgT.mode !== "off" && __adPreCfgT.allowNoConsent === true){
+      if(__adPreCfgT && __adPreCfgT.mode && __adPreCfgT.mode !== "off" && __adPreCfgT.allowNoConsent === true && __adPreCfgT.lazyWorldbook === true){
         var __adPrePfT = String(__adPreCfgT.prefill || "").trim();
         if(!__adPrePfT){
           var __adPreModelT = "";
