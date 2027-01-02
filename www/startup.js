@@ -14352,7 +14352,8 @@ var RP_WRITER_AGENT = (function(){
     {type:"function", function:{name:"get_scene_context", description:"返回当前场景的人物、关系、道具、当前节拍、上一段正文与连续性约束。", parameters:{type:"object", properties:{}, required:[]}}},
     {type:"function", function:{name:"search_canon", description:"在原著中按关键词检索，返回相关段落作为文风和情节点参考。", parameters:{type:"object", properties:{query:{type:"string"}}, required:["query"]}}},
     {type:"function", function:{name:"search_worldbook", description:"按关键词检索当前世界书条目，只返回命中的少量条目，避免把整本世界书塞进上下文。", parameters:{type:"object", properties:{query:{type:"string"}}, required:["query"]}}},
-    {type:"function", function:{name:"search_memory", description:"按关键词检索长期记忆、历史事件和人物旧事，只返回命中的少量片段。", parameters:{type:"object", properties:{query:{type:"string"}}, required:["query"]}}}
+    {type:"function", function:{name:"search_memory", description:"按关键词检索长期记忆、历史事件和人物旧事，只返回命中的少量片段。", parameters:{type:"object", properties:{query:{type:"string"}}, required:["query"]}}},
+    {type:"function", function:{name:"search_distill", description:"按关键词检索蒸馏资料：全书大事记、人物关系、剧情线、人物档案，只返回命中的少量片段。", parameters:{type:"object", properties:{query:{type:"string"}}, required:["query"]}}}
   ];
   function cut(s, n){ s=String(s==null?"":s); return s.length>n?s.slice(0,n)+"…":s; }
   async function execTool(name, args, ctx){
@@ -14383,11 +14384,19 @@ var RP_WRITER_AGENT = (function(){
       }catch(e){ console.warn('[fusheng]', e && e.message || e); }
       return "";
     }
-    return "没有这个工具。可用：get_scene_context, search_canon, search_worldbook, search_memory。";
+    if(name === "search_distill"){
+      var q4 = String((args && args.query) || "").trim();
+      if(!q4) return "";
+      try{
+        if(ctx && typeof ctx.searchDistill === "function") return String((await ctx.searchDistill(q4)) || "");
+      }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+      return "";
+    }
+    return "没有这个工具。可用：get_scene_context, search_canon, search_worldbook, search_memory, search_distill。";
   }
   async function run(cfg, messages, ctx, opts){
     opts = opts || {};
-    var ms = [{role:"system", content:"写作前先调用 get_scene_context 获取当前场景状态；需要原著语气或情节参考时调用 search_canon；需要世界书/设定条目时调用 search_worldbook；需要过去发生的事、人物旧事或长期记忆时调用 search_memory，只查当前用得上的关键词。工具结果只作参考，最终只输出正文。"}].concat((messages || []).slice());
+    var ms = [{role:"system", content:"写作前先调用 get_scene_context 获取当前场景状态；需要原著语气或情节参考时调用 search_canon；需要世界书/设定条目时调用 search_worldbook；需要过去发生的事、人物旧事或长期记忆时调用 search_memory；需要蒸馏资料里的全书大事记、人物关系、剧情线或人物档案时调用 search_distill，只查当前用得上的关键词。工具结果只作参考，最终只输出正文。"}].concat((messages || []).slice());
     var log = [];
     for(var step = 0; step < 3; step++){
       var r = await RP_NET.completeTools(cfg, ms, opts.temperature, TOOLS,
@@ -14508,6 +14517,88 @@ function __adSearchMemory(travId, q){
     if(!hits.length) return "长期记忆里没有匹配「" + q + "」的片段。";
     return "命中 " + hits.length + " 条，取前 3：\n" + hits.slice(0,3).map(function(h){
       return "[" + h.it.label + "] " + h.it.text.slice(0, 420);
+    }).join("\n");
+  }catch(e){ return ""; }
+}
+
+/* 蒸馏资料按需检索：timeline / relations / plot / 人物档案；不常驻 prompt。 */
+function __adSearchDistill(worldId, q){
+  try{
+    if(typeof DISTILL_PACKAGE === "undefined" || !DISTILL_PACKAGE || typeof DISTILL_PACKAGE.getData !== "function") return "";
+    var rid = String(worldId || ""), pkgId = "";
+    if(rid.indexOf("distill_") === 0) pkgId = rid.slice(8);
+    if(!pkgId){
+      try{ var p = DISTILL_PACKAGE.getPackage(rid); if(p && p.id) pkgId = p.id; }catch(e){}
+    }
+    if(!pkgId){
+      try{
+        var run = ((window.__DATA__ && window.__DATA__.runs) || {})[rid] || {};
+        if(run.pkgId) pkgId = String(run.pkgId);
+      }catch(e){}
+    }
+    if(!pkgId) return "";
+    var items = [];
+    function add(group, label, s){ s = String(s == null ? "" : s).trim(); if(s) items.push({group:group, label:label, text:s}); }
+    function snip(s, terms){
+      s = String(s || "");
+      if(s.length <= 420) return s;
+      var at = -1;
+      terms.forEach(function(t){ var i = s.indexOf(t); if(i >= 0 && (at < 0 || i < at)) at = i; });
+      var start = at > 0 ? Math.max(0, at - 140) : 0;
+      return (start > 0 ? "…" : "") + s.slice(start, start + 420) + (start + 420 < s.length ? "…" : "");
+    }
+    var tl = DISTILL_PACKAGE.getData(pkgId, "timeline") || [];
+    (Array.isArray(tl) ? tl : []).forEach(function(e, i){
+      if(!e) return;
+      var line = (e.time_marker ? "[" + e.time_marker + "] " : "") + (e.event || "") +
+        (Array.isArray(e.characters) && e.characters.length ? "（" + e.characters.join("、") + "）" : "");
+      if(line.trim()) add("timeline", "timeline#" + (i + 1), line);
+    });
+    var rels = DISTILL_PACKAGE.getData(pkgId, "relations") || [];
+    (Array.isArray(rels) ? rels : []).forEach(function(r, i){
+      if(!r) return;
+      var ev = Array.isArray(r._evidence) ? r._evidence.slice(0, 2).join("；") : "";
+      var line = (r.source_character || "?") + " → " + (r.target_character || "?") +
+        (r.co_occurrence_count != null ? "（共现 " + r.co_occurrence_count + "）" : "") +
+        (ev ? "：证据：" + ev : "");
+      add("relations", "relations#" + (i + 1), line);
+    });
+    var plot = DISTILL_PACKAGE.getData(pkgId, "plot") || null;
+    if(plot && Array.isArray(plot.sections)) plot.sections.forEach(function(s, i){
+      add("plot", "plot#" + (i + 1), (s.title || "剧情线") + "：" + (s.summary || ""));
+    });
+    try{
+      var cards = DISTILL_PACKAGE.listCharacterCards(pkgId) || [];
+      cards.forEach(function(c, i){
+        if(!c) return;
+        add("characters", "人物#" + (i + 1), (c.name || "") + "：" + [c.description, c.personality, c.first_mes].filter(Boolean).join(" / "));
+        if(c._distill != null) add("characters", "人物档案#" + (i + 1), (c.name || "") + "：" + JSON.stringify(c._distill));
+      });
+    }catch(e){}
+    var terms = String(q || "").split(/[\s,，、/|；;]+/).map(function(x){ return x.trim(); }).filter(Boolean).slice(0, 10);
+    if(!items.length) return "当前剧本包没有可检索的蒸馏资料。";
+    if(!terms.length) return "请给出蒸馏资料检索关键词。";
+    var hits = [];
+    items.forEach(function(it){
+      var score = 0;
+      terms.forEach(function(t){ if(it.text.indexOf(t) >= 0) score += 1; });
+      if(score > 0) hits.push({score:score, it:it});
+    });
+    hits.sort(function(a,b){ return b.score - a.score; });
+    if(!hits.length) return "蒸馏资料里没有匹配「" + q + "」的片段。";
+    var byGroup = {};
+    hits.forEach(function(h){
+      var g = h.it.group || "其他";
+      (byGroup[g] = byGroup[g] || []).push(h);
+    });
+    Object.keys(byGroup).forEach(function(g){ byGroup[g].sort(function(a,b){ return b.score - a.score; }); });
+    var picked = [];
+    Object.keys(byGroup).sort(function(a,b){ return byGroup[b][0].score - byGroup[a][0].score; }).forEach(function(g){
+      if(picked.length < 3) picked.push(byGroup[g][0]);
+    });
+    hits.forEach(function(h){ if(picked.length < 3 && picked.indexOf(h) < 0) picked.push(h); });
+    return "命中 " + hits.length + " 条，取前 3（分类均衡）：\n" + picked.slice(0,3).map(function(h){
+      return "[" + h.it.label + "] " + snip(h.it.text, terms);
     }).join("\n");
   }catch(e){ return ""; }
 }
@@ -17556,7 +17647,8 @@ async function sendTraverse(travId, text, opts){
               },
               searchCanon: function(q){ return __adCanonSearch(cfg, q); },
               searchWorldbook: function(q){ return __adSearchWorldbook((trav && (trav.worldId || trav.id)) || "", (trav && trav.charName) || "", q); },
-              searchMemory: function(q){ return __adSearchMemory(travId, q); }
+              searchMemory: function(q){ return __adSearchMemory(travId, q); },
+              searchDistill: function(q){ return __adSearchDistill((trav && (trav.worldId || trav.id)) || "", q); }
             };
           }catch(e){ console.warn('[fusheng]', e && e.message || e); __adWriterCtxT = null; }
         }
