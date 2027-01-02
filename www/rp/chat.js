@@ -757,6 +757,7 @@ var RP_WRITER_AGENT = (function(){
       if(r && r.calls && r.calls.length) break;
       return {text: String((r && r.text) || ""), calls: log};
     }
+    if(usedCalls >= maxCalls && ms.length) ms.push({role:"system", content:"工具调用已达上限。现在直接根据已获得的工具结果写正文，不要再调用工具。"});
     var finalText = await RP_NET.complete(cfg, ms, opts.temperature, null,
       {maxTokens: opts.maxTokens, signal: opts.signal, reasoningEffort: opts.reasoningEffort});
     return {text: String(finalText || ""), calls: log};
