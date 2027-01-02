@@ -728,27 +728,33 @@ var RP_WRITER_AGENT = (function(){
   }
   async function run(cfg, messages, ctx, opts){
     opts = opts || {};
-    var ms = [{role:"system", content:"写作前先调用 get_scene_context 获取当前场景状态；需要原著语气或情节参考时调用 search_canon；需要世界书/设定条目时调用 search_worldbook；需要过去发生的事、人物旧事或长期记忆时调用 search_memory；需要蒸馏资料里的全书大事记、人物关系、剧情线或人物档案时调用 search_distill；需要玩家角色卡的背景、经历、典型台词或完整人设时调用 search_card。只查当前用得上的关键词，工具结果只作参考，最终只输出正文。"}].concat((messages || []).slice());
+    var ms = [{role:"system", content:"写作前先调用 get_scene_context 获取当前场景状态；需要原著语气或情节参考时调用 search_canon；需要世界书/设定条目时调用 search_worldbook；需要过去发生的事、人物旧事或长期记忆时调用 search_memory；需要蒸馏资料里的全书大事记、人物关系、剧情线或人物档案时调用 search_distill；需要玩家角色卡的背景、经历、典型台词或完整人设时调用 search_card。最多调用 3 个工具：先 get_scene_context 一次，之后按需最多再查 2 个，不要一次把所有检索都打满。只查当前用得上的关键词，工具结果只作参考，最终只输出正文。"}].concat((messages || []).slice());
+    var maxCalls = Math.max(1, Math.min(6, Number(opts.maxToolCalls) || 3));
+    var usedCalls = 0;
     var log = [];
     for(var step = 0; step < 3; step++){
       var r = await RP_NET.completeTools(cfg, ms, opts.temperature, TOOLS,
         {maxTokens: opts.maxTokens, signal: opts.signal, reasoningEffort: opts.reasoningEffort});
-      if(r && r.calls && r.calls.length){
-        var wireCalls = r.calls.map(function(c, i){
+      var allowed = (r && r.calls) ? r.calls.slice(0, Math.max(0, maxCalls - usedCalls)) : [];
+      if(allowed.length){
+        var wireCalls = allowed.map(function(c, i){
           return {id: c.id || ("call_" + step + "_" + i), type:"function",
                   function:{name:c.name, arguments:JSON.stringify(c.args || {})}};
         });
         ms.push({role:"assistant", content: r.text || null, tool_calls: wireCalls});
-        for(var i = 0; i < r.calls.length; i++){
-          var c = r.calls[i];
+        for(var i = 0; i < allowed.length; i++){
+          var c = allowed[i];
           var out = "";
           try{ out = await execTool(c.name, c.args || {}, ctx); }
           catch(e){ out = "工具失败：" + String((e && e.message) || e); }
           log.push({name:c.name, args:c.args || {}, result:cut(out, 220)});
           ms.push({role:"tool", tool_call_id: wireCalls[i].id, content: cut(out, 4000)});
         }
+        usedCalls += allowed.length;
+        if(usedCalls >= maxCalls) break;
         continue;
       }
+      if(r && r.calls && r.calls.length) break;
       return {text: String((r && r.text) || ""), calls: log};
     }
     var finalText = await RP_NET.complete(cfg, ms, opts.temperature, null,
