@@ -3926,7 +3926,7 @@ function cardBriefSegs(card, trav, cutoff){
   try{ if(trav && typeof playerNameOf === "function") un = playerNameOf(trav) || ""; }catch(e){}
   if(un === "我") un = "";
   function sub(t){ return (t && P.subMacros) ? P.subMacros(t, cn, un) : t; }
-  var core = P.renderFields(card, ["core_identity", "core_traits", "speech_style", "action_style"], "", cutoff);
+  var core = P.renderFields(card, ["core_identity", "core_traits", "speech_style", "typical_lines", "action_style"], "", cutoff);
   var look = P.renderFields(card, ["gender", "age_stage", "appearance_feature"], "", cutoff);
   var txt = [core ? "【核心人设摘要】\n" + core : "", look ? "【外貌摘要】\n" + look : ""].filter(Boolean).join("\n");
   if(txt.length > 950) txt = txt.slice(0, 950) + "\n…（完整档案按需检索）";
