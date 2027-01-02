@@ -43,6 +43,8 @@ const getRpCfg = ()=> Object.assign({maxContext:32768, respTokens:2000, summaryM
   presetPilot:false,
   /* 人物卡短版（实验，默认关）：魂穿时只常驻 950 字摘要，完整卡按需检索。 */
   cardPilot:false,
+  /* NSFW 场景自动档（实验，默认关）：成人/亲密场景自动短卡 + 精简预设。 */
+  nsfwProfile:false,
   /* 拒答兜底：主模型拒答时按顺序换模型，拒答文本不落历史/不上屏（2026-01-01） */
   refusalFallback:"kimi-k3.2-flash,nemotron-3-ultra",
   worldsim:true, wsPerMsg:3, wsStepMin:30, wsWxAuto:true, wsWxEvery:5, temporal:true, leanmem:true,

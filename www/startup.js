@@ -17687,6 +17687,13 @@ async function sendTraverse(travId, text, opts){
     }
     __adSceneEarlyT = __adSceneCue(__adEU) || __adSceneCue(__adEA.slice(-800)) || __adSceneCue(String(text || ""));
   }catch(e){ __adSceneEarlyT = false; }
+  /* NSFW 场景自动档：只在亲密/成人场景启用短卡 + 精简预设；普通剧情仍走用户的全量配置。 */
+  var __nsfwProfileT = false;
+  try{ __nsfwProfileT = !!(typeof getRpCfg === "function" && getRpCfg().nsfwProfile === true && __adSceneEarlyT); }catch(e){ __nsfwProfileT = false; }
+  if(__nsfwProfileT){
+    __adSkillPilotT = true;
+    budget.presetPilot = true;
+  }
   var __adNeedBgT = false;
   try{ __adNeedBgT = __adBgCue(__adEU) || __adBgCue(__adEA.slice(-800)) || __adBgCue(String(text || "")); }catch(e){ __adNeedBgT = false; }
   var b = RP_TRAVERSE.buildMessages(trav, {

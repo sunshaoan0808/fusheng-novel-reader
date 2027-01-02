@@ -125,7 +125,7 @@ btn.textContent = base;
 const SETTINGS_SAVE_GROUPS = [
 {btn:"btn_save_cfg", fields:["c_base","c_key","c_model_sel","c_model","c_timeout","c_asst1","c_asst2","c_img","c_imgsrc","c_imgbase","c_imgkey","c_tts","c_voice"]},
 {btn:"btn_save_asr", fields:["a_engine","a_base","a_key","a_model"]},
-{btn:"btn_save_rp_base", fields:["r_preset","r_stpreset","r_presetpilot","r_cardpilot","r_ctx","r_resp","r_summ","r_temp","r_topp","r_optmode","r_autofix","r_canon","r_fate","r_optcount","r_optmood","r_ooc","r_ttsauto","r_ttsmode","r_typewriter","r_vb_hide","r_vb_fold","r_np_show","r_memcycle","r_mempool","r_memwin","r_leanmem_on","r_apex_on","r_cgauto","r_sceneauto","r_sceneautomode","r_sceneautoevery","r_ppa_mode","r_ppa_model"]},
+{btn:"btn_save_rp_base", fields:["r_preset","r_stpreset","r_presetpilot","r_cardpilot","r_nsfwprofile","r_ctx","r_resp","r_summ","r_temp","r_topp","r_optmode","r_autofix","r_canon","r_fate","r_optcount","r_optmood","r_ooc","r_ttsauto","r_ttsmode","r_typewriter","r_vb_hide","r_vb_fold","r_np_show","r_memcycle","r_mempool","r_memwin","r_leanmem_on","r_apex_on","r_cgauto","r_sceneauto","r_sceneautomode","r_sceneautoevery","r_ppa_mode","r_ppa_model"]},
 {btn:"btn_save_rp_ws", fields:["r_ws_on","r_ws_permsg","r_ws_stepmin","r_ws_wxauto","r_ws_wxevery","r_temporal_on"]},
 {btn:"btn_save_rp_dir", fields:["r_dir_on","r_dir_tier","r_dir_style","r_dir_every","r_dir_stale","r_dir_model","r_dir_npccast"]},
 {btn:"btn_save_notify", fields:["r_notify_on","r_notify_hours","r_notify_tpl"]},
@@ -246,7 +246,7 @@ const buildStoryHTML = ()=>`<div class="setcard"><h3>基础</h3>
 <select id="r_preset">${Object.keys(RP_PROMPT.PRESETS).map(k=>
 `<option value="${k}" ${getRpCfg().preset===k?"selected":""}>${RP_PROMPT.PRESETS[k].name} - ${RP_PROMPT.PRESETS[k].desc}</option>`).join("")}</select></div>
 <div class="field"><label>${icon("books",16)} 酒馆预设（ST 预设导入，控制整套 prompt 的组装顺序与指令）</label>
-<select id="r_stpreset"></select><div class="field"><label><input id="r_presetpilot" type="checkbox" style="width:auto"> 预设按需召回（实验，默认关闭）：只常驻核心与文风，角色/情感/NSFW 等按场景召回</label><label style="margin-left:12px"><input id="r_cardpilot" type="checkbox" style="width:auto"> 人物卡短版（实验，默认关闭）：魂穿只常驻 950 字摘要</label></div>
+<select id="r_stpreset"></select><div class="field"><label><input id="r_presetpilot" type="checkbox" style="width:auto"> 预设按需召回（实验，默认关闭）：只常驻核心与文风，角色/情感/NSFW 等按场景召回</label><label style="margin-left:12px"><input id="r_cardpilot" type="checkbox" style="width:auto"> 人物卡短版（实验，默认关闭）：魂穿只常驻 950 字摘要</label><label style="margin-left:12px"><input id="r_nsfwprofile" type="checkbox" style="width:auto"> NSFW 场景自动短卡（实验，默认关闭）：成人/亲密场景自动用短卡+精简预设，普通剧情不变</label></div>
 <div class="hint">导入 SillyTavern 导出的预设 JSON（如 MoM 类预设）。启用后，聊天 prompt 按预设的条目顺序组装；留空则用上面的经典组装。</div>
 <div class="btnrow"><button class="btn ghost" onclick="document.getElementById('stpreset_file').click()">导入完整 ST 预设</button>
 <button class="btn ghost" onclick="stPresetEntries()">管理条目</button><button class="btn ghost" onclick="stRegexMgr()">正则管理</button>
@@ -376,7 +376,7 @@ document.getElementById("r_ooc").checked = !!rc.ooc;
 document.getElementById("r_ttsauto").checked = !!rc.ttsAuto;
 document.getElementById("r_ttsmode").value = rc.ttsMode||"all";
 document.getElementById("r_typewriter").checked = rc.typewriter!==false;
-document.getElementById("r_vb_hide").checked = rc.varBlockHide!==false; document.getElementById("r_vb_fold").checked = rc.varBlockFold!==false; var __rpp=document.getElementById("r_presetpilot"); if(__rpp) __rpp.checked = rc.presetPilot===true; var __rcp=document.getElementById("r_cardpilot"); if(__rcp) __rcp.checked = rc.cardPilot===true; var __rnp=document.getElementById("r_np_show"); if(__rnp) __rnp.checked = rc.summaryCardShow===true;
+document.getElementById("r_vb_hide").checked = rc.varBlockHide!==false; document.getElementById("r_vb_fold").checked = rc.varBlockFold!==false; var __rpp=document.getElementById("r_presetpilot"); if(__rpp) __rpp.checked = rc.presetPilot===true; var __rcp=document.getElementById("r_cardpilot"); if(__rcp) __rcp.checked = rc.cardPilot===true; var __rns=document.getElementById("r_nsfwprofile"); if(__rns) __rns.checked = rc.nsfwProfile===true; var __rnp=document.getElementById("r_np_show"); if(__rnp) __rnp.checked = rc.summaryCardShow===true;
 document.getElementById("r_ws_on").checked = rc.worldsim!==false;
 document.getElementById("r_ws_permsg").value = rc.wsPerMsg||3;
 document.getElementById("r_ws_stepmin").value = rc.wsStepMin||30;
@@ -606,7 +606,7 @@ optCards:(($("#r_optmode")?$("#r_optmode").value:"auto")!=="off"), optMode:(($("
 optCount:Math.min(6,Math.max(2,parseInt($("#r_optcount").value)||4)),
 optMood:$("#r_optmood").value||"none", optPack:($("#r_optpack")?$("#r_optpack").value:"native"), optEvilAdult:$("#r_opteviladult")?$("#r_opteviladult").checked:false,
 ooc:$("#r_ooc").checked, preset:$("#r_preset").value,
-stPreset:_stId, presetPilot:!!($("#r_presetpilot")&&$("#r_presetpilot").checked), cardPilot:!!($("#r_cardpilot")&&$("#r_cardpilot").checked),
+stPreset:_stId, presetPilot:!!($("#r_presetpilot")&&$("#r_presetpilot").checked), cardPilot:!!($("#r_cardpilot")&&$("#r_cardpilot").checked), nsfwProfile:!!($("#r_nsfwprofile")&&$("#r_nsfwprofile").checked),
 ttsAuto:$("#r_ttsauto").checked, ttsMode:$("#r_ttsmode")?$("#r_ttsmode").value:"all", typewriter:$("#r_typewriter").checked,
 varBlockHide:$("#r_vb_hide")?$("#r_vb_hide").checked:true, varBlockFold:$("#r_vb_fold")?$("#r_vb_fold").checked:true, summaryCardShow:$("#r_np_show")?$("#r_np_show").checked:false,
 memCycle:Math.max(5,parseInt($("#r_memcycle").value)||10),
