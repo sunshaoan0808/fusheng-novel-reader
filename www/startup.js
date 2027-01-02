@@ -14412,7 +14412,8 @@ var RP_WRITER_AGENT = (function(){
     {type:"function", function:{name:"search_canon", description:"在原著中按关键词检索，返回相关段落作为文风和情节点参考。", parameters:{type:"object", properties:{query:{type:"string"}}, required:["query"]}}},
     {type:"function", function:{name:"search_worldbook", description:"按关键词检索当前世界书条目，只返回命中的少量条目，避免把整本世界书塞进上下文。", parameters:{type:"object", properties:{query:{type:"string"}}, required:["query"]}}},
     {type:"function", function:{name:"search_memory", description:"按关键词检索长期记忆、历史事件和人物旧事，只返回命中的少量片段。", parameters:{type:"object", properties:{query:{type:"string"}}, required:["query"]}}},
-    {type:"function", function:{name:"search_distill", description:"按关键词检索蒸馏资料：全书大事记、人物关系、剧情线、人物档案，只返回命中的少量片段。", parameters:{type:"object", properties:{query:{type:"string"}}, required:["query"]}}}
+    {type:"function", function:{name:"search_distill", description:"按关键词检索蒸馏资料：全书大事记、人物关系、剧情线、人物档案，只返回命中的少量片段。", parameters:{type:"object", properties:{query:{type:"string"}}, required:["query"]}}},
+    {type:"function", function:{name:"search_card", description:"按关键词检索玩家角色卡的完整字段：人物背景、经历、典型台词、对话示例、作者注等，只返回命中的少量字段。", parameters:{type:"object", properties:{query:{type:"string"}}, required:["query"]}}}
   ];
   function cut(s, n){ s=String(s==null?"":s); return s.length>n?s.slice(0,n)+"…":s; }
   async function execTool(name, args, ctx){
@@ -14451,11 +14452,19 @@ var RP_WRITER_AGENT = (function(){
       }catch(e){ console.warn('[fusheng]', e && e.message || e); }
       return "";
     }
-    return "没有这个工具。可用：get_scene_context, search_canon, search_worldbook, search_memory, search_distill。";
+    if(name === "search_card"){
+      var q5 = String((args && args.query) || "").trim();
+      if(!q5) return "";
+      try{
+        if(ctx && typeof ctx.searchCard === "function") return String((await ctx.searchCard(q5)) || "");
+      }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+      return "";
+    }
+    return "没有这个工具。可用：get_scene_context, search_canon, search_worldbook, search_memory, search_distill, search_card。";
   }
   async function run(cfg, messages, ctx, opts){
     opts = opts || {};
-    var ms = [{role:"system", content:"写作前先调用 get_scene_context 获取当前场景状态；需要原著语气或情节参考时调用 search_canon；需要世界书/设定条目时调用 search_worldbook；需要过去发生的事、人物旧事或长期记忆时调用 search_memory；需要蒸馏资料里的全书大事记、人物关系、剧情线或人物档案时调用 search_distill，只查当前用得上的关键词。工具结果只作参考，最终只输出正文。"}].concat((messages || []).slice());
+    var ms = [{role:"system", content:"写作前先调用 get_scene_context 获取当前场景状态；需要原著语气或情节参考时调用 search_canon；需要世界书/设定条目时调用 search_worldbook；需要过去发生的事、人物旧事或长期记忆时调用 search_memory；需要蒸馏资料里的全书大事记、人物关系、剧情线或人物档案时调用 search_distill；需要玩家角色卡的背景、经历、典型台词或完整人设时调用 search_card。只查当前用得上的关键词，工具结果只作参考，最终只输出正文。"}].concat((messages || []).slice());
     var log = [];
     for(var step = 0; step < 3; step++){
       var r = await RP_NET.completeTools(cfg, ms, opts.temperature, TOOLS,
@@ -14547,6 +14556,42 @@ function __adSceneCue(text){
   var s = String(text == null ? "" : text);
   if(!s) return false;
   return /(做爱|性爱|操|干她|干你|鸡巴|阴茎|龟头|小穴|屄|阴道|乳头|乳尖|内裤|脱掉|脱光|赤裸|裸|顶进去|插进去|插进|射精|射了|前液|精液|高潮|勃起|硬了|舔|含住|呻吟|喘|昏睡|灌药|下药|药|摸|亲吻|亲了|亲她|亲他|亲上|胸|腿|床|衣襟|衣衫|衣服|抱住|抱着)/.test(s);
+}
+
+/* 玩家角色卡完整字段按需检索：短卡常驻，遇到背景/旧事/典型台词线索时再取命中字段。 */
+function __adSearchCard(trav, q){
+  try{
+    var card = null;
+    try{ if(typeof RP_TRAVERSE !== "undefined" && RP_TRAVERSE && typeof RP_TRAVERSE.travCard === "function") card = RP_TRAVERSE.travCard(trav); }catch(e){}
+    if(!card && trav && typeof RP !== "undefined" && RP && typeof RP.findCard === "function") card = RP.findCard(trav.worldId, trav.charName);
+    if(!card) return "没有可检索的玩家角色卡。";
+    var items = [];
+    function add(label, v){
+      if(v == null) return;
+      var s = typeof v === "string" ? v : JSON.stringify(v);
+      s = String(s || "").trim();
+      if(s) items.push({label:String(label || ""), text:s});
+    }
+    var fields = card.fields || {};
+    Object.keys(fields).forEach(function(k){ add(k, fields[k]); });
+    add("systemPrompt", card.systemPrompt);
+    add("creatorNotes", card.creatorNotes);
+    add("tags", card.tags);
+    var terms = String(q || "").split(/[\s,，、/|；;]+/).map(function(x){ return x.trim(); }).filter(Boolean).slice(0, 10);
+    if(!items.length) return "玩家角色卡没有可检索字段。";
+    if(!terms.length) return "请给出要查的人物设定关键词。";
+    var hits = [];
+    items.forEach(function(it){
+      var score = 0;
+      terms.forEach(function(t){ if((it.label + " " + it.text).indexOf(t) >= 0) score++; });
+      if(score > 0) hits.push({score:score, it:it});
+    });
+    hits.sort(function(a,b){ return b.score - a.score; });
+    if(!hits.length) return "玩家角色卡里没有匹配「" + q + "」的字段。";
+    return "玩家角色卡命中 " + hits.length + " 项，取前 3：\n" + hits.slice(0,3).map(function(h){
+      return "[" + h.it.label + "] " + h.it.text.slice(0, 420);
+    }).join("\n");
+  }catch(e){ return ""; }
 }
 
 /* Skill 目录披露试点：常驻只给目录（名称+一句话），正文按关键词再取。 */
@@ -17800,13 +17845,56 @@ async function sendTraverse(travId, text, opts){
               searchCanon: function(q){ return __adCanonSearch(cfg, q); },
               searchWorldbook: function(q){ return __adSearchWorldbook((trav && (trav.worldId || trav.id)) || "", (trav && trav.charName) || "", q); },
               searchMemory: function(q){ return __adSearchMemory(travId, q); },
-              searchDistill: function(q){ return __adSearchDistill((trav && (trav.worldId || trav.id)) || "", q); }
+              searchDistill: function(q){ return __adSearchDistill((trav && (trav.worldId || trav.id)) || "", q); },
+              searchCard: function(q){ return __adSearchCard(trav, q); }
             };
           }catch(e){ console.warn('[fusheng]', e && e.message || e); __adWriterCtxT = null; }
         }
       }
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  /* 通用 cardPilot：短卡之外，只有出现背景/旧事/典型台词线索时才启用工具层，
+   * 让模型按需查 search_card；普通轮次保持流式短卡，不额外多一轮调用。 */
+  if(__cardPilotT && !__adWriterCtxT){
+    try{
+      var __cpNeed = false;
+      try{
+        var __cpU = "", __cpA = "";
+        for(var __cpI = (h && h.length || 0) - 1; __cpI >= 0; __cpI--){
+          var __cpM = h[__cpI]; if(!__cpM) continue;
+          if(!__cpU && __cpM.role === "user") __cpU = String(__cpM.content || "");
+          if(!__cpA && __cpM.role === "assistant") __cpA = String(__cpM.content || "");
+          if(__cpU && __cpA) break;
+        }
+        __cpNeed = __adBgCue(__cpU) || __adBgCue(__cpA.slice(-800)) || __adBgCue(String(text || ""));
+      }catch(e){ __cpNeed = false; }
+      if(__cpNeed){
+        var __cpSt = {};
+        try{ __cpSt = RP_TRAVERSE.getState(travId) || {}; }catch(e){}
+        var __cpPrev = "";
+        for(var __cpJ = (h && h.length || 0) - 1; __cpJ >= 0; __cpJ--){
+          if(h[__cpJ] && h[__cpJ].role === "assistant" && h[__cpJ].content){ __cpPrev = String(h[__cpJ].content).slice(-500); break; }
+        }
+        __adWriterCtxT = {
+          scene: {
+            runId: (trav && (trav.worldId || trav.id)) || "",
+            novel: (trav && trav.worldName) || "",
+            character: (trav && trav.charName) || "",
+            location: __cpSt.loc || "",
+            current_beat: String(text || ""),
+            previous: __cpPrev,
+            note: "工具只提供角色卡与背景事实；正文由模型续写。"
+          },
+          searchCanon: function(q){ return __adCanonSearch(cfg, q); },
+          searchWorldbook: function(q){ return __adSearchWorldbook((trav && (trav.worldId || trav.id)) || "", (trav && trav.charName) || "", q); },
+          searchMemory: function(q){ return __adSearchMemory(travId, q); },
+          searchDistill: function(q){ return __adSearchDistill((trav && (trav.worldId || trav.id)) || "", q); },
+          searchCard: function(q){ return __adSearchCard(trav, q); }
+        };
+        opts.stream = false;
+      }
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); __adWriterCtxT = null; }
+  }
   if(opts.onSystem) opts.onSystem(b.preview, b.stats);
 
   var reply = "";
