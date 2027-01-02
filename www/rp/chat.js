@@ -838,6 +838,13 @@ function __adBuildSkillCatalog(worldId){
   }catch(e){ return ""; }
 }
 
+/* 人物背景按需：只在用户/上一轮提到过去、经历、出身等线索时注入。 */
+function __adBgCue(text){
+  var s = String(text == null ? "" : text);
+  if(!s) return false;
+  return /(以前|过去|曾经|当初|当年|小时候|童年|背景|经历|回忆|出身|发生过|后来|记不记得|记得|怎么认识|家里|父亲|爸爸)/.test(s);
+}
+
 /* 长期记忆按需检索：只返回命中的少量片段；默认不跳过原记忆段，由开关控制。 */
 function __adSearchMemory(travId, q){
   try{
@@ -3886,6 +3893,8 @@ async function sendTraverse(travId, text, opts){
     }
     __adSceneEarlyT = __adSceneCue(__adEU) || __adSceneCue(__adEA.slice(-800)) || __adSceneCue(String(text || ""));
   }catch(e){ __adSceneEarlyT = false; }
+  var __adNeedBgT = false;
+  try{ __adNeedBgT = __adBgCue(__adEU) || __adBgCue(__adEA.slice(-800)) || __adBgCue(String(text || "")); }catch(e){ __adNeedBgT = false; }
   var b = RP_TRAVERSE.buildMessages(trav, {
     history: mapHistory(regenLast ? h.slice(0, regenUpto) : h),
     memory: [memPrompt, opts.emotionText || ""].concat(opts.epistemicText || "").filter(Boolean).join("\n\n"),
@@ -3894,6 +3903,7 @@ async function sendTraverse(travId, text, opts){
     lazyWorldbook: __adLazyWbT,
     distill: __adDistillPrefetchT,
     adultCore: __adSceneEarlyT,
+    includeBackground: __adNeedBgT,
     skillPilot: __adSkillPilotT,
     skillCatalog: __adSkillCatalogT,
     /* 人生阶段接线: 章节进度透传给 traverse 组装 (阶段自动切段的进度源)。

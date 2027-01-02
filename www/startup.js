@@ -14515,6 +14515,13 @@ function __adBuildSkillCatalog(worldId){
   }catch(e){ return ""; }
 }
 
+/* 人物背景按需：只在用户/上一轮提到过去、经历、出身等线索时注入。 */
+function __adBgCue(text){
+  var s = String(text == null ? "" : text);
+  if(!s) return false;
+  return /(以前|过去|曾经|当初|当年|小时候|童年|背景|经历|回忆|出身|发生过|后来|记不记得|记得|怎么认识|家里|父亲|爸爸)/.test(s);
+}
+
 /* 长期记忆按需检索：只返回命中的少量片段；默认不跳过原记忆段，由开关控制。 */
 function __adSearchMemory(travId, q){
   try{
@@ -17563,6 +17570,8 @@ async function sendTraverse(travId, text, opts){
     }
     __adSceneEarlyT = __adSceneCue(__adEU) || __adSceneCue(__adEA.slice(-800)) || __adSceneCue(String(text || ""));
   }catch(e){ __adSceneEarlyT = false; }
+  var __adNeedBgT = false;
+  try{ __adNeedBgT = __adBgCue(__adEU) || __adBgCue(__adEA.slice(-800)) || __adBgCue(String(text || "")); }catch(e){ __adNeedBgT = false; }
   var b = RP_TRAVERSE.buildMessages(trav, {
     history: mapHistory(regenLast ? h.slice(0, regenUpto) : h),
     memory: [memPrompt, opts.emotionText || ""].concat(opts.epistemicText || "").filter(Boolean).join("\n\n"),
@@ -17571,6 +17580,7 @@ async function sendTraverse(travId, text, opts){
     lazyWorldbook: __adLazyWbT,
     distill: __adDistillPrefetchT,
     adultCore: __adSceneEarlyT,
+    includeBackground: __adNeedBgT,
     skillPilot: __adSkillPilotT,
     skillCatalog: __adSkillCatalogT,
     /* 人生阶段接线: 章节进度透传给 traverse 组装 (阶段自动切段的进度源)。
@@ -32146,7 +32156,8 @@ return null;
 /* 角色卡全字段段 (对标单聊 buildMessages): 魂穿卡片世界时, 卡片不再只取 7 个字段做
  * "人设参考", 而是 system_prompt / 全层人设 / 行为标签 / 文风 / 说话方式 /
  * 对话示例 / 人物背景 全量注入。{{char}}/{{user}} 宏在段内即时替换。 */
-function cardFullSegs(card, trav, cutoff){
+function cardFullSegs(card, trav, cutoff, includeBackground){
+var includeBg = includeBackground !== false;
 var segs = [];
 if(!card || typeof RP_PROMPT === "undefined") return segs;
 var P = RP_PROMPT, cn = card.name || "";
@@ -32174,7 +32185,7 @@ var ap = P.renderFields(card, P.LAYERS.appearance, "", cutoff);
 if(ap) segs.push({text: sub("【外貌与举止】\n" + ap), pri: 7.5});
 var ex = sealCitationText(P.buildExamples(card, cn, 600), cutoff);
 if(ex) segs.push({text: sub(ex), pri: 65});
-var bgf = P.renderFields(card, P.LAYERS.background, "", cutoff);
+var bgf = includeBg ? P.renderFields(card, P.LAYERS.background, "", cutoff) : "";
 if(bgf) segs.push({text: sub("【人物背景】\n" + bgf), pri: 66});
 return segs;
 }
@@ -32880,7 +32891,7 @@ var tcard = stg.card;
 if(trav.mode === "soul") add("「玩家角色」以下【核心人设】【外貌与举止】【人物背景】等第三人称描述，全都指玩家本人扮演的「" + (trav.charName || "") + "」，与叙事中的「你」是同一个人；不是另一个出场人物，不得与「你」并存成两个主体。", 3.8);
 if(ctx.skillCatalog) add(String(ctx.skillCatalog), 3.9);
 if(ctx.skillPilot) cardBriefSegs(tcard, trav, cutoff).forEach(function(sg){ segs.push(sg); });
-else cardFullSegs(tcard, trav, cutoff).forEach(function(sg){ segs.push(sg); });
+else cardFullSegs(tcard, trav, cutoff, ctx.includeBackground !== false).forEach(function(sg){ segs.push(sg); });
 if(stg.text) add(stg.text, 6.8);
 
 /* 历史截取 (经典与预设两条路径共用) */

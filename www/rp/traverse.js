@@ -3884,7 +3884,8 @@ return null;
 /* 角色卡全字段段 (对标单聊 buildMessages): 魂穿卡片世界时, 卡片不再只取 7 个字段做
  * "人设参考", 而是 system_prompt / 全层人设 / 行为标签 / 文风 / 说话方式 /
  * 对话示例 / 人物背景 全量注入。{{char}}/{{user}} 宏在段内即时替换。 */
-function cardFullSegs(card, trav, cutoff){
+function cardFullSegs(card, trav, cutoff, includeBackground){
+var includeBg = includeBackground !== false;
 var segs = [];
 if(!card || typeof RP_PROMPT === "undefined") return segs;
 var P = RP_PROMPT, cn = card.name || "";
@@ -3912,7 +3913,7 @@ var ap = P.renderFields(card, P.LAYERS.appearance, "", cutoff);
 if(ap) segs.push({text: sub("【外貌与举止】\n" + ap), pri: 7.5});
 var ex = sealCitationText(P.buildExamples(card, cn, 600), cutoff);
 if(ex) segs.push({text: sub(ex), pri: 65});
-var bgf = P.renderFields(card, P.LAYERS.background, "", cutoff);
+var bgf = includeBg ? P.renderFields(card, P.LAYERS.background, "", cutoff) : "";
 if(bgf) segs.push({text: sub("【人物背景】\n" + bgf), pri: 66});
 return segs;
 }
@@ -4618,7 +4619,7 @@ var tcard = stg.card;
 if(trav.mode === "soul") add("「玩家角色」以下【核心人设】【外貌与举止】【人物背景】等第三人称描述，全都指玩家本人扮演的「" + (trav.charName || "") + "」，与叙事中的「你」是同一个人；不是另一个出场人物，不得与「你」并存成两个主体。", 3.8);
 if(ctx.skillCatalog) add(String(ctx.skillCatalog), 3.9);
 if(ctx.skillPilot) cardBriefSegs(tcard, trav, cutoff).forEach(function(sg){ segs.push(sg); });
-else cardFullSegs(tcard, trav, cutoff).forEach(function(sg){ segs.push(sg); });
+else cardFullSegs(tcard, trav, cutoff, ctx.includeBackground !== false).forEach(function(sg){ segs.push(sg); });
 if(stg.text) add(stg.text, 6.8);
 
 /* 历史截取 (经典与预设两条路径共用) */

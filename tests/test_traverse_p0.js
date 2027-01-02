@@ -58,6 +58,10 @@ t("保留当前章节世界书", prompt.includes("早期设定"));
 t("过滤未来世界书", !prompt.includes("未来设定") && !prompt.includes("外部未来"), prompt);
 t("过滤角色未来时间线", !prompt.includes("未来死亡"));
 
+const bgOff = T.buildMessages(trav, {history: [], memory: "", worldbook: [], includeBackground: false}, {maxContext: 8192});
+const bgOffPrompt = bgOff.messages.map(m => m.content || "").join("\n");
+t("无背景线索时跳过人物背景", !bgOffPrompt.includes("\n【人物背景】") && bgOffPrompt.includes("【核心人设】"), bgOffPrompt);
+
 const lazy = T.buildMessages(trav, {
   history: [], memory: "",
   worldbook: [{title: "外部未来", content: "外部未来设定[ch009]", constant: true}],
