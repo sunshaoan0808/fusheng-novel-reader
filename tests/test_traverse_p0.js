@@ -66,6 +66,13 @@ const lazy = T.buildMessages(trav, {
 const lazyPrompt = lazy.messages.map(m => m.content || "").join("\n");
 t("工具模式跳过自动世界书注入", !lazyPrompt.includes("早期设定") && !lazyPrompt.includes("外部未来"), lazyPrompt);
 
+const adultOverlap = T.buildMessages(trav, {
+  history: [], memory: "", adultCore: true,
+  worldbook: [{title: "成年向节奏·拉扯与亲密", content: "成人节奏规则", constant: true}],
+}, {maxContext: 8192});
+const adultPrompt = adultOverlap.messages.map(m => m.content || "").join("\n");
+t("成人核心在场时跳过重复成人世界书", !adultPrompt.includes("成年向节奏·拉扯与亲密") && adultPrompt.includes("早期设定"), adultPrompt);
+
 const dist = T.buildMessages(trav, {
   history: [], memory: "", worldbook: [],
   lazyWorldbook: true,

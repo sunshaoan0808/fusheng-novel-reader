@@ -17552,6 +17552,17 @@ async function sendTraverse(travId, text, opts){
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var __adSkillCatalogT = __adSkillPilotT ? __adBuildSkillCatalog((trav && (trav.worldId || trav.id)) || "") : "";
   if(__adSkillPilotT && !__adSkillCatalogT) __adSkillPilotT = false;
+  var __adSceneEarlyT = false;
+  try{
+    var __adEU = "", __adEA = "";
+    for(var __adEI = (h && h.length || 0) - 1; __adEI >= 0; __adEI--){
+      var __adEM = h[__adEI]; if(!__adEM) continue;
+      if(!__adEU && __adEM.role === "user") __adEU = String(__adEM.content || "");
+      if(!__adEA && __adEM.role === "assistant") __adEA = String(__adEM.content || "");
+      if(__adEU && __adEA) break;
+    }
+    __adSceneEarlyT = __adSceneCue(__adEU) || __adSceneCue(__adEA.slice(-800)) || __adSceneCue(String(text || ""));
+  }catch(e){ __adSceneEarlyT = false; }
   var b = RP_TRAVERSE.buildMessages(trav, {
     history: mapHistory(regenLast ? h.slice(0, regenUpto) : h),
     memory: [memPrompt, opts.emotionText || ""].concat(opts.epistemicText || "").filter(Boolean).join("\n\n"),
@@ -17559,6 +17570,7 @@ async function sendTraverse(travId, text, opts){
     worldbook: userLore(worldRunId),
     lazyWorldbook: __adLazyWbT,
     distill: __adDistillPrefetchT,
+    adultCore: __adSceneEarlyT,
     skillPilot: __adSkillPilotT,
     skillCatalog: __adSkillCatalogT,
     /* 人生阶段接线: 章节进度透传给 traverse 组装 (阶段自动切段的进度源)。
@@ -32851,6 +32863,13 @@ var k = (e && (e.title || "") + "￨" + (e.content || e.rules || "")).slice(0, 2
 if(!seen[k]){ seen[k] = 1; wb2.push(e); }
 });
 wb = wb2;
+/* 成人核心已注入时，跳过与 PURGE_CORE 重复的成人节奏世界书，避免双份规则占上下文。 */
+if(ctx.adultCore){
+  wb = wb.filter(function(e){
+    var t = String((e && (e.title || e.comment || e.name)) || "");
+    return !/成年向节奏|拉扯与亲密/.test(t);
+  });
+}
 var loreRes = (P && wb.length) ? P.buildLore((P.loreForKnower ? P.loreForKnower(wb, trav.charName) : wb), recentText, Math.min(2200, Math.floor(avail * 0.15))) : null;
 if(loreRes && loreRes.text) add("「世界书」\n" + loreRes.text, 70);
 if(ctx.distill) add("「蒸馏资料 · 按需检索」\n" + String(ctx.distill), 72);

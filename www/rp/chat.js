@@ -3875,6 +3875,17 @@ async function sendTraverse(travId, text, opts){
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var __adSkillCatalogT = __adSkillPilotT ? __adBuildSkillCatalog((trav && (trav.worldId || trav.id)) || "") : "";
   if(__adSkillPilotT && !__adSkillCatalogT) __adSkillPilotT = false;
+  var __adSceneEarlyT = false;
+  try{
+    var __adEU = "", __adEA = "";
+    for(var __adEI = (h && h.length || 0) - 1; __adEI >= 0; __adEI--){
+      var __adEM = h[__adEI]; if(!__adEM) continue;
+      if(!__adEU && __adEM.role === "user") __adEU = String(__adEM.content || "");
+      if(!__adEA && __adEM.role === "assistant") __adEA = String(__adEM.content || "");
+      if(__adEU && __adEA) break;
+    }
+    __adSceneEarlyT = __adSceneCue(__adEU) || __adSceneCue(__adEA.slice(-800)) || __adSceneCue(String(text || ""));
+  }catch(e){ __adSceneEarlyT = false; }
   var b = RP_TRAVERSE.buildMessages(trav, {
     history: mapHistory(regenLast ? h.slice(0, regenUpto) : h),
     memory: [memPrompt, opts.emotionText || ""].concat(opts.epistemicText || "").filter(Boolean).join("\n\n"),
@@ -3882,6 +3893,7 @@ async function sendTraverse(travId, text, opts){
     worldbook: userLore(worldRunId),
     lazyWorldbook: __adLazyWbT,
     distill: __adDistillPrefetchT,
+    adultCore: __adSceneEarlyT,
     skillPilot: __adSkillPilotT,
     skillCatalog: __adSkillCatalogT,
     /* 人生阶段接线: 章节进度透传给 traverse 组装 (阶段自动切段的进度源)。
