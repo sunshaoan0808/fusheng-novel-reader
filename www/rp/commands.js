@@ -56,14 +56,14 @@ function parseNum(v){
 var API_KEYS = ["base", "key", "model", "imgModel", "imgSrc", "imgBase", "imgKey",
   "ttsModel", "ttsVoice", "asstModel", "asstBackup", "timeoutMs"];
 var RP_KEYS = ["maxContext", "respTokens", "summaryModel", "temperature", "topP",
-  "ooc", "preset", "stPreset", "optCards", "optCount", "optMood", "ttsAuto", "ttsMode",
+  "ooc", "preset", "stPreset", "presetPilot", "optCards", "optCount", "optMood", "ttsAuto", "ttsMode",
   "typewriter", "worldsim", "wsPerMsg", "wsStepMin", "wsWxAuto", "wsWxEvery",
   "temporal", "leanmem", "apex", "cgAuto", "memCycle", "memPoolRatio", "memWindowN",
   "ppaMode", "ppaModel", "director", "directorTier", "directorStyle", "directorEvery",
   "directorStale", "directorModel"];
 var ROLE_KEYS = ["chat", "distill", "image", "tts"];
 var RP_BOOL = {ooc: 1, optCards: 1, ttsAuto: 1, typewriter: 1, worldsim: 1, wsWxAuto: 1,
-  temporal: 1, leanmem: 1, apex: 1, cgAuto: 1, director: 1};
+  temporal: 1, leanmem: 1, apex: 1, cgAuto: 1, director: 1, presetPilot: 1};
 var RP_NUM = {maxContext: 1, respTokens: 1, temperature: 1, topP: 1, optCount: 1,
   wsPerMsg: 1, wsStepMin: 1, wsWxEvery: 1, memCycle: 1, memWindowN: 1,
   directorEvery: 1, directorStale: 1};

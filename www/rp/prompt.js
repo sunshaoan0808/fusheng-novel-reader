@@ -1477,6 +1477,14 @@ function buildMessages(card, ctx, budget){
 
   var recentText = (ctx.history || []).slice(-4).map(function(m){ return m.content; }).join("\n");
 
+  /* 预设按需召回（实验，默认关）：只保留常驻核心/文风，其余场景块按文本路由。 */
+  try{
+    var __ppOn = (budget && typeof budget.presetPilot === "boolean") ? budget.presetPilot
+      : (typeof getRpCfg === "function" && getRpCfg().presetPilot === true);
+    if(__ppOn && stP && typeof RP_PRESET.pilotPreset === "function")
+      stP = RP_PRESET.pilotPreset(stP, {text: recentText, adult: !!((budget && budget.adultCore) || (ctx && ctx.adultCore))});
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+
   var preset = PRESETS[(budget && budget.preset) || "classic"] || PRESETS.classic;
   var P = preset.order;
   var perm = [];   // {kind, text, pri}

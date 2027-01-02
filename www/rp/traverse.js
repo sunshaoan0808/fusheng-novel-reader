@@ -4573,6 +4573,14 @@ var bible = buildWorldBible(trav.worldKind, trav.worldId, cutoff, trav);
 var st = getState(trav.id);
 var recentText = (ctx.history || []).slice(-4).map(function(m){ return m.content;}).join("\n");
 
+/* 预设按需召回（实验，默认关）：与单聊同口径，按本轮文本/成人场景选择预设块。 */
+try{
+var __ppOn = (budget && typeof budget.presetPilot === "boolean") ? budget.presetPilot
+  : (typeof getRpCfg === "function" && getRpCfg().presetPilot === true);
+if(__ppOn && stP && typeof RP_PRESET.pilotPreset === "function")
+  stP = RP_PRESET.pilotPreset(stP, {text: recentText, adult: !!(ctx.adultCore || budget.adultCore)});
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
+
 var segs = []; // {text, pri}
 function add(text, pri){ if(text) segs.push({text: text, pri: pri});}
 add("「世界」" + bible.name + "\n" + bible.bg, 5);

@@ -4209,6 +4209,14 @@ function buildMessages(card, ctx, budget){
 
   var recentText = (ctx.history || []).slice(-4).map(function(m){ return m.content; }).join("\n");
 
+  /* 预设按需召回（实验，默认关）：只保留常驻核心/文风，其余场景块按文本路由。 */
+  try{
+    var __ppOn = (budget && typeof budget.presetPilot === "boolean") ? budget.presetPilot
+      : (typeof getRpCfg === "function" && getRpCfg().presetPilot === true);
+    if(__ppOn && stP && typeof RP_PRESET.pilotPreset === "function")
+      stP = RP_PRESET.pilotPreset(stP, {text: recentText, adult: !!((budget && budget.adultCore) || (ctx && ctx.adultCore))});
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+
   var preset = PRESETS[(budget && budget.preset) || "classic"] || PRESETS.classic;
   var P = preset.order;
   var perm = [];   // {kind, text, pri}
@@ -6514,6 +6522,56 @@ function effectivePrompts(preset){
     return (preset && Array.isArray(preset.prompts)) ? preset.prompts.slice() : [];
   }
 }
+/* 预设按需召回（实验）：只常驻核心与文风，角色/情感/世界/NSFW/打斗等按场景选块。
+ * 不改预设源数据，返回副本；未知条目保持原样，避免误伤其他预设。 */
+var PILOT_CORE = ["🔴头部","🔴MainPrompt","Context分割"];
+var PILOT_STYLE = ["🔘文风|当代","🔘抗翻译腔八股"];
+var PILOT_ANCIENT = ["🔘文风|古风"];
+var PILOT_SCENES = {
+  daily: {"🟡真实世界":1},
+  role: {"🟡角色塑造强化":1,"🟡情感机制":1},
+  emotion: {"🟡情感机制":1,"🔘增强剧情冲突":1},
+  nsfw: {"🔘场景|粗俗NSFW":1,"🟡情感机制":1},
+  combat: {"🔘场景|残酷打斗":1,"🔘增强剧情冲突":1},
+  lean: {}
+};
+var PILOT_KNOWN = {};
+PILOT_CORE.concat(PILOT_STYLE, PILOT_ANCIENT, ["🟡角色塑造强化","🟡情感机制","🟡真实世界","🔘增强角色自主性","🔘增强剧情冲突","🔘场景|粗俗NSFW","🔘场景|残酷打斗","🔘场景|死鸽题材"]).forEach(function(x){ PILOT_KNOWN[x] = 1; });
+function pilotPreset(preset, opts){
+  try{
+    opts = opts || {};
+    if(!preset || !Array.isArray(preset.prompts)) return preset;
+    var all = preset.prompts, hasCore = false;
+    for(var i=0;i<all.length;i++){
+      var nm = String((all[i] && all[i].name) || "").trim();
+      if(PILOT_CORE.indexOf(nm) >= 0) hasCore = true;
+    }
+    if(!hasCore) return preset;
+    var text = String(opts.text || "");
+    var adult = !!opts.adult;
+    var profile = String(opts.profile || "");
+    if(!profile){
+      if(adult || /(?:做爱|插入|抽送|射精|高潮|鸡巴|小穴|脱衣|裸体|阴茎|阴道|舔|含住|呻吟|操|干死)/.test(text)) profile = "nsfw";
+      else if(/(?:杀|砍|拳|踢|血|刀|枪|追杀|打架|打斗)/.test(text)) profile = "combat";
+      else if(/(?:哭|恨|吼|怒|吵|骂|摔|分手|滚|绝交|崩溃)/.test(text)) profile = "emotion";
+      else profile = "daily";
+    }
+    if(!PILOT_SCENES[profile]) profile = "daily";
+    var keep = {};
+    PILOT_CORE.forEach(function(x){ keep[x] = 1; });
+    (opts.ancient ? PILOT_ANCIENT : PILOT_STYLE).forEach(function(x){ keep[x] = 1; });
+    Object.keys(PILOT_SCENES[profile]).forEach(function(x){ keep[x] = 1; });
+    var prompts = all.map(function(x){
+      if(!x || typeof x !== "object") return x;
+      if(x.marker) return x;
+      var n = String(x.name || "").trim();
+      if(!PILOT_KNOWN[n]) return x;
+      if(keep[n] || x.enabled === false) return x;
+      var y = {}; Object.keys(x).forEach(function(k){ y[k] = x[k]; }); y.enabled = false; return y;
+    });
+    return Object.assign({}, preset, {prompts: prompts});
+  }catch(e){ return preset; }
+}
 
 window.RP_PRESET = {
   list: list, listMeta: listMeta, get: get, getParams: getParams, save: save, remove: remove,
@@ -6525,6 +6583,7 @@ window.RP_PRESET = {
   regexOverrides: function(pid){ return _reLoad(pid); },
   effectiveRegexScripts: effectiveRegexScripts,
   effectivePrompts: effectivePrompts,
+  pilotPreset: pilotPreset,
   LS_KEY: LS_KEY, GLOBALS_KEY: GLOBALS_KEY
 };
 })();
@@ -32844,6 +32903,14 @@ var bible = buildWorldBible(trav.worldKind, trav.worldId, cutoff, trav);
   try{ if(typeof RP_KNOWLEDGE !== "undefined" && RP_KNOWLEDGE) __kg = RP_KNOWLEDGE.contextForTrav(trav); }catch(e){ __kg = null; }
 var st = getState(trav.id);
 var recentText = (ctx.history || []).slice(-4).map(function(m){ return m.content;}).join("\n");
+
+/* 预设按需召回（实验，默认关）：与单聊同口径，按本轮文本/成人场景选择预设块。 */
+try{
+var __ppOn = (budget && typeof budget.presetPilot === "boolean") ? budget.presetPilot
+  : (typeof getRpCfg === "function" && getRpCfg().presetPilot === true);
+if(__ppOn && stP && typeof RP_PRESET.pilotPreset === "function")
+  stP = RP_PRESET.pilotPreset(stP, {text: recentText, adult: !!(ctx.adultCore || budget.adultCore)});
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 
 var segs = []; // {text, pri}
 function add(text, pri){ if(text) segs.push({text: text, pri: pri});}
