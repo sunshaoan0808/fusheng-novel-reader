@@ -50,6 +50,7 @@ var RP_ADULT = (function(){
     var src = (raw && typeof raw === "object" && !Array.isArray(raw)) ? raw : {};
     return { mode: normalizeMode(src.mode), allowNoConsent: src.allowNoConsent === true,
       lazyWorldbook: src.lazyWorldbook === true,
+      lazyMemory: src.lazyMemory === true,
       prefill: (typeof src.prefill === "string") ? src.prefill : "",
       updatedAt: (typeof src.updatedAt === "string" && src.updatedAt) ? src.updatedAt : "" };
   }

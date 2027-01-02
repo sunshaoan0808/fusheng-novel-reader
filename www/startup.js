@@ -14351,7 +14351,8 @@ var RP_WRITER_AGENT = (function(){
   var TOOLS = [
     {type:"function", function:{name:"get_scene_context", description:"返回当前场景的人物、关系、道具、当前节拍、上一段正文与连续性约束。", parameters:{type:"object", properties:{}, required:[]}}},
     {type:"function", function:{name:"search_canon", description:"在原著中按关键词检索，返回相关段落作为文风和情节点参考。", parameters:{type:"object", properties:{query:{type:"string"}}, required:["query"]}}},
-    {type:"function", function:{name:"search_worldbook", description:"按关键词检索当前世界书条目，只返回命中的少量条目，避免把整本世界书塞进上下文。", parameters:{type:"object", properties:{query:{type:"string"}}, required:["query"]}}}
+    {type:"function", function:{name:"search_worldbook", description:"按关键词检索当前世界书条目，只返回命中的少量条目，避免把整本世界书塞进上下文。", parameters:{type:"object", properties:{query:{type:"string"}}, required:["query"]}}},
+    {type:"function", function:{name:"search_memory", description:"按关键词检索长期记忆、历史事件和人物旧事，只返回命中的少量片段。", parameters:{type:"object", properties:{query:{type:"string"}}, required:["query"]}}}
   ];
   function cut(s, n){ s=String(s==null?"":s); return s.length>n?s.slice(0,n)+"…":s; }
   async function execTool(name, args, ctx){
@@ -14374,11 +14375,19 @@ var RP_WRITER_AGENT = (function(){
       }catch(e){ console.warn('[fusheng]', e && e.message || e); }
       return "";
     }
-    return "没有这个工具。可用：get_scene_context, search_canon, search_worldbook。";
+    if(name === "search_memory"){
+      var q3 = String((args && args.query) || "").trim();
+      if(!q3) return "";
+      try{
+        if(ctx && typeof ctx.searchMemory === "function") return String((await ctx.searchMemory(q3)) || "");
+      }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+      return "";
+    }
+    return "没有这个工具。可用：get_scene_context, search_canon, search_worldbook, search_memory。";
   }
   async function run(cfg, messages, ctx, opts){
     opts = opts || {};
-    var ms = [{role:"system", content:"写作前先调用 get_scene_context 获取当前场景状态；需要原著语气或情节参考时调用 search_canon；需要世界书/设定条目时调用 search_worldbook，只查当前用得上的关键词。工具结果只作参考，最终只输出正文。"}].concat((messages || []).slice());
+    var ms = [{role:"system", content:"写作前先调用 get_scene_context 获取当前场景状态；需要原著语气或情节参考时调用 search_canon；需要世界书/设定条目时调用 search_worldbook；需要过去发生的事、人物旧事或长期记忆时调用 search_memory，只查当前用得上的关键词。工具结果只作参考，最终只输出正文。"}].concat((messages || []).slice());
     var log = [];
     for(var step = 0; step < 3; step++){
       var r = await RP_NET.completeTools(cfg, ms, opts.temperature, TOOLS,
@@ -14461,6 +14470,44 @@ function __adSearchWorldbook(runId, charName, q){
     return "命中 " + hits.length + " 条，取前 3：\n" + hits.slice(0,3).map(function(h){
       var it = h.it;
       return "[" + it.tag + "]" + (it.category ? "[" + it.category + "]" : "") + " " + it.title + "：" + String(it.content || "").slice(0, 420);
+    }).join("\n");
+  }catch(e){ return ""; }
+}
+
+/* 长期记忆按需检索：只返回命中的少量片段；默认不跳过原记忆段，由开关控制。 */
+function __adSearchMemory(travId, q){
+  try{
+    if(typeof RP_MEM === "undefined" || !RP_MEM || typeof RP_MEM.get !== "function") return "";
+    var st = RP_MEM.get("trav", travId) || {};
+    var items = [];
+    function add(label, obj){
+      if(obj == null) return;
+      var s = (typeof obj === "string") ? obj : JSON.stringify(obj);
+      s = String(s || "").trim();
+      if(!s) return;
+      items.push({label:String(label || "记忆"), text:s});
+    }
+    add("本聊摘要", st.long);
+    (st.short || []).forEach(function(x, i){ add("短期记忆#" + (i + 1), x && (x.content || x.text || x)); });
+    ["profile3", "event3", "record3", "facts"].forEach(function(k){
+      var arr = st[k];
+      if(Array.isArray(arr)) arr.forEach(function(x, i){ add(k + "#" + (i + 1), x); });
+      else if(arr && typeof arr === "object") Object.keys(arr).forEach(function(kk){ add(k + "." + kk, arr[kk]); });
+    });
+    var terms = String(q || "").split(/[\s,，、/|；;]+/).map(function(x){ return x.trim(); }).filter(Boolean).slice(0, 10);
+    if(!items.length) return "当前没有可检索的长期记忆。";
+    if(!terms.length) return "请给出记忆检索关键词。";
+    var hits = [];
+    items.forEach(function(it){
+      var s = it.text;
+      var score = 0;
+      terms.forEach(function(t){ if(s.indexOf(t) >= 0) score += 1; });
+      if(score > 0) hits.push({score:score, it:it});
+    });
+    hits.sort(function(a,b){ return b.score - a.score; });
+    if(!hits.length) return "长期记忆里没有匹配「" + q + "」的片段。";
+    return "命中 " + hits.length + " 条，取前 3：\n" + hits.slice(0,3).map(function(h){
+      return "[" + h.it.label + "] " + h.it.text.slice(0, 420);
     }).join("\n");
   }catch(e){ return ""; }
 }
@@ -17342,12 +17389,13 @@ async function sendTraverse(travId, text, opts){
   /* 快捷指令 once 未接入 traverse：此路径走 RP_TRAVERSE.buildMessages 独立上下文，
    * 不接受 prompt.js 的 quickOnceTexts/quick 段，强行注入会破坏穿越预设与 scope
    * 口径，故保持原样（单聊 send / 群聊 sendGroup / sendGroupHost 已接入）。 */
-  /* 成人工具续写预判: 决定本次是否跳过自动世界书注入，交给 search_worldbook 按需取。 */
+  /* 成人工具续写预判: 世界书/长期记忆可按需检索；默认自动注入。 */
   var __adLazyWbT = false;
+  var __adLazyMemT = false;
   try{
     if(typeof RP_ADULT !== "undefined" && RP_ADULT && typeof RP_ADULT.loadCfg === "function" && typeof RP_WRITER_AGENT !== "undefined"){
       var __adPreCfgT = RP_ADULT.loadCfg();
-      if(__adPreCfgT && __adPreCfgT.mode && __adPreCfgT.mode !== "off" && __adPreCfgT.allowNoConsent === true && __adPreCfgT.lazyWorldbook === true){
+      if(__adPreCfgT && __adPreCfgT.mode && __adPreCfgT.mode !== "off" && __adPreCfgT.allowNoConsent === true){
         var __adPrePfT = String(__adPreCfgT.prefill || "").trim();
         if(!__adPrePfT){
           var __adPreModelT = "";
@@ -17355,10 +17403,14 @@ async function sendTraverse(travId, text, opts){
           if(!__adPreModelT){ try{ if(typeof getRpCfg === "function") __adPreModelT = String((getRpCfg() || {}).model || ""); }catch(e){} }
           if(/deepseek/i.test(__adPreModelT)) __adPrePfT = "我扶着鸡巴顶进去。";
         }
-        if(__adPrePfT) __adLazyWbT = true;
+        if(__adPrePfT){
+          __adLazyWbT = (__adPreCfgT.lazyWorldbook === true);
+          __adLazyMemT = (__adPreCfgT.lazyMemory === true);
+        }
       }
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  if(__adLazyMemT) memPrompt = "";
   var b = RP_TRAVERSE.buildMessages(trav, {
     history: mapHistory(regenLast ? h.slice(0, regenUpto) : h),
     memory: [memPrompt, opts.emotionText || ""].concat(opts.epistemicText || "").filter(Boolean).join("\n\n"),
@@ -17503,7 +17555,8 @@ async function sendTraverse(travId, text, opts){
                 note: "工具只提供状态与原著段落；正文由模型续写。"
               },
               searchCanon: function(q){ return __adCanonSearch(cfg, q); },
-              searchWorldbook: function(q){ return __adSearchWorldbook((trav && (trav.worldId || trav.id)) || "", (trav && trav.charName) || "", q); }
+              searchWorldbook: function(q){ return __adSearchWorldbook((trav && (trav.worldId || trav.id)) || "", (trav && trav.charName) || "", q); },
+              searchMemory: function(q){ return __adSearchMemory(travId, q); }
             };
           }catch(e){ console.warn('[fusheng]', e && e.message || e); __adWriterCtxT = null; }
         }

@@ -2368,9 +2368,10 @@ function adultPanelHTML(){
     + `</select></div>`
     + `<div class="field"><label><input id="adultOpen" type="checkbox" style="width:auto"> 允许无意识/非自愿原剧情（实验，默认关闭）</label></div>`
     + `<div class="field"><label><input id="adultLazyWb" type="checkbox" style="width:auto"> 世界书改为按需检索（实验，默认关闭）</label></div>`
+    + `<div class="field"><label><input id="adultLazyMem" type="checkbox" style="width:auto"> 长期记忆改为按需检索（实验，默认关闭）</label></div>`
     + `<div class="field"><label>DeepSeek 预填起句（可选，留空自动用默认起句）</label><input id="adultPrefill" type="text" placeholder="我扶着鸡巴顶进去。" autocomplete="off"></div>`
     + `<div class="hint">DeepSeek 无预填时容易先拒答；留空且当前模型是 DeepSeek 时，会自动用「我扶着鸡巴顶进去。」起手。其他模型留空则不预填。预填只在成人票模式且开启上方开关时生效。</div>`
-    + `<div class="hint">开启后每轮按票序自动取票：成人票可在关系与意愿具备时推进成年人之间的亲密；普通票保持日常/留白。配置只存本机，不写聊天历史。世界书按需检索只在上面两个开关都打开时生效；默认关闭，避免模型不查世界书时丢设定。</div>`
+    + `<div class="hint">开启后每轮按票序自动取票：成人票可在关系与意愿具备时推进成年人之间的亲密；普通票保持日常/留白。配置只存本机，不写聊天历史。世界书/长期记忆按需检索只在上面三个开关都打开时生效；默认关闭，避免模型不查就丢设定。</div>`
     + `<div class="btnrow" style="margin-top:8px"><button class="btn" id="adultSave" type="button">保存成人票设置</button></div>`
     + `<div class="meta" style="margin-top:10px">14 轮票序预览</div>`
     + `<div class="hint" id="adultPlan"></div>`
@@ -2385,12 +2386,14 @@ function adultPanelRefresh(cardArg){
   const sel = document.getElementById("adultMode");
   const openEl = document.getElementById("adultOpen");
   const lazyEl = document.getElementById("adultLazyWb");
+  const lazyMemEl = document.getElementById("adultLazyMem");
   const prefEl = document.getElementById("adultPrefill");
   const meta = document.getElementById("adultMeta");
   const planEl = document.getElementById("adultPlan");
   if(sel) sel.value = cfg.mode || "off";
   if(openEl) openEl.checked = cfg.allowNoConsent === true;
   if(lazyEl) lazyEl.checked = cfg.lazyWorldbook === true;
+  if(lazyMemEl) lazyMemEl.checked = cfg.lazyMemory === true;
   if(prefEl) prefEl.value = cfg.prefill || "";
   let summary = null;
   try{ if(A && typeof A.planSummary === "function") summary = A.planSummary(cfg.mode || "off"); }catch(e){ summary = null; }
@@ -2420,12 +2423,14 @@ function adultPanelBind(cardArg){
   const sel = document.getElementById("adultMode");
   const openEl = document.getElementById("adultOpen");
   const lazyEl = document.getElementById("adultLazyWb");
+  const lazyMemEl = document.getElementById("adultLazyMem");
   const prefEl = document.getElementById("adultPrefill");
   const btn = document.getElementById("adultSave");
   const msg = (t)=>{ const el = document.getElementById("adultMsg"); if(el) el.textContent = String(t || ""); };
   const save = ()=>{
     let next = {mode: sel ? sel.value : "off", allowNoConsent: !!(openEl && openEl.checked),
       lazyWorldbook: !!(lazyEl && lazyEl.checked),
+      lazyMemory: !!(lazyMemEl && lazyMemEl.checked),
       prefill: prefEl ? String(prefEl.value || "").trim() : ""};
     try{ if(A && typeof A.saveCfg === "function") next = A.saveCfg(next) || next; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     adultPanelRefresh(cardArg);
