@@ -41,6 +41,8 @@ const getRpCfg = ()=> Object.assign({maxContext:32768, respTokens:2000, summaryM
   temperature:0.9, topP:1, reasoningEffort:"", ooc:true, preset:"classic", optCards:true, optCount:4, optMood:"none", optPack:"native", optEvilAdult:false, ttsAuto:false, ttsMode:"all", typewriter:true,
   /* 预设按需召回（实验，默认关）：只留核心/文风，其余预设块按场景选择；关闭零变化。 */
   presetPilot:false,
+  /* 人物卡短版（实验，默认关）：魂穿时只常驻 950 字摘要，完整卡按需检索。 */
+  cardPilot:false,
   /* 拒答兜底：主模型拒答时按顺序换模型，拒答文本不落历史/不上屏（2026-01-01） */
   refusalFallback:"kimi-k3.2-flash,nemotron-3-ultra",
   worldsim:true, wsPerMsg:3, wsStepMin:30, wsWxAuto:true, wsWxEvery:5, temporal:true, leanmem:true,

@@ -3865,6 +3865,10 @@ async function sendTraverse(travId, text, opts){
       }
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  var __cardPilotT = false;
+  try{ if(typeof getRpCfg === "function") __cardPilotT = getRpCfg().cardPilot === true; }catch(e){}
+  var __adAdultSkillPilotT = __adSkillPilotT;
+  if(__cardPilotT) __adSkillPilotT = true;
   if(__adLazyMemT) memPrompt = "";
   /* 蒸馏资料自动预检索：用户提到旧事/关系/回忆等线索时，应用层先查 top3 并直接进本轮上下文。 */
   var __adDistillPrefetchT = "";
@@ -3881,7 +3885,9 @@ async function sendTraverse(travId, text, opts){
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var __adSkillCatalogT = __adSkillPilotT ? __adBuildSkillCatalog((trav && (trav.worldId || trav.id)) || "") : "";
-  if(__adSkillPilotT && !__adSkillCatalogT) __adSkillPilotT = false;
+  if(__adSkillPilotT && !__adSkillCatalogT && !__cardPilotT) __adSkillPilotT = false;
+  /* 通用 cardPilot 只走短卡，不注入需要成人工具链才能兑现的资料目录。 */
+  if(__cardPilotT && !__adAdultSkillPilotT) __adSkillCatalogT = "";
   var __adSceneEarlyT = false;
   try{
     var __adEU = "", __adEA = "";

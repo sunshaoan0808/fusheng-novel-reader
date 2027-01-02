@@ -4108,6 +4108,15 @@ var pers = [soulNarratorInstr(trav), P.flairInstr(card.flair),
 parts.charPers = sub(pers);
 parts.scenario = sub(card.scenario ? "【背景】\n世界设定：" + String(card.scenario).trim() : bible.bg);
 parts.examples = sub(sealCitationText(P.buildExamples(card, cn, 600), cutoff));
+/* cardPilot/skillPilot：ST 分支也走短卡，避免只改经典路径却让预设路径继续全量注入。 */
+if(ctx && ctx.skillPilot){
+  var __briefSegs = cardBriefSegs(card, trav, cutoff).map(function(x){ return String((x && x.text) || ""); }).filter(Boolean).join("\n\n");
+  parts.charDesc = sub(["「玩家角色」玩家扮演「" + cn + "」；玩家本人，与叙事中的「你」是同一个人，不是另一个出场角色；以下人设均指此一人。",
+    parts.persona, bible.bg, __briefSegs].filter(Boolean).join("\n\n"));
+  parts.charPers = sub([soulNarratorInstr(trav)].filter(Boolean).join("\n\n"));
+  parts.scenario = "";
+  parts.examples = "";
+}
 }else{
 parts.charDesc = [bible.bg, identityBlock(trav)].filter(Boolean).join("\n\n");
 parts.scenario = bible.bg;
@@ -4130,6 +4139,7 @@ try{ applyStageStateEffects(trav); }catch(e){ console.warn('[fusheng]', e && e.m
 var __rtText = runtimeStateText(csTravId(trav));
 parts.travCast = castText ? "「在场人物」\\n「本场人物事实包（核心常驻，细节按场景召回）」\\n" + castText : "";
 if(__rtText) parts.travCast += (parts.travCast ? "\\n\\n" : "") + __rtText;
+if(ctx && ctx.skillCatalog) parts.travCast += (parts.travCast ? "\n\n" : "") + String(ctx.skillCatalog);
 return parts;
 }
 
