@@ -66,6 +66,14 @@ const lazy = T.buildMessages(trav, {
 const lazyPrompt = lazy.messages.map(m => m.content || "").join("\n");
 t("工具模式跳过自动世界书注入", !lazyPrompt.includes("早期设定") && !lazyPrompt.includes("外部未来"), lazyPrompt);
 
+const dist = T.buildMessages(trav, {
+  history: [], memory: "", worldbook: [],
+  lazyWorldbook: true,
+  distill: "命中 1 条，取前 3（分类均衡）：\n[timeline#1] 旧事：石望舒曾在苏州酒店被灌药。",
+}, {maxContext: 8192});
+const distPrompt = dist.messages.map(m => m.content || "").join("\n");
+t("蒸馏预检索段注入且不被懒世界书跳过", distPrompt.includes("蒸馏资料 · 按需检索") && distPrompt.includes("旧事：石望舒曾在苏州酒店被灌药"), distPrompt);
+
 
 const verifyCtx = {console, JSON, Math, Date, localStorage, window: {__DATA__: data}, __DATA__: data};
 vm.createContext(verifyCtx);

@@ -17502,12 +17502,27 @@ async function sendTraverse(travId, text, opts){
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   if(__adLazyMemT) memPrompt = "";
+  /* 蒸馏资料自动预检索：用户提到旧事/关系/回忆等线索时，应用层先查 top3 并直接进本轮上下文。 */
+  var __adDistillPrefetchT = "";
+  try{
+    if(__adPrePfT && typeof __adSearchDistill === "function"){
+      var __adLastU = "";
+      for(var __hui = h.length - 1; __hui >= 0; __hui--){
+        if(h[__hui] && h[__hui].role === "user"){ __adLastU = String(h[__hui].content || ""); break; }
+      }
+      if(__adLastU && /以前|旧事|那次|当年|当初|曾经|之前|回忆|记得|关系|发生|灌药|下药|药|小时候|后来/.test(__adLastU)){
+        var __adDistillRes = __adSearchDistill((trav && (trav.worldId || trav.id)) || "", __adLastU);
+        if(__adDistillRes && __adDistillRes.indexOf("命中 ") === 0) __adDistillPrefetchT = __adDistillRes;
+      }
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var b = RP_TRAVERSE.buildMessages(trav, {
     history: mapHistory(regenLast ? h.slice(0, regenUpto) : h),
     memory: [memPrompt, opts.emotionText || ""].concat(opts.epistemicText || "").filter(Boolean).join("\n\n"),
     // run.worldbook 已由 buildWorldBible 注入, 这里只补用户世界书, 避免重复
     worldbook: userLore(worldRunId),
     lazyWorldbook: __adLazyWbT,
+    distill: __adDistillPrefetchT,
     /* 人生阶段接线: 章节进度透传给 traverse 组装 (阶段自动切段的进度源)。
      * App 调用点未透传 sendOpts.chapterIdx, 有则用; 缺省 -1 时 traverse
      * 内部按 entryChapter / 走原著线当前幕推导, 手动选段恒优先。 */
@@ -32771,6 +32786,7 @@ if(!seen[k]){ seen[k] = 1; wb2.push(e); }
 wb = wb2;
 var loreRes = (P && wb.length) ? P.buildLore((P.loreForKnower ? P.loreForKnower(wb, trav.charName) : wb), recentText, Math.min(2200, Math.floor(avail * 0.15))) : null;
 if(loreRes && loreRes.text) add("「世界书」\n" + loreRes.text, 70);
+if(ctx.distill) add("「蒸馏资料 · 按需检索」\n" + String(ctx.distill), 72);
 var stTxt = "「当前世界状态」" + stateLine(st) +
 (st.progress? "\n剧情进度：" + st.progress: "") +
 (st.items.length? "\n随身物品：" + st.items.join("、"): "");
